@@ -103,8 +103,9 @@ def cargoTasks = abis.collect { abi ->
             environment "CXX_$env", new File(bin, "$clang$minApi-clang++${win ? '.cmd' : ''}").path
             environment "AR_$env", new File(bin, "llvm-ar${win ? '.exe' : ''}").path
             environment "CARGO_TARGET_${env.toUpperCase()}_LINKER", cc
-            // 16 KB pages: devices with Android 15+ may use them
-            environment "CARGO_TARGET_${env.toUpperCase()}_RUSTFLAGS", '-Clink-arg=-Wl,-z,max-page-size=16384'
+            // 16 KB pages: devices with Android 15+ may use them. -z defs: a
+            // symbol no library has fails here, not when the game starts
+            environment "CARGO_TARGET_${env.toUpperCase()}_RUSTFLAGS", '-Clink-arg=-Wl,-z,max-page-size=16384 -Clink-arg=-Wl,-z,defs'
         }
         commandLine 'cargo', 'rustc', '--locked', '--release', '-p', 'rugen', '--lib',
             '--crate-type', 'cdylib', '--target', target

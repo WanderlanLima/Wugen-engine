@@ -88,6 +88,11 @@ jobs:
             grep -q "lib/$abi/libc++_shared.so" /tmp/apk.txt
           done
           grep -q assets/rugen-assets.zip /tmp/apk.txt
+          for abi in ${ABIS//,/ }; do
+            unzip -qo "$apk" "lib/$abi/librugen.so" -d /tmp/so
+            readelf -dW "/tmp/so/lib/$abi/librugen.so" | grep NEEDED | tee /tmp/needed.txt
+            grep -q 'libc++_shared.so' /tmp/needed.txt
+          done
           "$tools/apksigner" verify --print-certs "$apk"
           "$tools/aapt2" dump badging "$apk" | head -5
           mkdir out && cp "$apk" out/wugen-android.apk

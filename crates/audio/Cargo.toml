@@ -14,5 +14,10 @@ libm.workspace = true
 log.workspace = true
 thiserror.workspace = true
 
+# kira's backend, named for one feature only: oboe is C++ and links no C++
+# runtime by itself (the APK carries libc++_shared.so)
+[target.'cfg(target_os = "android")'.dependencies]
+cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
+
 [lints]
 workspace = true

@@ -2782,6 +2782,7 @@ dependencies = [
 name = "rugen-audio"
 version = "0.8.0"
 dependencies = [
+ "cpal",
  "kira",
  "libm",
  "log",
