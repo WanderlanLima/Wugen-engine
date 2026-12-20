@@ -675,6 +675,8 @@ pub struct OnlineScreen {
     local_ip: String,
     /// Waiting for the other player of a direct match.
     lan: Option<crate::lan::Wait>,
+    /// The note last drawn for it.
+    lan_note: String,
     /// The pick of both fighters and the stage should open.
     want_lan_select: bool,
     pending_fight: Option<FightSetup>,
@@ -756,6 +758,23 @@ fn account_for(profile: &Profile, config: &Config, server: &str) -> (u64, String
         return (profile.online_id, profile.online_key.clone());
     }
     (0, String::new())
+}
+
+/// The `[net]` fighters and stage on this machine, prepared.
+fn net_files(lib: &Library, n: &crate::config::Net) -> Option<crate::lan::Files> {
+    let char = |id: &str| -> Option<PathBuf> {
+        let e = lib.find_char(id.trim())?;
+        let (d, m) = lib.prepare_char(&e).ok()?;
+        Some(m.def_path(&d))
+    };
+    let stage = lib
+        .stages()
+        .into_iter()
+        .find(|e| e.id.eq_ignore_ascii_case(n.stage.trim()))
+        .and_then(|e| lib.prepare_stage(&e).ok())
+        .map(|(d, m)| m.def_path(&d))
+        .or_else(|| lib.default_stage())?;
+    Some([char(&n.p1)?, char(&n.p2)?, stage])
 }
 
 /// The consent dialog's text for a server keeping fighters `days` days.
@@ -1032,6 +1051,7 @@ impl OnlineScreen {
             clipboard: crate::clipboard::available(),
             direct_side: 0,
             lan: None,
+            lan_note: String::new(),
             want_lan_select: false,
             addr: String::new(),
             local_ip: rugen_net::socket::lan_ip()
@@ -4191,7 +4211,7 @@ impl OnlineScreen {
                 ],
             ),
             "note": match &self.lan {
-                Some(w) => tf("online.lan_waiting", &[("addr", &w.remote.to_string())]),
+                Some(w) => w.note(),
                 None if !self.status.is_empty() => self.status.clone(),
                 None if self.direct_side == 0 => t("online.lan_host_note").into(),
                 None => t("online.lan_guest_note").into(),
@@ -5309,25 +5329,6 @@ impl OnlineScreen {
         self.refresh();
     }
 
-    /// The `[net]` fighters and stage on this machine.
-    fn lan_files(&self) -> Option<crate::lan::Files> {
-        let n = &self.config.net;
-        let char = |id: &str| -> Option<PathBuf> {
-            let e = self.lib.find_char(id.trim())?;
-            let (d, m) = self.lib.prepare_char(&e).ok()?;
-            Some(m.def_path(&d))
-        };
-        let stage = self
-            .lib
-            .stages()
-            .into_iter()
-            .find(|e| e.id.eq_ignore_ascii_case(n.stage.trim()))
-            .and_then(|e| self.lib.prepare_stage(&e).ok())
-            .map(|(d, m)| m.def_path(&d))
-            .or_else(|| self.lib.default_stage())?;
-        Some([char(&n.p1)?, char(&n.p2)?, stage])
-    }
-
     /// Direct match: wait for the player at the typed address (see
     /// [`crate::lan`]); [`Self::poll_lan`] starts the fight.
     fn direct_go(&mut self) {
@@ -5352,51 +5353,61 @@ impl OnlineScreen {
             self.ui.edit("addr");
             return;
         };
-        let files = self.lan_files();
-        let seat = if self.direct_side == 0 {
-            let Some(files) = files else {
-                self.status = t("online.lan_choose_first").into();
-                self.ui.set_focus(Some("direct_pick"));
-                return;
-            };
+        let n = self.config.net.clone();
+        let host = self.direct_side == 0;
+        let known = |id: &str| self.lib.find_char(id.trim()).is_some();
+        if host && !(known(&n.p1) && known(&n.p2)) {
+            self.status = t("online.lan_choose_first").into();
+            self.ui.set_focus(Some("direct_pick"));
+            return;
+        }
+        let g = &self.config.game;
+        let rules = crate::play::LanRules {
+            fighter_size: g.fighter_size,
+            movement: rugen_sim::world::Movement {
+                air_jumps: g.air_jumps,
+                air_dash: g.air_dash,
+                fast_fall: g.fast_fall,
+            },
+            seed: Some(crate::play::fresh_seed()),
+            life: Some(g.life),
+        };
+        let lib = self.lib.clone();
+        // a fighter still being converted takes a while: not on this thread
+        let seat = move || {
+            let files = net_files(&lib, &n);
+            if !host {
+                return Ok(Seat::Guest(files));
+            }
+            let files = files.ok_or_else(|| t("online.lan_choose_first").to_string())?;
             let mut picks = Vec::new();
             for f in &files {
-                match pick_of(f) {
-                    Some(p) => picks.push(p),
-                    None => {
-                        let what = rugen_content::manifest_for(f)
-                            .map(|(_, m)| m.display_name.to_uppercase())
-                            .unwrap_or_default();
-                        self.status = tf("online.lan_unusable", &[("what", &what)]);
-                        return;
-                    }
-                }
+                picks.push(pick_of(f).ok_or_else(|| {
+                    let what = rugen_content::manifest_for(f)
+                        .map(|(_, m)| m.display_name.to_uppercase())
+                        .unwrap_or_default();
+                    tf("online.lan_unusable", &[("what", &what)])
+                })?);
             }
-            let Ok(picks) = picks.try_into() else { return };
-            let g = &self.config.game;
-            let rules = crate::play::LanRules {
-                fighter_size: g.fighter_size,
-                movement: rugen_sim::world::Movement {
-                    air_jumps: g.air_jumps,
-                    air_dash: g.air_dash,
-                    fast_fall: g.fast_fall,
-                },
-                seed: Some(crate::play::fresh_seed()),
-                life: Some(g.life),
-            };
-            Seat::Host(Box::new((picks, files, rules)))
-        } else {
-            Seat::Guest(files)
+            let picks = picks.try_into().expect("three files, three picks");
+            Ok(Seat::Host(Box::new((picks, files, rules))))
         };
         log::info!("online: direct match as side {}", self.direct_side + 1);
         self.status.clear();
         let port = self.config.net.port;
-        self.lan = Some(Wait::start(port, remote, seat, self.lib.clone()));
+        self.lan = Some(Wait::start(port, remote, host, seat, self.lib.clone()));
     }
 
     /// The other player answered (or could not play): fight, or say why not.
     fn poll_lan(&mut self) {
         let Some(done) = self.lan.as_ref().and_then(crate::lan::Wait::poll) else {
+            // the files on their way move the percentage
+            if let Some(note) = self.lan.as_ref().map(crate::lan::Wait::note)
+                && self.lan_note != note
+            {
+                self.lan_note = note;
+                self.refresh();
+            }
             return;
         };
         let remote = self.lan.take().map(|w| w.remote);

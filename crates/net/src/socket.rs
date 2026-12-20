@@ -185,6 +185,19 @@ impl Socket {
         None
     }
 
+    /// Answer a peer that is still handshaking, for `time`.
+    pub fn keep_answering(&mut self, peer: SocketAddr, time: Duration) {
+        let start = Instant::now();
+        let mut buf = [0u8; 512];
+        while start.elapsed() < time {
+            match self.socket.recv_from(&mut buf) {
+                Ok((n, from)) if from == peer => self.pong(&buf[..n], from),
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    }
+
     /// Answer a peer that is still handshaking.
     fn pong(&self, data: &[u8], to: SocketAddr) {
         if let Some(t) = data.strip_prefix(PUNCH) {

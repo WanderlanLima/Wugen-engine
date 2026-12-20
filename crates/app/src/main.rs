@@ -76,6 +76,7 @@ mod input;
 mod keylabel;
 mod kit;
 mod lan;
+mod lanfiles;
 mod lang;
 mod latency;
 mod lifebar;

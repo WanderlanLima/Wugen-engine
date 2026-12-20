@@ -46,7 +46,9 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 - O APK leva a chave pública de `play.rugen.dev`. Ela foi conferida com uma assinatura real de `/v1/identity` sobre um nonce nosso.
 - `lan.rs`: o encontro LAN roda numa thread; as impressões digitais dos lutadores e do cenário vão nas regras do anfitrião, e o convidado responde se tem os arquivos.
 - Medido: duas cópias no Linux, pela tela e só com toque, conectaram e lutaram; com um lutador diferente, as duas avisaram.
-- Falta: conta, sala e luta no servidor oficial, e LAN entre dois aparelhos.
+- `lanfiles.rs`: o host envia ao convidado, por TCP na mesma porta, o lutador ou cenário que falta. A biblioteca recalcula a impressão digital antes de guardar em `cache/net`.
+- Medido no Linux: convidado sem lutadores e sem o cenário recebeu os dois e lutou; envio interrompido no meio avisa e não deixa arquivo; lutador ainda em conversão não trava a tela.
+- Falta: conta, sala e luta no servidor oficial, e LAN (com envio) entre dois aparelhos.
 
 ## Direção
 

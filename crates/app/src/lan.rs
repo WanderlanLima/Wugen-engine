@@ -3,8 +3,8 @@
 //!
 //! The host chose both fighters and the stage. Their content fingerprints
 //! travel with its match rules, so the guest plays exactly the host's choice
-//! or says what it is missing, instead of two different matches drifting
-//! apart. A rugen peer knows none of this: as a host it sends no choice (the
+//! (fetching what it lacks from the host, [`crate::lanfiles`]) or says what
+//! is missing, instead of two different matches drifting apart. A rugen peer knows none of this: as a host it sends no choice (the
 //! guest plays its own `[net]` one, as rugen does), as a guest it never
 //! answers and the match starts all the same.
 
@@ -13,11 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rugen_content::{Library, Manifest};
 use rugen_net::{HandshakeRules, Punched, Socket};
 
+use crate::lanfiles::{Failure, Progress, Server, fetch};
 use crate::lang::{t, tf};
 use crate::play::LanRules;
 
@@ -103,6 +104,41 @@ fn find(lib: &Library, picks: &Picks) -> Result<Files, String> {
     Ok(out.try_into().expect("three picks, three files"))
 }
 
+/// The host's choice on this machine, fetching what is missing from the
+/// host (`Err`: what we still lack), and the connection it came by.
+fn bring(
+    socket: &mut Socket,
+    host: SocketAddr,
+    lib: &Library,
+    picks: &Picks,
+    progress: &Progress,
+    stop: &AtomicBool,
+) -> (Result<Files, String>, Option<std::net::TcpStream>) {
+    let mut missing: Vec<Pick> = Vec::new();
+    for p in picks {
+        if lib.def_for_fingerprint(&p.fingerprint).is_none() && !missing.contains(p) {
+            missing.push(p.clone());
+        }
+    }
+    if missing.is_empty() {
+        return (find(lib, picks), None);
+    }
+    // the host may still be measuring the round trip: keep answering it
+    let max = crate::matchup::MAX_UNPACKED;
+    let visit = std::thread::scope(|s| {
+        let work = s.spawn(|| fetch(host, &missing, lib, max, progress, stop));
+        while !work.is_finished() {
+            socket.keep_answering(host, Duration::from_millis(20));
+        }
+        work.join()
+    });
+    match visit {
+        Ok(Ok(v)) => (find(lib, picks), Some(v)),
+        Ok(Err(Failure::Broken(what))) => (Err(what), None),
+        Ok(Err(Failure::NotOffered)) | Err(_) => (find(lib, picks), None),
+    }
+}
+
 /// The connection of the next `NetMode::P2P` match, already made.
 pub struct Link {
     pub socket: Socket,
@@ -141,6 +177,8 @@ pub struct Wait {
     pub remote: SocketAddr,
     done: Receiver<Result<(Link, Files), String>>,
     stop: Arc<AtomicBool>,
+    progress: Arc<Progress>,
+    host: bool,
 }
 
 impl Drop for Wait {
@@ -150,14 +188,45 @@ impl Drop for Wait {
 }
 
 impl Wait {
-    pub fn start(port: u16, remote: SocketAddr, seat: Seat, lib: Library) -> Self {
+    /// `seat` runs on the wait's own thread: preparing a fighter is slow.
+    pub fn start(
+        port: u16,
+        remote: SocketAddr,
+        host: bool,
+        seat: impl FnOnce() -> Result<Seat, String> + Send + 'static,
+        lib: Library,
+    ) -> Self {
         let (tx, done) = channel();
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
+        let progress = Arc::new(Progress::default());
+        let moving = progress.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(meet(port, remote, seat, &lib, &flag));
+            let met = seat().and_then(|s| meet(port, remote, s, &lib, &flag, &moving));
+            let _ = tx.send(met);
         });
-        Self { remote, done, stop }
+        Self {
+            remote,
+            done,
+            stop,
+            progress,
+            host,
+        }
+    }
+
+    /// What the wait is doing, for the screen.
+    pub fn note(&self) -> String {
+        match self.progress.now() {
+            Some((what, n)) => {
+                let key = if self.host {
+                    "online.lan_sending"
+                } else {
+                    "online.lan_receiving"
+                };
+                tf(key, &[("what", &what), ("n", &n)])
+            }
+            None => tf("online.lan_waiting", &[("addr", &self.remote)]),
+        }
     }
 
     /// The finished meeting, once.
@@ -172,6 +241,7 @@ fn meet(
     seat: Seat,
     lib: &Library,
     stop: &Arc<AtomicBool>,
+    progress: &Arc<Progress>,
 ) -> Result<(Link, Files), String> {
     let text = |e: rugen_net::Error| e.to_string();
     let mut socket = Socket::bind(port).map_err(text)?;
@@ -184,6 +254,14 @@ fn meet(
         Seat::Host(choice) => {
             let (picks, files, rules) = *choice;
             let sent = format!("{}{}", rules.encode(), encode(&picks));
+            let content = picks.iter().zip(&files).filter_map(|(p, def)| {
+                let (dir, m) = rugen_content::manifest_for(def)?;
+                Some((p.clone(), lib.package(&dir, &m).ok()?))
+            });
+            // without it the match still works when the guest has the files
+            let server = Server::start(port, remote.ip(), content.collect(), progress.clone())
+                .inspect_err(|e| log::warn!("lan: cannot give files: {e}"))
+                .ok();
             let shake = socket
                 .handshake_full(
                     remote,
@@ -193,11 +271,29 @@ fn meet(
                     log,
                 )
                 .map_err(text)?;
-            if let Some(Err(what)) = socket.await_answer(remote, ANSWER) {
-                return Err(tf(
-                    "online.lan_they_miss",
-                    &[("what", &what.to_uppercase())],
-                ));
+            let since = Instant::now();
+            let answer = loop {
+                let a = socket.await_answer(remote, Duration::from_millis(200));
+                let busy = server.as_ref().is_some_and(|s| s.busy(ANSWER));
+                if a.is_some() || (!busy && since.elapsed() >= ANSWER) {
+                    break a;
+                }
+                if stop.load(Ordering::Relaxed) {
+                    return Err(String::new());
+                }
+            };
+            match answer {
+                Some(Err(what)) => {
+                    return Err(tf(
+                        "online.lan_they_miss",
+                        &[("what", &what.to_uppercase())],
+                    ));
+                }
+                // it came for files and went away
+                None if server.as_ref().is_some_and(Server::visited) => {
+                    return Err(t("online.lan_lost").to_string());
+                }
+                _ => {}
             }
             let link = Link {
                 socket,
@@ -212,11 +308,16 @@ fn meet(
                 .map_err(text)?;
             let files = match shake.rules.as_deref().and_then(decode) {
                 Some(picks) => {
-                    let found = find(lib, &picks);
+                    let (found, _visit) = bring(&mut socket, remote, lib, &picks, progress, stop);
                     let answer = found.as_ref().map(|_| ()).map_err(String::as_str);
                     let heard = socket.answer(remote, answer, ANSWER);
                     let files = found.map_err(|what| {
-                        tf("online.lan_missing", &[("what", &what.to_uppercase())])
+                        let key = if progress.now().is_some() {
+                            "online.lan_failed"
+                        } else {
+                            "online.lan_missing"
+                        };
+                        tf(key, &[("what", &what.to_uppercase())])
                     })?;
                     if !heard {
                         log::warn!("lan: the host did not confirm; starting anyway");
@@ -310,10 +411,11 @@ mod tests {
         let host = Wait::start(
             a,
             at(b),
-            Seat::Host(Box::new((picks, files, rules()))),
+            true,
+            move || Ok(Seat::Host(Box::new((picks, files, rules())))),
             library("host"),
         );
-        let guest = Wait::start(b, at(a), Seat::Guest(None), library("guest"));
+        let guest = Wait::start(b, at(a), false, || Ok(Seat::Guest(None)), library("guest"));
         for side in [finish(&guest), finish(&host)] {
             let e = side.err().expect("no match");
             assert!(e.contains("KFM"), "{e}");
@@ -327,7 +429,8 @@ mod tests {
         let w = Wait::start(
             port,
             SocketAddr::from(([127, 0, 0, 1], free_port())),
-            Seat::Guest(None),
+            false,
+            || Ok(Seat::Guest(None)),
             library("alone"),
         );
         std::thread::sleep(Duration::from_millis(150));

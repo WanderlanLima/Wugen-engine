@@ -89,8 +89,9 @@ e, se a rede não deixar, passa por um intermediário.
    toca em **Entrar**.
 2. Cada um digita o endereço que aparece na tela do outro e toca em **Start**.
 
-Os dois precisam ter os mesmos arquivos. Se faltar algum, o jogo diz qual. Todas
-as lutas online usam rollback. Não saia do aplicativo durante a luta: o Android
+Não é preciso ter os mesmos lutadores: o que faltar para quem entra, lutador ou
+cenário, o aparelho do host envia antes da luta. Todas as lutas online usam
+rollback. Não saia do aplicativo durante a luta: o Android
 pode congelá-lo.
 
 ## Atualizações

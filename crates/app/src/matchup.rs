@@ -29,7 +29,7 @@ use rugen_net::online::{
 use crate::lang::{t, tf};
 
 /// Largest decompressed size of a downloaded content file (bombs stop here).
-const MAX_UNPACKED: u64 = 1 << 30;
+pub const MAX_UNPACKED: u64 = 1 << 30;
 /// A downloaded package of rugen 0.5 or earlier (RGPK / zip): the opponent
 /// runs an older game (an API 4 server pairs anyone with anyone).
 fn older_peer() -> &'static str {
