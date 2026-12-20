@@ -371,7 +371,12 @@ pub struct Renderer {
     /// hand when the renderer goes (a screenshot run quitting) must go before
     /// its surface, or the GL backend panics on "Surface does not exist".
     acquired: Option<wgpu::SurfaceTexture>,
-    surface: wgpu::Surface<'static>,
+    /// `None` while the window has no native surface (Android takes it away
+    /// in the background: [`Renderer::drop_surface`]).
+    surface: Option<wgpu::Surface<'static>>,
+    /// Kept to make a new surface ([`Renderer::attach_surface`]).
+    instance: wgpu::Instance,
+    gpu: wgpu::Adapter,
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
@@ -823,7 +828,9 @@ impl Renderer {
         let (vbuf, ibuf) = Self::make_buffers(&device, &queue, INITIAL_QUADS);
         let mut r = Self {
             acquired: None,
-            surface,
+            surface: Some(surface),
+            instance,
+            gpu: adapter,
             device,
             queue,
             config,
@@ -1035,7 +1042,50 @@ impl Renderer {
         self.acquired = None;
         self.config.width = width;
         self.config.height = height;
-        self.surface.configure(&self.device, &self.config);
+        if let Some(s) = &self.surface {
+            s.configure(&self.device, &self.config);
+        }
+    }
+
+    /// The window has a surface to draw into.
+    pub fn has_surface(&self) -> bool {
+        self.surface.is_some()
+    }
+
+    /// Let go of the window's surface (its native window is going away);
+    /// the device, textures and pipelines stay.
+    pub fn drop_surface(&mut self) {
+        self.acquired = None;
+        self.surface = None;
+    }
+
+    /// A new surface for the native window that came back. The pipelines were
+    /// built for the first surface's format, so it has to offer it again.
+    pub fn attach_surface(
+        &mut self,
+        target: impl Into<wgpu::SurfaceTarget<'static>>,
+        width: u32,
+        height: u32,
+    ) -> Result<(), Error> {
+        self.drop_surface();
+        let surface = self.instance.create_surface(target)?;
+        let caps = surface.get_capabilities(&self.gpu);
+        if !caps.formats.contains(&self.config.format) {
+            return Err(Error::SurfaceConfig);
+        }
+        if !caps.present_modes.contains(&self.config.present_mode) {
+            self.config.present_mode = wgpu::PresentMode::Fifo;
+        }
+        self.surface = Some(surface);
+        self.resize(width.max(1), height.max(1));
+        Ok(())
+    }
+
+    fn next_image(&self) -> Result<wgpu::SurfaceTexture, wgpu::SurfaceError> {
+        self.surface
+            .as_ref()
+            .ok_or(wgpu::SurfaceError::Lost)?
+            .get_current_texture()
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -1072,7 +1122,7 @@ impl Renderer {
     pub fn acquire(&mut self) -> Result<(), wgpu::SurfaceError> {
         if self.acquired.is_none() {
             let t = std::time::Instant::now();
-            self.acquired = Some(self.surface.get_current_texture()?);
+            self.acquired = Some(self.next_image()?);
             self.timing.acquire = t.elapsed();
             self.timing.acquired = Some(std::time::Instant::now());
         }
@@ -1649,7 +1699,7 @@ impl Renderer {
             Some(f) => f,
             None => {
                 let t = std::time::Instant::now();
-                let f = self.surface.get_current_texture()?;
+                let f = self.next_image()?;
                 self.timing.acquire = t.elapsed();
                 swapchain += self.timing.acquire;
                 self.timing.acquired = Some(std::time::Instant::now());

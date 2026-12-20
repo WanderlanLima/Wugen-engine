@@ -727,6 +727,15 @@ pub struct Nav {
     pub back: bool,
 }
 
+/// A text input being edited (see [`Ui::edited`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edited {
+    pub id: String,
+    pub text: String,
+    /// Drawn as `*`: the host's keyboard should hide it too.
+    pub secret: bool,
+}
+
 /// A key while a text input is being edited.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextKey {
@@ -1320,6 +1329,21 @@ impl Ui {
     /// True while an input node takes keyboard characters.
     pub fn text_focused(&self) -> bool {
         self.editing.is_some()
+    }
+
+    /// The input taking characters, for hosts that bring their own keyboard
+    /// (a phone's text dialog).
+    pub fn edited(&self) -> Option<Edited> {
+        let id = self.editing.clone()?;
+        let secret = self.find(&id).is_some_and(|i| {
+            let mask = self.defs[i.def].mask.as_ref();
+            mask.is_some_and(|m| visible(&i.ctx, m))
+        });
+        Some(Edited {
+            text: self.input_text(&id),
+            id,
+            secret,
+        })
     }
 
     /// Current text of an input (edit buffer, else its bound value).

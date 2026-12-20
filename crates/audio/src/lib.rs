@@ -479,6 +479,28 @@ impl Audio {
         }
     }
 
+    /// The app went to the background: silence the voices, hold the music.
+    pub fn suspend(&mut self) {
+        self.manager
+            .main_track()
+            .set_volume(Decibels::SILENCE, Tween::default());
+        if let Some((_, h)) = self.music.as_mut() {
+            h.pause(Tween::default());
+        }
+    }
+
+    /// Back in the foreground: everything goes on where it stopped.
+    pub fn resume(&mut self) {
+        self.manager
+            .main_track()
+            .set_volume(Decibels::IDENTITY, Tween::default());
+        if let Some((_, h)) = self.music.as_mut()
+            && h.state() != PlaybackState::Stopped
+        {
+            h.resume(Tween::default());
+        }
+    }
+
     pub fn stop_music(&mut self) {
         if let Some((_, mut h)) = self.music.take() {
             h.stop(Tween::default());

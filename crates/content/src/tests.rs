@@ -398,3 +398,32 @@ fn user_themes_are_listed_after_the_bundled_ones() {
     }
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Android's assets: unpacked once per bundle, replaced as a whole when the
+/// bundle changes, started over after an interrupted unpacking.
+#[test]
+fn bundles_unpack_once_and_replace_the_old_one() {
+    let bundle = |files: &[(&str, &str)]| {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, text) in files {
+            z.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    };
+    let root = tmp("bundle");
+    let dir = root.join("assets");
+    fs::create_dir_all(root.join("assets.new/motif")).unwrap();
+    let one = bundle(&[("motif/a.txt", "1"), ("motif/old.txt", "x")]);
+    assert!(unpack_bundle(&one, "one", &dir).unwrap());
+    assert_eq!(fs::read_to_string(dir.join("motif/a.txt")).unwrap(), "1");
+    assert!(!unpack_bundle(&one, "one", &dir).unwrap(), "already there");
+    let two = bundle(&[("motif/a.txt", "2")]);
+    assert!(unpack_bundle(&two, "two", &dir).unwrap());
+    assert_eq!(fs::read_to_string(dir.join("motif/a.txt")).unwrap(), "2");
+    assert!(!dir.join("motif/old.txt").exists());
+    assert!(unpack_bundle(b"not a zip", "three", &dir).is_err());
+    assert_eq!(fs::read_to_string(dir.join("motif/a.txt")).unwrap(), "2");
+    let _ = fs::remove_dir_all(root);
+}

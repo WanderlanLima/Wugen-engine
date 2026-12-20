@@ -262,6 +262,36 @@ impl Drop for KeyLock {
     }
 }
 
+/// Where the platform put the player's files and the bundled assets, when no
+/// folder around the binary says so (Android: see [`set_install`]).
+static INSTALL: std::sync::OnceLock<(PathBuf, PathBuf)> = std::sync::OnceLock::new();
+
+/// Fix the library's `root` and `assets` for this process. Only an explicit
+/// `--root` goes before it.
+pub fn set_install(root: PathBuf, assets: PathBuf) {
+    let _ = INSTALL.set((root, assets));
+}
+
+/// Unpack `bundle` (a zip) into `dir` unless it already holds the bundle
+/// called `id`. A new one replaces the whole folder, and only once it is
+/// complete: an interrupted launch starts over. Returns whether it unpacked.
+pub fn unpack_bundle(bundle: &[u8], id: &str, dir: &Path) -> Result<bool> {
+    const STAMP: &str = ".bundle";
+    if fs::read_to_string(dir.join(STAMP)).is_ok_and(|s| s == id) {
+        return Ok(false);
+    }
+    let tmp = dir.with_extension("new");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp)?;
+    zip::ZipArchive::new(std::io::Cursor::new(bundle))?.extract(&tmp)?;
+    fs::write(tmp.join(STAMP), id)?;
+    if dir.exists() {
+        fs::remove_dir_all(dir)?;
+    }
+    fs::rename(&tmp, dir)?;
+    Ok(true)
+}
+
 #[derive(Clone, Debug)]
 pub struct Library {
     /// Player files: `chars/`, `stages/`, `cache/`, `rugen.toml`, replays.
@@ -283,6 +313,15 @@ impl Library {
     }
 
     fn find(explicit: Option<&Path>) -> Self {
+        if explicit.is_none()
+            && let Some((root, assets)) = INSTALL.get()
+        {
+            return Self {
+                root: root.clone(),
+                assets: assets.clone(),
+                keep_originals: true,
+            };
+        }
         let mut candidates: Vec<PathBuf> = Vec::new();
         if let Some(r) = explicit {
             // absolute: paths derived from the root (cache files the UI
