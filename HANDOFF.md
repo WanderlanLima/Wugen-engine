@@ -33,6 +33,14 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 2. Importar um lutador `.zip` pelo `+`, lutar, apertar Home no meio e voltar.
 3. Criar a keystore definitiva antes de distribuir: sem ela cada build exige desinstalar o anterior.
 
+## Pasta Wugen e atualizações (20/12/2026)
+
+- `SetupActivity` (processo próprio) pede a permissão e cria `Wugen/`; `Storage` escolhe a raiz e move o conteúdo antigo.
+- `Updater` lê `update.json` do release `android-latest`, confere o SHA-256 e entrega o APK ao instalador do Android.
+- Medido: testes no Linux com raiz e assets separados, luta a partir de um `.zip` na pasta; compilação do Java e lint no CI.
+- Falta em aparelho: as telas de permissão (Android 8 a 10 e 11+), a migração do conteúdo e uma atualização de verdade.
+- A atualização só instala se os dois APKs tiverem a mesma assinatura: depende da keystore fixa nos secrets.
+
 ## Direção
 
 O projeto é só para Android. Os pacotes de desktop saíram; o alvo Linux ficou para desenvolver e testar.

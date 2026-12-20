@@ -875,6 +875,8 @@ pub struct Match {
     gpu_dirty: Vec<usize>,
     /// Stage music file, if any.
     pub bgm: Option<PathBuf>,
+    /// The song the stage names but does not bring (see [`crate::music`]).
+    pub bgm_missing: Option<String>,
     /// The stage's `bgmvolume` as a gain (1 = as recorded).
     pub bgm_volume: f32,
     pub tutorial: Option<crate::tutorial::Tutorial>,
@@ -1096,6 +1098,7 @@ impl Match {
         // stage music (Ikemen `parseMusicSection`): the stage's folder, the
         // game root (`sound/x.mp3`), `sound/`; a converted stage keeps its
         // files at its root, so `stages/x.mp3` is also looked for by name
+        let mut bgm_missing = None;
         let (bgm, bgm_volume) = setup
             .stage
             .as_ref()
@@ -1121,6 +1124,7 @@ impl Match {
                 tries.extend(base.map(|b| stage_dir.join(b)));
                 let Some(path) = tries.into_iter().find(|c| rugen_formats::vfs::exists(c)) else {
                     log::info!("stage music {name:?} not found");
+                    bgm_missing = Some(name);
                     return None;
                 };
                 log::debug!("stage music {}", path.display());
@@ -1190,6 +1194,7 @@ impl Match {
             setup: setup.clone(),
             gpu_dirty: Vec::new(),
             bgm,
+            bgm_missing,
             bgm_volume,
             tutorial: None,
             start_label: t("common.start").into(),

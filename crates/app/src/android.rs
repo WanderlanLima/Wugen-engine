@@ -45,6 +45,8 @@ pub enum HostEvent {
     Imported,
     /// A `rugen://` link opened while the game runs.
     Link(String),
+    /// A newer build is out (its version).
+    Update(String),
     /// The system destroys the activity and waits for the game to stop.
     Destroyed,
 }
@@ -83,10 +85,10 @@ fn android_main(app: AndroidApp) {
     };
     if let Some(msg) = &failure {
         eprintln!("rugen stopped: {msg}");
-        // returns once the player closed the message
+        // another process shows it once this one is gone
         call_void("showFatal", "(Ljava/lang/String;)V", &[Arg::Text(msg)]);
     }
-    if !DESTROYED.load(Ordering::SeqCst) {
+    if failure.is_none() && !DESTROYED.load(Ordering::SeqCst) {
         call_void("finishAndRemoveTask", "()V", &[]);
     }
     // winit makes one event loop per process: a relaunch needs a new one
@@ -99,8 +101,11 @@ fn start() -> anyhow::Result<()> {
     let private = app
         .internal_data_path()
         .context("no internal storage for the game")?;
-    // the folder file managers and USB reach: Android/data/<package>/files
-    let root = app.external_data_path().unwrap_or_else(|| private.clone());
+    // the Wugen folder, or Android/data/<package>/files without permission
+    let root = call_string("contentRoot")
+        .map(std::path::PathBuf::from)
+        .or_else(|| app.external_data_path())
+        .unwrap_or_else(|| private.clone());
     for d in ["chars", "stages", "themes"] {
         std::fs::create_dir_all(root.join(d))
             .with_context(|| format!("cannot write to {}", root.display()))?;
@@ -210,6 +215,23 @@ pub fn open_url(url: &str) -> bool {
         |_, v| v.z(),
     )
     .unwrap_or(false)
+}
+
+/// The installed APK's version (the crate's, and the build).
+pub fn version() -> &'static str {
+    static V: OnceLock<String> = OnceLock::new();
+    V.get_or_init(|| call_string("versionName").unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()))
+}
+
+/// Look for a newer build ([`HostEvent::Update`] follows when there is one);
+/// `manual` offers it at once and answers when there is none.
+pub fn check_update(manual: bool) {
+    call_void("checkUpdate", "(Z)V", &[Arg::Flag(manual)]);
+}
+
+/// Offer the newer build found last: download and install it.
+pub fn show_update() {
+    call_void("showUpdate", "()V", &[]);
 }
 
 pub fn toast(text: &str) {
@@ -356,6 +378,16 @@ extern "system" fn Java_dev_rugen_android_RugenActivity_nativeLink(
 ) {
     let url = text(&mut env, &url);
     push(HostEvent::Link(url));
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rugen_android_RugenActivity_nativeUpdate(
+    mut env: JNIEnv,
+    _class: JClass,
+    version: JString,
+) {
+    let version = text(&mut env, &version);
+    push(HostEvent::Update(version));
 }
 
 #[unsafe(no_mangle)]

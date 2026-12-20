@@ -18,14 +18,32 @@ em fase de teste.
 ## Como jogar
 
 1. Instale o APK. O Android pede permissão para instalar de fora da Play Store.
-2. Abra o jogo e toque no **+** da tela de título.
-3. Escolha **Lutadores** ou **Cenários** e selecione os arquivos `.zip`, `.rgc`
-   ou `.rgs`. Arquivos `.rar` precisam ser reempacotados como `.zip`.
-4. Escolha um modo e lute.
+2. Abra o jogo e toque em **Criar a pasta**. O Android pede acesso aos arquivos.
+3. Coloque seu conteúdo na pasta `Wugen` do armazenamento interno, com qualquer
+   gerenciador de arquivos, ou use o **+** da tela de título.
+4. Volte ao jogo, escolha um modo e lute.
 
-O jogo não traz lutadores: use os seus. Os arquivos ficam em
-`Android/data/io.github.wanderlanlima.wugen/files` e são apagados quando o
-aplicativo é desinstalado.
+| Pasta | O que vai nela |
+|---|---|
+| `Wugen/chars` | Personagens (`.zip`, `.rgc` ou pastas) |
+| `Wugen/stages` | Cenários (`.zip`, `.rgs` ou pastas) |
+| `Wugen/music` | Músicas (`.mp3`, `.ogg`, `.wav`, `.flac`) |
+| `Wugen/themes` | Temas dos menus |
+| `Wugen/data` | Sua própria pasta `data` do M.U.G.E.N (opcional) |
+| `Wugen/replays` | Lutas salvas |
+
+Em `music`, arquivos chamados `title`, `select` e `vs` tocam nessas telas. Os
+outros tocam nas lutas em cenários sem música. Arquivos `.rar` precisam ser
+reempacotados como `.zip`.
+
+O jogo não traz lutadores: use os seus. A pasta continua no aparelho se o
+aplicativo for desinstalado.
+
+## Atualizações
+
+Quando sai um build novo, o jogo avisa na tela de título, baixa e abre a
+instalação. Na primeira vez o Android pede permissão para o Wugen instalar
+aplicativos. Dá para verificar na hora em **Opções › Atualização**.
 
 ## Controles
 
@@ -55,6 +73,8 @@ em `rugen.toml`: `pad` (liga ou desliga), `scale` (tamanho) e `opacity`.
 - [x] Motor compilado para Android
 - [x] Pad na tela, gestos nos menus e gamepads
 - [x] Importação pelo seletor de arquivos
+- [x] Pasta `Wugen` para personagens, cenários, músicas e temas
+- [x] Aviso e instalação de atualizações dentro do jogo
 - [x] APK gerado a cada mudança no `main`
 - [ ] Validação em aparelhos reais: áudio, desempenho, gamepads, online
 - [ ] Importação de `.rar`

@@ -31,9 +31,11 @@ on the `android-latest` pre-release; the keystore goes into the secrets
 
 How it differs from the desktops:
 
-- Player files (`chars/`, `stages/`, `rugen.toml`, replays) are in
-  `Android/data/io.github.wanderlanlima.wugen/files`, deleted with the app. The `+` on the
-  title imports `.zip`, `.rgc` and `.rgs` through the system's file picker;
+- Player files (`chars/`, `stages/`, `music/`, `rugen.toml`, replays) are in the
+  `Wugen` folder of the shared storage once the player allowed it
+  (`SetupActivity`, `Storage`), else in
+  `Android/data/io.github.wanderlanlima.wugen/files`, deleted with the app. The
+  `+` on the title imports `.zip`, `.rgc` and `.rgs` through the system's file picker;
   `.rar` has no extractor there.
 - `motif/` and `data/` are one zip in the APK, unpacked on the first launch
   and after an update that changed it.
@@ -42,7 +44,11 @@ How it differs from the desktops:
   `RUGEN_TOUCH=1` turns both on on a desktop, and
   `RUGEN_HARNESS_TOUCH=90:down:0:640:360,95:up:0:640:360` scripts fingers.
 - Gamepads come through the activity (`crates/app/src/android.rs`), not gilrs.
-- The game updates by installing a new APK; the in-game updater is off.
+- `Updater` reads `update.json` from the `android-latest` release, downloads the
+  APK and hands it to Android's installer. Android only accepts an APK signed
+  with the installed one's key: updates need the fixed keystore above.
+- `MANAGE_EXTERNAL_STORAGE` and `REQUEST_INSTALL_PACKAGES` are restricted on
+  Google Play: a Play build would have to do without them.
 - Logs: `adb logcat -s RustStdoutStderr`.
 
 ## On a desktop

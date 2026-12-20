@@ -420,6 +420,9 @@ pub struct Shell {
     /// The text box Android's dialog was opened for.
     #[cfg(target_os = "android")]
     text_dialog: Option<String>,
+    /// A newer build waits for the title to be offered (once per build).
+    #[cfg(target_os = "android")]
+    offer_update: bool,
     /// Held menu directions per player (see [`crate::repeat`]).
     menu_repeat: [crate::repeat::Repeat; 2],
     /// Stats of the match being played (read-only observer).
@@ -595,6 +598,8 @@ impl Shell {
             touch_pad: false,
             #[cfg(target_os = "android")]
             text_dialog: None,
+            #[cfg(target_os = "android")]
+            offer_update: false,
             menu_repeat: Default::default(),
             match_stats: Default::default(),
             training_cfg: Default::default(),
@@ -798,8 +803,17 @@ impl Shell {
                     Err(e) => log::warn!("{url}: {e}"),
                 },
                 HostEvent::Link(url) => log::info!("{url}: ignored during a match"),
+                HostEvent::Update(v) => {
+                    log::info!("update: {v} is out");
+                    self.offer_update |= crate::update::found(v);
+                }
                 HostEvent::Destroyed => self.quit = true,
             }
+        }
+        // never over a fight or a half-filled screen
+        if self.offer_update && matches!(&self.screen, Screen::Ui(u) if u.kind == UiKind::Title) {
+            self.offer_update = false;
+            crate::android::show_update();
         }
         // a text box started (or moved on to another one): ask for its text
         let edited = self.edited();
@@ -1177,6 +1191,10 @@ impl Shell {
         let Some(audio) = self.audio.as_mut() else {
             return;
         };
+        if let Some(p) = crate::music::for_screen(&self.lib.root, screen) {
+            audio.play_music(Some(&p), 1.0, true);
+            return;
+        }
         let def = rugen_formats::def::Def::open(&sys.def_path).ok();
         let music = def.as_ref().and_then(|d| d.section("music"));
         let name = music
@@ -2209,7 +2227,15 @@ impl Shell {
                                 Some(crate::tutorial::Tutorial::new(&m.world.data[0], &keys));
                         }
                         if let Some(a) = self.audio.as_mut() {
-                            a.play_music(m.bgm.as_deref(), m.bgm_volume, true);
+                            let own = || {
+                                crate::music::for_fight(
+                                    &self.lib.root,
+                                    m.bgm_missing.as_deref(),
+                                    crate::play::fresh_seed(),
+                                )
+                            };
+                            let song = m.bgm.clone().or_else(own);
+                            a.play_music(song.as_deref(), m.bgm_volume, true);
                         }
                         if setup.net.is_some() {
                             m.ranked = self.online_match.as_ref().map(|om| om.ranked);
@@ -3454,6 +3480,14 @@ impl ApplicationHandler for Shell {
                 }
                 if let Some(a) = self.audio.as_mut() {
                     a.resume();
+                }
+                // files may have been put into the folders meanwhile
+                #[cfg(target_os = "android")]
+                {
+                    crate::prepare::add_new(&self.lib);
+                    if self.config.update.check {
+                        crate::android::check_update(false);
+                    }
                 }
                 self.dirty = true;
             }

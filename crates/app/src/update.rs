@@ -57,7 +57,11 @@ pub fn launch(lib: &Library, config: &Config, args: &[String]) {
             log::info!("update: removed {}", p.display());
         }
     }
-    // an APK is replaced by the package installer, never from in here
+    // an APK is replaced by Android's installer, driven by the activity
+    #[cfg(target_os = "android")]
+    if config.update.check {
+        crate::android::check_update(false);
+    }
     if cfg!(target_os = "android") {
         return;
     }
@@ -73,20 +77,47 @@ pub fn launch(lib: &Library, config: &Config, args: &[String]) {
     }
 }
 
+/// The newer build the Android activity found.
+#[cfg(target_os = "android")]
+static NEWER: Mutex<Option<String>> = Mutex::new(None);
+
+/// Remember it; true when it was not known yet.
+#[cfg(target_os = "android")]
+pub fn found(version: String) -> bool {
+    let Ok(mut n) = NEWER.lock() else {
+        return false;
+    };
+    let new = n.as_ref() != Some(&version);
+    *n = Some(version);
+    new
+}
+
+#[cfg(target_os = "android")]
+pub fn newer() -> Option<String> {
+    NEWER.lock().ok()?.clone()
+}
+
 pub fn snapshot() -> Option<Snapshot> {
     get().map(|u| u.snapshot())
 }
 
 /// Bumps whenever the updater's state moves (screens refresh on it).
 pub fn generation() -> u64 {
+    #[cfg(target_os = "android")]
+    return u64::from(newer().is_some());
+    #[cfg(not(target_os = "android"))]
     snapshot().map_or(0, |s| s.generation)
 }
 
 /// The title pill: `{on, line}`.
 pub fn title_json() -> Value {
-    match snapshot().as_ref().and_then(|s| s.newer().cloned()) {
-        Some(r) => {
-            json!({ "on": true, "line": tf("update.update_version_available", &[("version", &r.version)]) })
+    #[cfg(target_os = "android")]
+    let version = newer();
+    #[cfg(not(target_os = "android"))]
+    let version = snapshot().and_then(|s| Some(s.newer()?.version.clone()));
+    match version {
+        Some(v) => {
+            json!({ "on": true, "line": tf("update.update_version_available", &[("version", &v)]) })
         }
         None => json!({ "on": false, "line": "" }),
     }
@@ -124,6 +155,17 @@ pub fn opened() -> Option<String> {
 
 /// The UPDATE tab's actions (`open:update_<what>`).
 pub fn action(what: &str) -> Option<Transition> {
+    #[cfg(target_os = "android")]
+    {
+        match what {
+            "check" | "now" => crate::android::check_update(true),
+            "notes" => open_url("https://github.com/WanderlanLima/Wugen-engine/releases"),
+            _ => {}
+        }
+        if cfg!(target_os = "android") {
+            return None;
+        }
+    }
     let up = get()?;
     match what {
         "check" => {

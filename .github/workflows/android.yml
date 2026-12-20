@@ -97,6 +97,14 @@ jobs:
           "$tools/aapt2" dump badging "$apk" | head -5
           mkdir out && cp "$apk" out/wugen-android.apk
           (cd out && sha256sum wugen-android.apk | tee wugen-android.apk.sha256)
+          # what the installed game reads to offer this build (Updater.java)
+          "$tools/aapt2" dump badging "$apk" > /tmp/badging.txt
+          jq -n \
+            --argjson code "$(sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p" /tmp/badging.txt)" \
+            --arg name "$(sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p" /tmp/badging.txt)" \
+            --argjson size "$(stat -c %s out/wugen-android.apk)" \
+            --arg sha "$(cut -d' ' -f1 out/wugen-android.apk.sha256)" \
+            '{versionCode: $code, versionName: $name, size: $size, sha256: $sha}' | tee out/update.json
       - uses: actions/upload-artifact@v4
         with:
           name: wugen-android
@@ -130,3 +138,5 @@ jobs:
             gh release create android-latest --prerelease --target "$GITHUB_SHA" --title "Wugen para Android (build $GITHUB_RUN_NUMBER)" --notes-file notes.md
           fi
           gh release upload android-latest out/wugen-android.apk out/wugen-android.apk.sha256 --clobber
+          # last: it must never announce an APK that is not there yet
+          gh release upload android-latest out/update.json --clobber

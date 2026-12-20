@@ -347,9 +347,60 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
     }
 }
 
+/// The UPDATE tab on Android: the activity downloads and installs.
+#[cfg(target_os = "android")]
+fn update_rows(c: &Config) -> Vec<Row> {
+    let row = |id, label: &str, widget, text: String, help: &str| Row {
+        id,
+        label: label.to_string(),
+        widget,
+        text,
+        help: help.to_string(),
+    };
+    let mut out = vec![row(
+        "update_version",
+        t("options.version"),
+        Widget::Text,
+        crate::android::version().to_string(),
+        t("options.version_help"),
+    )];
+    match crate::update::newer() {
+        Some(v) => out.push(row(
+            "update_now",
+            t("options.update_now"),
+            Widget::Link,
+            v.clone(),
+            &tf("options.new_release_help", &[("version", &v)]),
+        )),
+        None => out.push(row(
+            "update_check",
+            t("options.check_now"),
+            Widget::Link,
+            String::new(),
+            t("options.check_now_help"),
+        )),
+    }
+    out.push(row(
+        "update_auto",
+        t("options.check_at_launch"),
+        on_off(c.update.check),
+        String::new(),
+        t("options.check_at_launch_help"),
+    ));
+    out.push(row(
+        "update_notes",
+        t("options.release_notes"),
+        Widget::Link,
+        "GITHUB".into(),
+        t("options.release_notes_help"),
+    ));
+    out
+}
+
 /// The UPDATE tab: the running and latest versions, CHECK NOW, UPDATE NOW
 /// (its progress while it runs, RESTART once installed) or the package
 /// link, the launch check toggle and the release notes.
+#[cfg(not(target_os = "android"))]
 fn update_rows(c: &Config) -> Vec<Row> {
     use rugen_update::{Install, Phase};
     let row = |id, label: &str, widget, text: String, help: &str| Row {
@@ -551,6 +602,7 @@ fn update_rows(c: &Config) -> Vec<Row> {
     out
 }
 
+#[cfg(not(target_os = "android"))]
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {

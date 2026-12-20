@@ -82,6 +82,7 @@ mod link;
 mod machine;
 mod matchup;
 mod mouse;
+mod music;
 mod official;
 mod online;
 mod options;

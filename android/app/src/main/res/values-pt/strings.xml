@@ -1,7 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stopped">O Wugen precisou parar</string>
-    <string name="import_title">Importar</string>
+    <string name="import_title">Adicionar conteúdo</string>
+    <string name="folder_title">Pasta Wugen</string>
+    <string name="folder_why">O Wugen quer criar uma pasta Wugen neste aparelho, onde você coloca personagens, cenários, músicas e temas com qualquer gerenciador de arquivos. Ela continua existindo se o aplicativo for desinstalado.\n\nPara isso, o Android pede que você permita o acesso aos arquivos. Sem essa permissão, o + da tela de título continua importando conteúdo.</string>
+    <string name="folder_allow">Criar a pasta</string>
+    <string name="not_now">Agora não</string>
+    <string name="folder_help">chars: personagens (.zip, .rgc ou pastas)\nstages: cenários (.zip, .rgs ou pastas)\nmusic: músicas (.mp3, .ogg, .wav, .flac). title, select e vs tocam nessas telas; as outras tocam nas lutas em cenários sem música\nthemes: temas dos menus\ndata: sua própria pasta data do MUGEN (opcional)\nreplays: lutas salvas\n</string>
+    <string name="adopt_failed">Parte do conteúdo antigo não pôde ser movida: %1$s</string>
+    <string name="update_title">Atualização disponível</string>
+    <string name="update_text">Versão %1$s (%2$d MB). Seu conteúdo continua no lugar.</string>
+    <string name="update_now">Atualizar</string>
+    <string name="up_to_date">O Wugen está atualizado</string>
+    <string name="update_failed">Atualização: %1$s</string>
+    <string name="allow_install">Permita que o Wugen instale as próprias atualizações e volte</string>
+    <string name="downloading">Baixando %1$s</string>
+    <string name="bad_download">o download veio danificado ou foi substituído, tente de novo</string>
+    <string name="other_key">Esta atualização foi assinada com outra chave. Desinstale o Wugen e instale o APK novo; a pasta Wugen continua.</string>
     <string name="import_fighters">Lutadores (.zip, .rgc)</string>
     <string name="import_stages">Cenários (.zip, .rgs)</string>
     <string name="imported">Importados: %1$d</string>

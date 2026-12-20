@@ -2,7 +2,22 @@
 <resources>
     <string name="app_name" translatable="false">Wugen</string>
     <string name="stopped">Wugen had to stop</string>
-    <string name="import_title">Import</string>
+    <string name="import_title">Add content</string>
+    <string name="folder_title">Wugen folder</string>
+    <string name="folder_why">Wugen wants to make a Wugen folder on this device, where you put fighters, stages, music and themes with any file manager. It stays when the app is uninstalled.\n\nFor this, Android asks you to allow access to files. Without it, the + on the title still imports content.</string>
+    <string name="folder_allow">Make the folder</string>
+    <string name="not_now">Not now</string>
+    <string name="folder_help">chars: fighters (.zip, .rgc or folders)\nstages: stages (.zip, .rgs or folders)\nmusic: songs (.mp3, .ogg, .wav, .flac). title, select and vs play on those screens; the others play in fights whose stage has no music\nthemes: menu themes\ndata: your own MUGEN data folder (optional)\nreplays: saved fights\n</string>
+    <string name="adopt_failed">Some old content could not be moved: %1$s</string>
+    <string name="update_title">Update available</string>
+    <string name="update_text">Version %1$s (%2$d MB). Your content stays.</string>
+    <string name="update_now">Update</string>
+    <string name="up_to_date">Wugen is up to date</string>
+    <string name="update_failed">Update: %1$s</string>
+    <string name="allow_install">Allow Wugen to install its updates, then come back</string>
+    <string name="downloading">Downloading %1$s</string>
+    <string name="bad_download">the download is damaged or was replaced, try again</string>
+    <string name="other_key">This update is signed with another key. Uninstall Wugen and install the new APK; the Wugen folder stays.</string>
     <string name="import_fighters">Fighters (.zip, .rgc)</string>
     <string name="import_stages">Stages (.zip, .rgs)</string>
     <string name="imported">Imported: %1$d</string>

@@ -29,7 +29,6 @@ import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.CountDownLatch;
 
 /**
  * The game's window. Rendering and the lifecycle belong to NativeActivity and
@@ -67,9 +66,10 @@ public final class RugenActivity extends NativeActivity implements InputManager.
 
     private static native void nativeDestroyed();
 
+    private static native void nativeUpdate(String version);
+
     private String launchLink;
-    /** The game's thread waits on it while its last message shows. */
-    private final CountDownLatch fatalClosed = new CountDownLatch(1);
+    private final Updater updater = new Updater(this, RugenActivity::nativeUpdate);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -88,7 +88,6 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     @Override
     protected void onDestroy() {
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
-        fatalClosed.countDown();
         // super.onDestroy waits for the game's thread to end: tell it first
         nativeDestroyed();
         super.onDestroy();
@@ -259,21 +258,31 @@ public final class RugenActivity extends NativeActivity implements InputManager.
         return t == null ? null : t.toString();
     }
 
-    /** Show why the game stopped; returns once the player closed the message. */
-    public void showFatal(String text) throws InterruptedException {
-        runOnUiThread(() -> {
-            if (isFinishing()) {
-                fatalClosed.countDown();
-                return;
-            }
-            new AlertDialog.Builder(this)
-                    .setTitle(R.string.stopped)
-                    .setMessage(text)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .setOnDismissListener(d -> fatalClosed.countDown())
-                    .show();
-        });
-        fatalClosed.await();
+    /**
+     * Show why the game stopped. Its process is about to end, and its main
+     * thread may be waiting for it: SetupActivity has a process of its own.
+     */
+    public void showFatal(String text) {
+        startActivity(new Intent(this, SetupActivity.class)
+                .putExtra(SetupActivity.ERROR, text)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    }
+
+    /** The folder with chars/, stages/ and the rest. */
+    public String contentRoot() {
+        return Storage.root(this).getPath();
+    }
+
+    public String versionName() throws android.content.pm.PackageManager.NameNotFoundException {
+        return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+    }
+
+    public void checkUpdate(boolean manual) {
+        updater.check(manual);
+    }
+
+    public void showUpdate() {
+        updater.show();
     }
 
     /** Edit a text box of the game's menus; the answer goes to nativeText. */
@@ -324,9 +333,31 @@ public final class RugenActivity extends NativeActivity implements InputManager.
                 .setTitle(R.string.import_title)
                 .setItems(new CharSequence[] {
                     getString(R.string.import_fighters), getString(R.string.import_stages),
-                }, (d, which) -> pick(which == 0 ? PICK_FIGHTERS : PICK_STAGES))
+                    getString(R.string.folder_title),
+                }, (d, which) -> {
+                    if (which == 2) {
+                        showFolder();
+                    } else {
+                        pick(which == 0 ? PICK_FIGHTERS : PICK_STAGES);
+                    }
+                })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show());
+    }
+
+    /** Say where the folder is, or ask for it again (the game restarts). */
+    private void showFolder() {
+        if (Storage.allowed(this)) {
+            new AlertDialog.Builder(this)
+                    .setTitle(Storage.shared().getPath())
+                    .setMessage(R.string.folder_help)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            return;
+        }
+        startActivity(new Intent(this, SetupActivity.class)
+                .putExtra(SetupActivity.ASK, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
     }
 
     private void pick(int request) {
@@ -344,6 +375,10 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == Updater.ALLOW_INSTALL) {
+            updater.installAllowed();
+            return;
+        }
         if (result != RESULT_OK || data == null
                 || (request != PICK_FIGHTERS && request != PICK_STAGES)) {
             return;
@@ -392,9 +427,7 @@ public final class RugenActivity extends NativeActivity implements InputManager.
             default:
                 throw new IOException(getString(R.string.bad_type));
         }
-        File root = getExternalFilesDir(null);
-        File dir = new File(root != null ? root : getFilesDir(), stages ? "stages" : "chars");
-        dir.mkdirs();
+        File dir = new File(Storage.root(this), stages ? "stages" : "chars");
         // a hidden name until it is whole: the game must not read half a file
         File part = new File(dir, "." + name + ".part");
         try (InputStream in = getContentResolver().openInputStream(uri);
@@ -402,10 +435,7 @@ public final class RugenActivity extends NativeActivity implements InputManager.
             if (in == null) {
                 throw new IOException(getString(R.string.unreadable));
             }
-            byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; ) {
-                out.write(buf, 0, n);
-            }
+            Storage.copy(in, out);
         } catch (IOException | RuntimeException e) {
             part.delete();
             throw e;
