@@ -193,6 +193,17 @@ fn kana_rows(c: char) -> Option<[&'static str; 9]> {
             "X.....X..",
             ".........",
         ],
+        'ウ' => [
+            "....X....",
+            "....X....",
+            "XXXXXXXXX",
+            "X.......X",
+            "X.......X",
+            ".......X.",
+            "......X..",
+            "....XX...",
+            "..XX.....",
+        ],
         'ゲ' => [
             "..X...X.X",
             ".X....X.X",
@@ -410,9 +421,9 @@ pub fn assets(ui: &Path, ttf: &[u8]) -> anyhow::Result<()> {
     speed_fan(&mut bg, 505.0, 125.0, 100.0, 0.16, INK, 7);
     w2("home_bg.webp", &bg)?;
 
-    let word = text(logo_gen, "RUGEN", fontgen::BANK_INK);
-    let red = text(logo_gen, "RUGEN", fontgen::BANK_RED);
-    let white = text(logo_gen, "RUGEN", fontgen::BANK_PAPER);
+    let word = text(logo_gen, "WUGEN", fontgen::BANK_INK);
+    let red = text(logo_gen, "WUGEN", fontgen::BANK_RED);
+    let white = text(logo_gen, "WUGEN", fontgen::BANK_PAPER);
     let (lw, lh) = (word.w as i32 + 8, word.h as i32 + 26);
     let mut logo = Canvas::new(lw as u32 + 40, lh as u32 + 14);
     let (ox, oy) = (2, 16);
@@ -431,7 +442,7 @@ pub fn assets(ui: &Path, ttf: &[u8]) -> anyhow::Result<()> {
         ],
         INK,
     );
-    let accent = kana("ルゲン", 2, RED);
+    let accent = kana("ウゲン", 2, RED);
     logo.blit(&accent, (word.w as i32 * 80 / 100).min(lw), 2);
     w2("logo_home.webp", &logo)?;
 

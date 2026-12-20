@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- made by brand/wugen.py -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#ffffff" android:pathData="M27,30h6v6h-6zM33,30h6v6h-6zM69,30h6v6h-6zM75,30h6v6h-6zM27,36h6v6h-6zM33,36h6v6h-6zM69,36h6v6h-6zM75,36h6v6h-6zM27,42h6v6h-6zM33,42h6v6h-6zM51,42h6v6h-6zM69,42h6v6h-6zM75,42h6v6h-6zM27,48h6v6h-6zM33,48h6v6h-6zM51,48h6v6h-6zM69,48h6v6h-6zM75,48h6v6h-6zM27,54h6v6h-6zM33,54h6v6h-6zM45,54h6v6h-6zM51,54h6v6h-6zM57,54h6v6h-6zM69,54h6v6h-6zM75,54h6v6h-6zM27,60h6v6h-6zM33,60h6v6h-6zM39,60h6v6h-6zM45,60h6v6h-6zM57,60h6v6h-6zM63,60h6v6h-6zM69,60h6v6h-6zM75,60h6v6h-6zM27,66h6v6h-6zM33,66h6v6h-6zM39,66h6v6h-6zM63,66h6v6h-6zM69,66h6v6h-6zM75,66h6v6h-6zM27,72h6v6h-6zM33,72h6v6h-6zM69,72h6v6h-6zM75,72h6v6h-6z" />
+</vector>

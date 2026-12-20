@@ -447,11 +447,11 @@ fn seal(g: &Generator, s: &str, w: i32, h: i32, seed: u32) -> Canvas {
 
 // ---------------------------------------------------------------- set pieces
 
-/// RUGEN as a brushed title: washi lettering with a lacquer outline, a seal
+/// WUGEN as a brushed title: washi lettering with a lacquer outline, a seal
 /// to its left and a vermilion brush stroke under it.
 fn logo(word: &Generator, mark: &Generator) -> Canvas {
-    let t = text(word, "RUGEN", fontgen::BANK_WASHI);
-    let s = seal(mark, "R", 34, 34, 3);
+    let t = text(word, "WUGEN", fontgen::BANK_WASHI);
+    let s = seal(mark, "W", 34, 34, 3);
     let (_, ty, tw, th) = ink_box(&t);
     let w = 34 + 8 + tw + 6;
     let h = (th + 16).max(40);
@@ -1031,7 +1031,7 @@ pub fn generate(flat: &Path, out: &Path, fallback_ttf: Option<&[u8]>) -> anyhow:
     w("badge_ok.webp", &badge(MOSS))?;
     w("badge_warn.webp", &badge(AMBER))?;
     w("badge_bad.webp", &badge(VERMILION))?;
-    w2("news1.webp", &news(&j20, 332, 150, "RUGEN", 1))?;
+    w2("news1.webp", &news(&j20, 332, 150, "WUGEN", 1))?;
     w2("news2.webp", &news(&j20, 147, 48, "ARENAS", 2))?;
     w2("news3.webp", &news(&j20, 147, 48, "ONLINE", 3))?;
     w("preview.webp", &preview(&j30, &j20))?;
@@ -1083,7 +1083,7 @@ pub fn generate(flat: &Path, out: &Path, fallback_ttf: Option<&[u8]>) -> anyhow:
         std::fs::write(
             news_json,
             r#"[
-  { "title": "WELCOME TO RUGEN", "subtitle": "Drop .zip or .rar chars into chars/ and go", "image": "ui/news1.webp" },
+  { "title": "WELCOME TO WUGEN", "subtitle": "Drop .zip or .rar chars into chars/ and go", "image": "ui/news1.webp" },
   { "title": "ARENAS", "subtitle": "Platforms, pits and blast zones", "image": "ui/news2.webp" },
   { "title": "ONLINE", "subtitle": "Rooms, ranked and rollback", "image": "ui/news3.webp" }
 ]

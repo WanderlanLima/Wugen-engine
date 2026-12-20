@@ -1,108 +1,128 @@
-<img src="brand/png/rugen-tile/rugen-tile-128.png" alt="Logo do motor" width="96" align="right">
+<p align="center">
+  <img src="docs/img/banner.png" alt="Wugen: seus personagens de M.U.G.E.N lutando no seu Android">
+</p>
 
-# Wugen
+<p align="center">
+  <a href="https://github.com/WanderlanLima/Wugen-engine/releases/download/android-latest/wugen-android.apk"><img src="docs/img/botao.png" alt="Baixar o APK" width="380"></a>
+</p>
 
-Jogo de luta 2D para **Android** compatível com personagens e cenários de
-M.U.G.E.N 1.1 e Ikemen GO. Escrito em Rust, gratuito e de código aberto.
+<p align="center">
+  Grátis e de código aberto · Android 8.0 ou mais novo · ARM de 64 bits · em fase de teste
+</p>
 
-[![APK Android](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/android.yml/badge.svg)](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/android.yml)
-[![Testes](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/WanderlanLima/Wugen-engine/actions/workflows/android.yml"><img src="https://github.com/WanderlanLima/Wugen-engine/actions/workflows/android.yml/badge.svg" alt="APK Android"></a>
+  <a href="https://github.com/WanderlanLima/Wugen-engine/actions/workflows/ci.yml"><img src="https://github.com/WanderlanLima/Wugen-engine/actions/workflows/ci.yml/badge.svg" alt="Testes"></a>
+</p>
 
-### [Baixar o APK](https://github.com/WanderlanLima/Wugen-engine/releases/download/android-latest/wugen-android.apk)
+O Wugen é um jogo de luta que roda personagens e cenários de **M.U.G.E.N 1.1**
+e **Ikemen GO** sem conversão manual. Você traz o conteúdo, ele cuida do resto.
 
-Android 8.0 ou mais novo, ARM de 64 bits. É o build mais recente do `main`,
-em fase de teste.
+## Modos de jogo
 
-![Tela de título do Wugen](docs/img/titulo.png)
+| Sozinho | Com alguém | Para melhorar |
+|---|---|---|
+| **Arcade**: uma escada de oponentes | **VS**: um contra um ou em equipes | **Treino**: lições feitas dos golpes de cada personagem |
+| **Desafios**: Survival, Boss Rush e Time Attack | **Equipes**: Turns, Simul e Tag | **Depurador**: quadros, estados e caixas de colisão |
+| **Arena**: plataformas, vidas e itens | **Online**: partidas com rollback | **Replays**: reveja suas lutas |
 
-## Como jogar
+## Dois visuais
 
-1. Instale o APK. O Android pede permissão para instalar de fora da Play Store.
-2. Abra o jogo e toque em **Criar a pasta**. O Android pede acesso aos arquivos.
-3. Coloque seu conteúdo na pasta `Wugen` do armazenamento interno, com qualquer
-   gerenciador de arquivos, ou use o **+** da tela de título.
-4. Volte ao jogo, escolha um modo e lute.
+| Shonen Ink | Dojo |
+|---|---|
+| ![Tela de título no tema Shonen Ink](docs/img/tema-ink.png) | ![Tela de título no tema Dojo](docs/img/tema-dojo.png) |
+
+Troque em **Opções › Interface**. Os menus estão em português e em outros
+idiomas.
+
+## Comece em três passos
+
+1. **Instale** o APK. O Android pede permissão para instalar de fora da Play
+   Store.
+2. **Crie a pasta.** Na primeira abertura, o jogo pede acesso aos arquivos e
+   cria a pasta `Wugen` no armazenamento interno.
+3. **Coloque seu conteúdo** nela com qualquer gerenciador de arquivos, ou use o
+   **+** da tela de título.
 
 | Pasta | O que vai nela |
 |---|---|
-| `Wugen/chars` | Personagens (`.zip`, `.rgc` ou pastas) |
-| `Wugen/stages` | Cenários (`.zip`, `.rgs` ou pastas) |
-| `Wugen/music` | Músicas (`.mp3`, `.ogg`, `.wav`, `.flac`) |
-| `Wugen/themes` | Temas dos menus |
-| `Wugen/data` | Sua própria pasta `data` do M.U.G.E.N (opcional) |
-| `Wugen/replays` | Lutas salvas |
+| `chars` | Personagens: `.zip`, `.rgc` ou pastas |
+| `stages` | Cenários: `.zip`, `.rgs` ou pastas |
+| `music` | Músicas: `.mp3`, `.ogg`, `.wav` ou `.flac` |
+| `themes` | Temas dos menus |
+| `data` | Sua própria pasta `data` do M.U.G.E.N (opcional) |
+| `replays` | Lutas salvas pelo jogo |
 
-Em `music`, arquivos chamados `title`, `select` e `vs` tocam nessas telas. Os
-outros tocam nas lutas em cenários sem música. Arquivos `.rar` precisam ser
-reempacotados como `.zip`.
+> [!NOTE]
+> O jogo não traz personagens. Arquivos `.rar` precisam ser reempacotados como
+> `.zip`. A pasta `Wugen` continua no aparelho se você desinstalar o aplicativo.
 
-O jogo não traz lutadores: use os seus. A pasta continua no aparelho se o
-aplicativo for desinstalado.
+<details>
+<summary><b>Como as músicas são escolhidas</b></summary>
 
-## Atualizações
+- Arquivos chamados `title`, `select` e `vs` tocam nessas telas.
+- Os outros tocam nas lutas em cenários sem música própria.
+- Se um cenário pede um arquivo que falta, o jogo procura esse nome em `music`.
 
-Quando sai um build novo, o jogo avisa na tela de título, baixa e abre a
-instalação. Na primeira vez o Android pede permissão para o Wugen instalar
-aplicativos. Dá para verificar na hora em **Opções › Atualização**.
+</details>
 
 ## Controles
 
-| Na tela | Função |
-|---|---|
-| Direcional à esquerda | Oito direções |
-| `A` `B` `C` / `X` `Y` `Z` | Golpes do M.U.G.E.N |
-| `S` | Sétimo botão (carregar energia, provocações) |
-| `TAG` | Trocar de parceiro |
-| `START` | Pausar |
-| Toque e arraste | Escolher e rolar nos menus |
+![Pad na tela: direcional à esquerda, golpes à direita e START no centro](docs/img/controles.png)
 
-Gamepads Bluetooth e USB também são aceitos. Para mudar o pad, edite `[touch]`
-em `rugen.toml`: `pad` (liga ou desliga), `scale` (tamanho) e `opacity`.
+Nos menus, toque para escolher e arraste para rolar. Gamepads Bluetooth e USB
+também são aceitos, e o pad da tela some enquanto você usa um.
 
-## O que tem
+Para ajustar o pad, edite `[touch]` em `Wugen/rugen.toml`: `pad` liga ou
+desliga, `scale` muda o tamanho e `opacity` a transparência.
 
-- Conteúdo de M.U.G.E.N 1.1 e Ikemen GO sem alterações (`.def` `.cns` `.cmd`
-  `.air` `.sff` `.snd`).
-- Arcade, VS, Arena, desafios, treino com lições e depurador de lutadores.
-- Equipes Turns, Simul e Tag.
-- Partidas online com rollback.
-- Menus em português e outros idiomas, com dois temas.
+## Atualizações
 
-## Estado do port
+Quando sai uma versão nova, o jogo avisa na tela de título, baixa e abre a
+instalação. Para verificar na hora, vá em **Opções › Atualização**.
 
-- [x] Motor compilado para Android
-- [x] Pad na tela, gestos nos menus e gamepads
-- [x] Importação pelo seletor de arquivos
-- [x] Pasta `Wugen` para personagens, cenários, músicas e temas
-- [x] Aviso e instalação de atualizações dentro do jogo
-- [x] APK gerado a cada mudança no `main`
-- [ ] Validação em aparelhos reais: áudio, desempenho, gamepads, online
+## Andamento
+
+- [x] Motor rodando como aplicativo Android
+- [x] Pad na tela, gestos e gamepads
+- [x] Pasta `Wugen` e importação pelo **+**
+- [x] Aviso de versão nova e instalação dentro do jogo
+- [x] Identidade própria
+- [ ] Validação em aparelhos reais: áudio, desempenho, gamepads e online
+- [ ] Assinatura fixa, para atualizar sem reinstalar
 - [ ] Importação de `.rar`
 - [ ] Ajuste do pad dentro das opções
 
-Encontrou um problema? Guarde o log: `adb logcat -s RustStdoutStderr`.
+Achou um problema? Abra o jogo com o aparelho ligado ao computador e guarde a
+saída de `adb logcat -s RustStdoutStderr AndroidRuntime`.
 
-## Para desenvolvedores
+<details>
+<summary><b>Para desenvolvedores</b></summary>
+
+O motor é escrito em Rust e desenha com wgpu (Vulkan ou OpenGL ES). A
+simulação é determinística, o que permite replays e rollback.
 
 | Onde | O quê |
 |---|---|
-| [`android/`](android) | Projeto Gradle, Activity e manifesto |
-| [`crates/app`](crates/app) | O jogo: telas, toque (`touch.rs`), ponte com o Android (`android.rs`) |
-| [`crates/sim`](crates/sim) | Simulação determinística |
-| [`crates/render`](crates/render), [`crates/audio`](crates/audio) | wgpu (Vulkan / OpenGL ES) e áudio |
-| [`motif/`](motif) | Menus, fontes, temas e traduções |
+| [`android/`](android) | Projeto Gradle, telas de permissão e atualizador |
+| [`crates/app`](crates/app) | Menus, lutas, toque e ponte com o Android |
+| [`crates/sim`](crates/sim) | Simulação |
+| [`crates/render`](crates/render), [`crates/audio`](crates/audio) | Vídeo e som |
+| [`motif/`](motif) | Temas, fontes e traduções |
+| [`brand/`](brand) | Símbolo e ícones |
 
-- [BUILDING.md](BUILDING.md): gerar o APK e rodar os testes.
-- [DESIGN.md](DESIGN.md): arquitetura do motor.
-- [CONTRIBUTING.md](CONTRIBUTING.md): como contribuir.
-- [HANDOFF.md](HANDOFF.md): o que foi medido no port e o que falta.
+[Gerar o APK](BUILDING.md) · [Arquitetura](DESIGN.md) ·
+[Contribuir](CONTRIBUTING.md) · [Estado do port](HANDOFF.md)
+
+</details>
 
 ## Créditos e licença
 
 O Wugen é um fork do [rugen](https://github.com/rugen-dev/rugen-engine), que
-criou o motor. O nome e o logo do rugen ainda aparecem dentro do jogo.
+criou o motor. Arquivos como `rugen.toml` e o servidor online mantêm o nome
+original por compatibilidade.
 
-Código sob MIT ou Apache-2.0, à sua escolha ([LICENSE-MIT](LICENSE-MIT),
-[LICENSE-APACHE](LICENSE-APACHE)). O APK inclui arquivos base do M.U.G.E.N
-1.1b1, da Elecbyte, sob CC BY-NC 3.0 (uso não comercial). O projeto não é
-afiliado à Elecbyte.
+Código sob MIT ou Apache-2.0, à sua escolha ([MIT](LICENSE-MIT),
+[Apache-2.0](LICENSE-APACHE)). O APK inclui arquivos base do M.U.G.E.N 1.1b1, da
+Elecbyte, sob CC BY-NC 3.0: uso não comercial. O projeto não é afiliado à
+Elecbyte.

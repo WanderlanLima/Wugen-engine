@@ -1,13 +1,13 @@
-# Contributing to rugen
+# Contributing to Wugen
 
 Thanks for helping. Bug reports, fixes, compatibility work on real MUGEN
 content, themes and docs are all welcome.
 
 ## Licence
 
-rugen is dual-licensed under the MIT licence and the Apache License 2.0
+Wugen is dual-licensed under the MIT licence and the Apache License 2.0
 (`LICENSE-MIT`, `LICENSE-APACHE`). Unless you explicitly state otherwise,
-any contribution you intentionally submit for inclusion in rugen is
+any contribution you intentionally submit for inclusion in Wugen is
 licensed MIT OR Apache-2.0, as defined in the Apache-2.0 licence, without
 any additional terms or conditions.
 

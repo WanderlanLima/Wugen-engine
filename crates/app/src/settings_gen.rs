@@ -122,8 +122,8 @@ fn ink_preview(g: &Generator) -> Canvas {
             c.put(x + (y / 4 % 2) * 2, y, [17, 17, 17, 40]);
         }
     }
-    let red = text(g, "RUGEN", fontgen::BANK_RED);
-    let ink = text(g, "RUGEN", fontgen::BANK_INK);
+    let red = text(g, "WUGEN", fontgen::BANK_RED);
+    let ink = text(g, "WUGEN", fontgen::BANK_INK);
     c.blit(&red, 9, 8);
     c.blit(&ink, 7, 6);
     para(&mut c, 8, 32, 74, 11, 5, RED);

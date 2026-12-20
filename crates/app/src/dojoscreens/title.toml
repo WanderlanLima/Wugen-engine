@@ -15,7 +15,7 @@ image = "ui/hall_title.webp"
 w = "100%"
 h = "100%"
 
-# logo: carved seal, RUGEN in washi, vermilion brush stroke
+# logo: carved seal, WUGEN in washi, vermilion brush stroke
 [[node]]
 kind = "image"
 dock = "left"

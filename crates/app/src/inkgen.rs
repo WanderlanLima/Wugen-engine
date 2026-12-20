@@ -243,9 +243,9 @@ pub fn stamp(g: &Generator, s: &str) -> Canvas {
     rotate(&c, 4.0)
 }
 
-/// The RUGEN wordmark: ink letters, red offset shadow, tilted like a manga title.
+/// The WUGEN wordmark: ink letters, red offset shadow, tilted like a manga title.
 pub fn logo(g: &Generator) -> Canvas {
-    let word = shadowed(g, "RUGEN", 3);
+    let word = shadowed(g, "WUGEN", 3);
     let mut c = Canvas::new(word.w + 6, word.h + 10);
     c.blit(&word, 3, 2);
     // ink underline stroke that thins to the right
@@ -658,7 +658,7 @@ pub fn generate(flat: &Path, out: &Path, fallback_ttf: Option<&[u8]>) -> anyhow:
     // news placeholders
     w2(
         "news1.webp",
-        &news(&big, &small, 332, 150, "RUGEN", "NEW CHAPTER"),
+        &news(&big, &small, 332, 150, "WUGEN", "NEW CHAPTER"),
     )?;
     w2(
         "news2.webp",
@@ -683,7 +683,7 @@ pub fn generate(flat: &Path, out: &Path, fallback_ttf: Option<&[u8]>) -> anyhow:
         std::fs::write(
             news_json,
             r#"[
-  { "title": "WELCOME TO RUGEN", "subtitle": "Drop .zip or .rar chars into chars/ and go", "image": "ui/news1.webp" },
+  { "title": "WELCOME TO WUGEN", "subtitle": "Drop .zip or .rar chars into chars/ and go", "image": "ui/news1.webp" },
   { "title": "ARENAS", "subtitle": "Platforms, pits and blast zones", "image": "ui/news2.webp" },
   { "title": "ONLINE", "subtitle": "Rooms, ranked and rollback", "image": "ui/news3.webp" }
 ]

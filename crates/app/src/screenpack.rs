@@ -437,7 +437,7 @@ fn menu_item(w: i32, h: i32, lit: bool) -> Canvas {
 
 /// Logo text with a diagonal slashed highlight through the letters.
 fn logo(generator: &Generator) -> Canvas {
-    let (w, h, px) = generator.text_rgba("RUGEN", 0, 3);
+    let (w, h, px) = generator.text_rgba("WUGEN", 0, 3);
     let mut c = Canvas::from_rgba(w, h, px);
     for y in 0..h as i32 {
         for x in 0..w as i32 {
