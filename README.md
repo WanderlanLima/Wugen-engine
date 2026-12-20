@@ -1,159 +1,88 @@
-<img src="brand/png/rugen-tile/rugen-tile-128.png" alt="rugen logo" width="96" align="right">
+<img src="brand/png/rugen-tile/rugen-tile-128.png" alt="Logo do motor" width="96" align="right">
 
-# rugen
+# Wugen
 
-A free, open-source M.U.G.E.N-compatible 2D fighting game engine in Rust:
-your existing MUGEN characters, stages and screenpacks, unchanged, on
-Windows, Linux, macOS and Steam Deck, with rollback netcode for online play.
+Jogo de luta 2D para **Android** compatível com personagens e cenários de
+M.U.G.E.N 1.1 e Ikemen GO. Escrito em Rust, gratuito e de código aberto.
 
-**[rugen.dev](https://rugen.dev)** · [docs](https://rugen.dev/docs/) ·
-[tournaments](https://rugen.dev/tournaments) ·
-[fighter catalogue](https://rugen.dev/fighters) ·
-[rugen vs MUGEN vs Ikemen GO](https://rugen.dev/docs/engine/compared/)
+[![APK Android](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/android.yml/badge.svg)](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/android.yml)
+[![Testes](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/WanderlanLima/Wugen-engine/actions/workflows/ci.yml)
 
-## Download
+### [Baixar o APK](https://github.com/WanderlanLima/Wugen-engine/releases/download/android-latest/wugen-android.apk)
 
-Builds for Windows, Linux (`.rpm`, `.deb`, tarball) and macOS are on the
-[releases page](https://github.com/rugen-dev/rugen-engine/releases). The
-[install guide](https://rugen.dev/docs/getting-started/install/) explains each one.
+Android 8.0 ou mais novo, ARM de 64 bits. É o build mais recente do `main`,
+em fase de teste.
 
-## Quick start
+![Tela de título do Wugen](docs/img/titulo.png)
 
-1. Drop fighters (`.zip`, `.rar`, folders or `.rgc`) into `chars/`.
-2. Drop stages (`.zip`, `.rar`, folders or `.rgs`) into `stages/`.
-3. Run `rugen`. New content is converted on launch, then the title screen opens.
+## Como jogar
 
-```sh
-rugen                 # the full game
-rugen play kfm        # a quick match against the computer
-```
+1. Instale o APK. O Android pede permissão para instalar de fora da Play Store.
+2. Abra o jogo e toque no **+** da tela de título.
+3. Escolha **Lutadores** ou **Cenários** e selecione os arquivos `.zip`, `.rgc`
+   ou `.rgs`. Arquivos `.rar` precisam ser reempacotados como `.zip`.
+4. Escolha um modo e lute.
 
-## Features
+O jogo não traz lutadores: use os seus. Os arquivos ficam em
+`Android/data/io.github.wanderlanlima.wugen/files` e são apagados quando o
+aplicativo é desinstalado.
 
-- Loads M.U.G.E.N 1.1 / Ikemen GO content as it is (`.def` `.cns` `.cmd`
-  `.air` `.sff` `.snd`), and packs it into compact `.rgc` / `.rgs` files.
-- Arcade, VS (against a friend or the CPU, singles or teams), Arena (stocks,
-  blast zones, platforms), challenge runs, and a PRACTICE page: Training
-  with lessons built from each fighter's own moves, Watch and an in-game
-  fighter debugger.
-- Online play with rollback: rooms, quick match, ranked, spectators, peer to
-  peer first with TURN and relay fallbacks.
-- Bring your own character: players don't need the same fighters; the server
-  judges each matchup and the files sync in the background.
-- Every character is verified before its first match, so a broken one can't
-  ruin a fight.
-- Data-driven menus with two themes (Shonen Ink and Dojo), keyboard, gamepad
-  and mouse.
-- One codebase for Windows, Linux and macOS.
+## Controles
 
-## Roadmap
+| Na tela | Função |
+|---|---|
+| Direcional à esquerda | Oito direções |
+| `A` `B` `C` / `X` `Y` `Z` | Golpes do M.U.G.E.N |
+| `S` | Sétimo botão (carregar energia, provocações) |
+| `TAG` | Trocar de parceiro |
+| `START` | Pausar |
+| Toque e arraste | Escolher e rolar nos menus |
 
-### Done
+Gamepads Bluetooth e USB também são aceitos. Para mudar o pad, edite `[touch]`
+em `rugen.toml`: `pad` (liga ou desliga), `scale` (tamanho) e `opacity`.
 
-- [x] **MUGEN content**: M.U.G.E.N 1.1 / Ikemen GO characters and stages load unchanged.
-- [x] **`.rgc` / `.rgs` files**: content packed small, with lossless sprites and Opus sound.
-- [x] **Arcade**: a ladder of CPU opponents.
-- [x] **VS**: two players on one machine, or against the CPU.
-- [x] **Training**: practice against a dummy, with lessons built from each fighter's own moves.
-- [x] **Watch**: CPU against CPU.
-- [x] **Arena**: stocks, blast zones and platforms.
-- [x] **Arena HUD**: Smash-style fighter cards along the bottom.
-- [x] **Rollback netplay**: online fights that stay smooth over distance.
-- [x] **Rooms**: private or public, joined by a code with no lookalike characters.
-- [x] **Quick match**: get paired with anyone online.
-- [x] **Ranked**: rated matches with tiers and leaderboards.
-- [x] **Spectators**: watch a room's match live.
-- [x] **Flee**: leave an online match properly; it counts as a loss.
-- [x] **Bring your own character**: players don't need the same fighters.
-- [x] **Accounts**: optional username and password per server.
-- [x] **Move list**: the pause menu reads each fighter's `.cmd`.
-- [x] **Fighter size**: brings fighters drawn at very different scales together.
-- [x] **Stage select**: a live preview and a strip built for hundreds of stages.
-- [x] **Ink theme**: manga-print menus.
-- [x] **Dojo theme**: a lacquer-and-washi training hall.
-- [x] **Keyboard, gamepad and mouse**: with your own keys shown everywhere.
-- [x] **Server backups**: daily copies to any S3-compatible bucket.
-- [x] **One-way platforms**: jump up through them, double-tap down to drop.
-- [x] **Arena AI**: CPU fighters stay on stage, recover and use platforms.
-- [x] **Hitbox display**: see the attack and hurt boxes in Training.
-- [x] **Frame data**: startup, active and recovery frames for every move.
-- [x] **Input display**: the inputs of both players on screen.
-- [x] **Record and playback dummy**: record a sequence and practise against it.
-- [x] **Turns**: teams fight one after another, the winner stays in.
-- [x] **Simul**: two against two, all on screen at once.
-- [x] **Tag**: switch partners in the middle of a fight.
-- [x] **Survival**: one life bar against an endless line of opponents.
-- [x] **Boss Rush**: the toughest fighters back to back.
-- [x] **Time Attack**: clear the ladder as fast as possible.
-- [x] **Storyboards**: fighter intros and arcade endings.
-- [x] **Ledge grab**: catch the edge of an arena and climb back on.
-- [x] **Items**: pickups that spawn on arena stages, to grab and throw.
-- [x] **Stage hazards**: moving platforms and stage events.
-- [x] **User themes folder**: your own themes with live reload, no rebuild.
-- [x] **Fighter debugger**: step through frames, states and variables.
-- [x] **Steam Deck layout**: a handheld-friendly screen and controls, with bigger text.
-- [x] **Ranked seasons**: ratings that soft-reset every 90 days; past seasons and tier badges stay.
-- [x] **Per-fighter leaderboards**: the best players of each character, every season.
-- [x] **Tournament brackets**: eight or sixteen players inside a room, seeded by rating.
-- [x] **Live watching**: watch any online match from the lobby or a bracket, even mid-match.
-- [x] **Shareable replays**: send a match to someone by code, kept 30 days.
+## O que tem
 
-### Planned
+- Conteúdo de M.U.G.E.N 1.1 e Ikemen GO sem alterações (`.def` `.cns` `.cmd`
+  `.air` `.sff` `.snd`).
+- Arcade, VS, Arena, desafios, treino com lições e depurador de lutadores.
+- Equipes Turns, Simul e Tag.
+- Partidas online com rollback.
+- Menus em português e outros idiomas, com dois temas.
 
-- [ ] **Translations (i18n)**: the menus in 10+ languages: Brazilian Portuguese, Spanish, French, Italian, German, Polish, Turkish, Indonesian, Filipino and Japanese.
-- [ ] **Fighter library (SHARE)**: opt-in sharing of fighters you made or may share, with reports and takedowns; stored on Cloudflare R2.
+## Estado do port
 
-## Build from source
+- [x] Motor compilado para Android
+- [x] Pad na tela, gestos nos menus e gamepads
+- [x] Importação pelo seletor de arquivos
+- [x] APK gerado a cada mudança no `main`
+- [ ] Validação em aparelhos reais: áudio, desempenho, gamepads, online
+- [ ] Importação de `.rar`
+- [ ] Ajuste do pad dentro das opções
 
-Stable Rust 1.85+. Linux also needs the udev and ALSA headers (see
-[BUILDING.md](BUILDING.md)).
+Encontrou um problema? Guarde o log: `adb logcat -s RustStdoutStderr`.
 
-```sh
-cargo build --release
-./target/release/rugen
-```
+## Para desenvolvedores
 
-The Android port builds from `android/`: see
-[BUILDING.md](BUILDING.md#android).
+| Onde | O quê |
+|---|---|
+| [`android/`](android) | Projeto Gradle, Activity e manifesto |
+| [`crates/app`](crates/app) | O jogo: telas, toque (`touch.rs`), ponte com o Android (`android.rs`) |
+| [`crates/sim`](crates/sim) | Simulação determinística |
+| [`crates/render`](crates/render), [`crates/audio`](crates/audio) | wgpu (Vulkan / OpenGL ES) e áudio |
+| [`motif/`](motif) | Menus, fontes, temas e traduções |
 
-## Documentation
+- [BUILDING.md](BUILDING.md): gerar o APK e rodar os testes.
+- [DESIGN.md](DESIGN.md): arquitetura do motor.
+- [CONTRIBUTING.md](CONTRIBUTING.md): como contribuir.
+- [HANDOFF.md](HANDOFF.md): o que foi medido no port e o que falta.
 
-Everything else lives on **[rugen.dev](https://rugen.dev)**:
+## Créditos e licença
 
-- Playing: [install](https://rugen.dev/docs/getting-started/install/),
-  [first launch](https://rugen.dev/docs/getting-started/first-launch/),
-  [characters & stages](https://rugen.dev/docs/getting-started/content/),
-  [controls](https://rugen.dev/docs/getting-started/controls/),
-  [settings](https://rugen.dev/docs/getting-started/settings/),
-  [game modes](https://rugen.dev/docs/playing/modes/),
-  [online](https://rugen.dev/docs/playing/online/),
-  [CLI reference](https://rugen.dev/docs/playing/cli/)
-- Creating: [characters](https://rugen.dev/docs/creating/characters/),
-  [stages](https://rugen.dev/docs/creating/stages/),
-  [screenpacks & themes](https://rugen.dev/docs/creating/screenpacks/)
-- Hosting: [running a server](https://rugen.dev/docs/server/overview/)
-- Engine: [architecture](https://rugen.dev/docs/engine/architecture/),
-  [compatibility status](https://rugen.dev/docs/engine/compatibility/),
-  [building](https://rugen.dev/docs/engine/building/),
-  [contributing](https://rugen.dev/docs/engine/contributing/)
+O Wugen é um fork do [rugen](https://github.com/rugen-dev/rugen-engine), que
+criou o motor. O nome e o logo do rugen ainda aparecem dentro do jogo.
 
-## Related repositories
-
-- [rugen-server](https://github.com/rugen-dev/rugen-server): the online hub
-  (lobby, rooms, ranked, relay, matchups).
-- [rugen-docs](https://github.com/rugen-dev/rugen-docs): the source of
-  rugen.dev.
-
-## Contributing
-
-Read [CONTRIBUTING.md](CONTRIBUTING.md) (licence of contributions, commit
-format, checks, no copyrighted content) and the
-[contributing guide](https://rugen.dev/docs/engine/contributing/), then
-[DESIGN.md](DESIGN.md) for the architecture and the rules the code follows.
-[BUILDING.md](BUILDING.md) has the system dependencies and the checks CI runs.
-
-## License
-
-MIT OR Apache-2.0 ([LICENSE-MIT](LICENSE-MIT),
-[LICENSE-APACHE](LICENSE-APACHE)). Content under `reference/` keeps its own
-licenses and is not committed.
+Código sob MIT ou Apache-2.0, à sua escolha ([LICENSE-MIT](LICENSE-MIT),
+[LICENSE-APACHE](LICENSE-APACHE)). O APK inclui arquivos base do M.U.G.E.N
+1.1b1, da Elecbyte, sob CC BY-NC 3.0 (uso não comercial). O projeto não é
+afiliado à Elecbyte.

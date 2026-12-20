@@ -34,11 +34,13 @@ android {
     ndkVersion '27.3.13750724'
 
     defaultConfig {
-        applicationId 'dev.rugen.android'
+        applicationId 'io.github.wanderlanlima.wugen'
         minSdk minApi
         targetSdk 35
-        versionCode major * 10000 + minor * 100 + patch
-        versionName "$major.$minor.$patch"
+        // -PrugenBuild=<n>: the CI run, so that each APK installs over the last
+        def build = (findProperty('rugenBuild') ?: '0') as int
+        versionCode((major * 10000 + minor * 100 + patch) * 10000 + build)
+        versionName build ? "$major.$minor.$patch.$build" : "$major.$minor.$patch"
         ndk { abiFilters(*abis) }
     }
 

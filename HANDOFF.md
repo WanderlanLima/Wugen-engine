@@ -14,9 +14,9 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 | Toque no desktop (`RUGEN_TOUCH=1`, Xvfb, llvmpipe): menu, pad, pausa, voltar | visto em captura |
 | Soltar e recriar a surface no meio do jogo, em Vulkan e GL (gancho temporário, já removido) | continuou desenhando |
 
-## Não verificado
+## Não verificado neste ambiente
 
-- APK real: NDK, AGP e Maven estavam bloqueados no ambiente. O link com zstd, ring e oboe reais nunca rodou.
+- APK real: NDK, AGP e Maven estavam bloqueados no ambiente. O link com zstd, ring e oboe reais só acontece no workflow `APK Android`.
 - Qualquer comportamento em aparelho: áudio, gamepads, seletor de arquivos, diálogo de texto, desempenho, online.
 - As partidas de teste usaram um `common1.cns` mínimo escrito à mão, não o da Elecbyte.
 
@@ -29,6 +29,10 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 
 ## Próximo passo
 
-1. Enviar o branch `android-port`: o workflow `Android` gera o artefato `rugen-android`.
-2. Instalar, `adb logcat -s RustStdoutStderr`, e conferir a linha `render: adapter ...`.
-3. Importar um lutador `.zip` pelo `+`, lutar, apertar Home no meio e voltar.
+1. Instalar o APK de `android-latest`, rodar `adb logcat -s RustStdoutStderr` e conferir a linha `render: adapter ...`.
+2. Importar um lutador `.zip` pelo `+`, lutar, apertar Home no meio e voltar.
+3. Criar a keystore definitiva antes de distribuir: sem ela cada build exige desinstalar o anterior.
+
+## Direção
+
+O projeto é só para Android. Os pacotes de desktop saíram; o alvo Linux ficou para desenvolver e testar.

@@ -1086,12 +1086,14 @@ impl UiScreen {
 
     /// Menu confirm / back hints (`hint.ok`, `hint.back`): Enter and Esc on
     /// the keyboard, the pad's A and B (by its family's names) on a pad.
+    /// `hint.touch`: the screen is tapped (no function keys to name).
     fn hint_json(&self) -> Value {
         let (ok, back) = menu_hints(self.devices[0]);
         json!({
             "ok": ok,
             "back": back,
             "pad": matches!(self.devices[0], crate::input::Device::Pad(_)),
+            "touch": self.devices[0] == crate::input::Device::Pad(crate::input::PadKind::Touch),
         })
     }
 

@@ -45,7 +45,7 @@ impl Gpu {
             .with_title("rugen")
             .with_window_icon(window_icon())
             .with_inner_size(winit::dpi::LogicalSize::new(size.0 as f64, size.1 as f64));
-        // app id / WM class matching packaging/rugen.desktop, so desktops show the icon
+        // app id / WM class, so desktops group the window
         #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
         {
             use winit::platform::wayland::WindowAttributesExtWayland;

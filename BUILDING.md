@@ -1,18 +1,8 @@
 # Building
 
-Stable Rust 1.85+ (`rustup`). Then `cargo build --release`.
-
-## System dependencies
-
-Only Linux needs anything beyond the Rust toolchain (gamepad + audio backends).
-
-| OS | Install |
-|----|---------|
-| Fedora | `sudo dnf install systemd-devel alsa-lib-devel` |
-| Debian / Ubuntu | `sudo apt install libudev-dev libasound2-dev` |
-| Arch | `sudo pacman -S systemd alsa-lib` |
-| Windows | nothing |
-| macOS | nothing |
+The product is the Android APK. The same code also runs on a Linux, Windows or
+macOS machine, which is how it is developed and tested; there are no desktop
+packages.
 
 ## Android
 
@@ -31,15 +21,18 @@ cd android && ./gradlew assembleRelease           # -PrugenAbis=arm64-v8a,x86_64
 
 Without `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
 and `ANDROID_KEY_PASSWORD` the APK is signed with the machine's debug key: an
-APK signed with another key does not install over it. Each release needs a
-higher version in `Cargo.toml` (the `versionCode` comes from it).
+APK signed with another key does not install over it. The `versionCode` comes
+from the version in `Cargo.toml` and `-PrugenBuild=<n>`.
 `RUGEN_OFFICIAL_KEY` works as for the other systems (see below). The
-`Android` workflow builds the same APK on GitHub.
+`APK Android` workflow builds the same APK on every push to `main` and puts it
+on the `android-latest` pre-release; the keystore goes into the secrets
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`.
 
 How it differs from the desktops:
 
 - Player files (`chars/`, `stages/`, `rugen.toml`, replays) are in
-  `Android/data/dev.rugen.android/files`, deleted with the app. The `+` on the
+  `Android/data/io.github.wanderlanlima.wugen/files`, deleted with the app. The `+` on the
   title imports `.zip`, `.rgc` and `.rgs` through the system's file picker;
   `.rar` has no extractor there.
 - `motif/` and `data/` are one zip in the APK, unpacked on the first launch
@@ -52,6 +45,21 @@ How it differs from the desktops:
 - The game updates by installing a new APK; the in-game updater is off.
 - Logs: `adb logcat -s RustStdoutStderr`.
 
+## On a desktop
+
+Stable Rust 1.85+ (`rustup`), then `RUGEN_TOUCH=1 cargo run -p rugen` (the
+variable turns the touch controls on).
+
+Only Linux needs anything beyond the Rust toolchain (gamepad + audio backends).
+
+| OS | Install |
+|----|---------|
+| Fedora | `sudo dnf install systemd-devel alsa-lib-devel` |
+| Debian / Ubuntu | `sudo apt install libudev-dev libasound2-dev` |
+| Arch | `sudo pacman -S systemd alsa-lib` |
+| Windows | nothing |
+| macOS | nothing |
+
 ## Reference content
 
 `reference/fetch.sh` downloads MUGEN 1.1b1, the official docs, Ikemen GO source and its v1.0.0 content pack. Needed for the test fixtures and the frame-diff harness, not for building.
@@ -63,18 +71,6 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets
 cargo test --workspace
 ```
-
-## Releases
-
-Push a tag `vX.Y.Z` (or run the Release workflow manually). One job per OS builds, in this order in the release notes:
-
-- **Windows**: x64, x86 (32-bit) and ARM64 zips (cross-compiled on one runner)
-- **Linux** x86_64: `.rpm` (`cargo-generate-rpm`), `.deb` (`cargo-deb`) and a portable `.tar.gz`
-- **macOS**: Apple Silicon and Intel tarballs
-
-The packages install the binary to `/usr/bin` and `motif/` to `/usr/share/rugen`; the game then keeps player files (chars, stages, cache, `rugen.toml`) in `~/.local/share/rugen`. Zips and tarballs are self-contained folders. CI itself never does release builds, to keep free-tier minutes low.
-
-Local packages: `cargo install cargo-generate-rpm cargo-deb && cargo build --release -p rugen && cargo generate-rpm -p crates/app && cargo deb -p rugen --no-build`.
 
 ## Official server
 
@@ -101,9 +97,9 @@ ship one. Before the first release with the official server:
    `RUGEN_SIGNING_KEY` or a `signing.key` file in its data volume; see the
    rugen-server deploy guide). Never commit it.
 3. Set the **public** key as the repository variable `RUGEN_OFFICIAL_KEY`
-   (Settings > Secrets and variables > Actions > Variables). The Release
-   workflow passes it to every build and refuses to release without it;
-   `RUGEN_OFFICIAL_SERVER` can be set the same way to override the address.
+   (Settings > Secrets and variables > Actions > Variables); without it the
+   workflow bakes in a key nobody holds, so no server shows as verified.
+   `RUGEN_OFFICIAL_SERVER` overrides the address the same way.
 
 Local testing against your own servers: run one `rugen-server` with
 `RUGEN_SIGNING_KEY=<DEV_SIGNING_SEED>` (it becomes "official" for a default

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">rugen</string>
-    <string name="stopped">rugen had to stop</string>
+    <string name="app_name" translatable="false">Wugen</string>
+    <string name="stopped">Wugen had to stop</string>
     <string name="import_title">Import</string>
     <string name="import_fighters">Fighters (.zip, .rgc)</string>
     <string name="import_stages">Stages (.zip, .rgs)</string>

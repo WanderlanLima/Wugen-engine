@@ -1,13 +1,19 @@
-# The Android APK: by hand, or on a push to an android* branch.
-name: Android
+# The Android APK. Every push to main (and a manual run on it) builds it and
+# replaces the one on the `android-latest` pre-release, whose link never
+# changes:
+#   https://github.com/<owner>/<repo>/releases/download/android-latest/wugen-android.apk
+# Pull requests only build.
+name: APK Android
 on:
   workflow_dispatch:
     inputs:
       abis:
-        description: ABIs, comma separated (arm64-v8a, armeabi-v7a, x86_64)
+        description: ABIs separadas por vírgula (arm64-v8a, armeabi-v7a, x86_64)
         default: arm64-v8a
+  pull_request:
   push:
-    branches: ['android*']
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
 
 concurrency:
   group: android-${{ github.ref }}
@@ -52,7 +58,7 @@ jobs:
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
             echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
           else
-            echo "::warning::no ANDROID_KEYSTORE_BASE64 secret: signed with a throwaway debug key"
+            echo "::warning::no ANDROID_KEYSTORE_BASE64 secret: signed with a throwaway key, this APK will not install over another one"
           fi
       - name: Build
         env:
@@ -64,23 +70,58 @@ jobs:
         run: |
           # unset, not empty: both are read at compile time
           if [ -n "$OFFICIAL_SERVER" ]; then export RUGEN_OFFICIAL_SERVER="$OFFICIAL_SERVER"; fi
-          if [ -n "$OFFICIAL_KEY" ]; then
-            export RUGEN_OFFICIAL_KEY="$OFFICIAL_KEY"
-          else
-            echo "::warning::RUGEN_OFFICIAL_KEY is not set: this build trusts the public development key, do not publish it"
+          if [ -z "$OFFICIAL_KEY" ]; then
+            # the default is a development key whose private half is public;
+            # a key nobody holds trusts no server as official instead
+            OFFICIAL_KEY=$(openssl genpkey -algorithm ed25519 | openssl pkey -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+            echo "::warning::RUGEN_OFFICIAL_KEY is not set: no server is shown as verified official"
           fi
-          cd android && ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS"
+          export RUGEN_OFFICIAL_KEY="$OFFICIAL_KEY"
+          cd android && ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER"
       - name: The APK holds the game
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
           unzip -l "$apk" | tee /tmp/apk.txt
           for abi in ${ABIS//,/ }; do
             grep -q "lib/$abi/librugen.so" /tmp/apk.txt
             grep -q "lib/$abi/libc++_shared.so" /tmp/apk.txt
           done
           grep -q assets/rugen-assets.zip /tmp/apk.txt
-          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify "$apk"
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump badging "$apk" | head -5
+          mkdir out && cp "$apk" out/wugen-android.apk
+          (cd out && sha256sum wugen-android.apk | tee wugen-android.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
-          name: rugen-android
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: wugen-android
+          path: out/
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: apk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wugen-android
+          path: out
+      - name: Replace the APK of android-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<TXT
+          APK gerado automaticamente do commit ${GITHUB_SHA:0:7} (build $GITHUB_RUN_NUMBER), ABIs: $ABIS. Android 8.0 ou mais novo.
+
+          Versão de teste. Contém arquivos base do M.U.G.E.N 1.1b1 da Elecbyte (CC BY-NC 3.0, uso não comercial).
+          TXT
+          if gh release view android-latest > /dev/null 2>&1; then
+            gh release edit android-latest --prerelease --title "Wugen para Android (build $GITHUB_RUN_NUMBER)" --notes-file notes.md
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/android-latest" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+          else
+            gh release create android-latest --prerelease --target "$GITHUB_SHA" --title "Wugen para Android (build $GITHUB_RUN_NUMBER)" --notes-file notes.md
+          fi
+          gh release upload android-latest out/wugen-android.apk out/wugen-android.apk.sha256 --clobber

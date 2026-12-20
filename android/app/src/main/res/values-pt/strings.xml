@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="stopped">O rugen precisou parar</string>
+    <string name="stopped">O Wugen precisou parar</string>
     <string name="import_title">Importar</string>
     <string name="import_fighters">Lutadores (.zip, .rgc)</string>
     <string name="import_stages">Cenários (.zip, .rgs)</string>

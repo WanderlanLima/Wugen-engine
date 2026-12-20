@@ -368,6 +368,7 @@ color = [0.07, 0.07, 0.07, 1.0]
     [[node.children.children]]
     kind = "text"
     text = "{hint.back}"
+    visible = "!hint.touch"
     h = 36
     pad = 10
     image = "ui/key9.webp"
@@ -379,12 +380,14 @@ color = [0.07, 0.07, 0.07, 1.0]
     [[node.children.children]]
     kind = "text"
     text = "@common.back  "
+    visible = "!hint.touch"
     font = 2
     bank = 11
 
     [[node.children.children]]
     kind = "text"
     text = "F11"
+    visible = "!hint.touch"
     h = 36
     pad = 10
     image = "ui/key9.webp"
@@ -396,6 +399,7 @@ color = [0.07, 0.07, 0.07, 1.0]
     [[node.children.children]]
     kind = "text"
     text = "@title.fullscreen"
+    visible = "!hint.touch"
     font = 2
     bank = 11
 

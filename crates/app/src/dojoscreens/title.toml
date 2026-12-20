@@ -351,6 +351,7 @@ h = 60
     [[node.children.children]]
     kind = "text"
     text = "{hint.back}"
+    visible = "!hint.touch"
     h = 32
     pad = 10
     image = "ui/key9.webp"
@@ -362,12 +363,14 @@ h = 60
     [[node.children.children]]
     kind = "text"
     text = "@common.back  "
+    visible = "!hint.touch"
     font = 2
     bank = 14
 
     [[node.children.children]]
     kind = "text"
     text = "F11"
+    visible = "!hint.touch"
     h = 32
     pad = 10
     image = "ui/key9.webp"
@@ -379,6 +382,7 @@ h = 60
     [[node.children.children]]
     kind = "text"
     text = "@title.fullscreen"
+    visible = "!hint.touch"
     font = 2
     bank = 14
 
