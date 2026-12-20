@@ -39,7 +39,7 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 - `Updater` lê `update.json` do release `android-latest`, confere o SHA-256 e entrega o APK ao instalador do Android.
 - Medido: testes no Linux com raiz e assets separados, luta a partir de um `.zip` na pasta; compilação do Java e lint no CI.
 - Falta em aparelho: as telas de permissão (Android 8 a 10 e 11+), a migração do conteúdo e uma atualização de verdade.
-- A atualização só instala se os dois APKs tiverem a mesma assinatura: depende da keystore fixa nos secrets.
+- Keystore fixa nos secrets desde a 0.8.0.5 (certificado SHA-256 `427345524b94c724...`). APKs anteriores precisam ser desinstalados.
 
 ## Direção
 

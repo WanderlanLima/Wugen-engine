@@ -81,8 +81,8 @@ desliga, `scale` muda o tamanho e `opacity` a transparência.
 Quando sai uma versão nova, o jogo avisa na tela de título, baixa e abre a
 instalação. Para verificar na hora, vá em **Opções › Atualização**.
 
-Por enquanto, cada versão de teste tem uma assinatura diferente: o Android recusa
-a atualização, e é preciso desinstalar a anterior. A pasta `Wugen` continua.
+Versões até a 0.8.0.4 precisam ser desinstaladas antes, porque a assinatura mudou
+na 0.8.0.5. A pasta `Wugen` continua no aparelho.
 
 ## Andamento
 
@@ -91,8 +91,8 @@ a atualização, e é preciso desinstalar a anterior. A pasta `Wugen` continua.
 - [x] Pasta `Wugen` e importação pelo **+**
 - [x] Aviso de versão nova e instalação dentro do jogo
 - [x] Identidade própria
+- [x] Assinatura fixa, para atualizar sem reinstalar
 - [ ] Validação em aparelhos reais: áudio, desempenho, gamepads e online
-- [ ] Assinatura fixa, para atualizar sem reinstalar
 - [ ] Importação de `.rar`
 - [ ] Ajuste do pad dentro das opções
 
