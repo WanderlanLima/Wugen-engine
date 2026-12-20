@@ -1,0 +1,34 @@
+# HANDOFF: port para Android
+
+Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engine, base `e57b9b4`).
+
+## Medido (20/12/2026, Linux, rustc 1.97.0)
+
+| Checagem | Resultado |
+|---|---|
+| `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` | 0 |
+| `cargo test --workspace` | 0 (556 ok, 8 ignorados) |
+| `cargo rustc -p rugen --lib --crate-type cdylib --target aarch64-linux-android` (std compilada da fonte, objetos C/C++ vazios) | 0; exporta `android_main`, `ANativeActivity_onCreate` e os 9 `Java_dev_rugen_android_RugenActivity_native*` |
+| `javac` da Activity contra android.jar API 23 (cópia com `getLocales()` trocado por `locale`) | 0 |
+| Scripts Gradle com um plugin Android simulado | 0; tarefas `bundleAssets` e `cargo_arm64_v8a` rodam |
+| Toque no desktop (`RUGEN_TOUCH=1`, Xvfb, llvmpipe): menu, pad, pausa, voltar | visto em captura |
+| Soltar e recriar a surface no meio do jogo, em Vulkan e GL (gancho temporário, já removido) | continuou desenhando |
+
+## Não verificado
+
+- APK real: NDK, AGP e Maven estavam bloqueados no ambiente. O link com zstd, ring e oboe reais nunca rodou.
+- Qualquer comportamento em aparelho: áudio, gamepads, seletor de arquivos, diálogo de texto, desempenho, online.
+- As partidas de teste usaram um `common1.cns` mínimo escrito à mão, não o da Elecbyte.
+
+## Pontos de entrada
+
+- `crates/app/src/android.rs`: `android_main`, JNI. `android/app/src/main/java/.../RugenActivity.java`: o outro lado.
+- `crates/app/src/touch.rs`: pad e gestos. `game.rs`: `finger`, `host_events`, `suspended`, `resumed`.
+- `crates/render/src/lib.rs`: `drop_surface`, `attach_surface`.
+- `android/app/build.gradle`, `.github/workflows/android.yml`.
+
+## Próximo passo
+
+1. Enviar o branch `android-port`: o workflow `Android` gera o artefato `rugen-android`.
+2. Instalar, `adb logcat -s RustStdoutStderr`, e conferir a linha `render: adapter ...`.
+3. Importar um lutador `.zip` pelo `+`, lutar, apertar Home no meio e voltar.
