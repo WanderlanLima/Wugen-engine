@@ -1,0 +1,600 @@
+//! The content catalogue: fighters, stages and songs of the project's
+//! releases, listed in the game and downloaded when somebody wants one.
+//!
+//! `catalog.json` (made by `scripts/catalog.py`) names every file with its
+//! size and SHA-256. It is kept in `cache/catalog/` with the portraits, so
+//! the list shows without a connection. Fighters and stages that are not
+//! installed join the selects through [`crate::prepare`]: picking one starts
+//! its download, and the fight waits for it like for one being converted.
+//! A download lands in `chars/`, `stages/` or `music/` only once its hash
+//! matches.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+use rugen_content::{Library, PortraitInfo};
+use serde::Deserialize;
+
+/// Where the catalogue is, unless `WUGEN_CATALOG` says otherwise.
+const URL: &str =
+    "https://github.com/WanderlanLima/Wugen-engine/releases/download/catalogo/catalog.json";
+const VERSION: u32 = 1;
+/// Downloads at once: more only share the same connection.
+const WORKERS: usize = 2;
+const TRIES: u32 = 3;
+/// GitHub's own limit for one file.
+const MAX_FILE: u64 = 2 << 30;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Char,
+    Stage,
+    Music,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Face {
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+    pub axis: [i32; 2],
+}
+
+/// One file of the catalogue.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Item {
+    pub kind: Kind,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub author: String,
+    pub file: String,
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+    #[serde(default)]
+    pub face: Option<Face>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Pack {
+    file: String,
+    url: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Listing {
+    version: u32,
+    items: Vec<Item>,
+    #[serde(default)]
+    packs: Vec<Pack>,
+}
+
+/// A name that is one plain file of its folder.
+fn plain(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 120
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.()+".contains(c))
+}
+
+impl Item {
+    /// What is written under the catalogue's names stays in its folder.
+    fn sane(&self) -> bool {
+        plain(&self.id)
+            && plain(&self.file)
+            && self.size > 0
+            && self.size <= MAX_FILE
+            && self.sha256.len() == 64
+            && self.face.as_ref().is_none_or(|f| plain(&f.file))
+            && Path::new(&self.file)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| match self.kind {
+                    Kind::Char => e == "rgc",
+                    Kind::Stage => e == "rgs",
+                    Kind::Music => {
+                        ["mp3", "ogg", "wav", "flac"].contains(&e.to_ascii_lowercase().as_str())
+                    }
+                })
+    }
+
+    /// Its file in the player's folders.
+    fn target(&self, root: &Path) -> PathBuf {
+        let ext = Path::new(&self.file)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        root.join(match self.kind {
+            Kind::Char => "chars",
+            Kind::Stage => "stages",
+            Kind::Music => "music",
+        })
+        .join(format!("{}.{ext}", self.id))
+    }
+
+    /// Its portrait as the manifests describe one.
+    pub fn portrait(&self) -> Option<PortraitInfo> {
+        self.face.as_ref().map(|f| PortraitInfo {
+            file: f.file.clone(),
+            width: f.width,
+            height: f.height,
+            axis: f.axis,
+        })
+    }
+}
+
+/// `catalog.json` as the game uses it: items it cannot place are skipped.
+fn parse(text: &str) -> anyhow::Result<Listing> {
+    let mut l: Listing = serde_json::from_str(text)?;
+    anyhow::ensure!(
+        l.version == VERSION,
+        "version {}, this game reads {VERSION}",
+        l.version
+    );
+    l.items.retain(Item::sane);
+    l.packs.retain(|p| plain(&p.file) && p.sha256.len() == 64);
+    Ok(l)
+}
+
+/// `12.4 MB`.
+pub fn size(bytes: u64) -> String {
+    let mb = bytes as f64 / 1e6;
+    if mb >= 1000.0 {
+        format!("{:.1} GB", mb / 1000.0)
+    } else if mb >= 10.0 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{:.1} MB", mb.max(0.1))
+    }
+}
+
+/// A name as its words: GitHub, the catalogue and the player's own files
+/// write spaces and dots differently.
+fn words(name: &str) -> Vec<String> {
+    name.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// Where a download is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Job {
+    Queued,
+    /// Bytes so far.
+    Running(u64),
+    Failed(String),
+    Done,
+}
+
+/// How the list itself is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Loading,
+    Ready,
+    /// The last one kept shows, or none.
+    Offline,
+}
+
+type Key = (Kind, String);
+
+struct State {
+    items: Vec<Arc<Item>>,
+    status: Status,
+    jobs: HashMap<Key, Job>,
+    queue: VecDeque<Arc<Item>>,
+    installed: HashSet<Key>,
+    /// Portraits unpacked so far.
+    faces: HashSet<String>,
+}
+
+pub struct Catalog {
+    state: Mutex<State>,
+    wake: Condvar,
+    generation: AtomicU64,
+    lib: Library,
+    dir: PathBuf,
+    url: String,
+}
+
+static CATALOG: OnceLock<Arc<Catalog>> = OnceLock::new();
+
+/// The running catalogue (the full game only).
+pub fn get() -> Option<&'static Arc<Catalog>> {
+    CATALOG.get()
+}
+
+/// Read the kept catalogue, then the current one, in the background.
+pub fn start(lib: &Library) {
+    let url = std::env::var("WUGEN_CATALOG").unwrap_or_else(|_| URL.into());
+    if url.is_empty() || CATALOG.get().is_some() {
+        return;
+    }
+    let dir = lib.cache_dir().join("catalog");
+    let c = Arc::new(Catalog {
+        state: Mutex::new(State {
+            items: Vec::new(),
+            status: Status::Loading,
+            jobs: HashMap::new(),
+            queue: VecDeque::new(),
+            installed: HashSet::new(),
+            faces: HashSet::new(),
+        }),
+        wake: Condvar::new(),
+        generation: AtomicU64::new(1),
+        lib: lib.clone(),
+        dir,
+        url,
+    });
+    let _ = CATALOG.set(c.clone());
+    for k in 0..WORKERS {
+        let c = c.clone();
+        let _ = std::thread::Builder::new()
+            .name(format!("catalog-{k}"))
+            .spawn(move || c.work());
+    }
+    let _ = std::thread::Builder::new()
+        .name("catalog".into())
+        .spawn(move || c.refresh());
+}
+
+impl Catalog {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn changed(&self) {
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Moves whenever there is something new to draw.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    /// Folder with the portraits.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn has_face(&self, file: &str) -> bool {
+        self.lock().faces.contains(file)
+    }
+
+    fn look_faces(&self) {
+        let faces = std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.ends_with(".png"))
+            .collect();
+        self.lock().faces = faces;
+    }
+
+    fn refresh(&self) {
+        self.look_faces();
+        let kept = self.dir.join("catalog.json");
+        if let Ok(l) = std::fs::read_to_string(&kept)
+            .map_err(anyhow::Error::from)
+            .and_then(|t| parse(&t))
+        {
+            self.show(l.items);
+        }
+        let status = match self.download_list(&kept) {
+            Ok(()) => Status::Ready,
+            Err(e) => {
+                log::info!("catalogue: {e:#}");
+                Status::Offline
+            }
+        };
+        self.lock().status = status;
+        self.changed();
+    }
+
+    /// Look for a new catalogue again (the screen opened without one).
+    pub fn retry(self: &Arc<Self>) {
+        {
+            let mut s = self.lock();
+            if s.status != Status::Offline {
+                return;
+            }
+            s.status = Status::Loading;
+        }
+        self.changed();
+        let c = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("catalog".into())
+            .spawn(move || c.refresh());
+    }
+
+    fn download_list(&self, kept: &Path) -> anyhow::Result<()> {
+        let text = rugen_update::net::fetch_text(&self.url, 32 << 20)?;
+        let l = parse(&text)?;
+        std::fs::create_dir_all(&self.dir)?;
+        let tmp = self.dir.join("catalog.json.tmp");
+        std::fs::write(&tmp, &text)?;
+        std::fs::rename(&tmp, kept)?;
+        log::info!("catalogue: {} files", l.items.len());
+        self.show(l.items);
+        // the portraits: packs already unpacked left their mark
+        for p in &l.packs {
+            let mark = self.dir.join(format!("{}.ok", p.file));
+            if mark.is_file() {
+                continue;
+            }
+            match self.unpack_faces(p) {
+                Ok(()) => {
+                    std::fs::write(&mark, "")?;
+                    self.look_faces();
+                    self.changed();
+                    crate::prepare::catalog_moved();
+                }
+                Err(e) => log::warn!("catalogue: portraits {}: {e:#}", p.file),
+            }
+        }
+        Ok(())
+    }
+
+    fn unpack_faces(&self, p: &Pack) -> anyhow::Result<()> {
+        let zip = self.dir.join(format!("{}.part", p.file));
+        let got =
+            rugen_update::net::download(&p.url, &zip, p.size + 1, &mut |_, _| {}).and_then(|sha| {
+                anyhow::ensure!(sha == p.sha256, "not the file the catalogue names");
+                rugen_update::apply::extract(&zip, rugen_update::ArchiveKind::Zip, &self.dir)
+            });
+        let _ = std::fs::remove_file(&zip);
+        got
+    }
+
+    fn show(&self, items: Vec<Item>) {
+        let items: Vec<Arc<Item>> = items.into_iter().map(Arc::new).collect();
+        {
+            let mut s = self.lock();
+            s.items = items;
+        }
+        self.look_installed();
+        self.changed();
+    }
+
+    /// Compare the catalogue with the player's folders; what is missing
+    /// joins the selects.
+    pub fn look_installed(&self) {
+        let ids = |v: Vec<rugen_content::Entry>| v.into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let keys = |v: Vec<String>| v.iter().map(|n| words(n)).collect::<HashSet<_>>();
+        let (chars, stages) = (keys(ids(self.lib.chars())), keys(ids(self.lib.stages())));
+        let music: Vec<String> = std::fs::read_dir(self.lib.root.join("music"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| Some(e.path().file_stem()?.to_string_lossy().to_string()))
+            .filter(|n| !n.starts_with('.'))
+            .collect();
+        let music = keys(music);
+        let mut missing = Vec::new();
+        {
+            let mut s = self.lock();
+            let mut installed = HashSet::new();
+            for i in &s.items {
+                let here = match i.kind {
+                    Kind::Char => &chars,
+                    Kind::Stage => &stages,
+                    Kind::Music => &music,
+                };
+                if here.contains(&words(&i.id)) {
+                    installed.insert((i.kind, i.id.clone()));
+                } else if i.kind != Kind::Music {
+                    missing.push(i.clone());
+                }
+            }
+            s.installed = installed;
+        }
+        crate::prepare::set_catalog(missing);
+    }
+
+    pub fn status(&self) -> Status {
+        self.lock().status
+    }
+
+    /// Every file of one kind: installed, and its download if any.
+    pub fn list(&self, kind: Kind) -> Vec<(Arc<Item>, bool, Option<Job>)> {
+        let s = self.lock();
+        s.items
+            .iter()
+            .filter(|i| i.kind == kind)
+            .map(|i| {
+                let k = (i.kind, i.id.clone());
+                (i.clone(), s.installed.contains(&k), s.jobs.get(&k).cloned())
+            })
+            .collect()
+    }
+
+    /// Download `item`; `first`: before everything waiting.
+    pub fn fetch(&self, item: &Arc<Item>, first: bool) {
+        let k = (item.kind, item.id.clone());
+        {
+            let mut s = self.lock();
+            if s.installed.contains(&k) {
+                return;
+            }
+            match s.jobs.get(&k) {
+                Some(Job::Running(_) | Job::Done) => return,
+                Some(Job::Queued) => {
+                    if !first {
+                        return;
+                    }
+                    s.queue.retain(|q| !(q.kind == k.0 && q.id == k.1));
+                }
+                _ => {}
+            }
+            s.jobs.insert(k, Job::Queued);
+            if first {
+                s.queue.push_front(item.clone());
+            } else {
+                s.queue.push_back(item.clone());
+            }
+        }
+        crate::prepare::fetching(item, 0.0);
+        self.wake.notify_one();
+        self.changed();
+    }
+
+    /// Downloads waiting or running.
+    pub fn busy(&self) -> usize {
+        let s = self.lock();
+        s.jobs
+            .values()
+            .filter(|j| matches!(j, Job::Queued | Job::Running(_)))
+            .count()
+    }
+
+    /// Drop what waits; what is running finishes.
+    pub fn stop(&self) {
+        let dropped: Vec<Arc<Item>> = {
+            let mut s = self.lock();
+            let q: Vec<_> = s.queue.drain(..).collect();
+            for i in &q {
+                s.jobs.remove(&(i.kind, i.id.clone()));
+            }
+            q
+        };
+        for i in dropped {
+            crate::prepare::fetch_stopped(&i);
+        }
+        self.changed();
+    }
+
+    fn work(&self) {
+        loop {
+            let item = {
+                let mut s = self.lock();
+                let item = loop {
+                    if let Some(i) = s.queue.pop_front() {
+                        break i;
+                    }
+                    s = self.wake.wait(s).unwrap_or_else(|e| e.into_inner());
+                };
+                s.jobs.insert((item.kind, item.id.clone()), Job::Running(0));
+                item
+            };
+            self.changed();
+            let k = (item.kind, item.id.clone());
+            let mut result = Err(anyhow::anyhow!("not tried"));
+            for n in 0..TRIES {
+                if n > 0 {
+                    std::thread::sleep(std::time::Duration::from_secs(u64::from(2 * n)));
+                }
+                result = self.bring(&item, &k);
+                match &result {
+                    Ok(_) => break,
+                    Err(e) => log::warn!("catalogue: {} (try {}): {e:#}", item.file, n + 1),
+                }
+            }
+            let job = match &result {
+                Ok(_) => Job::Done,
+                Err(e) => Job::Failed(format!("{e:#}")),
+            };
+            {
+                let mut s = self.lock();
+                if result.is_ok() {
+                    s.installed.insert(k.clone());
+                }
+                s.jobs.insert(k, job);
+            }
+            match result {
+                Ok(path) => {
+                    log::info!("catalogue: {} is in", path.display());
+                    crate::prepare::fetched(&item, Ok(path));
+                }
+                Err(e) => crate::prepare::fetched(&item, Err(format!("{e:#}"))),
+            }
+            self.changed();
+        }
+    }
+
+    /// One download, into its folder.
+    fn bring(&self, item: &Item, k: &Key) -> anyhow::Result<PathBuf> {
+        let target = item.target(&self.lib.root);
+        let dir = target.parent().unwrap_or(&self.lib.root).to_path_buf();
+        std::fs::create_dir_all(&dir)?;
+        // (the reader wants room past the last byte; the hash settles it)
+        // hidden, and not a content file's name: no scan takes half of it
+        let part = dir.join(format!(".{}.part", item.file));
+        let got = rugen_update::net::download(&item.url, &part, item.size + 1, &mut |n, _| {
+            let mut s = self.lock();
+            let was = s.jobs.insert(k.clone(), Job::Running(n));
+            drop(s);
+            let pct = |n: u64| n * 100 / item.size;
+            if !matches!(was, Some(Job::Running(w)) if pct(w) == pct(n)) {
+                crate::prepare::fetching(item, n as f32 / item.size as f32);
+                self.changed();
+            }
+        })
+        .and_then(|sha| {
+            anyhow::ensure!(sha == item.sha256, "not the file the catalogue names");
+            std::fs::rename(&part, &target)?;
+            Ok(target)
+        });
+        if got.is_err() {
+            let _ = std::fs::remove_file(&part);
+        }
+        got
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(kind: &str, id: &str, file: &str) -> String {
+        format!(
+            r#"{{"kind":"{kind}","id":"{id}","name":"N","file":"{file}","url":"u","size":5,"sha256":"{}"}}"#,
+            "0".repeat(64)
+        )
+    }
+
+    #[test]
+    fn only_files_with_a_place_are_listed() {
+        let good = [
+            item("char", "Evil_Ryu", "Evil_Ryu-1234.rgc"),
+            item("stage", "a", "a.rgs"),
+            item("music", "song", "My.Song.(live).mp3"),
+        ];
+        let bad = [
+            item("char", "../x", "x.rgc"),
+            item("char", ".x", "x.rgc"),
+            item("char", "x", "x.so"),
+            item("stage", "x", "x.rgc"),
+            item("music", "x", "a/b.mp3"),
+        ];
+        let all = good.iter().chain(&bad).cloned().collect::<Vec<_>>();
+        let text = format!(r#"{{"version":1,"items":[{}]}}"#, all.join(","));
+        let l = parse(&text).unwrap();
+        assert_eq!(l.items.len(), good.len());
+        assert_eq!(
+            l.items[0].target(Path::new("/w")),
+            Path::new("/w/chars/Evil_Ryu.rgc")
+        );
+        assert_eq!(
+            l.items[2].target(Path::new("/w")),
+            Path::new("/w/music/song.mp3")
+        );
+        assert!(parse(r#"{"version":2,"items":[]}"#).is_err());
+    }
+
+    #[test]
+    fn names_are_the_same_however_they_are_spaced() {
+        assert_eq!(words("Evil.Ryu"), words("evil ryu"));
+        assert_eq!(words("Evil_Ryu"), words("Evil - Ryu"));
+        assert_ne!(words("Ryu"), words("Evil Ryu"));
+        assert_ne!(words("stage1-0"), words("stage10"));
+    }
+}

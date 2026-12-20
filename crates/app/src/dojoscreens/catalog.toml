@@ -1,0 +1,256 @@
+# Wugen CATALOGUE — Dojo theme: what the project's releases offer.
+# Coordinates are 1280x720. Title menu → CATALOGUE.
+# Data (catalogscreen.rs): tabs[] {label on off action}, cards[] {name author
+# initial face has_face no_face state busy progress here failed get action},
+# line, paged, all {on label}, searching.
+background = [0.078, 0.051, 0.043, 1.0]
+exit_time = 8
+
+[[node]]
+kind = "image"
+fit = "cover"
+image = "ui/hall.webp"
+w = "100%"
+h = "100%"
+
+[[node]]
+kind = "hbox"
+x = 48
+y = 22
+w = 860
+h = 56
+align = "end"
+gap = 18
+enter = "down"
+enter_time = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "@catalog.catalog"
+  font = 3
+  bank = 14
+  text_dy = 2
+
+  [[node.children]]
+  kind = "text"
+  text = "@catalog.subtitle"
+  font = 2
+  bank = 16
+  text_dy = -6
+
+[[node]]
+kind = "hbox"
+id = "tabs"
+x = 48
+y = 92
+w = 780
+h = 46
+gap = 12
+items = "tabs"
+
+  [[node.children]]
+  kind = "button"
+  id = "on"
+  w = 244
+  h = 46
+  image = "ui/plaque9_lit.webp"
+  nine = [8, 8, 8, 10]
+  text = "{item.label}"
+  font = 2
+  bank = 14
+  align = "center"
+  on_press = "{item.action}"
+  visible = "item.on"
+
+  [[node.children]]
+  kind = "button"
+  id = "off"
+  w = 244
+  h = 46
+  image = "ui/plaque9.webp"
+  image_focus = "ui/plaque9_lit.webp"
+  nine = [8, 8, 8, 10]
+  text = "{item.label}"
+  font = 2
+  bank = 14
+  align = "center"
+  on_press = "{item.action}"
+  visible = "item.off"
+
+[[node]]
+kind = "input"
+id = "search"
+x = 848
+y = 92
+w = 384
+h = 46
+focus = true
+placeholder = "@catalog.search"
+pad = 14
+max_len = 24
+image = "ui/sheet9.webp"
+image_focus = "ui/sheet9_lit.webp"
+nine = [12, 12, 12, 12]
+caret = [0.706, 0.188, 0.102, 1.0]
+font = 2
+bank = 12
+on_change = "cat:query:{value}"
+
+# 3 x 4 cards a page
+[[node]]
+kind = "grid"
+id = "cards"
+x = 48
+y = 156
+w = 1184
+h = 436
+columns = 3
+cell_w = 384
+cell_h = 100
+gap = 12
+paged = true
+bleed = 8
+items = "cards"
+enter = "fade"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "card"
+  w = 384
+  h = 100
+  image = "ui/sheet9.webp"
+  image_focus = "ui/sheet9_lit.webp"
+  nine = [12, 12, 12, 12]
+  border = 4
+  border_color = [0.0, 0.0, 0.0, 0.0]
+  border_color_focus = [0.89, 0.702, 0.298, 1.0]
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 10
+    y = 10
+    w = 80
+    h = 80
+    color = [0.204, 0.122, 0.078, 1.0]
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.face}"
+    x = 10
+    y = 10
+    w = 80
+    h = 80
+    fit = "cover"
+    fit_y = 0.12
+    visible = "item.has_face"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.initial}"
+    x = 10
+    y = 34
+    w = 80
+    h = 32
+    align = "center"
+    font = 3
+    bank = 14
+    visible = "item.no_face"
+
+    [[node.children.children]]
+    kind = "ring"
+    x = 22
+    y = 22
+    w = 56
+    h = 56
+    value = "item.progress"
+    border = 7
+    color = [1.0, 1.0, 1.0, 0.22]
+    color2 = [0.89, 0.702, 0.298, 1.0]
+    visible = "item.busy"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    x = 104
+    y = 14
+    w = 266
+    h = 22
+    ellipsis = true
+    font = 2
+    bank = 12
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.author}"
+    x = 104
+    y = 40
+    w = 266
+    h = 20
+    ellipsis = true
+    font = 2
+    bank = 17
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.state}"
+    x = 104
+    y = 68
+    w = 266
+    h = 20
+    ellipsis = true
+    font = 2
+    bank = 13
+    visible = "!item.here"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.state}"
+    x = 104
+    y = 68
+    w = 266
+    h = 20
+    font = 2
+    bank = 12
+    alpha = 0.6
+    visible = "item.here"
+
+[[node]]
+kind = "text"
+text = "{line}"
+x = 48
+y = 606
+w = 700
+h = 30
+font = 2
+bank = 14
+
+[[node]]
+kind = "text"
+text = "@catalog.page_page_count"
+x = 932
+y = 606
+w = 300
+h = 30
+align = "right"
+font = 2
+bank = 14
+visible = "paged"
+
+[[node]]
+kind = "button"
+id = "all"
+x = 48
+y = 646
+w = 520
+h = 48
+image = "ui/plaque9.webp"
+image_focus = "ui/plaque9_lit.webp"
+nine = [8, 8, 8, 10]
+text = "{all.label}"
+font = 2
+bank = 14
+align = "center"
+on_press = "cat:all"
+visible = "all.on"

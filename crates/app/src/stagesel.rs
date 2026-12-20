@@ -60,6 +60,8 @@ pub struct StageItem {
     pub manifest: Option<Manifest>,
     /// Shipped with rugen (`motif/stages`).
     pub bundled: bool,
+    /// Still in the catalogue only ([`crate::catalog`]): a pick downloads it.
+    pub remote: Option<std::sync::Arc<crate::catalog::Item>>,
 }
 
 impl StageItem {
@@ -71,6 +73,7 @@ impl StageItem {
         self.manifest
             .as_ref()
             .map(|m| m.display_name.clone())
+            .or_else(|| self.remote.as_ref().map(|r| r.name.clone()))
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| self.entry.id.clone())
             .to_uppercase()
@@ -80,6 +83,7 @@ impl StageItem {
         self.manifest
             .as_ref()
             .map(|m| m.author.trim().to_uppercase())
+            .or_else(|| Some(self.remote.as_ref()?.author.trim().to_uppercase()))
             .unwrap_or_default()
     }
 
@@ -88,6 +92,10 @@ impl StageItem {
     pub fn thumb(&self) -> Option<PathBuf> {
         if let Some(p) = self.snapshot().filter(|p| p.is_file()) {
             return Some(p);
+        }
+        if let Some(face) = self.remote.as_ref().and_then(|r| r.face.as_ref()) {
+            let c = crate::catalog::get().filter(|c| c.has_face(&face.file))?;
+            return Some(c.dir().join(&face.file));
         }
         let t = self.manifest.as_ref()?.thumb.as_ref()?;
         Some(self.dir.as_ref()?.join(&t.file))
@@ -128,16 +136,37 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
                 dir: prepared.as_ref().map(|(d, _)| d.clone()),
                 manifest: prepared.map(|(_, m)| m),
                 entry,
+                remote: None,
             }
         })
         .collect();
+    if let Some(p) = crate::prepare::get() {
+        p.forgive_downloads();
+        for (entry, _, away) in p.entries(true) {
+            if let Some(item) = away {
+                stages.push(StageItem {
+                    entry,
+                    dir: None,
+                    manifest: None,
+                    bundled: false,
+                    remote: Some(item),
+                });
+            }
+        }
+    }
     if mode == Mode::Arena {
         stages.retain(StageItem::is_arena);
         if stages.is_empty() {
             log::warn!("arena: no stage with an [Arena] section installed");
         }
     }
-    stages.sort_by_cached_key(|s| (s.name(), s.entry.id.to_ascii_lowercase()));
+    stages.sort_by_cached_key(|s| {
+        (
+            s.remote.is_some(),
+            s.name(),
+            s.entry.id.to_ascii_lowercase(),
+        )
+    });
     stages
 }
 
@@ -316,6 +345,7 @@ impl StageSel {
                 Some(crate::prepare::State::Ready(r)) => {
                     it.dir = Some(r.0);
                     it.manifest = Some(r.1);
+                    it.remote = None;
                     changed = true;
                 }
                 Some(crate::prepare::State::Failed(_)) => {}
@@ -520,11 +550,29 @@ impl StageSel {
     /// here so a real stage travels).
     fn confirm(&mut self, lib_default: impl FnOnce() -> Option<PathBuf>) -> Option<Transition> {
         let i = if self.sel == 0 {
-            let n = self.items.len();
-            (n > 0).then(|| self.rand(n))
+            // RANDOM never downloads
+            let here: Vec<usize> = (0..self.items.len())
+                .filter(|&i| self.items[i].remote.is_none())
+                .collect();
+            let k = self.rand(here.len());
+            here.get(k).copied()
         } else {
             Some(self.sel - 1)
         };
+        // a match with another player needs it here: this pick downloads
+        // it, the next one takes it
+        if self
+            .plan
+            .as_ref()
+            .is_some_and(|p| p.online.is_some() || p.mode == Mode::Netplay)
+            && let Some(it) = i.and_then(|i| self.items.get(i))
+            && it.remote.is_some()
+        {
+            if let Some(p) = crate::prepare::get() {
+                p.prioritize(true, &it.entry.id);
+            }
+            return None;
+        }
         if let Some(o) = self.plan.as_ref().and_then(|p| p.online.clone()) {
             self.plan = None;
             let stage = i
@@ -920,6 +968,20 @@ impl StageSel {
                     }
                 } else if s.bundled {
                     v["tags"] = json!([{ "t": t("common.bundled") }]);
+                } else if let Some(r) = &s.remote {
+                    v["tags"] = json!([{ "t": t("catalog.catalog") }]);
+                    let state = crate::prepare::get().and_then(|p| p.state(true, &s.entry.id));
+                    v["remote"] = json!(true);
+                    v["remote_line"] = json!(match state {
+                        Some(st @ crate::prepare::State::Fetching(_)) => tf(
+                            "catalog.getting_pct",
+                            &[("pct", &(libm::roundf(st.progress() * 100.0) as i32))],
+                        ),
+                        _ => tf(
+                            "catalog.tap_to_get",
+                            &[("size", &crate::catalog::size(r.size))],
+                        ),
+                    });
                 }
                 v
             }
@@ -949,10 +1011,18 @@ impl StageSel {
                     .and_then(|i| self.items.get(i))
                     .filter(|it| it.manifest.is_none())
                     .and_then(|it| crate::prepare::get()?.state(true, &it.entry.id))
+                    .filter(|st| !matches!(st, crate::prepare::State::Remote))
                     .map(|st| st.progress());
+                let remote = t
+                    .index
+                    .checked_sub(1)
+                    .and_then(|i| self.items.get(i))
+                    .is_some_and(|it| it.remote.is_some())
+                    && pending.is_none();
                 json!({
                     "x": libm::roundf(t.x),
                     "index": t.index,
+                    "remote": remote,
                     "preparing": pending.is_some(),
                     "progress": pending.unwrap_or(1.0),
                     "name": name,
@@ -983,7 +1053,9 @@ impl StageSel {
             "p2": names[1].to_uppercase(),
             "cur": cur,
             "preview_ready": preview_ready,
-            "preview_wait": self.sel > 0 && !preview_ready,
+            "preview_wait": self.sel > 0
+                && !preview_ready
+                && self.items.get(self.sel - 1).is_some_and(|s| s.remote.is_none()),
             "strip": strip,
             "pos": if self.sel == 0 { t("stages.random").to_string() } else { tf("stages.stage_i_of_n", &[("i", &self.sel), ("n", &n)]) },
             "track": { "x": libm::roundf(bar_x), "w": libm::roundf(bar_w), "scrolls": span > 0.0 },

@@ -13,6 +13,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -21,6 +22,11 @@ use rugen_content::{Entry, Kind, Library, Manifest};
 /// Where an entry is.
 #[derive(Clone, Debug)]
 pub enum State {
+    /// In the catalogue, not on this device ([`crate::catalog`]): nothing
+    /// happens until somebody wants it.
+    Remote,
+    /// Being downloaded: 0..1.
+    Fetching(f32),
     Queued,
     /// Being prepared: started at, expected seconds.
     Working(Instant, f32),
@@ -33,7 +39,8 @@ impl State {
     /// working, never full before it is done).
     pub fn progress(&self) -> f32 {
         match self {
-            State::Queued => 0.0,
+            State::Remote | State::Queued => 0.0,
+            State::Fetching(p) => p.clamp(0.02, 0.95),
             State::Working(since, secs) => {
                 (since.elapsed().as_secs_f32() / secs.max(0.1)).clamp(0.0, 0.95)
             }
@@ -45,6 +52,16 @@ impl State {
     pub fn done(&self) -> bool {
         matches!(self, State::Ready(_) | State::Failed(_))
     }
+
+    /// Nothing to wait for.
+    fn idle(&self) -> bool {
+        self.done() || matches!(self, State::Remote)
+    }
+
+    /// On this device, ready or not.
+    pub fn local(&self) -> bool {
+        !matches!(self, State::Remote | State::Fetching(_))
+    }
 }
 
 struct Item {
@@ -53,6 +70,8 @@ struct Item {
     state: State,
     /// Expected seconds of work.
     estimate: f32,
+    /// Its place in the catalogue, until it is downloaded.
+    remote: Option<Arc<crate::catalog::Item>>,
 }
 
 #[derive(Default)]
@@ -61,6 +80,9 @@ struct Shared {
     /// Indices into `items`, next first.
     queue: VecDeque<usize>,
 }
+
+/// An entry, its state, and its place in the catalogue while it is only there.
+pub type Listed = (Entry, State, Option<Arc<crate::catalog::Item>>);
 
 pub struct Preparer {
     shared: Mutex<Shared>,
@@ -125,6 +147,7 @@ pub fn start(lib: &Library) -> Arc<Preparer> {
                     entry,
                     state: State::Queued,
                     estimate,
+                    remote: None,
                 });
             }
         }
@@ -186,7 +209,9 @@ pub fn add_new(lib: &Library) -> usize {
         for entry in entries {
             let old = Preparer::find(&s, stage, &entry.id);
             // a failed one is tried again once its file was replaced
-            let retry = old.is_some_and(|i| matches!(s.items[i].state, State::Failed(_)));
+            // one of the catalogue got here by another way
+            let retry =
+                old.is_some_and(|i| matches!(s.items[i].state, State::Failed(_) | State::Remote));
             if old.is_some() && !retry {
                 continue;
             }
@@ -195,6 +220,7 @@ pub fn add_new(lib: &Library) -> usize {
                 estimate: estimate(&entry),
                 entry,
                 state: State::Queued,
+                remote: None,
             };
             let n = match old {
                 Some(i) => {
@@ -254,7 +280,7 @@ impl Preparer {
             );
             let mut s = self.lock();
             s.items[i].state = state;
-            if s.items.iter().all(|it| it.state.done()) {
+            if s.items.iter().all(|it| it.state.idle()) {
                 log::info!(
                     "timing: everything prepared {} ms after launch",
                     crate::timing::since_launch()
@@ -288,21 +314,52 @@ impl Preparer {
         Self::find(&s, stage, id).map(|i| s.items[i].state.clone())
     }
 
-    /// Prepare `id` next (a fighter just picked, a stage chosen).
+    /// Prepare `id` next (a fighter just picked, a stage chosen); one of the
+    /// catalogue is downloaded first.
     pub fn prioritize(&self, stage: bool, id: &str) {
         let mut s = self.lock();
-        if let Some(i) = Self::find(&s, stage, id)
-            && let Some(at) = s.queue.iter().position(|&q| q == i)
+        let Some(i) = Self::find(&s, stage, id) else {
+            return;
+        };
+        if matches!(s.items[i].state, State::Remote | State::Failed(_))
+            && let Some(item) = s.items[i].remote.clone()
         {
+            s.items[i].state = State::Fetching(0.0);
+            drop(s);
+            if let Some(c) = crate::catalog::get() {
+                c.fetch(&item, true);
+            }
+            return;
+        }
+        if let Some(at) = s.queue.iter().position(|&q| q == i) {
             s.queue.remove(at);
             s.queue.push_front(i);
+        }
+    }
+
+    /// The catalogue's entry of `id` while it is not on this device.
+    pub fn remote(&self, stage: bool, id: &str) -> Option<Arc<crate::catalog::Item>> {
+        let s = self.lock();
+        let it = &s.items[Self::find(&s, stage, id)?];
+        (!it.state.local()).then(|| it.remote.clone()).flatten()
+    }
+
+    /// Failed downloads may be tried again (a select opens).
+    pub fn forgive_downloads(&self) {
+        for it in &mut self.lock().items {
+            if it.remote.is_some() && matches!(it.state, State::Failed(_)) {
+                it.state = State::Remote;
+            }
         }
     }
 
     /// Fighters (or stages) ready / in the library.
     pub fn counts(&self, stage: bool) -> (usize, usize) {
         let s = self.lock();
-        let all = s.items.iter().filter(|it| it.stage == stage);
+        let all = s
+            .items
+            .iter()
+            .filter(|it| it.stage == stage && it.remote.is_none());
         let total = all.clone().count();
         let ready = all.filter(|it| it.state.done()).count();
         (ready, total)
@@ -310,18 +367,127 @@ impl Preparer {
 
     /// Everything (fighters and stages) prepared or failed.
     pub fn all_done(&self) -> bool {
-        self.lock().items.iter().all(|it| it.state.done())
+        self.lock().items.iter().all(|it| it.state.idle())
     }
 
-    /// Every entry of one kind with its state, in library order.
-    pub fn entries(&self, stage: bool) -> Vec<(Entry, State)> {
+    /// Every entry of one kind with its state, in library order, and its
+    /// place in the catalogue while it is not on this device.
+    pub fn entries(&self, stage: bool) -> Vec<Listed> {
         self.lock()
             .items
             .iter()
             .filter(|it| it.stage == stage)
-            .map(|it| (it.entry.clone(), it.state.clone()))
+            .map(|it| {
+                let away = (!it.state.local()).then(|| it.remote.clone()).flatten();
+                (it.entry.clone(), it.state.clone(), away)
+            })
             .collect()
     }
+
+    /// The states of the entries `wanted` names (its values come back with
+    /// them): one pass for a whole roster.
+    pub fn states(
+        &self,
+        stage: bool,
+        wanted: &std::collections::HashMap<&str, usize>,
+    ) -> Vec<(usize, State)> {
+        self.lock()
+            .items
+            .iter()
+            .filter(|it| it.stage == stage)
+            .filter_map(|it| Some((*wanted.get(it.entry.id.as_str())?, it.state.clone())))
+            .collect()
+    }
+}
+
+/// Moves when the catalogue's entries or portraits change.
+static CATALOG_GEN: AtomicU64 = AtomicU64::new(0);
+
+pub fn catalog_generation() -> u64 {
+    CATALOG_GEN.load(Ordering::Relaxed)
+}
+
+/// The catalogue's portraits or entries changed: the selects look again.
+pub fn catalog_moved() {
+    CATALOG_GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The fighters and stages of the catalogue that are not on this device.
+pub fn set_catalog(missing: Vec<Arc<crate::catalog::Item>>) {
+    let Some(p) = PREPARER.get() else { return };
+    {
+        let mut s = p.lock();
+        let key = |stage: bool, id: &str| (stage, id.to_ascii_lowercase());
+        let mut new: std::collections::HashMap<_, _> = missing
+            .into_iter()
+            .map(|m| (key(m.kind == crate::catalog::Kind::Stage, &m.id), m))
+            .collect();
+        for it in &mut s.items {
+            let m = new.remove(&key(it.stage, &it.entry.id));
+            if !matches!(it.state, State::Remote) {
+                continue;
+            }
+            if m.is_none() {
+                it.state = State::Failed("not in the catalogue any more".into());
+            }
+            it.remote = m;
+        }
+        let mut new: Vec<_> = new.into_iter().collect();
+        new.sort_by(|a, b| a.0.cmp(&b.0));
+        for ((stage, _), m) in new {
+            s.items.push(Item {
+                stage,
+                entry: Entry {
+                    id: m.id.clone(),
+                    source: PathBuf::new(),
+                    kind: Kind::Content,
+                },
+                state: State::Remote,
+                estimate: 0.4,
+                remote: Some(m),
+            });
+        }
+    }
+    catalog_moved();
+}
+
+/// Run `f` on the entry a catalogue download belongs to.
+fn with_download(item: &crate::catalog::Item, f: impl FnOnce(&Preparer, &mut Shared, usize)) {
+    let Some(p) = PREPARER.get() else { return };
+    let stage = item.kind == crate::catalog::Kind::Stage;
+    if item.kind == crate::catalog::Kind::Music {
+        return;
+    }
+    let mut s = p.lock();
+    if let Some(i) = Preparer::find(&s, stage, &item.id).filter(|&i| s.items[i].remote.is_some()) {
+        f(p, &mut s, i);
+    }
+}
+
+/// `done` (0..1) of a download is here.
+pub fn fetching(item: &crate::catalog::Item, done: f32) {
+    with_download(item, |_, s, i| s.items[i].state = State::Fetching(done));
+}
+
+/// A download was called off before it started.
+pub fn fetch_stopped(item: &crate::catalog::Item) {
+    with_download(item, |_, s, i| s.items[i].state = State::Remote);
+}
+
+/// A download ended: its file is prepared next, or why there is none.
+pub fn fetched(item: &crate::catalog::Item, result: Result<PathBuf, String>) {
+    with_download(item, |p, s, i| match result {
+        Ok(path) => {
+            s.items[i].entry.source = path;
+            s.items[i].estimate = estimate(&s.items[i].entry);
+            s.items[i].remote = None;
+            s.items[i].state = State::Queued;
+            s.queue.push_front(i);
+            p.wake.notify_all();
+        }
+        Err(e) => s.items[i].state = State::Failed(e),
+    });
+    catalog_moved();
 }
 
 /// A fighter's prepared files: from the preparer when it runs (`None`
@@ -330,7 +496,8 @@ impl Preparer {
 pub fn ready_char(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
     match get().and_then(|p| p.state(false, &entry.id).map(|s| (p, s))) {
         Some((_, State::Ready(r))) => Some(*r),
-        Some((_, State::Failed(_))) => None,
+        // listing the catalogue's never downloads them
+        Some((_, State::Failed(_) | State::Remote | State::Fetching(_))) => None,
         Some((p, _)) => {
             p.prioritize(false, &entry.id);
             None
@@ -343,7 +510,8 @@ pub fn ready_char(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
 pub fn ready_stage(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
     match get().and_then(|p| p.state(true, &entry.id).map(|s| (p, s))) {
         Some((_, State::Ready(r))) => Some(*r),
-        Some((_, State::Failed(_))) => None,
+        // listing the catalogue's never downloads them
+        Some((_, State::Failed(_) | State::Remote | State::Fetching(_))) => None,
         Some((p, _)) => {
             p.prioritize(true, &entry.id);
             None

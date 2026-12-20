@@ -60,6 +60,9 @@ use anyhow::Context;
 #[cfg(target_os = "android")]
 mod android;
 mod bench;
+mod catalog;
+mod catalogitem;
+mod catalogscreen;
 mod challenge;
 mod clipboard;
 mod config;
@@ -1067,6 +1070,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             );
             Ok(())
         }
+        Some("catalog-item") => catalogitem::run(&args),
         Some("update") => {
             let root = args
                 .iter()
@@ -1131,6 +1135,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 },
                 (None, Some("online")) => game::Transition::Online,
                 (None, Some("profile")) => game::Transition::Profile,
+                (None, Some("catalog")) => game::Transition::Catalog,
                 (None, Some("practice")) => game::Transition::Practice,
                 (None, Some("challenge")) => game::Transition::Challenge,
                 (None, Some("options")) => game::Transition::Options,

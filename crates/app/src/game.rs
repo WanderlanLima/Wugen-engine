@@ -155,6 +155,8 @@ pub enum Transition {
     Challenge,
     /// PRACTICE page: TRAINING, WATCH, DEBUGGER (`ui/practice.toml`).
     Practice,
+    /// The content catalogue ([`crate::catalog`]).
+    Catalog,
     /// Play a storyboard (cutscene), then go on with the transition.
     Story(PathBuf, Box<Transition>),
     /// Pause menu: back to the match.
@@ -526,6 +528,7 @@ impl Shell {
         if !quick {
             lib.tidy();
             crate::prepare::start(&lib);
+            crate::catalog::start(&lib);
         }
         let data_dir = lib.data_dir();
         let motif_dir = lib.motif_dir_for(&config.video.theme);
@@ -1506,6 +1509,8 @@ impl Shell {
     fn transition(&mut self, t: Transition) {
         if !matches!(t, Transition::Fight(_)) {
             self.drop_warm_fight();
+            // leaving gives the fight that waited up
+            self.waiting_fight = None;
         }
         self.transition_inner(t);
         // no match left (on screen or parked under the options): its fighters'
@@ -1692,12 +1697,12 @@ impl Shell {
                     }
                 }
             }
-            Transition::Challenge | Transition::Practice => {
+            Transition::Challenge | Transition::Practice | Transition::Catalog => {
                 self.run = None;
-                let kind = if matches!(t, Transition::Challenge) {
-                    UiKind::Challenge
-                } else {
-                    UiKind::Practice
+                let kind = match t {
+                    Transition::Challenge => UiKind::Challenge,
+                    Transition::Catalog => UiKind::Catalog,
+                    _ => UiKind::Practice,
                 };
                 self.screen = match self.system.as_ref() {
                     Some(sys) if UiScreen::available(&self.motif_dir, kind) => {
@@ -2202,6 +2207,8 @@ impl Shell {
                 let mut setup = setup;
                 if !crate::prepare::resolve_pending(&mut setup) {
                     log::error!("a fighter or stage of this fight could not be prepared");
+                    #[cfg(target_os = "android")]
+                    crate::android::toast(crate::lang::t("catalog.fight_not_ready"));
                     self.transition(Transition::Title);
                     return;
                 }

@@ -166,7 +166,7 @@ enter_time = 14
     font = 1
     scale = 2
     bank = 9
-    visible = "item.preparing"
+    visible = "item.initials"
 
     [[node.children.children]]
     kind = "ring"
@@ -179,6 +179,31 @@ enter_time = 14
     color = [0.0, 0.0, 0.0, 0.3]
     color2 = [0.88, 0.13, 0.13, 1.0]
     visible = "item.preparing"
+
+    # only in the catalogue: an arrow, and its initial while it has no
+    # portrait (a pick downloads it)
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.initial}"
+    x = 0
+    y = 20
+    w = 64
+    align = "center"
+    font = 1
+    scale = 2
+    bank = 9
+    visible = "item.no_face"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "↓"
+    anchor = "br"
+    h = 20
+    pad = 4
+    color = [0.07, 0.07, 0.07, 1.0]
+    font = 1
+    bank = 11
+    visible = "item.remote"
 
     [[node.children.children]]
     kind = "image"

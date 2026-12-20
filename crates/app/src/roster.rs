@@ -25,6 +25,31 @@ pub struct RosterCell {
     /// ([`crate::prepare`]): `manifest` is a placeholder (the id as its
     /// name), drawn dimmed with a progress ring; a pick waits for it.
     pub pending: Option<f32>,
+    /// Still in the catalogue only ([`crate::catalog`]): its size. A pick
+    /// downloads it (`pending` is the download's progress).
+    pub remote: Option<u64>,
+}
+
+/// A fighter of the catalogue, with the portrait the catalogue brought.
+fn remote_cell(item: &crate::catalog::Item, state: &crate::prepare::State) -> RosterCell {
+    let entry = rugen_content::Entry {
+        id: item.id.clone(),
+        source: PathBuf::new(),
+        kind: rugen_content::Kind::Content,
+    };
+    let dir = crate::catalog::get().map_or_else(PathBuf::new, |c| c.dir().to_path_buf());
+    let mut manifest = crate::prepare::placeholder(&entry, false);
+    manifest.display_name = item.name.clone();
+    manifest.author = item.author.clone();
+    manifest.portrait_big = item
+        .portrait()
+        .filter(|p| crate::catalog::get().is_some_and(|c| c.has_face(&p.file)));
+    RosterCell {
+        dir,
+        manifest,
+        pending: Some(state.progress()),
+        remote: Some(item.size),
+    }
 }
 
 /// Ticks between the last pick and leaving for the stage select / VS screen.
@@ -118,6 +143,8 @@ pub struct Roster {
     ready_in: Option<u32>,
     /// Online: the opponent's name and their fighter once picked.
     foe: (String, Option<String>),
+    /// [`crate::prepare::catalog_generation`] the cells were made at.
+    catalog_gen: u64,
 }
 
 /// Why the official server blocks this fighter (cached, verified feed).
@@ -173,22 +200,32 @@ impl Roster {
     pub fn new(mode: Mode, lib: &Library, ai_level: i32) -> Self {
         let t0 = std::time::Instant::now();
         let mut cells = Vec::new();
+        let catalog_gen = crate::prepare::catalog_generation();
+        if let Some(p) = crate::prepare::get() {
+            p.forgive_downloads();
+        }
         match crate::prepare::get() {
             // the game prepares in the background: what is not ready yet
             // shows as a placeholder that fills in
             Some(p) => {
-                for (e, st) in p.entries(false) {
+                for (e, st, away) in p.entries(false) {
+                    if let Some(item) = away {
+                        cells.push(remote_cell(&item, &st));
+                        continue;
+                    }
                     match st {
                         crate::prepare::State::Ready(r) => cells.push(RosterCell {
                             dir: r.0,
                             manifest: r.1,
                             pending: None,
+                            remote: None,
                         }),
                         crate::prepare::State::Failed(_) => {}
                         st => cells.push(RosterCell {
                             dir: PathBuf::new(),
                             manifest: crate::prepare::placeholder(&e, false),
                             pending: Some(st.progress()),
+                            remote: None,
                         }),
                     }
                 }
@@ -200,6 +237,7 @@ impl Roster {
                             dir,
                             manifest: m,
                             pending: None,
+                            remote: None,
                         }),
                         Err(err) => log::warn!("{}: {err}", e.id),
                     }
@@ -260,6 +298,7 @@ impl Roster {
             ai_level,
             ready_in: None,
             foe: (String::new(), None),
+            catalog_gen,
             // a fresh CPU opponent / random stage every visit
             seed: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -292,16 +331,34 @@ impl Roster {
         let Some(p) = crate::prepare::get() else {
             return false;
         };
-        let mut changed = false;
-        for c in self.cells.iter_mut().filter(|c| c.pending.is_some()) {
-            match p.state(false, &c.manifest.id) {
-                Some(crate::prepare::State::Ready(r)) => {
+        let mut changed = self.refresh_catalog(p);
+        let wanted = self
+            .cells
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.pending.is_some())
+            .map(|(i, c)| (c.manifest.id.as_str(), i))
+            .collect();
+        for (i, state) in p.states(false, &wanted) {
+            let c = &mut self.cells[i];
+            if c.remote.is_some() && matches!(state, crate::prepare::State::Failed(_)) {
+                // the download failed: there to be picked again
+                changed |= c.pending.replace(0.0) != Some(0.0);
+                continue;
+            }
+            if c.remote.is_some() && state.local() {
+                // the download ended: from here it is like any other
+                c.remote = None;
+                changed = true;
+            }
+            match state {
+                crate::prepare::State::Ready(r) => {
                     c.dir = r.0;
                     c.manifest = r.1;
                     c.pending = None;
                     changed = true;
                 }
-                Some(crate::prepare::State::Failed(e)) => {
+                crate::prepare::State::Failed(e) => {
                     // shown as broken: verification never got to run
                     c.manifest.verify = Some(rugen_content::VerifyInfo {
                         engine_version: env!("CARGO_PKG_VERSION").into(),
@@ -313,14 +370,13 @@ impl Roster {
                     c.pending = None;
                     changed = true;
                 }
-                Some(st) => {
+                st => {
                     let v = st.progress();
                     if c.pending.is_some_and(|old| (old - v).abs() > 0.01) {
                         c.pending = Some(v);
                         changed = true;
                     }
                 }
-                None => {}
             }
         }
         // picked fighters still on their way go first
@@ -332,6 +388,42 @@ impl Roster {
             }
         }
         changed
+    }
+
+    /// [`Self::refresh_prepared`] has news of the catalogue to take.
+    pub fn catalog_moved(&self) -> bool {
+        self.catalog_gen != crate::prepare::catalog_generation()
+    }
+
+    /// Fighters that joined the catalogue, and portraits that came, since
+    /// the cells were made. Cells only ever append: the picks are indices.
+    fn refresh_catalog(&mut self, p: &crate::prepare::Preparer) -> bool {
+        let now = crate::prepare::catalog_generation();
+        if std::mem::replace(&mut self.catalog_gen, now) == now {
+            return false;
+        }
+        let had = self.cells.len();
+        let at: std::collections::HashMap<String, usize> = self
+            .cells
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.manifest.id.clone(), i))
+            .collect();
+        for (e, st, away) in p.entries(false) {
+            let Some(item) = away else {
+                continue;
+            };
+            let cell = remote_cell(&item, &st);
+            match at.get(&e.id) {
+                Some(&i) => self.cells[i] = cell,
+                None => self.cells.push(cell),
+            }
+        }
+        // a finished download stays where the player sees it
+        if self.cells.len() != had {
+            self.reorder();
+        }
+        true
     }
 
     /// The last pick went in: leave for the stage select after a beat.
@@ -377,18 +469,27 @@ impl Roster {
                     || m.author.to_ascii_lowercase().contains(&q)
             })
             .collect();
+        // what is on the device first, the catalogue after it
+        let away = |i: usize| self.cells[i].remote.is_some();
         match self.sort {
-            Sort::Name => {
-                order.sort_by_key(|&i| self.cells[i].manifest.display_name.to_ascii_lowercase())
-            }
+            Sort::Name => order.sort_by_key(|&i| {
+                (
+                    away(i),
+                    self.cells[i].manifest.display_name.to_ascii_lowercase(),
+                )
+            }),
             Sort::Author => order.sort_by_key(|&i| {
                 (
+                    away(i),
                     self.cells[i].manifest.author.to_ascii_lowercase(),
                     self.cells[i].manifest.display_name.to_ascii_lowercase(),
                 )
             }),
             Sort::Recent => order.sort_by_key(|&i| {
-                std::cmp::Reverse(self.cells[i].manifest.verify.as_ref().map_or(0, |v| v.when))
+                (
+                    away(i),
+                    std::cmp::Reverse(self.cells[i].manifest.verify.as_ref().map_or(0, |v| v.when)),
+                )
             }),
         }
         self.order = order;
@@ -605,12 +706,17 @@ impl Roster {
             return Outcome::None;
         }
         if self.cells[cell].pending.is_some() {
-            // online matches only bring finished, verified fighters
-            if self.mode == Mode::Online {
-                return Outcome::None;
+            if self.mode != Mode::Online || self.cells[cell].remote.is_some() {
+                if let Some(p) = crate::prepare::get() {
+                    p.prioritize(false, &self.cells[cell].manifest.id);
+                }
             }
-            if let Some(p) = crate::prepare::get() {
-                p.prioritize(false, &self.cells[cell].manifest.id);
+            // matches with another player only bring finished, verified
+            // fighters: the first pick downloads, the next one takes it
+            if self.mode == Mode::Online
+                || (self.mode == Mode::Netplay && self.cells[cell].remote.is_some())
+            {
+                return Outcome::Refresh;
             }
         }
         if side.is_none_or(|s| s == 0) {
@@ -892,7 +998,13 @@ impl Roster {
                 v["face_ok"] = Value::from(!face.is_empty() && !is_broken(m));
                 v["face_grey"] = Value::from(!face.is_empty() && is_broken(m));
                 let pending = self.cells[c].pending;
-                v["preparing"] = Value::from(pending.is_some());
+                let away = self.cells[c].remote.is_some();
+                let waits = away && pending.is_none_or(|p| p <= 0.0);
+                v["remote"] = Value::from(waits);
+                // a download shows over its portrait, a conversion its initial
+                v["initials"] = Value::from(pending.is_some() && !away);
+                v["no_face"] = Value::from(away && face.is_empty());
+                v["preparing"] = Value::from(pending.is_some() && !waits);
                 v["progress"] = Value::from(pending.unwrap_or(1.0));
                 v["initial"] = Value::from(initial(&m.display_name));
                 v["warn"] = Value::from(m.verify.as_ref().is_some_and(|v| v.verdict == "warn"));
@@ -1017,6 +1129,20 @@ impl Roster {
             ),
             Some(v) if v.verdict == "broken" => (t("select.broken_warn").to_string(), false),
             _ => match c.pending {
+                Some(p) if c.remote.is_some() && p <= 0.0 => (
+                    tf(
+                        "catalog.tap_to_get",
+                        &[("size", &crate::catalog::size(c.remote.unwrap_or(0)))],
+                    ),
+                    true,
+                ),
+                Some(p) if c.remote.is_some() => (
+                    tf(
+                        "catalog.getting_pct",
+                        &[("pct", &(libm::roundf(p * 100.0) as i32))],
+                    ),
+                    true,
+                ),
                 Some(p) => (
                     tf(
                         "select.preparing_pct",

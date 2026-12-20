@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""The content catalogue the game shows (CATALOGUE, and the fighter and stage selects).
+
+Whoever runs the project attaches files to a release whose tag starts with
+`conteudo` (.zip .rar .7z .rgc .rgs, and .mp3 .ogg .wav .flac). This script
+brings the release `catalogo` in line with them: every new file is converted
+and tried by the engine (`rugen catalog-item`), its content files, portraits
+and `catalog.json` go up, and what was taken off `conteudo` disappears.
+
+    catalog.py check                    exit 0: something to do, 3: nothing
+    catalog.py sync  --rugen BIN --data DIR
+    catalog.py local --rugen BIN --data DIR --files DIR --out DIR --base URL
+
+`sync` needs gh, GH_TOKEN and GH_REPO. `local` builds the same thing from a
+folder, to try it without GitHub.
+"""
+import argparse
+import hashlib
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+SOURCE = "conteudo"
+OUTPUT = "catalogo"
+VERSION = 1
+ARCHIVES = {".zip", ".rar", ".7z", ".rgc", ".rgs"}
+MUSIC = {".mp3", ".ogg", ".wav", ".flac"}
+# a run ends by itself before the job's limit; the next one goes on
+BUDGET = 4.5 * 3600
+# what one fighter may take (the biggest convert for minutes)
+ONE = 40 * 60
+# publish what is ready every so many files
+BATCH = 15
+NOTES = """Anexe aqui os personagens, cenários e músicas que o jogo oferece para baixar.
+
+Aceita `.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`, `.mp3`, `.ogg`, `.wav` e `.flac`. Toque em **Edit**, \
+arraste os arquivos e salve com **Update release**. O catálogo é refeito em seguida.
+
+Um release aceita até 1000 arquivos de até 2 GB. Para mais, crie outro com a tag `conteudo-2`.
+"""
+
+
+def empty():
+    return {"version": VERSION, "items": [], "packs": [], "sources": {}, "failed": []}
+
+
+def stem_id(name):
+    s = re.sub(r"[^A-Za-z0-9-]+", "_", pathlib.Path(name).stem).strip("_")
+    return s[:60] or "content"
+
+
+def title(name):
+    """GitHub turns the spaces of a file name into dots."""
+    return re.sub(r"[._]+", " ", pathlib.Path(name).stem).strip()
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while b := f.read(1 << 20):
+            h.update(b)
+    return h.hexdigest()
+
+
+def key(asset):
+    """Changes when the file is replaced under the same name."""
+    return f"{asset['id']}:{asset['size']}"
+
+
+def wanted(asset):
+    return pathlib.Path(asset["name"]).suffix.lower() in ARCHIVES | MUSIC
+
+
+def todo(catalog, assets):
+    now = {key(a) for a in assets if wanted(a)}
+    return [a for a in assets if wanted(a) and key(a) not in catalog["sources"]], [
+        k for k in catalog["sources"] if k not in now
+    ]
+
+
+def convert(asset, path, work, rugen, data):
+    """(items, failures) of one file."""
+    ext = path.suffix.lower()
+    if ext in MUSIC:
+        return [
+            {
+                "kind": "music",
+                "id": stem_id(asset["name"]),
+                "name": title(asset["name"]),
+                "author": "",
+                "file": asset["name"],
+                "url": asset["url"],
+                "size": path.stat().st_size,
+                "sha256": sha256(path),
+                "face": None,
+            }
+        ], []
+    cmd = [rugen, "catalog-item", str(path), "--out", str(work), "--data", data]
+    cmd += ["--id", stem_id(asset["name"])]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=ONE, errors="replace")
+    except subprocess.TimeoutExpired:
+        return [], [{"file": asset["name"], "error": "took too long"}]
+    made = work / "item.json"
+    if r.returncode != 0 or not made.is_file():
+        why = [l for l in r.stderr.strip().splitlines() if l.strip()] or ["the engine stopped"]
+        why = next((l for l in why if l.startswith("Error:")), why[-1])
+        return [], [{"file": asset["name"], "error": why.removeprefix("Error: ")[:300]}]
+    got = json.loads(made.read_text())
+    fails = [
+        {"file": asset["name"], "error": f"{f['id']}: {f['error']}"[:300]} for f in got["failed"]
+    ]
+    return got["items"], fails
+
+
+def merge(catalog, asset, items, fails):
+    """Add one file's items; a fighter that is there already is kept once."""
+    k = key(asset)
+    for it in items:
+        same = next(
+            (
+                o
+                for o in catalog["items"]
+                if o["kind"] == it["kind"]
+                and (
+                    o["sha256"] == it["sha256"]
+                    or (it.get("fingerprint") and o.get("fingerprint") == it["fingerprint"])
+                )
+            ),
+            None,
+        )
+        if same:
+            fails.append({"file": asset["name"], "error": f"{it['id']}: igual a {same['id']}"})
+            continue
+        ids = {o["id"].lower() for o in catalog["items"] if o["kind"] == it["kind"]}
+        base, n = it["id"], 2
+        while it["id"].lower() in ids:
+            it["id"] = f"{base}-{n}"
+            n += 1
+        it["source"] = k
+        catalog["items"].append(it)
+    catalog["sources"][k] = asset["name"]
+    for f in fails:
+        f["source"] = k
+    catalog["failed"] += fails
+
+
+def drop(catalog, gone):
+    """Forget files taken off the release; returns the content files to delete."""
+    out = [i["file"] for i in catalog["items"] if i["source"] in gone and i["kind"] != "music"]
+    catalog["items"] = [i for i in catalog["items"] if i["source"] not in gone]
+    catalog["failed"] = [f for f in catalog["failed"] if f["source"] not in gone]
+    for k in gone:
+        del catalog["sources"][k]
+    used = {i["face"]["pack"] for i in catalog["items"] if i.get("face")}
+    out += [p["file"] for p in catalog["packs"] if p["file"] not in used]
+    catalog["packs"] = [p for p in catalog["packs"] if p["file"] in used]
+    return out
+
+
+def forget_failures(catalog):
+    """Files nothing came out of are tried again (a newer engine may take them)."""
+    made = {i["source"] for i in catalog["items"]}
+    for k in {f["source"] for f in catalog["failed"]} - made:
+        catalog["sources"].pop(k, None)
+        catalog["failed"] = [f for f in catalog["failed"] if f["source"] != k]
+
+
+def art_pack(catalog, items, work, out):
+    """The portraits of `items` as one zip: one download per batch, not per fighter."""
+    faces = [i for i in items if i.get("face") and "pack" not in i["face"]]
+    if not faces:
+        return None
+    tmp = out / "art.zip"
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+        for i in sorted(faces, key=lambda i: i["face"]["file"]):
+            z.write(work / i["face"]["file"], i["face"]["file"])
+    sha = sha256(tmp)
+    path = out / f"art-{sha[:12]}.zip"
+    tmp.rename(path)
+    for i in faces:
+        i["face"]["pack"] = path.name
+    catalog["packs"].append({"file": path.name, "size": path.stat().st_size, "sha256": sha})
+    return path
+
+
+def finish(catalog):
+    catalog["updated"] = int(time.time())
+    catalog["items"].sort(key=lambda i: (i["kind"], i["name"].lower(), i["id"]))
+    return json.dumps(catalog, ensure_ascii=False, indent=1)
+
+
+# ------------------------------------------------------------------- GitHub
+
+
+def gh(*args, check=True):
+    r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise SystemExit(f"gh {' '.join(args[:3])}: {r.stderr.strip()}")
+    return r
+
+
+def release(tag):
+    r = gh("api", f"repos/{os.environ['GH_REPO']}/releases/tags/{tag}", check=False)
+    return json.loads(r.stdout) if r.returncode == 0 else None
+
+
+def release_assets(rel):
+    repo = os.environ["GH_REPO"]
+    r = gh("api", "--paginate", f"repos/{repo}/releases/{rel['id']}/assets?per_page=100", "--jq", ".[]")
+    return [
+        {"id": a["id"], "name": a["name"], "size": a["size"], "url": a["browser_download_url"], "tag": rel["tag_name"]}
+        for a in map(json.loads, r.stdout.splitlines())
+        if a["state"] == "uploaded"
+    ]
+
+
+def source_assets():
+    repo = os.environ["GH_REPO"]
+    r = gh("api", "--paginate", f"repos/{repo}/releases?per_page=100", "--jq", ".[] | {id, tag_name, draft}")
+    out = []
+    for rel in map(json.loads, r.stdout.splitlines()):
+        if rel["tag_name"].startswith(SOURCE) and not rel["draft"]:
+            out += release_assets(rel)
+    return out
+
+
+def published():
+    """The catalogue as it is online; an empty one when there is none yet."""
+    rel = release(OUTPUT)
+    if rel is None or not any(a["name"] == "catalog.json" for a in release_assets(rel)):
+        return empty()
+    with tempfile.TemporaryDirectory() as d:
+        gh("release", "download", OUTPUT, "-p", "catalog.json", "-D", d)
+        c = json.loads(pathlib.Path(d, "catalog.json").read_text())
+    return c if c.get("version") == VERSION else empty()
+
+
+def ensure_releases():
+    if release(SOURCE) is None:
+        gh("release", "create", SOURCE, "--prerelease", "--title", "Conteúdo do Wugen (envie aqui)", "--notes", NOTES)
+    if release(OUTPUT) is None:
+        text = "Gerado automaticamente a partir do release `conteudo`. O jogo lê daqui: não edite."
+        gh("release", "create", OUTPUT, "--prerelease", "--title", "Catálogo do jogo (automático)", "--notes", text)
+
+
+def summary(catalog):
+    n = {k: sum(i["kind"] == k for i in catalog["items"]) for k in ("char", "stage", "music")}
+    lines = [
+        "## Catálogo",
+        f"{n['char']} personagens, {n['stage']} cenários, {n['music']} músicas.",
+    ]
+    if catalog["failed"]:
+        lines += ["", "### Não entraram", "", "| Arquivo | Motivo |", "|---|---|"]
+        lines += [f"| {f['file']} | {f['error'].replace('|', '/')} |" for f in catalog["failed"]]
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if p := os.environ.get("GITHUB_STEP_SUMMARY"):
+        pathlib.Path(p).write_text(text)
+
+
+def sync(a):
+    ensure_releases()
+    catalog = published()
+    if a.retry:
+        forget_failures(catalog)
+    new, gone = todo(catalog, source_assets())
+    base = f"https://github.com/{os.environ['GH_REPO']}/releases/download/{OUTPUT}/"
+    start, tmp = time.time(), pathlib.Path(tempfile.mkdtemp())
+    stale = drop(catalog, gone)
+    while True:
+        batch, new = new[:BATCH], new[BATCH:]
+        out, art = tmp / "out", tmp / "art"
+        for d in (out, art):
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir()
+        for k, asset in enumerate(batch):
+            if time.time() - start > BUDGET:
+                new = batch[k:] + new
+                break
+            print(f"{asset['name']} ({asset['size'] >> 10} KB)", flush=True)
+            src, work = tmp / "src", tmp / "work"
+            for d in (src, work):
+                shutil.rmtree(d, ignore_errors=True)
+            src.mkdir()
+            gh("release", "download", asset["tag"], "-p", asset["name"], "-D", str(src))
+            items, fails = convert(asset, src / asset["name"], work, a.rugen, a.data)
+            before = len(catalog["items"])
+            merge(catalog, asset, items, fails)
+            for it in catalog["items"][before:]:
+                if it["kind"] == "music":
+                    continue
+                it["url"] = base + it["file"]
+                shutil.move(work / it["file"], out / it["file"])
+                if it["face"]:
+                    shutil.move(work / it["face"]["file"], art / it["face"]["file"])
+        art_pack(catalog, [i for i in catalog["items"] if i.get("face")], art, out)
+        for p in catalog["packs"]:
+            p["url"] = base + p["file"]
+        files = sorted(str(p) for p in out.iterdir())
+        if files:
+            gh("release", "upload", OUTPUT, "--clobber", *files)
+        # after its files: it must never name one that is not there yet
+        (tmp / "catalog.json").write_text(finish(catalog))
+        gh("release", "upload", OUTPUT, "--clobber", str(tmp / "catalog.json"))
+        keep = {i["file"] for i in catalog["items"]} | {p["file"] for p in catalog["packs"]}
+        for name in set(stale) - keep:
+            gh("release", "delete-asset", OUTPUT, name, "--yes", check=False)
+        stale = []
+        if not new or time.time() - start > BUDGET:
+            break
+    if new:
+        print(f"::warning::{len(new)} arquivos ficam para a próxima execução")
+    summary(catalog)
+
+
+def local(a):
+    files, out = pathlib.Path(a.files), pathlib.Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    was = out / "catalog.json"
+    catalog = json.loads(was.read_text()) if was.is_file() else empty()
+    assets = [
+        {"id": p.name, "name": p.name, "size": p.stat().st_size, "url": a.base + p.name}
+        for p in sorted(files.iterdir())
+        if p.is_file()
+    ]
+    new, gone = todo(catalog, assets)
+    stale = drop(catalog, gone)
+    with tempfile.TemporaryDirectory() as t:
+        art = pathlib.Path(t, "art")
+        art.mkdir()
+        for asset in new:
+            work = pathlib.Path(t, "work")
+            items, fails = convert(asset, files / asset["name"], work, a.rugen, a.data)
+            before = len(catalog["items"])
+            merge(catalog, asset, items, fails)
+            for it in catalog["items"][before:]:
+                if it["kind"] == "music":
+                    shutil.copy(files / it["file"], out / it["file"])
+                    continue
+                it["url"] = a.base + it["file"]
+                shutil.move(work / it["file"], out / it["file"])
+                if it["face"]:
+                    shutil.move(work / it["face"]["file"], art / it["face"]["file"])
+        art_pack(catalog, [i for i in catalog["items"] if i.get("face")], art, out)
+    for p in catalog["packs"]:
+        p["url"] = a.base + p["file"]
+    keep = {i["file"] for i in catalog["items"]} | {p["file"] for p in catalog["packs"]}
+    for name in set(stale) - keep:
+        (out / name).unlink(missing_ok=True)
+    was.write_text(finish(catalog))
+    summary(catalog)
+
+
+def check(_):
+    if release(SOURCE) is None or release(OUTPUT) is None:
+        return
+    new, gone = todo(published(), source_assets())
+    print(f"{len(new)} novos, {len(gone)} removidos")
+    if not new and not gone:
+        sys.exit(3)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("what", choices=["check", "sync", "local"])
+    for o in ("--rugen", "--data", "--files", "--out", "--base"):
+        ap.add_argument(o)
+    ap.add_argument("--retry", action="store_true", help="try the files that failed again")
+    a = ap.parse_args()
+    {"check": check, "sync": sync, "local": local}[a.what](a)
+
+
+if __name__ == "__main__":
+    main()

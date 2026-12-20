@@ -50,6 +50,14 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 - Medido no Linux: convidado sem lutadores e sem o cenário recebeu os dois e lutou; envio interrompido no meio avisa e não deixa arquivo; lutador ainda em conversão não trava a tela.
 - Falta: conta, sala e luta no servidor oficial, e LAN (com envio) entre dois aparelhos.
 
+## Catálogo (20/12/2026)
+
+- O dono anexa arquivos ao release `conteudo` (ou `conteudo-2`...). `scripts/catalog.py`, no workflow Catálogo, converte com `rugen catalog-item` e publica no release `catalogo`: `.rgc`/`.rgs`, pacotes de retratos (`art-*.zip`) e `catalog.json`. Músicas são baixadas direto do `conteudo`.
+- No jogo: `catalog.rs` (lista, downloads, SHA-256), `catalogscreen.rs` (a página), `prepare.rs` (estados `Remote` e `Fetching`; escolher um item dispara o download e a luta espera).
+- `WUGEN_CATALOG=<url>` troca o endereço; `catalog.py local` monta um catálogo de uma pasta para testar.
+- Medido no Linux: download pela página e pela escolha até a luta, nos dois temas; desistência no meio; queda do servidor; sem conexão; 1.100 itens a 60 quadros por segundo. Publicação testada com um `gh` simulado.
+- Falta: um envio real ao release `conteudo` e o download em um aparelho.
+
 ## Direção
 
 O projeto é só para Android. Os pacotes de desktop saíram; o alvo Linux ficou para desenvolver e testar.

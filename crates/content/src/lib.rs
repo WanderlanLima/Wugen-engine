@@ -39,6 +39,7 @@
 pub mod convert;
 pub mod export;
 mod extract;
+pub mod pack;
 
 use std::fs;
 use std::io::Read;

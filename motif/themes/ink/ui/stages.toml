@@ -142,6 +142,16 @@ enter_time = 14
 
   [[node.children]]
   kind = "text"
+  text = "{cur.remote_line}"
+  w = 820
+  h = 404
+  align = "center"
+  font = 2
+  bank = 11
+  visible = "cur.remote"
+
+  [[node.children]]
+  kind = "text"
   text = "@stages.live_preview"
   x = 16
   y = 16
@@ -330,6 +340,18 @@ enter_time = 14
     h = 76
     fit = "cover"
     visible = "item.has_thumb"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "↓"
+    x = 152
+    y = 8
+    h = 22
+    pad = 6
+    color = [0.07, 0.07, 0.07, 1.0]
+    font = 1
+    bank = 11
+    visible = "item.remote"
 
     # not decoded yet (or no thumbnail): the name on a tinted tile
     [[node.children.children]]

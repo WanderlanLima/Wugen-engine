@@ -43,6 +43,8 @@ pub enum UiKind {
     Challenge,
     /// PRACTICE page: TRAINING, WATCH and the DEBUGGER (`ui/practice.toml`).
     Practice,
+    /// What the project's releases offer to download (`ui/catalog.toml`).
+    Catalog,
     /// TEAM MODE step before the fighter grid of VS MODE / WATCH (`ui/teams.toml`).
     Teams(Mode),
     /// The fighter debugger's panel around a running match (`ui/debug.toml`).
@@ -399,6 +401,8 @@ pub struct UiScreen {
     challenge: Value,
     /// TEAM MODE step only.
     teamstep: Option<crate::teamstep::TeamStep>,
+    /// The CATALOGUE page.
+    catalog: Option<crate::catalogscreen::Page>,
 }
 
 /// What the pause menu shows.
@@ -597,6 +601,7 @@ fn menu_desc(id: &str) -> &'static str {
         "versus" => t("title.desc_versus"),
         "arena" => t("title.desc_arena"),
         "practice" => t("title.desc_practice"),
+        "catalog" => t("title.desc_catalog"),
         "training" => t("title.desc_training"),
         "tutorial" => t("title.desc_tutorial"),
         "watch" => t("title.desc_watch"),
@@ -693,6 +698,7 @@ impl UiScreen {
             UiKind::Stages => "stages.toml",
             UiKind::Challenge => "challenge.toml",
             UiKind::Practice => "practice.toml",
+            UiKind::Catalog => "catalog.toml",
             UiKind::Teams(_) => "teams.toml",
             UiKind::Debug => "debug.toml",
         }
@@ -1208,6 +1214,7 @@ impl UiScreen {
             from_pause: false,
             challenge: Value::Null,
             teamstep: None,
+            catalog: (kind == UiKind::Catalog).then(crate::catalogscreen::Page::open),
         };
         if kind == UiKind::Title {
             s.load_title_facts(lib);
@@ -1572,6 +1579,12 @@ impl UiScreen {
                         at + 1,
                         json!({ "id": "profile", "label": t("title.profile"), "action": "profile" }),
                     );
+                    if UiScreen::available(&self.motif, UiKind::Catalog) {
+                        menu.insert(
+                            at + 1,
+                            json!({ "id": "catalog", "label": t("catalog.catalog"), "action": "catalog" }),
+                        );
+                    }
                 }
                 let can_try = !self.featured.is_empty();
                 for m in &mut menu {
@@ -1609,6 +1622,17 @@ impl UiScreen {
                 if let Value::Object(m) = &mut d {
                     m.insert("keys".into(), self.keys_json());
                     m.insert("profile".into(), self.profile_json());
+                }
+                d
+            }
+            UiKind::Catalog => {
+                let mut d = self
+                    .catalog
+                    .as_ref()
+                    .map_or(Value::Null, crate::catalogscreen::Page::data);
+                if let Value::Object(m) = &mut d {
+                    m.insert("keys".into(), self.keys_json());
+                    m.insert("searching".into(), json!(self.ui.text_focused()));
                 }
                 d
             }
@@ -1692,7 +1716,10 @@ impl UiScreen {
         let Some(p) = crate::prepare::get() else {
             return;
         };
-        if self.ticks % 6 != 0 || self.prep_seen.is_none() && p.all_done() && self.ticks > 6 {
+        let moved = self.roster.as_ref().is_some_and(Roster::catalog_moved);
+        if self.ticks % 6 != 0
+            || self.prep_seen.is_none() && p.all_done() && self.ticks > 6 && !moved
+        {
             return;
         }
         let (cr, ct) = p.counts(false);
@@ -1724,13 +1751,17 @@ impl UiScreen {
             None => Value::Null,
             Some((stage, id, _)) => {
                 let progress = waits.iter().map(|w| w.2).sum::<f32>() / waits.len() as f32;
-                let name = id.replace('_', " ").to_uppercase();
+                let remote = crate::prepare::get().and_then(|p| p.remote(*stage, id));
+                let name = remote
+                    .as_ref()
+                    .map_or_else(|| id.replace('_', " "), |r| r.name.clone())
+                    .to_uppercase();
                 json!({
                     "on": true,
                     "name": name,
                     "progress": progress,
                     "line": tf(
-                        "common.preparing_name_pct",
+                        if remote.is_some() { "catalog.getting_name_pct" } else { "common.preparing_name_pct" },
                         &[
                             (
                                 "name",
@@ -1996,7 +2027,7 @@ impl UiScreen {
                 Some(Transition::Resume)
             }
             UiKind::Options => self.escape(sys),
-            UiKind::Challenge | UiKind::Practice => {
+            UiKind::Challenge | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
             }
@@ -2138,6 +2169,15 @@ impl UiScreen {
         // the debugger's buttons belong to the match under the panel
         if let Some(rest) = a.strip_prefix("dbg:") {
             self.debug_actions.push(rest.to_string());
+            return None;
+        }
+        if let (Some(p), Some(rest)) = (self.catalog.as_mut(), a.strip_prefix("cat:")) {
+            if rest == "search" {
+                self.ui.edit("search");
+            } else {
+                p.action(rest);
+            }
+            self.refresh_data(sys);
             return None;
         }
         // TEAM MODE step: a card or a size square
@@ -2298,6 +2338,7 @@ impl UiScreen {
             "profile" => Some(Transition::Profile),
             "challenge" => Some(Transition::Challenge),
             "practice" => Some(Transition::Practice),
+            "catalog" => Some(Transition::Catalog),
             "back" | "title" if matches!(self.kind, UiKind::Options) => {
                 self.guard(Transition::Title, sys)
             }
@@ -2431,6 +2472,12 @@ impl UiScreen {
         }
         self.ticks += 1;
         self.watch_preparation(sys);
+        if self.ticks % 6 == 0
+            && let Some(p) = self.catalog.as_mut()
+            && p.moved()
+        {
+            self.refresh_data(sys);
+        }
         // the updater moved (check done, download progress): pill and rows follow
         if matches!(self.kind, UiKind::Title | UiKind::Options) && self.ticks % 6 == 0 {
             let g = crate::update::generation();

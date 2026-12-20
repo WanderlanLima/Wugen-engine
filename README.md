@@ -76,6 +76,22 @@ também são aceitos, e o pad da tela some enquanto você usa um.
 Para ajustar o pad, edite `[touch]` em `Wugen/rugen.toml`: `pad` liga ou
 desliga, `scale` muda o tamanho e `opacity` a transparência.
 
+## Catálogo
+
+Em **Catálogo**, no menu inicial, estão os lutadores, cenários e músicas
+publicados neste projeto. Toque em um para baixar, ou em **Baixar tudo**.
+
+Não é preciso baixar antes: lutadores e cenários do catálogo também aparecem na
+tela de escolha, com uma seta no canto. Escolha um e ele é baixado na hora; a
+luta começa quando chegar.
+
+**Para publicar conteúdo** (só quem cuida do projeto): abra o release
+[`conteudo`](https://github.com/WanderlanLima/Wugen-engine/releases/tag/conteudo),
+toque em editar, anexe os arquivos (`.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`,
+`.mp3`, `.ogg`, `.wav` ou `.flac`) e salve. O workflow **Catálogo** converte,
+testa e publica a lista. O resumo da execução mostra o que não entrou e por quê.
+Para tirar algo do jogo, apague o arquivo do mesmo release.
+
 ## Jogar com outra pessoa
 
 **Pela internet:** em **Online**, entre no servidor oficial do
