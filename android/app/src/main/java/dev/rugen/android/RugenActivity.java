@@ -1,0 +1,436 @@
+package dev.rugen.android;
+
+import android.app.AlertDialog;
+import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
+import android.database.Cursor;
+import android.hardware.input.InputManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.text.InputType;
+import android.view.InputDevice;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+
+/**
+ * The game's window. Rendering and the lifecycle belong to NativeActivity and
+ * winit; this class hands over the input they do not cover (gamepad hats and
+ * triggers, text) and what only Java can ask the system for. The other side is
+ * crates/app/src/android.rs, which calls the public methods below by name from
+ * the game's thread.
+ */
+public final class RugenActivity extends NativeActivity implements InputManager.InputDeviceListener {
+    static {
+        // NativeActivity loads the library for itself only: this resolves the
+        // native methods of this class
+        System.loadLibrary("rugen");
+    }
+
+    private static final int PICK_FIGHTERS = 1;
+    private static final int PICK_STAGES = 2;
+
+    private static native void nativeTouch(int id, int phase, float x, float y);
+
+    private static native void nativeKey(int code, int unicode, boolean pressed);
+
+    private static native void nativePadKey(int id, String name, int code, boolean pressed);
+
+    /** Left stick x / y, hat x / y, left and right trigger. */
+    private static native void nativePadAxes(int id, String name, float[] axes);
+
+    private static native void nativePadGone(int id);
+
+    private static native void nativeText(String text);
+
+    private static native void nativeImported();
+
+    private static native void nativeLink(String url);
+
+    private static native void nativeDestroyed();
+
+    private String launchLink;
+    /** The game's thread waits on it while its last message shows. */
+    private final CountDownLatch fatalClosed = new CountDownLatch(1);
+
+    @Override
+    protected void onCreate(Bundle state) {
+        // before super.onCreate: that starts the game's thread, which asks for it
+        launchLink = linkOf(getIntent());
+        super.onCreate(state);
+        // NativeActivity asked for the raw input queue; without it, events
+        // take the ordinary way through the dispatch* methods below
+        getWindow().takeInputQueue(null);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        InputManager im = (InputManager) getSystemService(INPUT_SERVICE);
+        im.registerInputDeviceListener(this, null);
+        hideBars();
+    }
+
+    @Override
+    protected void onDestroy() {
+        ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+        fatalClosed.countDown();
+        // super.onDestroy waits for the game's thread to end: tell it first
+        nativeDestroyed();
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        String link = linkOf(intent);
+        if (link != null) {
+            nativeLink(link);
+        }
+    }
+
+    private static String linkOf(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        return data != null && "rugen".equalsIgnoreCase(data.getScheme()) ? data.toString() : null;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused) {
+            hideBars();
+        }
+    }
+
+    @SuppressWarnings("deprecation") // the replacement needs API 30
+    private void hideBars() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    // ------------------------------------------------------------------ input
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        int i = e.getActionIndex();
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                nativeTouch(e.getPointerId(i), 0, e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_MOVE:
+                for (int p = 0; p < e.getPointerCount(); p++) {
+                    nativeTouch(e.getPointerId(p), 1, e.getX(p), e.getY(p));
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_POINTER_UP:
+                nativeTouch(e.getPointerId(i), 2, e.getX(i), e.getY(i));
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                for (int p = 0; p < e.getPointerCount(); p++) {
+                    nativeTouch(e.getPointerId(p), 3, e.getX(p), e.getY(p));
+                }
+                break;
+            default:
+                return false;
+        }
+        return true;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        int code = e.getKeyCode();
+        if (e.isSystem() && code != KeyEvent.KEYCODE_BACK) {
+            return super.dispatchKeyEvent(e); // volume, media, power...
+        }
+        if (e.getRepeatCount() > 0) {
+            return true;
+        }
+        boolean pressed = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (KeyEvent.isGamepadButton(code)
+                || (isPad(e.getDevice()) && code >= KeyEvent.KEYCODE_DPAD_UP
+                        && code <= KeyEvent.KEYCODE_DPAD_CENTER)) {
+            nativePadKey(e.getDeviceId(), nameOf(e.getDevice()), code, pressed);
+        } else {
+            nativeKey(code, e.getUnicodeChar(), pressed);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK)
+                || e.getActionMasked() != MotionEvent.ACTION_MOVE) {
+            return super.dispatchGenericMotionEvent(e);
+        }
+        nativePadAxes(e.getDeviceId(), nameOf(e.getDevice()), new float[] {
+            e.getAxisValue(MotionEvent.AXIS_X),
+            e.getAxisValue(MotionEvent.AXIS_Y),
+            e.getAxisValue(MotionEvent.AXIS_HAT_X),
+            e.getAxisValue(MotionEvent.AXIS_HAT_Y),
+            // a pad reports its triggers under one name or the other
+            Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER),
+                    e.getAxisValue(MotionEvent.AXIS_BRAKE)),
+            Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER),
+                    e.getAxisValue(MotionEvent.AXIS_GAS)),
+        });
+        return true;
+    }
+
+    private static boolean isPad(InputDevice d) {
+        return d != null && (d.supportsSource(InputDevice.SOURCE_GAMEPAD)
+                || d.supportsSource(InputDevice.SOURCE_JOYSTICK));
+    }
+
+    private static String nameOf(InputDevice d) {
+        return d == null ? "Gamepad" : d.getName();
+    }
+
+    @Override
+    public void onInputDeviceAdded(int id) {}
+
+    @Override
+    public void onInputDeviceChanged(int id) {}
+
+    @Override
+    public void onInputDeviceRemoved(int id) {
+        nativePadGone(id);
+    }
+
+    // --------------------------------------------- called from the game's thread
+
+    public synchronized String takeLaunchLink() {
+        String link = launchLink;
+        launchLink = null;
+        return link;
+    }
+
+    public String systemLanguage() {
+        Locale l = getResources().getConfiguration().getLocales().get(0);
+        return l.getLanguage() + (l.getCountry().isEmpty() ? "" : "-" + l.getCountry());
+    }
+
+    public void toast(String text) {
+        runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+    }
+
+    public boolean openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
+    }
+
+    public boolean copyText(String text) {
+        ClipboardManager c = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        c.setPrimaryClip(ClipData.newPlainText("rugen", text));
+        return true;
+    }
+
+    public String pasteText() {
+        ClipboardManager c = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        ClipData d = c.getPrimaryClip();
+        if (d == null || d.getItemCount() == 0) {
+            return null;
+        }
+        CharSequence t = d.getItemAt(0).coerceToText(this);
+        return t == null ? null : t.toString();
+    }
+
+    /** Show why the game stopped; returns once the player closed the message. */
+    public void showFatal(String text) throws InterruptedException {
+        runOnUiThread(() -> {
+            if (isFinishing()) {
+                fatalClosed.countDown();
+                return;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.stopped)
+                    .setMessage(text)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .setOnDismissListener(d -> fatalClosed.countDown())
+                    .show();
+        });
+        fatalClosed.await();
+    }
+
+    /** Edit a text box of the game's menus; the answer goes to nativeText. */
+    public void editText(String text, boolean secret) {
+        runOnUiThread(() -> {
+            EditText box = new EditText(this);
+            box.setInputType(InputType.TYPE_CLASS_TEXT | (secret
+                    ? InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    : InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD));
+            box.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            box.setSingleLine(true);
+            if (secret) {
+                // setSingleLine replaced the dots
+                box.setTransformationMethod(
+                        android.text.method.PasswordTransformationMethod.getInstance());
+            }
+            box.setText(text);
+            box.setSelection(box.length());
+            boolean[] sent = new boolean[1];
+            AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setView(box)
+                    .setPositiveButton(android.R.string.ok, (d, which) -> {
+                        sent[0] = true;
+                        nativeText(box.getText().toString());
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setOnDismissListener(d -> {
+                        if (!sent[0]) {
+                            nativeText(null);
+                        }
+                    })
+                    .create();
+            box.setOnEditorActionListener((v, action, key) -> {
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                return true;
+            });
+            dialog.getWindow().setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            dialog.show();
+            box.requestFocus();
+        });
+    }
+
+    // ----------------------------------------------------------------- import
+
+    public void showImport() {
+        runOnUiThread(() -> new AlertDialog.Builder(this)
+                .setTitle(R.string.import_title)
+                .setItems(new CharSequence[] {
+                    getString(R.string.import_fighters), getString(R.string.import_stages),
+                }, (d, which) -> pick(which == 0 ? PICK_FIGHTERS : PICK_STAGES))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show());
+    }
+
+    private void pick(int request) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*") // .rgc and .rgs have no MIME type
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(i, request);
+        } catch (ActivityNotFoundException e) {
+            toast(getString(R.string.no_picker));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (result != RESULT_OK || data == null
+                || (request != PICK_FIGHTERS && request != PICK_STAGES)) {
+            return;
+        }
+        List<Uri> picked = new ArrayList<>();
+        ClipData many = data.getClipData();
+        if (many != null) {
+            for (int i = 0; i < many.getItemCount(); i++) {
+                picked.add(many.getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            picked.add(data.getData());
+        }
+        new Thread(() -> copyAll(picked, request == PICK_STAGES), "import").start();
+    }
+
+    private void copyAll(List<Uri> picked, boolean stages) {
+        int done = 0;
+        StringBuilder failed = new StringBuilder();
+        for (Uri uri : picked) {
+            String name = fileName(uri);
+            try {
+                copy(uri, name, stages);
+                done++;
+            } catch (IOException | SecurityException e) {
+                failed.append('\n').append(name).append(": ").append(e.getMessage());
+            }
+        }
+        if (done > 0) {
+            nativeImported();
+        }
+        toast(getString(R.string.imported, done) + failed);
+    }
+
+    private void copy(Uri uri, String name, boolean stages) throws IOException {
+        String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        switch (ext) {
+            case "zip":
+                break;
+            case "rgc":
+                stages = false;
+                break;
+            case "rgs":
+                stages = true;
+                break;
+            default:
+                throw new IOException(getString(R.string.bad_type));
+        }
+        File root = getExternalFilesDir(null);
+        File dir = new File(root != null ? root : getFilesDir(), stages ? "stages" : "chars");
+        dir.mkdirs();
+        // a hidden name until it is whole: the game must not read half a file
+        File part = new File(dir, "." + name + ".part");
+        try (InputStream in = getContentResolver().openInputStream(uri);
+                OutputStream out = new FileOutputStream(part)) {
+            if (in == null) {
+                throw new IOException(getString(R.string.unreadable));
+            }
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                out.write(buf, 0, n);
+            }
+        } catch (IOException | RuntimeException e) {
+            part.delete();
+            throw e;
+        }
+        if (!part.renameTo(new File(dir, name))) {
+            part.delete();
+            throw new IOException(getString(R.string.unreadable));
+        }
+    }
+
+    /** The document's own name, without anything a path could be made of. */
+    private String fileName(Uri uri) {
+        String name = null;
+        try (Cursor c = getContentResolver().query(uri,
+                new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                name = c.getString(0);
+            }
+        } catch (RuntimeException e) {
+            // a provider may refuse the query and still open the file
+        }
+        if (name == null) {
+            name = uri.getLastPathSegment();
+        }
+        name = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        return name.replaceAll("^\\.+", "");
+    }
+}

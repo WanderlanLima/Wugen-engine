@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stopped">O rugen precisou parar</string>
+    <string name="import_title">Importar</string>
+    <string name="import_fighters">Lutadores (.zip, .rgc)</string>
+    <string name="import_stages">Cenários (.zip, .rgs)</string>
+    <string name="imported">Importados: %1$d</string>
+    <string name="bad_type">só .zip, .rgc e .rgs (reempacote um .rar como .zip)</string>
+    <string name="unreadable">não foi possível copiar o arquivo</string>
+    <string name="no_picker">Nenhum seletor de arquivos neste aparelho</string>
+</resources>

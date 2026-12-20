@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">rugen</string>
+    <string name="stopped">rugen had to stop</string>
+    <string name="import_title">Import</string>
+    <string name="import_fighters">Fighters (.zip, .rgc)</string>
+    <string name="import_stages">Stages (.zip, .rgs)</string>
+    <string name="imported">Imported: %1$d</string>
+    <string name="bad_type">only .zip, .rgc and .rgs (repack a .rar as .zip)</string>
+    <string name="unreadable">the file could not be copied</string>
+    <string name="no_picker">No file picker on this device</string>
+</resources>

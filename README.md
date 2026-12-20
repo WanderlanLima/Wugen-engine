@@ -113,6 +113,9 @@ cargo build --release
 ./target/release/rugen
 ```
 
+The Android port builds from `android/`: see
+[BUILDING.md](BUILDING.md#android).
+
 ## Documentation
 
 Everything else lives on **[rugen.dev](https://rugen.dev)**:

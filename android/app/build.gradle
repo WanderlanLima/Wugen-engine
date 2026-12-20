@@ -1,0 +1,151 @@
+import java.security.MessageDigest
+
+plugins {
+    id 'com.android.application'
+}
+
+def repo = rootProject.projectDir.parentFile
+def cargoToml = new File(repo, 'Cargo.toml').text
+def gameVersion = (cargoToml =~ /(?m)^version = "(\d+)\.(\d+)\.(\d+)"/)
+if (!gameVersion.find()) {
+    throw new GradleException('no [workspace.package] version in Cargo.toml')
+}
+def (major, minor, patch) = (1..3).collect { gameVersion.group(it) as int }
+
+// ABI → Rust target, clang prefix, libc++ folder in the NDK's sysroot
+def targets = [
+    'arm64-v8a'  : ['aarch64-linux-android', 'aarch64-linux-android', 'aarch64-linux-android'],
+    'armeabi-v7a': ['armv7-linux-androideabi', 'armv7a-linux-androideabi', 'arm-linux-androideabi'],
+    'x86_64'     : ['x86_64-linux-android', 'x86_64-linux-android', 'x86_64-linux-android'],
+]
+def abis = (findProperty('rugenAbis') as String).split(',')*.trim()
+abis.each {
+    if (!targets.containsKey(it)) {
+        throw new GradleException("rugenAbis: unknown ABI '$it' (one of ${targets.keySet()})")
+    }
+}
+def minApi = 26
+def jniDir = layout.buildDirectory.dir('rust/jniLibs')
+def assetDir = layout.buildDirectory.dir('rugen/assets')
+
+android {
+    namespace 'dev.rugen.android'
+    compileSdk 36
+    ndkVersion '27.3.13750724'
+
+    defaultConfig {
+        applicationId 'dev.rugen.android'
+        minSdk minApi
+        targetSdk 35
+        versionCode major * 10000 + minor * 100 + patch
+        versionName "$major.$minor.$patch"
+        ndk { abiFilters(*abis) }
+    }
+
+    // ANDROID_KEYSTORE (file), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+    // and ANDROID_KEY_PASSWORD sign the release; without them it is signed
+    // with this machine's debug key, which installs but cannot be published
+    def keystore = System.getenv('ANDROID_KEYSTORE')
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main {
+        jniLibs.srcDir jniDir
+        assets.srcDir assetDir
+    }
+    // already a zip; read in one piece by android.rs
+    androidResources { noCompress 'zip' }
+    lint { abortOnError true }
+}
+
+// The game: crates/app as a cdylib per ABI, always optimised (a debug build
+// of the simulation misses 60 ticks a second on a phone).
+def cargoTasks = abis.collect { abi ->
+    def (target, clang, libcxx) = targets[abi]
+    tasks.register("cargo_${abi.replace('-', '_')}", Exec) {
+        group = 'build'
+        description = "Builds librugen.so for $abi"
+        def win = org.gradle.internal.os.OperatingSystem.current().isWindows()
+        def ndk = android.ndkDirectory
+        def prebuilt = new File(ndk, 'toolchains/llvm/prebuilt')
+        def out = jniDir.map { it.dir(abi) }
+        outputs.dir(out)
+        outputs.upToDateWhen { false } // cargo knows better
+        workingDir repo
+        doFirst {
+            def llvm = prebuilt.listFiles()?.find { it.directory }
+            if (llvm == null) {
+                throw new GradleException("no NDK ${android.ndkVersion} in $ndk: install it with the SDK manager")
+            }
+            def bin = new File(llvm, 'bin')
+            def cc = new File(bin, "$clang$minApi-clang${win ? '.cmd' : ''}").path
+            def env = target.replace('-', '_')
+            environment "CC_$env", cc
+            environment "CXX_$env", new File(bin, "$clang$minApi-clang++${win ? '.cmd' : ''}").path
+            environment "AR_$env", new File(bin, "llvm-ar${win ? '.exe' : ''}").path
+            environment "CARGO_TARGET_${env.toUpperCase()}_LINKER", cc
+            // 16 KB pages: devices with Android 15+ may use them
+            environment "CARGO_TARGET_${env.toUpperCase()}_RUSTFLAGS", '-Clink-arg=-Wl,-z,max-page-size=16384'
+        }
+        commandLine 'cargo', 'rustc', '--locked', '--release', '-p', 'rugen', '--lib',
+            '--crate-type', 'cdylib', '--target', target
+        doLast {
+            def llvm = prebuilt.listFiles().find { it.directory }
+            def targetDir = System.getenv('CARGO_TARGET_DIR') ?: new File(repo, 'target').path
+            copy {
+                from(new File(targetDir, "$target/release/librugen_app.so")) { rename { 'librugen.so' } }
+                // the audio library (oboe) is C++
+                from new File(llvm, "sysroot/usr/lib/$libcxx/libc++_shared.so")
+                into out
+            }
+        }
+    }
+}
+
+// motif/ and the MUGEN base data in one zip, named by its contents: the game
+// unpacks it on the first launch and again when an update changed it.
+def bundleAssets = tasks.register('bundleAssets', Zip) {
+    group = 'build'
+    description = 'Zips motif/ and data/ for the APK'
+    def data = new File(repo, 'dist/pkgdata')
+    from(new File(repo, 'motif')) { into 'motif' }
+    from(data) { into 'data' }
+    inputs.files(fileTree(new File(repo, 'motif')), fileTree(data))
+    archiveFileName = 'rugen-assets.zip'
+    destinationDirectory = assetDir
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    def id = assetDir.map { it.file('rugen-assets.id') }
+    outputs.file(id)
+    doFirst {
+        if (!new File(data, 'common1.cns').exists()) {
+            throw new GradleException(
+                'dist/pkgdata is missing: run reference/fetch.sh mugen && scripts/stage-data.sh first (no fighter loads without it)')
+        }
+    }
+    doLast {
+        def sha = MessageDigest.getInstance('SHA-256').digest(archiveFile.get().asFile.bytes)
+        id.get().asFile.text = sha.encodeHex().toString()
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn cargoTasks, bundleAssets
+}

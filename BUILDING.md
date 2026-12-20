@@ -14,6 +14,44 @@ Only Linux needs anything beyond the Rust toolchain (gamepad + audio backends).
 | Windows | nothing |
 | macOS | nothing |
 
+## Android
+
+`android/` is a Gradle project around the same game: `crates/app` built as a
+`cdylib` per ABI, loaded by `RugenActivity` (a `NativeActivity`).
+
+Needs JDK 17+, the Android SDK (platform 36, NDK 27.3.13750724; `ANDROID_HOME`
+or `android/local.properties`) and the Rust targets:
+
+```sh
+rustup target add aarch64-linux-android          # x86_64-linux-android for emulators
+reference/fetch.sh mugen && scripts/stage-data.sh # the MUGEN base data goes into the APK
+cd android && ./gradlew assembleRelease           # -PrugenAbis=arm64-v8a,x86_64
+# app/build/outputs/apk/release/app-release.apk
+```
+
+Without `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+and `ANDROID_KEY_PASSWORD` the APK is signed with the machine's debug key: an
+APK signed with another key does not install over it. Each release needs a
+higher version in `Cargo.toml` (the `versionCode` comes from it).
+`RUGEN_OFFICIAL_KEY` works as for the other systems (see below). The
+`Android` workflow builds the same APK on GitHub.
+
+How it differs from the desktops:
+
+- Player files (`chars/`, `stages/`, `rugen.toml`, replays) are in
+  `Android/data/dev.rugen.android/files`, deleted with the app. The `+` on the
+  title imports `.zip`, `.rgc` and `.rgs` through the system's file picker;
+  `.rar` has no extractor there.
+- `motif/` and `data/` are one zip in the APK, unpacked on the first launch
+  and after an update that changed it.
+- Fights show an on-screen pad (`crates/app/src/touch.rs`, `[touch]` in
+  `rugen.toml`: `pad`, `scale`, `opacity`), menus take taps and drags.
+  `RUGEN_TOUCH=1` turns both on on a desktop, and
+  `RUGEN_HARNESS_TOUCH=90:down:0:640:360,95:up:0:640:360` scripts fingers.
+- Gamepads come through the activity (`crates/app/src/android.rs`), not gilrs.
+- The game updates by installing a new APK; the in-game updater is off.
+- Logs: `adb logcat -s RustStdoutStderr`.
+
 ## Reference content
 
 `reference/fetch.sh` downloads MUGEN 1.1b1, the official docs, Ikemen GO source and its v1.0.0 content pack. Needed for the test fixtures and the frame-diff harness, not for building.
