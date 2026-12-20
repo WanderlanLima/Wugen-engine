@@ -2660,6 +2660,18 @@ impl UiScreen {
                 self.ui.tick2(nav, nav2, &mut host)
             })
         };
+        // any input on the screen restarts TRAINING's sparring partner wait
+        let partner_active = pressed.iter().any(|b| b.bits() != 0)
+            || events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Moved
+                        | Event::Moved2
+                        | Event::Action(_)
+                        | Event::Action2(_)
+                        | Event::Back
+                )
+            });
         let mut out = None;
         // the stage select: its keys never reach the UI focus, so a focus
         // move there is the mouse resting on a strip tile
@@ -2726,6 +2738,16 @@ impl UiScreen {
         {
             sfx(sys.select.stage_move_snd);
             self.refresh_data(sys);
+        }
+        if out.is_none()
+            && !self.ui.leaving()
+            && let Some(r) = self.roster.as_mut()
+        {
+            match r.partner_idle_tick(partner_active) {
+                Outcome::Go(t) => out = Some(*t),
+                Outcome::Refresh => self.refresh_data(sys),
+                Outcome::None => {}
+            }
         }
         // everyone picked: after a beat, on to the stage select / VS screen
         if out.is_none()

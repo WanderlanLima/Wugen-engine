@@ -55,6 +55,10 @@ fn remote_cell(item: &crate::catalog::Item, state: &crate::prepare::State) -> Ro
 /// Ticks between the last pick and leaving for the stage select / VS screen.
 const READY_TICKS: u32 = 30;
 
+/// TRAINING: ticks (60 a second) without input on the screen while the
+/// sparring partner is to be picked; then the partner is picked for the player.
+const PARTNER_IDLE_TICKS: u32 = 5 * 60;
+
 /// What a grid slot holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Slot {
@@ -141,6 +145,8 @@ pub struct Roster {
     /// Everyone picked: ticks left before the screen moves on (cleared by
     /// an unpick; not started when the picks came back from the stage select).
     ready_in: Option<u32>,
+    /// TRAINING: ticks the sparring partner has waited without input.
+    partner_idle: u32,
     /// Online: the opponent's name and their fighter once picked.
     foe: (String, Option<String>),
     /// [`crate::prepare::catalog_generation`] the cells were made at.
@@ -297,6 +303,7 @@ impl Roster {
             hover_slot: [Slot::Empty; 2],
             ai_level,
             ready_in: None,
+            partner_idle: 0,
             foe: (String::new(), None),
             catalog_gen,
             // a fresh CPU opponent / random stage every visit
@@ -649,6 +656,39 @@ impl Roster {
         }
         self.picking = self.next_picking();
         self.ready_in = None;
+    }
+
+    /// TRAINING: the sparring partner waits for the player's pick. Any input
+    /// on the screen (`active`) restarts the wait; after [`PARTNER_IDLE_TICKS`]
+    /// without any, the partner is picked: the highlighted fighter, else a
+    /// random one (never the player's own).
+    pub fn partner_idle_tick(&mut self, active: bool) -> Outcome {
+        let waiting = self.mode == Mode::Training && self.picking == 1 && !self.done(1);
+        if !waiting || active {
+            self.partner_idle = 0;
+            return Outcome::None;
+        }
+        self.partner_idle += 1;
+        if self.partner_idle < PARTNER_IDLE_TICKS {
+            return Outcome::None;
+        }
+        self.partner_idle = 0;
+        let ok: Vec<usize> = (0..self.cells.len())
+            .filter(|&i| {
+                !is_broken(&self.cells[i].manifest)
+                    && self.cells[i].pending.is_none()
+                    && !self.picks[0].contains(&i)
+            })
+            .collect();
+        let cell = match self.hover.filter(|h| ok.contains(h)) {
+            Some(h) => h,
+            None if ok.is_empty() => return Outcome::None,
+            None => ok[self.rand(ok.len())],
+        };
+        self.picks[1].push(cell);
+        self.picking = self.next_picking();
+        self.arm_ready();
+        Outcome::Refresh
     }
 
     /// Everyone picked: count down, then move on. `Go` when it is time.
@@ -1472,6 +1512,50 @@ mod tests {
             Outcome::Go(t) => assert!(matches!(*t, Transition::Online)),
             _ => panic!("back returns to the online screen"),
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// TRAINING: after the player's fighter, the sparring partner is picked
+    /// for them when nothing happens on the screen for five seconds; any input
+    /// restarts the wait, and the partner is never the player's own fighter.
+    #[test]
+    fn training_partner_picks_itself_after_five_idle_seconds() {
+        let reference =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1");
+        if !reference.join("chars/kfm/kfm.def").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("rugen-roster-train-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        copy_dir(&reference.join("chars/kfm"), &root.join("chars/kfm"));
+        copy_dir(&reference.join("data"), &root.join("data"));
+        std::fs::create_dir_all(root.join("stages/stage0")).unwrap();
+        for f in ["stage0.def", "stage0.sff"] {
+            std::fs::copy(
+                reference.join("stages").join(f),
+                root.join("stages/stage0").join(f),
+            )
+            .unwrap();
+        }
+        let lib = Library::discover(Some(&root));
+        let mut r = Roster::new(Mode::Training, &lib, 4);
+        r.action("pick:0");
+        assert_eq!(r.picking, 1, "the partner is the next pick");
+        for _ in 0..PARTNER_IDLE_TICKS - 1 {
+            assert!(matches!(r.partner_idle_tick(false), Outcome::None));
+        }
+        // any input restarts the wait
+        assert!(matches!(r.partner_idle_tick(true), Outcome::None));
+        assert_eq!(r.partner_idle, 0);
+        for _ in 0..PARTNER_IDLE_TICKS - 1 {
+            assert!(matches!(r.partner_idle_tick(false), Outcome::None));
+        }
+        assert!(matches!(r.partner_idle_tick(false), Outcome::Refresh));
+        assert!(r.done(1), "the partner was picked");
+        assert_ne!(
+            r.picks[1][0], r.picks[0][0],
+            "never the player's own fighter"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
