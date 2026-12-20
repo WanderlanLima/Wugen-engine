@@ -14,7 +14,7 @@ use rugen_formats::sff::Sff;
 use rugen_render::{Camera, Draw, PaletteId, Renderer, TextureId};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
@@ -34,7 +34,7 @@ pub fn run(
         content.air.actions.len(),
         content.localcoord
     );
-    let event_loop = EventLoop::new()?;
+    let event_loop = crate::gpu::event_loop()?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut app = App::new(content, action);
     app.shot = shot;

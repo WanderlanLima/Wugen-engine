@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rugen_render::Renderer;
-use winit::event_loop::ActiveEventLoop;
+use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::Window;
 
 pub struct Gpu {
@@ -12,7 +12,29 @@ pub struct Gpu {
     pub window: Arc<Window>,
 }
 
+/// The process's event loop.
+pub fn event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+    #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+    let mut b = EventLoop::builder();
+    #[cfg(target_os = "android")]
+    {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        b.with_android_app(crate::android::app().clone());
+    }
+    b.build()
+}
+
 impl Gpu {
+    /// The native window is back after [`Renderer::drop_surface`].
+    pub fn reattach(&mut self) -> Result<(), String> {
+        let s = self.window.inner_size();
+        self.renderer
+            .attach_surface(self.window.clone(), s.width, s.height)
+            .map_err(|e| gpu_error(&e))?;
+        crate::machine::set_display(s.width, s.height);
+        Ok(())
+    }
+
     pub fn create(
         event_loop: &ActiveEventLoop,
         size: (u32, u32),
@@ -24,7 +46,7 @@ impl Gpu {
             .with_window_icon(window_icon())
             .with_inner_size(winit::dpi::LogicalSize::new(size.0 as f64, size.1 as f64));
         // app id / WM class matching packaging/rugen.desktop, so desktops show the icon
-        #[cfg(all(unix, not(target_os = "macos")))]
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
         {
             use winit::platform::wayland::WindowAttributesExtWayland;
             attrs = attrs.with_name("rugen", "rugen");

@@ -57,6 +57,10 @@ pub fn launch(lib: &Library, config: &Config, args: &[String]) {
             log::info!("update: removed {}", p.display());
         }
     }
+    // an APK is replaced by the package installer, never from in here
+    if cfg!(target_os = "android") {
+        return;
+    }
     // harness runs (screenshots, CI) never call GitHub unless pointed at a server
     let harness = args.iter().any(|a| a == "--shot" || a == "--frames")
         && std::env::var_os("RUGEN_UPDATE_URL").is_none();
@@ -91,6 +95,18 @@ pub fn title_json() -> Value {
 /// Copy `url` to the clipboard and open it in the browser when there is one.
 pub fn open_url(url: &str) {
     let copied = crate::clipboard::copy(url);
+    #[cfg(target_os = "android")]
+    let opened = crate::android::open_url(url);
+    #[cfg(not(target_os = "android"))]
+    let opened = browser(url);
+    log::info!("update: {url} (clipboard {copied}, browser {opened})");
+    if let Ok(mut o) = OPENED.lock() {
+        *o = Some(url.to_string());
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn browser(url: &str) -> bool {
     let opener = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
@@ -98,11 +114,7 @@ pub fn open_url(url: &str) {
     } else {
         "xdg-open"
     };
-    let opened = std::process::Command::new(opener).arg(url).spawn().is_ok();
-    log::info!("update: {url} (clipboard {copied}, browser {opened})");
-    if let Ok(mut o) = OPENED.lock() {
-        *o = Some(url.to_string());
-    }
+    std::process::Command::new(opener).arg(url).spawn().is_ok()
 }
 
 /// The link opened last (shown as COPIED on its row).

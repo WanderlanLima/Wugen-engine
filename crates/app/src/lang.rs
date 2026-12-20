@@ -175,7 +175,12 @@ fn os_locale() -> Option<String> {
     None
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+#[cfg(target_os = "android")]
+fn os_locale() -> Option<String> {
+    crate::android::locale().or_else(env_locale)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "android")))]
 fn os_locale() -> Option<String> {
     env_locale()
 }

@@ -90,6 +90,8 @@ pub enum PadKind {
     Nintendo,
     /// The Steam Deck's built-in controls (A B X Y, L1 R1, L2 R2).
     SteamDeck,
+    /// The on-screen pad, named as the fighter's own buttons (`touch.rs`).
+    Touch,
 }
 
 impl PadKind {
@@ -128,23 +130,38 @@ fn deck_kind(deck: bool, kind: PadKind) -> PadKind {
     }
 }
 
+/// Who reports a pad.
+#[derive(Clone, Debug, PartialEq)]
+enum PadId {
+    Gilrs(gilrs::GamepadId),
+    /// Android's input device id (gilrs has no Android backend; the activity
+    /// hands its events over) and name. `None` once it was unplugged: the
+    /// next pad plugged in takes the slot over, as ids are never reused.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    Native(Option<i32>, String),
+}
+
 struct Pad {
-    id: gilrs::GamepadId,
+    id: PadId,
     /// Raw mask: Buttons bits + [`START_BIT`].
     held: u16,
     /// Buttons pressed since the last tick (kept even if already released).
     taps: u16,
     stick: [f32; 2],
+    /// What a native pad's hat and triggers hold (slots u d l r, C, TAG).
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    axes: u16,
     kind: PadKind,
 }
 
 impl Pad {
-    fn new(id: gilrs::GamepadId, kind: PadKind) -> Self {
+    fn new(id: PadId, kind: PadKind) -> Self {
         Self {
             id,
             held: 0,
             taps: 0,
             stick: [0.0; 2],
+            axes: 0,
             kind,
         }
     }
@@ -172,6 +189,50 @@ pub fn pad_slot(b: gilrs::Button) -> Option<usize> {
     })
 }
 
+/// [`pad_slot`] for Android's key codes (`KeyEvent.KEYCODE_BUTTON_*` and
+/// `KEYCODE_DPAD_*`, fixed by the platform).
+#[cfg(any(target_os = "android", test))]
+fn android_slot(code: i32) -> Option<usize> {
+    Some(match code {
+        19..=22 => code as usize - 19, // DPAD_UP, DOWN, LEFT, RIGHT
+        23 | 96 => 4,                  // DPAD_CENTER, BUTTON_A
+        97 => 5,                       // BUTTON_B
+        105 => 6,                      // BUTTON_R2
+        99 => 7,                       // BUTTON_X
+        100 => 8,                      // BUTTON_Y
+        103 => 9,                      // BUTTON_R1
+        102 => 10,                     // BUTTON_L1
+        108 => 11,                     // BUTTON_START
+        104 => 12,                     // BUTTON_L2
+        _ => return None,
+    })
+}
+
+/// BUTTON_SELECT and BUTTON_MODE pause, as gilrs' Select and Mode do.
+#[cfg(any(target_os = "android", test))]
+fn android_pause(code: i32) -> bool {
+    matches!(code, 109 | 110)
+}
+
+/// Slots held by a native pad's hat and triggers (`[x, y, hat x, hat y, left
+/// trigger, right trigger]`).
+#[cfg(any(target_os = "android", test))]
+fn axis_bits(axes: [f32; 6]) -> u16 {
+    let [_, _, hx, hy, lt, rt] = axes;
+    let mut b = 0;
+    for (slot, on) in [
+        (0, hy < -0.5),
+        (1, hy > 0.5),
+        (2, hx < -0.5),
+        (3, hx > 0.5),
+        (6, rt > 0.5),
+        (12, lt > 0.5),
+    ] {
+        set(&mut b, slot, on);
+    }
+    b
+}
+
 pub struct InputState {
     /// Per player: 12 keys (u d l r a b c x y z s start).
     keys: [[Key; 13]; 2],
@@ -191,6 +252,9 @@ pub struct InputState {
     /// Steam Deck profile: hints start on the pad, and the pads Steam Input
     /// presents are named as the Deck's controls.
     deck: bool,
+    /// Raw mask held on the on-screen pad (player 1), and its taps.
+    touch: u16,
+    touch_taps: u16,
 }
 
 impl InputState {
@@ -217,14 +281,19 @@ impl InputState {
             deadzone: cfg.deadzone.clamp(0.1, 0.95),
             device: [Device::Keyboard; 2],
             deck: false,
+            touch: 0,
+            touch_taps: 0,
         };
+        if crate::touch::enabled() {
+            s.device[0] = Device::Pad(PadKind::Touch);
+        }
         if let Some(g) = &s.gilrs {
             let found: Vec<(gilrs::GamepadId, PadKind)> = g
                 .gamepads()
                 .map(|(id, gp)| (id, PadKind::from_name(gp.name())))
                 .collect();
             for (id, kind) in found {
-                s.pads.push(Pad::new(id, kind));
+                s.pads.push(Pad::new(PadId::Gilrs(id), kind));
             }
             log::info!("{} gamepad(s) connected", s.pads.len());
         }
@@ -264,11 +333,23 @@ impl InputState {
     pub fn release_all(&mut self) {
         self.keyboard = [0; 2];
         self.taps = [0; 2];
+        self.touch = 0;
+        self.touch_taps = 0;
+    }
+
+    /// The on-screen pad holds `mask` now (player 1's).
+    pub fn set_touch(&mut self, mask: u16) {
+        self.touch_taps |= mask & !self.touch;
+        self.touch = mask;
+        if mask != 0 {
+            self.device[0] = Device::Pad(PadKind::Touch);
+        }
     }
 
     /// The tick consumed this tick's taps.
     pub fn end_tick(&mut self) {
         self.taps = [0; 2];
+        self.touch_taps = 0;
         for pad in &mut self.pads {
             pad.taps = 0;
         }
@@ -310,11 +391,11 @@ impl InputState {
     pub fn poll(&mut self) {
         let Some(g) = self.gilrs.as_mut() else { return };
         while let Some(ev) = g.next_event() {
-            let idx = match self.pads.iter().position(|p| p.id == ev.id) {
+            let idx = match self.pads.iter().position(|p| p.id == PadId::Gilrs(ev.id)) {
                 Some(i) => i,
                 None => {
                     let kind = PadKind::from_name(g.gamepad(ev.id).name());
-                    self.pads.push(Pad::new(ev.id, kind));
+                    self.pads.push(Pad::new(PadId::Gilrs(ev.id), kind));
                     self.pads.len() - 1
                 }
             };
@@ -355,6 +436,91 @@ impl InputState {
         }
     }
 
+    /// The native pad `id`, made when it is new.
+    #[cfg(target_os = "android")]
+    fn native_pad(&mut self, id: i32, name: &str) -> usize {
+        let known = |p: &Pad| matches!(p.id, PadId::Native(Some(i), _) if i == id);
+        if let Some(i) = self.pads.iter().position(known) {
+            return i;
+        }
+        log::info!("gamepad connected: {name}");
+        let pad = Pad::new(
+            PadId::Native(Some(id), name.to_string()),
+            PadKind::from_name(name),
+        );
+        let free = |p: &Pad| matches!(p.id, PadId::Native(None, _));
+        match self.pads.iter().position(free) {
+            Some(i) => {
+                self.pads[i] = pad;
+                i
+            }
+            None => {
+                self.pads.push(pad);
+                self.pads.len() - 1
+            }
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    fn native_press(&mut self, idx: usize, slot: usize, pressed: bool) {
+        let owner = self.pad_slot.iter().position(|&s| s == idx as i32);
+        let pad = &mut self.pads[idx];
+        set(&mut pad.held, slot, pressed);
+        if pressed {
+            set(&mut pad.taps, slot, true);
+            if let Some(p) = owner {
+                self.device[p] = Device::Pad(pad.kind);
+            }
+        }
+    }
+
+    /// An Android gamepad key (`KeyEvent.KEYCODE_*`).
+    #[cfg(target_os = "android")]
+    pub fn native_key(&mut self, id: i32, name: &str, code: i32, pressed: bool) {
+        let idx = self.native_pad(id, name);
+        if let Some(slot) = android_slot(code) {
+            self.native_press(idx, slot, pressed);
+        } else if pressed && android_pause(code) {
+            self.pad_pause = self.pad_slot.iter().position(|&s| s == idx as i32);
+        }
+    }
+
+    /// An Android gamepad's axes: left stick, hat (both y down), triggers.
+    #[cfg(target_os = "android")]
+    pub fn native_axes(&mut self, id: i32, name: &str, axes: [f32; 6]) {
+        let idx = self.native_pad(id, name);
+        self.pads[idx].stick = [axes[0], -axes[1]];
+        let now = axis_bits(axes);
+        let was = std::mem::replace(&mut self.pads[idx].axes, now);
+        for slot in (0..16).filter(|s| (now ^ was) & (1 << s) != 0) {
+            self.native_press(idx, slot, now & (1 << slot) != 0);
+        }
+    }
+
+    /// An Android gamepad was unplugged.
+    #[cfg(target_os = "android")]
+    pub fn native_gone(&mut self, id: i32) {
+        for (i, pad) in self.pads.iter_mut().enumerate() {
+            if let PadId::Native(at, name) = &mut pad.id
+                && *at == Some(id)
+            {
+                log::info!("gamepad gone: {name}");
+                *at = None;
+                (pad.held, pad.taps, pad.axes) = (0, 0, 0);
+                pad.stick = [0.0; 2];
+                for p in 0..2 {
+                    if self.pad_slot[p] == i as i32 {
+                        self.device[p] = if p == 0 {
+                            Device::Pad(PadKind::Touch)
+                        } else {
+                            Device::Keyboard
+                        };
+                    }
+                }
+            }
+        }
+    }
+
     /// Take a pending pad pause request: the player whose Select/Back was pressed.
     pub fn take_pause(&mut self) -> Option<usize> {
         self.pad_pause.take()
@@ -363,14 +529,17 @@ impl InputState {
     /// Connected gamepads in slot order: name, family and held raw mask
     /// (stick included, [`START_BIT`] for Start).
     pub fn pads(&self) -> Vec<(String, PadKind, u16)> {
-        let Some(g) = self.gilrs.as_ref() else {
-            return Vec::new();
-        };
         self.pads
             .iter()
             .filter_map(|p| {
-                let gp = g.connected_gamepad(p.id)?;
-                Some((gp.name().to_string(), p.kind, self.stick_mask(p, p.held)))
+                let name = match &p.id {
+                    PadId::Gilrs(id) => {
+                        let g = self.gilrs.as_ref()?;
+                        g.connected_gamepad(*id)?.name().to_string()
+                    }
+                    PadId::Native(id, name) => id.map(|_| name.clone())?,
+                };
+                Some((name, p.kind, self.stick_mask(p, p.held)))
             })
             .collect()
     }
@@ -399,6 +568,7 @@ impl InputState {
     /// [`START_BIT`]), including keys tapped and released since the last tick.
     pub fn raw(&self) -> [u16; 2] {
         let mut out = [0, 1].map(|p| self.keyboard[p] | self.taps[p]);
+        out[0] |= self.touch | self.touch_taps;
         for (p, o) in out.iter_mut().enumerate() {
             let slot = self.pad_slot[p];
             if slot < 0 {
@@ -440,6 +610,50 @@ fn set(b: &mut u16, i: usize, v: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Android's key codes land on the slots gilrs' buttons do, and a hat or
+    /// an analog trigger holds the same ones.
+    #[test]
+    fn android_pads_use_the_same_slots() {
+        use gilrs::Button::*;
+        for (code, b) in [
+            (19, DPadUp),
+            (20, DPadDown),
+            (21, DPadLeft),
+            (22, DPadRight),
+            (96, South),
+            (97, East),
+            (99, West),
+            (100, North),
+            (102, LeftTrigger),
+            (103, RightTrigger),
+            (104, LeftTrigger2),
+            (105, RightTrigger2),
+            (108, Start),
+        ] {
+            assert_eq!(android_slot(code), pad_slot(b), "{code}");
+        }
+        assert_eq!(android_slot(109), None);
+        assert!(android_pause(109) && android_pause(110));
+        assert_eq!(axis_bits([0.0; 6]), 0);
+        assert_eq!(axis_bits([0.0, 0.0, 1.0, -1.0, 0.0, 0.0]), 0b1001);
+        assert_eq!(axis_bits([0.0, 0.0, 0.0, 0.0, 1.0, 1.0]), 1 << 12 | 1 << 6);
+    }
+
+    /// The on-screen pad is player 1's, taps shorter than a tick included.
+    #[test]
+    fn touch_drives_player_one() {
+        let mut s = InputState::new(&config::Input::default());
+        s.set_touch(1 << 4);
+        s.set_touch(0);
+        assert_eq!(s.raw(), [1 << 4, 0], "a short tap still lands once");
+        assert_eq!(s.devices()[0], Device::Pad(PadKind::Touch));
+        s.end_tick();
+        assert_eq!(s.raw(), [0, 0]);
+        s.set_touch(START_BIT);
+        s.release_all();
+        assert_eq!(s.raw(), [0, 0]);
+    }
 
     /// Steam Deck profile: hints start on the Deck's buttons, Steam Input's
     /// virtual pads are named as the Deck; a real PlayStation pad keeps its

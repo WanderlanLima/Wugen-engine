@@ -16,6 +16,7 @@ pub struct Config {
     pub content: ContentCfg,
     pub update: UpdateCfg,
     pub interface: InterfaceCfg,
+    pub touch: TouchCfg,
 }
 
 /// `[interface]`: the menus' language (OPTIONS › INTERFACE).
@@ -31,6 +32,28 @@ impl Default for InterfaceCfg {
     fn default() -> Self {
         Self {
             lang: crate::lang::AUTO.into(),
+        }
+    }
+}
+
+/// `[touch]`: the on-screen controls of touch devices (see `touch.rs`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TouchCfg {
+    /// Draw the pad in fights (off: gamepads only; the menus stay tappable).
+    pub pad: bool,
+    /// Size of the pad, 0.6..1.5.
+    pub scale: f32,
+    /// How solid the controls are drawn, 0.1..1.
+    pub opacity: f32,
+}
+
+impl Default for TouchCfg {
+    fn default() -> Self {
+        Self {
+            pad: true,
+            scale: 1.0,
+            opacity: 0.5,
         }
     }
 }

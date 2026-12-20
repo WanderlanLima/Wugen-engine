@@ -10,13 +10,13 @@ use rugen_content::Library;
 use rugen_sim::Buttons;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::WindowId;
 
 use crate::config::Config;
 use crate::gpu::Gpu;
-use crate::input::InputState;
+use crate::input::{Device, InputState, PadKind};
 use crate::lang::t;
 use crate::online::{OnlineAuto, OnlineMatch, OnlineScreen};
 use crate::options::OptionsScreen;
@@ -413,6 +413,13 @@ pub struct Shell {
     mouse: crate::mouse::MouseGate,
     /// Scripted mouse button releases (`--mouse` clicks).
     mouse_releases: Vec<u32>,
+    /// Fingers and controls of a touch screen (see [`crate::touch`]).
+    touch: crate::touch::Touch,
+    /// The on-screen pad is what fingers drive right now.
+    touch_pad: bool,
+    /// The text box Android's dialog was opened for.
+    #[cfg(target_os = "android")]
+    text_dialog: Option<String>,
     /// Held menu directions per player (see [`crate::repeat`]).
     menu_repeat: [crate::repeat::Repeat; 2],
     /// Stats of the match being played (read-only observer).
@@ -584,6 +591,10 @@ impl Shell {
             key_releases: Vec::new(),
             mouse: crate::mouse::MouseGate::default(),
             mouse_releases: Vec::new(),
+            touch: crate::touch::Touch::default(),
+            touch_pad: false,
+            #[cfg(target_os = "android")]
+            text_dialog: None,
             menu_repeat: Default::default(),
             match_stats: Default::default(),
             training_cfg: Default::default(),
@@ -690,6 +701,156 @@ impl Shell {
         }
     }
 
+    /// Fingers drive the on-screen pad here; elsewhere they tap the menus.
+    fn wants_pad(&self) -> bool {
+        self.pause.is_none()
+            && self.debug_ui.is_none()
+            && !matches!(self.screen, Screen::Ui(_) | Screen::Online(_))
+    }
+
+    /// The menu fingers tap (see [`crate::touch::Menu`]).
+    fn touch_menu(&self) -> crate::touch::Menu {
+        use crate::touch::Menu;
+        match &self.screen {
+            _ if self.pause.is_some() => Menu::Pause,
+            Screen::Ui(u) if u.kind == UiKind::Title => Menu::Title,
+            _ => Menu::Other,
+        }
+    }
+
+    /// A finger on a touch screen (window pixels).
+    fn finger(&mut self, f: crate::touch::Finger) {
+        use crate::touch::{Layout, MenuAct};
+        let Some((w, h)) = self.gpu.as_ref().map(|g| g.renderer.size()) else {
+            return;
+        };
+        let (w, h) = (w as f32, h as f32);
+        self.sync_touch();
+        if self.touch_pad {
+            if !self.config.touch.pad {
+                return;
+            }
+            let l = Layout::new(w, h, self.config.touch.scale);
+            self.touch.pad.event(f, &l);
+            self.input.set_touch(self.touch.pad.mask(&l));
+            return;
+        }
+        let menu = self.touch_menu();
+        for act in self.touch.gesture.event(f, w, h, menu) {
+            match act {
+                MenuAct::Hover(x, y) => self.mouse_moved(x, y),
+                MenuAct::Click(x, y) => {
+                    self.mouse_moved(x, y);
+                    self.mouse_button(true);
+                    self.mouse_releases.push(self.key_ticks + 3);
+                }
+                MenuAct::Wheel(lines) => self.mouse_wheel(lines),
+                MenuAct::Back => self.escape(),
+                // Android keeps chars/ and stages/ out of most apps' reach
+                MenuAct::Import => {
+                    #[cfg(target_os = "android")]
+                    crate::android::import();
+                    #[cfg(not(target_os = "android"))]
+                    crate::themes::open_folder(&self.lib.chars_dir());
+                }
+            }
+        }
+    }
+
+    /// Switching between pad and menu forgets the fingers: the one that
+    /// opened a menu must not press what is under it there.
+    fn sync_touch(&mut self) {
+        let pad = self.wants_pad();
+        if pad != self.touch_pad {
+            self.touch_pad = pad;
+            self.touch.release();
+            self.input.set_touch(0);
+        }
+    }
+
+    /// Hand over what the Android activity reported since the last loop.
+    #[cfg(target_os = "android")]
+    fn host_events(&mut self) {
+        use crate::android::{HostEvent, take_events};
+        for e in take_events() {
+            self.dirty = true;
+            match e {
+                HostEvent::Finger(f) => self.finger(f),
+                HostEvent::Key(k, down) => self.key(&k, down),
+                HostEvent::PadKey {
+                    id,
+                    name,
+                    code,
+                    pressed,
+                } => self.input.native_key(id, &name, code, pressed),
+                HostEvent::PadAxes { id, name, axes } => self.input.native_axes(id, &name, axes),
+                HostEvent::PadGone(id) => self.input.native_gone(id),
+                HostEvent::Text(t) => self.dialog_text(t),
+                HostEvent::Imported => {
+                    let n = crate::prepare::add_new(&self.lib);
+                    log::info!("import: {n} new fighters and stages");
+                }
+                // never out of a fight
+                HostEvent::Link(url) if !self.is_match() => match crate::link::parse(&url) {
+                    Ok(crate::link::Link::Watch(code)) => {
+                        self.transition(Transition::OnlineWatch(code));
+                    }
+                    Err(e) => log::warn!("{url}: {e}"),
+                },
+                HostEvent::Link(url) => log::info!("{url}: ignored during a match"),
+                HostEvent::Destroyed => self.quit = true,
+            }
+        }
+        // a text box started (or moved on to another one): ask for its text
+        let edited = self.edited();
+        if edited.as_ref().map(|e| &e.id) != self.text_dialog.as_ref() {
+            if let Some(e) = &edited {
+                crate::android::edit_text(&e.text, e.secret);
+            }
+            self.text_dialog = edited.map(|e| e.id);
+        }
+    }
+
+    /// The text box being edited on screen.
+    #[cfg(target_os = "android")]
+    fn edited(&self) -> Option<rugen_ui::Edited> {
+        match &self.screen {
+            Screen::Ui(u) => u.edited(),
+            Screen::Online(o) => o.edited(),
+            _ => None,
+        }
+    }
+
+    /// The text dialog closed: type its text over the box's and confirm, as a
+    /// keyboard would; cancelled, leave the box as it was.
+    #[cfg(target_os = "android")]
+    fn dialog_text(&mut self, text: Option<String>) {
+        let Some(old) = self.edited() else {
+            return;
+        };
+        let mut tap = |k: Key| {
+            self.key(&k, true);
+            self.key(&k, false);
+        };
+        let Some(text) = text else {
+            tap(Key::Named(NamedKey::ArrowDown));
+            return;
+        };
+        for _ in old.text.chars() {
+            tap(Key::Named(NamedKey::Backspace));
+        }
+        for c in text.chars() {
+            tap(Key::Character(c.to_string().into()));
+        }
+        // a box may have confirmed itself on its last character
+        if self.edited().is_some_and(|e| e.id == old.id) {
+            let enter = Key::Named(NamedKey::Enter);
+            self.key(&enter, true);
+            self.key(&enter, false);
+        }
+        self.text_dialog = None;
+    }
+
     /// The window lost the focus (the Steam button, another window, a
     /// suspend): a local fight pauses instead of running on unattended.
     /// Never in a scripted harness run (its window may lose the focus).
@@ -789,7 +950,7 @@ impl Shell {
     }
 
     pub fn run(mut self) -> anyhow::Result<()> {
-        let event_loop = EventLoop::new()?;
+        let event_loop = crate::gpu::event_loop()?;
         event_loop.set_control_flow(ControlFlow::Poll);
         event_loop.run_app(&mut self)?;
         Ok(())
@@ -2368,6 +2529,10 @@ impl Shell {
         for (_, key) in up {
             self.key(&key, false);
         }
+        self.sync_touch();
+        for (_, f) in crate::touch::harness().iter().filter(|(at, _)| *at == t) {
+            self.finger(*f);
+        }
         // scripted mouse (`--mouse`)
         let acts: Vec<MouseAct> = self
             .harness
@@ -2867,6 +3032,12 @@ impl Shell {
         {
             m.refresh_gpu(&mut g.renderer);
         }
+        let menu = self.touch_menu();
+        // a real gamepad in player 1's hands clears the glass until it is touched
+        let show_pad = matches!(
+            self.input.devices()[0],
+            Device::Keyboard | Device::Pad(PadKind::Touch)
+        );
         let Some(gpu) = self.gpu.as_mut() else { return };
         let r = &mut gpu.renderer;
         // the options' RENDER SCALE shows at once (SAVE / DISCARD settle it)
@@ -2933,6 +3104,14 @@ impl Shell {
                 [100_000.0, 100_000.0],
                 [0.0, 0.0, 0.0, self.fade.min(1.0)],
             );
+        }
+        if crate::touch::enabled() {
+            let cfg = &self.config.touch;
+            if !self.touch_pad {
+                self.touch.draw_corner(r, &cam, menu);
+            } else if cfg.pad && show_pad {
+                self.touch.draw_pad(r, &cam, cfg);
+            }
         }
         let profiling = crate::framestats::enabled();
         if profiling {
@@ -3250,8 +3429,34 @@ impl Drop for Shell {
 }
 
 impl ApplicationHandler for Shell {
+    /// The native window is going away (Android, in the background): its
+    /// surface must be gone when this returns. Everything else stays loaded.
+    fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(g) = self.gpu.as_mut() {
+            g.renderer.drop_surface();
+        }
+        if let Some(a) = self.audio.as_mut() {
+            a.suspend();
+        }
+        self.input.release_all();
+        self.touch.release();
+        self.pause_on_focus_loss();
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gpu.is_some() {
+        if let Some(g) = self.gpu.as_mut() {
+            if !g.renderer.has_surface() {
+                if let Err(msg) = g.reattach() {
+                    log::error!("{msg}");
+                    self.quit = true;
+                    event_loop.exit();
+                    return;
+                }
+                if let Some(a) = self.audio.as_mut() {
+                    a.resume();
+                }
+                self.dirty = true;
+            }
             return;
         }
         let size = (
@@ -3336,6 +3541,8 @@ impl ApplicationHandler for Shell {
                 }
             }
             WindowEvent::RedrawRequested => {
+                #[cfg(target_os = "android")]
+                self.host_events();
                 if self.vsync_paced {
                     // wait for the vblank first, then simulate: the frame
                     // drawn next carries the newest input to the screen
@@ -3363,6 +3570,7 @@ impl ApplicationHandler for Shell {
                 self.input.release_all();
                 self.menu_keys = Buttons::default();
                 self.menu_taps = Buttons::default();
+                self.touch.release();
                 self.pause_on_focus_loss();
             }
             WindowEvent::KeyboardInput { event, .. } if !event.repeat => {
@@ -3381,6 +3589,20 @@ impl ApplicationHandler for Shell {
             | WindowEvent::MouseInput { .. }
             | WindowEvent::MouseWheel { .. }
                 if self.harness.script.is_some() || !self.config.input.mouse => {}
+            WindowEvent::Touch(t) if crate::touch::enabled() => {
+                use crate::touch::{Finger, Phase};
+                self.finger(Finger {
+                    id: t.id,
+                    phase: match t.phase {
+                        winit::event::TouchPhase::Started => Phase::Down,
+                        winit::event::TouchPhase::Moved => Phase::Move,
+                        winit::event::TouchPhase::Ended => Phase::Up,
+                        winit::event::TouchPhase::Cancelled => Phase::Cancel,
+                    },
+                    x: t.location.x as f32,
+                    y: t.location.y as f32,
+                });
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.mouse_moved(position.x as f32, position.y as f32);
             }
@@ -3405,7 +3627,22 @@ impl ApplicationHandler for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        self.host_events();
         let now = Instant::now();
+        if self.gpu.as_ref().is_some_and(|g| !g.renderer.has_surface()) {
+            // in the background: only an online match goes on (the other
+            // player is waiting), the rest sleeps until the window is back
+            if self.quit {
+                event_loop.exit();
+            } else if matches!(&self.screen, Screen::Match(m) if m.is_net()) {
+                self.run_ticks();
+                event_loop.set_control_flow(ControlFlow::WaitUntil(now + Duration::from_millis(8)));
+            } else {
+                event_loop.set_control_flow(ControlFlow::Wait);
+            }
+            return;
+        }
         if self.vsync_paced && self.gpu.is_some() {
             // ticks run in the redraw; keep them going when the compositor
             // stops sending frames (minimised window: an online match must

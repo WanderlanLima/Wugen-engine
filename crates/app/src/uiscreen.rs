@@ -576,6 +576,8 @@ const FEATURE_TICKS: u64 = 300;
 /// South / East buttons by its family's names.
 fn menu_hints(device: crate::input::Device) -> (String, String) {
     match device {
+        // the menus are tapped, not driven by the on-screen pad
+        crate::input::Device::Pad(crate::input::PadKind::Touch) => ("TAP".into(), "<".into()),
         crate::input::Device::Pad(kind) => (
             crate::keylabel::pad_cap(kind, 4).plain(),
             crate::keylabel::pad_cap(kind, 5).plain(),
@@ -1746,6 +1748,12 @@ impl UiScreen {
             self.waiting = v;
             self.refresh_data(sys);
         }
+    }
+
+    /// The text input being edited (see [`rugen_ui::Ui::edited`]).
+    #[cfg(target_os = "android")]
+    pub fn edited(&self) -> Option<rugen_ui::Edited> {
+        self.ui.edited()
     }
 
     pub fn capturing(&self) -> bool {

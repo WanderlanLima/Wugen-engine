@@ -202,6 +202,12 @@ pub fn open_folder(dir: &Path) {
         log::warn!("{}: {e}", dir.display());
         return;
     }
+    // no app can browse another one's folder: say where it is
+    #[cfg(target_os = "android")]
+    crate::android::toast(&dir.display().to_string());
+    if cfg!(target_os = "android") {
+        return;
+    }
     let opener = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {

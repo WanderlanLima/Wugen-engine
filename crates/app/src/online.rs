@@ -4386,6 +4386,12 @@ impl OnlineScreen {
         self.room.as_ref().is_some_and(|r| r.tournament.is_some())
     }
 
+    /// The text input being edited (see [`rugen_ui::Ui::edited`]).
+    #[cfg(target_os = "android")]
+    pub fn edited(&self) -> Option<rugen_ui::Edited> {
+        self.ui.edited()
+    }
+
     /// Text inputs take raw keys while they are being edited.
     pub fn capturing(&self) -> bool {
         self.ui.text_focused()

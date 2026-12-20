@@ -6,6 +6,17 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+autobins = false
+
+# the game itself, also loaded by Android's activity: `android/` builds this
+# target as a cdylib (`cargo rustc --lib --crate-type cdylib`)
+[lib]
+name = "rugen_app"
+path = "src/main.rs"
+
+[[bin]]
+name = "rugen"
+path = "src/bin/rugen.rs"
 
 [dependencies]
 rugen-formats.workspace = true
@@ -32,12 +43,18 @@ ab_glyph = "0.2"
 image-webp = "0.2"
 rugen-ui.workspace = true
 rugen-update.workspace = true
+
+# a lower nice value for the background preparation threads
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 # COPY CODE / paste a room code (text only; Wayland via data-control)
 arboard = { version = "3.6.1", default-features = false, features = ["wayland-data-control"] }
 
-# a lower nice value for the background preparation threads
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { workspace = true, features = ["android-native-activity"] }
+jni = "0.21"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

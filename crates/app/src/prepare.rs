@@ -148,7 +148,7 @@ pub fn start(lib: &Library) -> Arc<Preparer> {
 /// Run this thread (and the encoder threads it starts, which inherit it)
 /// below the game's priority so menus stay smooth while converting.
 fn lower_priority() {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     nice::lower();
     #[cfg(windows)]
     {
@@ -160,7 +160,7 @@ fn lower_priority() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod nice {
     #![allow(unsafe_code)]
 
@@ -173,6 +173,46 @@ mod nice {
             log::debug!("could not lower the preparation thread's priority");
         }
     }
+}
+
+/// Queue what arrived in `chars/` and `stages/` after launch (imported from
+/// inside the game). Returns how many entries are new.
+#[cfg(target_os = "android")]
+pub fn add_new(lib: &Library) -> usize {
+    let Some(p) = PREPARER.get() else { return 0 };
+    let mut added = 0;
+    let mut s = p.lock();
+    for (stage, entries) in [(true, lib.stages()), (false, lib.chars())] {
+        for entry in entries {
+            let old = Preparer::find(&s, stage, &entry.id);
+            // a failed one is tried again once its file was replaced
+            let retry = old.is_some_and(|i| matches!(s.items[i].state, State::Failed(_)));
+            if old.is_some() && !retry {
+                continue;
+            }
+            let item = Item {
+                stage,
+                estimate: estimate(&entry),
+                entry,
+                state: State::Queued,
+            };
+            let n = match old {
+                Some(i) => {
+                    s.items[i] = item;
+                    i
+                }
+                None => {
+                    s.items.push(item);
+                    s.items.len() - 1
+                }
+            };
+            s.queue.push_back(n);
+            added += 1;
+        }
+    }
+    drop(s);
+    p.wake.notify_all();
+    added
 }
 
 impl Preparer {

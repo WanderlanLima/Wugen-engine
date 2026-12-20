@@ -1,4 +1,5 @@
-//! rugen binary.
+//! The game. `src/bin/rugen.rs` runs it on desktops, `android.rs` from
+//! Android's activity.
 //!
 //! ```text
 //! rugen [--root dir]                                            full game: title, select, fight
@@ -49,13 +50,15 @@
 //! `<char>` is an id from chars/ (file stem of a .rgc / .zip / .rar / folder) or a path.
 //! ```
 
-// unsafe only for the exported libm symbols of glibc_compat
+// unsafe only for Android's JNI bridge (android.rs)
 #![deny(unsafe_code)]
 // the ONLINE screen's data context is one large json! literal
 #![recursion_limit = "256"]
 
 use anyhow::Context;
 
+#[cfg(target_os = "android")]
+mod android;
 mod bench;
 mod challenge;
 mod clipboard;
@@ -66,8 +69,6 @@ mod dojogen;
 mod fontgen;
 mod framestats;
 mod game;
-#[cfg(all(target_os = "linux", target_env = "gnu"))]
-mod glibc_compat;
 mod gpu;
 mod inkgen;
 mod inkscreens;
@@ -107,6 +108,7 @@ mod teamstep;
 mod themes;
 mod timing;
 mod title;
+mod touch;
 mod training;
 mod tutorial;
 mod uiscreen;
@@ -198,9 +200,9 @@ fn harness_window(args: &[String]) -> Option<(u32, u32)> {
     Some((w.parse().ok()?, h.parse().ok()?))
 }
 
-fn main() -> anyhow::Result<()> {
+/// Run the command line `argv` (without the program's name).
+pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
     timing::launch();
-    let argv: Vec<String> = std::env::args().skip(1).collect();
     if matches!(
         argv.first().map(String::as_str),
         Some("--help" | "-h" | "help")
@@ -222,7 +224,7 @@ fn main() -> anyhow::Result<()> {
             "info,wgpu_hal=error,wgpu_core=warn,naga=warn,arboard=error,{user}"
         ))
         .init();
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args = argv;
     // `rugen debug` is `rugen play` with the fighter debugger beside the fight
     let debug = args.first().is_some_and(|a| a == "debug");
     if debug {

@@ -2753,6 +2753,7 @@ dependencies = [
  "env_logger",
  "gilrs",
  "image-webp",
+ "jni 0.21.1",
  "libc",
  "libm",
  "log",
