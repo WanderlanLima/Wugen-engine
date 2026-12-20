@@ -6,6 +6,8 @@
 //! peer and measures the round trip (for automatic input delay).
 
 use std::net::{IpAddr, SocketAddr, UdpSocket};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use ggrs::NonBlockingSocket;
@@ -17,6 +19,10 @@ const PONG: &[u8] = b"rugen1 pong ";
 /// The sender's machine summary (`rugen1 hello <json>`), next to the
 /// punches; builds that do not know it ignore it.
 const HELLO: &[u8] = b"rugen1 hello ";
+/// The guest's answer to the host's choice (`ok`, or `no <what is missing>`)
+/// and the host's word that it heard it. rugen builds ignore both.
+const READY: &[u8] = b"rugen1 ready ";
+const HEARD: &[u8] = b"rugen1 heard";
 
 /// Outcome of [`Socket::handshake`].
 #[derive(Clone, Debug)]
@@ -70,6 +76,7 @@ pub const LAN_PROTOCOL_LIFE: u32 = 4;
 pub struct Socket {
     socket: UdpSocket,
     buffer: [u8; 4096],
+    stop: Option<Arc<AtomicBool>>,
 }
 
 fn would_block(e: &std::io::Error) -> bool {
@@ -104,7 +111,87 @@ impl Socket {
         Ok(Self {
             socket,
             buffer: [0; 4096],
+            stop: None,
         })
+    }
+
+    /// Give a handshake up as soon as `flag` is set.
+    pub fn stop_when(&mut self, flag: Arc<AtomicBool>) {
+        self.stop = Some(flag);
+    }
+
+    /// Tell the host whether we can play its choice (`Err`: what we miss)
+    /// until it says it heard. False when it never did.
+    pub fn answer(
+        &mut self,
+        peer: SocketAddr,
+        answer: std::result::Result<(), &str>,
+        timeout: Duration,
+    ) -> bool {
+        let mut d = READY.to_vec();
+        match answer {
+            Ok(()) => d.extend_from_slice(b"ok"),
+            Err(what) => d.extend_from_slice(format!("no {what}").as_bytes()),
+        }
+        let start = Instant::now();
+        let mut last = start - Duration::from_secs(1);
+        let mut buf = [0u8; 512];
+        while start.elapsed() < timeout {
+            if last.elapsed() >= Duration::from_millis(50) {
+                let _ = self.socket.send_to(&d, peer);
+                last = Instant::now();
+            }
+            match self.socket.recv_from(&mut buf) {
+                Ok((n, from)) if from == peer => {
+                    if buf[..n].starts_with(HEARD) {
+                        return true;
+                    }
+                    self.pong(&buf[..n], from);
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        false
+    }
+
+    /// The guest's [`answer`](Self::answer); `None` from a build that gives none.
+    pub fn await_answer(
+        &mut self,
+        peer: SocketAddr,
+        timeout: Duration,
+    ) -> Option<std::result::Result<(), String>> {
+        let start = Instant::now();
+        let mut buf = [0u8; 512];
+        while start.elapsed() < timeout {
+            match self.socket.recv_from(&mut buf) {
+                Ok((n, from)) if from == peer => {
+                    if let Some(a) = buf[..n].strip_prefix(READY) {
+                        for _ in 0..3 {
+                            let _ = self.socket.send_to(HEARD, peer);
+                        }
+                        let a = String::from_utf8_lossy(a);
+                        return Some(match a.strip_prefix("no ") {
+                            Some(what) => Err(what.trim().to_string()),
+                            None => Ok(()),
+                        });
+                    }
+                    self.pong(&buf[..n], from);
+                }
+                Ok(_) => {}
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        None
+    }
+
+    /// Answer a peer that is still handshaking.
+    fn pong(&self, data: &[u8], to: SocketAddr) {
+        if let Some(t) = data.strip_prefix(PUNCH) {
+            let mut pong = PONG.to_vec();
+            pong.extend_from_slice(t.split(|b| *b == b' ').next().unwrap_or(t));
+            let _ = self.socket.send_to(&pong, to);
+        }
     }
 
     pub fn local_port(&self) -> u16 {
@@ -168,6 +255,13 @@ impl Socket {
         let mut samples: Vec<u32> = Vec::new();
         let mut buf = [0u8; 512];
         while start.elapsed() < timeout {
+            if self
+                .stop
+                .as_ref()
+                .is_some_and(|s| s.load(Ordering::Relaxed))
+            {
+                return Err(Error::Rendezvous("given up".into()));
+            }
             let missing = (rules == HandshakeRules::Receive && got.is_none())
                 || (rules != HandshakeRules::None && peer_protocol.is_none());
             let waiting_rules =
@@ -271,12 +365,13 @@ impl NonBlockingSocket<SocketAddr> for Socket {
             match self.socket.recv_from(&mut self.buffer) {
                 Ok((n, from)) => {
                     let data = &self.buffer[..n];
-                    if let Some(t) = data.strip_prefix(PUNCH) {
+                    if data.starts_with(PUNCH) {
                         // the peer is still handshaking: answer so it can finish
-                        let mut pong = PONG.to_vec();
-                        let t = t.split(|b| *b == b' ').next().unwrap_or(t);
-                        pong.extend_from_slice(t);
-                        let _ = self.socket.send_to(&pong, from);
+                        self.pong(data, from);
+                        continue;
+                    }
+                    if data.starts_with(READY) {
+                        let _ = self.socket.send_to(HEARD, from);
                         continue;
                     }
                     if data.starts_with(b"rugen1") {

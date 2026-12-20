@@ -66,16 +66,11 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           OFFICIAL_SERVER: ${{ vars.RUGEN_OFFICIAL_SERVER }}
-          OFFICIAL_KEY: ${{ vars.RUGEN_OFFICIAL_KEY }}
+          # the public key play.rugen.dev signs with (GET /v1/identity)
+          OFFICIAL_KEY: ${{ vars.RUGEN_OFFICIAL_KEY || 'dd332d4f1a0cf2c7390816d3a39f38d5a275fe3e1bc9937ca2c781b90173ecf4' }}
         run: |
-          # unset, not empty: both are read at compile time
+          # unset, not empty: it is read at compile time
           if [ -n "$OFFICIAL_SERVER" ]; then export RUGEN_OFFICIAL_SERVER="$OFFICIAL_SERVER"; fi
-          if [ -z "$OFFICIAL_KEY" ]; then
-            # the default is a development key whose private half is public;
-            # a key nobody holds trusts no server as official instead
-            OFFICIAL_KEY=$(openssl genpkey -algorithm ed25519 | openssl pkey -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
-            echo "::warning::RUGEN_OFFICIAL_KEY is not set: no server is shown as verified official"
-          fi
           export RUGEN_OFFICIAL_KEY="$OFFICIAL_KEY"
           cd android && ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER"
       - name: The APK holds the game

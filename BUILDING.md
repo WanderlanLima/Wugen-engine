@@ -104,7 +104,8 @@ ship one. Before the first release with the official server:
    rugen-server deploy guide). Never commit it.
 3. Set the **public** key as the repository variable `RUGEN_OFFICIAL_KEY`
    (Settings > Secrets and variables > Actions > Variables); without it the
-   workflow bakes in a key nobody holds, so no server shows as verified.
+   workflow uses the public key of play.rugen.dev, the server the game lists
+   first.
    `RUGEN_OFFICIAL_SERVER` overrides the address the same way.
 
 Local testing against your own servers: run one `rugen-server` with

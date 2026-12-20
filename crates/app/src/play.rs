@@ -56,7 +56,7 @@ pub enum NetMode {
 /// simulation settings that are not part of the match setup, so two players
 /// with different `[game]` options still simulate the same match.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LanRules {
+pub struct LanRules {
     pub fighter_size: FighterSize,
     pub movement: rugen_sim::world::Movement,
     /// The match seed (LAN protocol 3); a protocol 2 host sends none.
@@ -946,33 +946,47 @@ impl Match {
         };
         let net = match &setup.net {
             Some(NetMode::P2P { port, remote, side }) => {
-                // LAN / explicit IP: wait for the peer, measure the round trip
-                let mut socket = rugen_net::Socket::bind(*port)
-                    .with_context(|| format!("netplay on port {port}"))?;
                 // the host's FIGHTER SIZE and movement ride the handshake:
                 // both sides simulate with them
-                let mine = LanRules {
-                    fighter_size,
-                    movement,
-                    seed: Some(seed),
-                    life: Some(life),
-                }
-                .encode();
-                let rules = if *side == 0 {
-                    rugen_net::HandshakeRules::Send(&mine)
-                } else {
-                    rugen_net::HandshakeRules::Receive
+                let (socket, shake) = match crate::lan::take(*remote) {
+                    // the ONLINE screen met the peer already
+                    Some(link) => {
+                        if let Some(r) = link.sent {
+                            (fighter_size, movement) = (r.fighter_size, r.movement);
+                            seed = r.seed.unwrap_or(seed);
+                            life = r.life.unwrap_or(life);
+                        }
+                        (link.socket, link.shake)
+                    }
+                    // LAN / explicit IP: wait for the peer, measure the round trip
+                    None => {
+                        let mut socket = rugen_net::Socket::bind(*port)
+                            .with_context(|| format!("netplay on port {port}"))?;
+                        let mine = LanRules {
+                            fighter_size,
+                            movement,
+                            seed: Some(seed),
+                            life: Some(life),
+                        }
+                        .encode();
+                        let rules = if *side == 0 {
+                            rugen_net::HandshakeRules::Send(&mine)
+                        } else {
+                            rugen_net::HandshakeRules::Receive
+                        };
+                        let hello = crate::machine::summary().encode();
+                        let shake = socket
+                            .handshake_full(
+                                *remote,
+                                std::time::Duration::from_secs(60),
+                                rules,
+                                Some(&hello),
+                                &mut |s| log::info!("netplay: {s}"),
+                            )
+                            .with_context(|| format!("netplay with {remote}"))?;
+                        (socket, shake)
+                    }
                 };
-                let hello = crate::machine::summary().encode();
-                let shake = socket
-                    .handshake_full(
-                        *remote,
-                        std::time::Duration::from_secs(60),
-                        rules,
-                        Some(&hello),
-                        &mut |s| log::info!("netplay: {s}"),
-                    )
-                    .with_context(|| format!("netplay with {remote}"))?;
                 let agreed = lan_agreement(*side, shake.peer_protocol, shake.rules.as_deref())
                     .with_context(|| format!("netplay with {remote}"))?;
                 seed = lan_seed(*side, shake.peer_protocol, seed, agreed.as_ref());

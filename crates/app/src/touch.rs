@@ -260,6 +260,8 @@ pub struct Gesture {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
     Title,
+    Select,
+    Stages,
     Pause,
     Other,
 }
@@ -272,6 +274,10 @@ pub fn corner(w: f32, h: f32, menu: Menu) -> (MenuAct, Disc) {
     let u = h.min(w * 0.5625);
     let (act, x, y) = match menu {
         Menu::Title => (MenuAct::Import, 0.455 * w, h / 2.0 + 0.29 * u),
+        // under the VS between the two cards: the header holds SEARCH
+        Menu::Select => (MenuAct::Back, w / 2.0, h / 2.0 + 0.345 * u),
+        // the footer, left of the hints
+        Menu::Stages => (MenuAct::Back, 0.43 * w, h / 2.0 + 0.43 * u),
         Menu::Pause => (MenuAct::Back, 0.27 * w, 0.085 * u),
         Menu::Other => (MenuAct::Back, w / 2.0 + 0.444 * u, 0.062 * u),
     };

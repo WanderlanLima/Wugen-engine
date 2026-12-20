@@ -673,6 +673,10 @@ pub struct OnlineScreen {
     addr: String,
     /// This machine's LAN address, for the other player to type.
     local_ip: String,
+    /// Waiting for the other player of a direct match.
+    lan: Option<crate::lan::Wait>,
+    /// The pick of both fighters and the stage should open.
+    want_lan_select: bool,
     pending_fight: Option<FightSetup>,
     /// A synced online match: VS screen, then the fight.
     pending_versus: Option<(FightSetup, [Portrait; 2])>,
@@ -1027,6 +1031,8 @@ impl OnlineScreen {
             code_bad: None,
             clipboard: crate::clipboard::available(),
             direct_side: 0,
+            lan: None,
+            want_lan_select: false,
             addr: String::new(),
             local_ip: rugen_net::socket::lan_ip()
                 .map(|ip| ip.to_string())
@@ -4165,6 +4171,13 @@ impl OnlineScreen {
 
     fn direct_json(&self) -> Value {
         let port = self.config.net.port;
+        let chosen = |id: &str| {
+            if id.trim().is_empty() || self.lib.find_char(id.trim()).is_none() {
+                t("online.lan_not_chosen").to_string()
+            } else {
+                fit(&id.to_uppercase(), 14)
+            }
+        };
         json!({
             "sides": [t("online.host_1p"), t("online.join_2p")],
             "side": self.direct_side,
@@ -4172,12 +4185,20 @@ impl OnlineScreen {
             "fighters": tf(
                 "online.direct_fighters_line",
                 &[
-                    ("p1", &fit(&self.config.net.p1.to_uppercase(), 14)),
-                    ("p2", &fit(&self.config.net.p2.to_uppercase(), 14)),
+                    ("p1", &chosen(&self.config.net.p1)),
+                    ("p2", &chosen(&self.config.net.p2)),
                     ("stage", &if self.config.net.stage.trim().is_empty() { t("common.auto").to_string() } else { fit(&self.config.net.stage.to_uppercase(), 14) }),
                 ],
             ),
-            "netplay": !self.config.net.remote.trim().is_empty(),
+            "note": match &self.lan {
+                Some(w) => tf("online.lan_waiting", &[("addr", &w.remote.to_string())]),
+                None if !self.status.is_empty() => self.status.clone(),
+                None if self.direct_side == 0 => t("online.lan_host_note").into(),
+                None => t("online.lan_guest_note").into(),
+            },
+            "go": if self.lan.is_some() { t("online.cancel") } else { t("common.start") },
+            "idle": self.lan.is_none(),
+            "netplay": self.lan.is_none() && !self.config.net.remote.trim().is_empty(),
         })
     }
 
@@ -4582,6 +4603,9 @@ impl OnlineScreen {
         let mut c = crate::config::Config::load(&self.root);
         c.net.servers = self.config.net.servers.clone();
         c.net.server = self.config.net.server.clone();
+        c.net.p1 = self.config.net.p1.clone();
+        c.net.p2 = self.config.net.p2.clone();
+        c.net.stage = self.config.net.stage.clone();
         if let Err(e) = c.save(&self.root) {
             log::warn!("could not save rugen.toml: {e}");
         }
@@ -5198,11 +5222,22 @@ impl OnlineScreen {
             ("online", "cancel") => self.cancel(),
             ("online", "lan") => {
                 self.error.clear();
+                self.status.clear();
                 self.state = State::Direct;
                 self.ui.set_input("addr", &self.addr);
                 self.ui.set_focus(Some("direct_side"));
             }
-            ("direct_side", d) => self.direct_side = usize::from(d == "+"),
+            // the choice is made while nobody waits for us
+            ("direct_side", _) | ("direct", "pick") if self.lan.is_some() => {}
+            ("direct_side", d) => {
+                self.status.clear();
+                self.direct_side = match d {
+                    "toggle" => 1 - self.direct_side,
+                    d => usize::from(d == "+"),
+                };
+            }
+            ("direct", "pick") => self.want_lan_select = true,
+            ("direct", "go") if self.lan.is_some() => self.lan = None,
             ("addr", v) => {
                 self.addr = v
                     .chars()
@@ -5263,8 +5298,40 @@ impl OnlineScreen {
         self.probe_servers();
     }
 
-    /// Direct match: resolve the typed address and both `[net]` fighters, then fight.
+    /// Both fighters and the stage (ids) of the next direct match.
+    pub fn lan_picked(&mut self, [p1, p2, stage]: [String; 3]) {
+        self.config.net.p1 = p1;
+        self.config.net.p2 = p2;
+        self.config.net.stage = stage;
+        self.status.clear();
+        self.save_config();
+        self.ui.set_focus(Some("direct_go"));
+        self.refresh();
+    }
+
+    /// The `[net]` fighters and stage on this machine.
+    fn lan_files(&self) -> Option<crate::lan::Files> {
+        let n = &self.config.net;
+        let char = |id: &str| -> Option<PathBuf> {
+            let e = self.lib.find_char(id.trim())?;
+            let (d, m) = self.lib.prepare_char(&e).ok()?;
+            Some(m.def_path(&d))
+        };
+        let stage = self
+            .lib
+            .stages()
+            .into_iter()
+            .find(|e| e.id.eq_ignore_ascii_case(n.stage.trim()))
+            .and_then(|e| self.lib.prepare_stage(&e).ok())
+            .map(|(d, m)| m.def_path(&d))
+            .or_else(|| self.lib.default_stage())?;
+        Some([char(&n.p1)?, char(&n.p2)?, stage])
+    }
+
+    /// Direct match: wait for the player at the typed address (see
+    /// [`crate::lan`]); [`Self::poll_lan`] starts the fight.
     fn direct_go(&mut self) {
+        use crate::lan::{Seat, Wait, pick_of};
         use std::net::ToSocketAddrs as _;
         let typed = self.addr.trim();
         if typed.is_empty() {
@@ -5277,65 +5344,95 @@ impl OnlineScreen {
         } else {
             format!("{typed}:{}", self.config.net.port)
         };
-        let remote = match with_port.to_socket_addrs().map(|mut a| a.next()) {
-            Ok(Some(a)) => a,
-            Ok(None) | Err(_) => {
-                self.status = tf(
-                    "online.cannot_reach_addr",
-                    &[("addr", &with_port.to_uppercase())],
-                );
-                self.ui.edit("addr");
-                return;
-            }
-        };
-        let resolve = |lib: &Library, id: &str| -> Option<PathBuf> {
-            let e = lib.find_char(id)?;
-            lib.prepare_char(&e).ok().map(|(d, man)| man.def_path(&d))
-        };
-        let n = self.config.net.clone();
-        let (Some(p1), Some(p2)) = (resolve(&self.lib, &n.p1), resolve(&self.lib, &n.p2)) else {
-            self.fail(
-                "cannot start",
-                tf(
-                    "online.net_p1_p2_must_be_installed",
-                    &[
-                        ("p1", &format!("{:?}", n.p1)),
-                        ("p2", &format!("{:?}", n.p2)),
-                    ],
-                ),
+        let Some(remote) = with_port.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
+            self.status = tf(
+                "online.cannot_reach_addr",
+                &[("addr", &with_port.to_uppercase())],
             );
+            self.ui.edit("addr");
             return;
         };
-        let stage = self
-            .lib
-            .stages()
-            .into_iter()
-            .find(|e| e.id.eq_ignore_ascii_case(&n.stage))
-            .and_then(|e| self.lib.prepare_stage(&e).ok().map(|(d, m)| m.def_path(&d)))
-            .or_else(|| self.lib.default_stage());
+        let files = self.lan_files();
+        let seat = if self.direct_side == 0 {
+            let Some(files) = files else {
+                self.status = t("online.lan_choose_first").into();
+                self.ui.set_focus(Some("direct_pick"));
+                return;
+            };
+            let mut picks = Vec::new();
+            for f in &files {
+                match pick_of(f) {
+                    Some(p) => picks.push(p),
+                    None => {
+                        let what = rugen_content::manifest_for(f)
+                            .map(|(_, m)| m.display_name.to_uppercase())
+                            .unwrap_or_default();
+                        self.status = tf("online.lan_unusable", &[("what", &what)]);
+                        return;
+                    }
+                }
+            }
+            let Ok(picks) = picks.try_into() else { return };
+            let g = &self.config.game;
+            let rules = crate::play::LanRules {
+                fighter_size: g.fighter_size,
+                movement: rugen_sim::world::Movement {
+                    air_jumps: g.air_jumps,
+                    air_dash: g.air_dash,
+                    fast_fall: g.fast_fall,
+                },
+                seed: Some(crate::play::fresh_seed()),
+                life: Some(g.life),
+            };
+            Seat::Host(Box::new((picks, files, rules)))
+        } else {
+            Seat::Guest(files)
+        };
         log::info!("online: direct match as side {}", self.direct_side + 1);
-        self.pending_fight = Some(FightSetup {
-            sim: Default::default(),
-            life: None,
-            p1,
-            p2,
-            stage,
-            ai: [0, 0],
-            net: Some(NetMode::P2P {
-                port: n.port,
-                remote,
-                side: self.direct_side,
-            }),
-            tutorial: false,
-            ids: [String::new(), String::new()],
-            mode: None,
-            fighter_size: None,
-            arena_ai: None,
-            round_time: None,
-            teams: None,
-            run: None,
-            seed: None,
-        });
+        self.status.clear();
+        let port = self.config.net.port;
+        self.lan = Some(Wait::start(port, remote, seat, self.lib.clone()));
+    }
+
+    /// The other player answered (or could not play): fight, or say why not.
+    fn poll_lan(&mut self) {
+        let Some(done) = self.lan.as_ref().and_then(crate::lan::Wait::poll) else {
+            return;
+        };
+        let remote = self.lan.take().map(|w| w.remote);
+        match (done, remote) {
+            (Ok((link, [p1, p2, stage])), Some(remote)) => {
+                crate::lan::keep(link);
+                self.pending_fight = Some(FightSetup {
+                    sim: Default::default(),
+                    life: None,
+                    p1,
+                    p2,
+                    stage: Some(stage),
+                    ai: [0, 0],
+                    net: Some(NetMode::P2P {
+                        port: self.config.net.port,
+                        remote,
+                        side: self.direct_side,
+                    }),
+                    tutorial: false,
+                    ids: [String::new(), String::new()],
+                    mode: None,
+                    fighter_size: None,
+                    arena_ai: None,
+                    round_time: None,
+                    teams: None,
+                    run: None,
+                    seed: None,
+                });
+            }
+            (Err(e), _) => {
+                log::warn!("lan: {e}");
+                self.status = e;
+            }
+            (Ok(_), None) => {}
+        }
+        self.refresh();
     }
 
     /// BACK leaves the ONLINE screen (to the home menu) from here.
@@ -5372,6 +5469,9 @@ impl OnlineScreen {
                 }
                 _ => self.run_action("lobby"),
             }
+            return;
+        }
+        if self.lan.take().is_some() {
             return;
         }
         match self.state {
@@ -6110,6 +6210,10 @@ impl OnlineScreen {
         }
         if let Some((setup, sides)) = self.pending_versus.take() {
             return Some(Transition::Versus(setup, sides));
+        }
+        self.poll_lan();
+        if std::mem::take(&mut self.want_lan_select) {
+            return Some(Transition::LanSelect);
         }
         if self.want_select {
             return Some(Transition::OnlineSelect);

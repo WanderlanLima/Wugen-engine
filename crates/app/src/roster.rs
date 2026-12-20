@@ -220,21 +220,26 @@ impl Roster {
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
-            | Mode::TimeAttack => [true, false],
-            Mode::Watch | Mode::Netplay | Mode::Options | Mode::Exit => [false, false],
+            | Mode::TimeAttack
+            | Mode::Netplay => [true, false],
+            Mode::Watch | Mode::Options | Mode::Exit => [false, false],
         };
         // training, arena and watch: the cursor also picks the other side
         let chooses = match mode {
-            Mode::Versus | Mode::Training | Mode::Watch | Mode::Arena | Mode::Debugger => {
-                [true, true]
-            }
+            // LAN: the host picks both sides
+            Mode::Versus
+            | Mode::Training
+            | Mode::Watch
+            | Mode::Arena
+            | Mode::Debugger
+            | Mode::Netplay => [true, true],
             Mode::Arcade
             | Mode::Tutorial
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
             | Mode::TimeAttack => [true, false],
-            Mode::Netplay | Mode::Options | Mode::Exit => [false, false],
+            Mode::Options | Mode::Exit => [false, false],
         };
         let mut r = Self {
             mode,
@@ -703,7 +708,7 @@ impl Roster {
                 self.reorder();
                 Outcome::Refresh
             }
-            "back" | "title" if self.mode == Mode::Online => {
+            "back" | "title" if matches!(self.mode, Mode::Online | Mode::Netplay) => {
                 Outcome::Go(Box::new(Transition::Online))
             }
             "back" | "title" => Outcome::Go(Box::new(Transition::Title)),
@@ -990,7 +995,7 @@ impl Roster {
                 v["bad"] = Value::from(false);
             }
             v["picked"] = Value::from(false);
-            v["cpu"] = Value::from(!self.human[side] && !online_foe);
+            v["cpu"] = Value::from(!self.human[side] && !online_foe && self.mode != Mode::Netplay);
             v["portrait"] = Value::from("");
             return v;
         };
@@ -1044,7 +1049,7 @@ impl Roster {
             tn(wins as usize, "select.win", "select.wins")
         ));
         v["picked"] = Value::from(self.done(side));
-        v["cpu"] = Value::from(!self.human[side]);
+        v["cpu"] = Value::from(!self.human[side] && self.mode != Mode::Netplay);
         v
     }
 

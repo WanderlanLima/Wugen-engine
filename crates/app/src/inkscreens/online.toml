@@ -6064,7 +6064,7 @@ color = [1.0, 1.0, 1.0, 1.0]
   focus = true
   font = 1
   on_left = "direct_side:-"
-  on_press = "direct:go"
+  on_press = "direct_side:toggle"
   on_right = "direct_side:+"
   options = "direct.sides"
   pad = 16
@@ -6155,11 +6155,13 @@ color = [1.0, 1.0, 1.0, 1.0]
   kind = "text"
   x = 30
   y = 332
+  w = 740
+  ellipsis = true
   alpha = 0.72
   bank = 9
   font = 1
   scale = 1
-  text = "@online.fighters_and_stage_come_from_net"
+  text = "{direct.note}"
 
   [[node.children]]
   kind = "panel"
@@ -6186,7 +6188,28 @@ color = [1.0, 1.0, 1.0, 1.0]
   font = 1
   on_press = "direct:go"
   scale = 3
-  text = "@common.start"
+  text = "{direct.go}"
+  shadow_focus = [6, 6]
+
+  [[node.children]]
+  kind = "button"
+  id = "direct_pick"
+  visible = "direct.idle"
+  x = 30
+  y = 364
+  w = 740
+  h = 60
+  bank = 9
+  bank_focus = 11
+  border = 4
+  border_color = [0.078, 0.071, 0.063, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  on_press = "direct:pick"
+  scale = 2
+  text = "@online.lan_choose"
   shadow_focus = [6, 6]
 
   [[node.children]]

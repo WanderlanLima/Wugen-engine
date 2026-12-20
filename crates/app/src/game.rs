@@ -83,7 +83,8 @@ impl Mode {
             Mode::BossRush => t("common.boss_rush"),
             Mode::TimeAttack => t("common.time_attack"),
             Mode::Debugger => t("practice.debugger"),
-            Mode::Netplay | Mode::Options | Mode::Exit => "",
+            Mode::Netplay => "LAN",
+            Mode::Options | Mode::Exit => "",
         }
     }
 
@@ -131,6 +132,8 @@ pub enum Transition {
     OnlineWatch(String),
     /// The online screen wants the fighter pick (select screen in online mode).
     OnlineSelect,
+    /// The online screen wants both fighters and the stage of a LAN match.
+    LanSelect,
     /// The online fighter pick came back with this character: the host goes
     /// on to the stage select, the other side straight back to the matchup.
     OnlineFighter(String),
@@ -719,6 +722,8 @@ impl Shell {
         match &self.screen {
             _ if self.pause.is_some() => Menu::Pause,
             Screen::Ui(u) if u.kind == UiKind::Title => Menu::Title,
+            Screen::Ui(u) if matches!(u.kind, UiKind::Select(_)) => Menu::Select,
+            Screen::Ui(u) if u.kind == UiKind::Stages => Menu::Stages,
             _ => Menu::Other,
         }
     }
@@ -1764,6 +1769,38 @@ impl Shell {
                 if let Some(mut o) = self.parked_online.take() {
                     o.pick_cancelled();
                     self.screen = Screen::Online(o);
+                }
+            }
+            Transition::LanSelect => match std::mem::replace(&mut self.screen, Screen::Blank) {
+                Screen::Online(o) => {
+                    self.parked_online = Some(o);
+                    self.open_select(Mode::Netplay);
+                }
+                other => self.screen = other,
+            },
+            // the LAN pick ends where the fight would start
+            Transition::Versus(setup, _)
+                if setup.mode == Some(Mode::Netplay) && setup.net.is_none() =>
+            {
+                let id = |p: &std::path::Path| {
+                    crate::prepare::pending_of(p).map_or_else(|| manifest_id(p), |(_, id)| id)
+                };
+                let picks = [
+                    id(&setup.p1),
+                    id(&setup.p2),
+                    setup.stage.as_deref().map(id).unwrap_or_default(),
+                ];
+                match self.parked_online.take() {
+                    Some(mut o) => {
+                        self.config.net.p1.clone_from(&picks[0]);
+                        self.config.net.p2.clone_from(&picks[1]);
+                        self.config.net.stage.clone_from(&picks[2]);
+                        self.saved.net.clone_from(&self.config.net);
+                        o.lan_picked(picks);
+                        self.screen = Screen::Online(o);
+                        self.play_system_music("title");
+                    }
+                    None => self.transition(Transition::Online),
                 }
             }
             Transition::OnlineFighter(id) => match self.parked_online.as_ref() {

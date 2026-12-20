@@ -1,0 +1,339 @@
+//! Matches without a server (ONLINE › LAN / DIRECT IP): the wait for the
+//! other player, on a thread of its own so the menus keep running.
+//!
+//! The host chose both fighters and the stage. Their content fingerprints
+//! travel with its match rules, so the guest plays exactly the host's choice
+//! or says what it is missing, instead of two different matches drifting
+//! apart. A rugen peer knows none of this: as a host it sends no choice (the
+//! guest plays its own `[net]` one, as rugen does), as a guest it never
+//! answers and the match starts all the same.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rugen_content::{Library, Manifest};
+use rugen_net::{HandshakeRules, Punched, Socket};
+
+use crate::lang::{t, tf};
+use crate::play::LanRules;
+
+/// How long the host waits for the guest's answer (a rugen guest gives none).
+const ANSWER: Duration = Duration::from_secs(4);
+
+/// One chosen fighter or stage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pick {
+    pub fingerprint: String,
+    /// Its id cut down to what the rules can carry (for messages).
+    pub name: String,
+}
+
+impl Pick {
+    fn of(m: &Manifest) -> Option<Self> {
+        Some(Self {
+            fingerprint: m.fingerprint.clone()?,
+            name: plain(&m.id),
+        })
+    }
+}
+
+fn plain(id: &str) -> String {
+    id.chars()
+        .take(20)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// P1, P2 and the stage, in that order.
+pub type Picks = [Pick; 3];
+
+const KEYS: [&str; 3] = ["wp1", "wp2", "wst"];
+
+/// The choice as extra rules (`;wp1=<fingerprint>.<name>...`): a peer that
+/// does not know them skips them.
+fn encode(picks: &Picks) -> String {
+    KEYS.iter()
+        .zip(picks)
+        .map(|(k, p)| format!(";{k}={}.{}", p.fingerprint, p.name))
+        .collect()
+}
+
+fn decode(rules: &str) -> Option<Picks> {
+    let one = |key: &str| {
+        let v = rules
+            .split(';')
+            .filter_map(|kv| kv.split_once('='))
+            .find(|(k, _)| *k == key)?
+            .1;
+        let (fp, name) = v.split_once('.')?;
+        rugen_proto::is_fingerprint(fp).then(|| Pick {
+            fingerprint: fp.to_string(),
+            name: plain(name),
+        })
+    };
+    Some([one(KEYS[0])?, one(KEYS[1])?, one(KEYS[2])?])
+}
+
+/// The files of a choice: fighters and stage defs.
+pub type Files = [PathBuf; 3];
+
+/// A fighter or stage of this machine as the other side will look it up.
+pub fn pick_of(def: &Path) -> Option<Pick> {
+    Pick::of(&rugen_content::manifest_for(def)?.1)
+}
+
+fn find(lib: &Library, picks: &Picks) -> Result<Files, String> {
+    let mut out = Vec::new();
+    for p in picks {
+        out.push(
+            lib.def_for_fingerprint(&p.fingerprint)
+                .ok_or_else(|| p.name.clone())?,
+        );
+    }
+    Ok(out.try_into().expect("three picks, three files"))
+}
+
+/// The connection of the next `NetMode::P2P` match, already made.
+pub struct Link {
+    pub socket: Socket,
+    pub shake: Punched,
+    /// The host's rules as it sent them (`None` for a guest).
+    pub sent: Option<LanRules>,
+}
+
+static LINK: Mutex<Option<Link>> = Mutex::new(None);
+
+/// Keep a connection for the match about to load.
+pub fn keep(link: Link) {
+    if let Ok(mut l) = LINK.lock() {
+        *l = Some(link);
+    }
+}
+
+/// The kept connection, when it is with `remote`.
+pub fn take(remote: SocketAddr) -> Option<Link> {
+    LINK.lock()
+        .ok()?
+        .take()
+        .filter(|l| l.shake.remote == remote)
+}
+
+/// What we bring to the meeting.
+pub enum Seat {
+    /// Our choice and rules.
+    Host(Box<(Picks, Files, LanRules)>),
+    /// Our own `[net]` choice, for a host that sends none.
+    Guest(Option<Files>),
+}
+
+/// The wait for the other player. Dropping it gives the wait up.
+pub struct Wait {
+    pub remote: SocketAddr,
+    done: Receiver<Result<(Link, Files), String>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Wait {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Wait {
+    pub fn start(port: u16, remote: SocketAddr, seat: Seat, lib: Library) -> Self {
+        let (tx, done) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(meet(port, remote, seat, &lib, &flag));
+        });
+        Self { remote, done, stop }
+    }
+
+    /// The finished meeting, once.
+    pub fn poll(&self) -> Option<Result<(Link, Files), String>> {
+        self.done.try_recv().ok()
+    }
+}
+
+fn meet(
+    port: u16,
+    remote: SocketAddr,
+    seat: Seat,
+    lib: &Library,
+    stop: &Arc<AtomicBool>,
+) -> Result<(Link, Files), String> {
+    let text = |e: rugen_net::Error| e.to_string();
+    let mut socket = Socket::bind(port).map_err(text)?;
+    socket.stop_when(stop.clone());
+    let hello = crate::machine::summary().encode();
+    // as long as the player waits: BACK ends it
+    let forever = Duration::from_secs(60 * 60);
+    let log = &mut |s: &str| log::info!("lan: {s}");
+    match seat {
+        Seat::Host(choice) => {
+            let (picks, files, rules) = *choice;
+            let sent = format!("{}{}", rules.encode(), encode(&picks));
+            let shake = socket
+                .handshake_full(
+                    remote,
+                    forever,
+                    HandshakeRules::Send(&sent),
+                    Some(&hello),
+                    log,
+                )
+                .map_err(text)?;
+            if let Some(Err(what)) = socket.await_answer(remote, ANSWER) {
+                return Err(tf(
+                    "online.lan_they_miss",
+                    &[("what", &what.to_uppercase())],
+                ));
+            }
+            let link = Link {
+                socket,
+                shake,
+                sent: Some(rules),
+            };
+            Ok((link, files))
+        }
+        Seat::Guest(own) => {
+            let shake = socket
+                .handshake_full(remote, forever, HandshakeRules::Receive, Some(&hello), log)
+                .map_err(text)?;
+            let files = match shake.rules.as_deref().and_then(decode) {
+                Some(picks) => {
+                    let found = find(lib, &picks);
+                    let answer = found.as_ref().map(|_| ()).map_err(String::as_str);
+                    let heard = socket.answer(remote, answer, ANSWER);
+                    let files = found.map_err(|what| {
+                        tf("online.lan_missing", &[("what", &what.to_uppercase())])
+                    })?;
+                    if !heard {
+                        log::warn!("lan: the host did not confirm; starting anyway");
+                    }
+                    files
+                }
+                None => own.ok_or_else(|| t("online.lan_choose_first").to_string())?,
+            };
+            let link = Link {
+                socket,
+                shake,
+                sent: None,
+            };
+            Ok((link, files))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pick(c: char, name: &str) -> Pick {
+        Pick {
+            fingerprint: c.to_string().repeat(64),
+            name: plain(name),
+        }
+    }
+
+    /// The choice rides on the rules without disturbing them, and a whole
+    /// punch still fits the 512 bytes every build reads.
+    #[test]
+    fn the_choice_rides_on_the_rules() {
+        let rules = LanRules {
+            fighter_size: rugen_sim::scale::FighterSize::Normal,
+            movement: rugen_sim::world::Movement {
+                air_jumps: 9,
+                air_dash: true,
+                fast_fall: true,
+            },
+            seed: Some(u64::MAX),
+            life: Some(99_999),
+        };
+        let picks = [
+            pick('a', "Evil Ryu (por alguém) com nome comprido"),
+            pick('b', "kfm;x=1 y"),
+            pick('c', "ink_arena"),
+        ];
+        let sent = format!("{}{}", rules.encode(), encode(&picks));
+        assert!(sent.is_ascii() && !sent.contains(' '), "{sent}");
+        assert!(sent.len() + 48 <= 512, "{} bytes", sent.len());
+        assert_eq!(LanRules::decode(&sent), Some(rules));
+        assert_eq!(decode(&sent), Some(picks));
+        assert_eq!(decode(&rules.encode()), None, "a rugen host sends none");
+    }
+
+    fn library(tag: &str) -> Library {
+        let root = std::env::temp_dir().join(format!("rugen-lan-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("chars")).unwrap();
+        Library::discover(Some(&root))
+    }
+
+    fn free_port() -> u16 {
+        let s = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+        s.local_addr().unwrap().port()
+    }
+
+    fn finish(w: &Wait) -> Result<(Link, Files), String> {
+        for _ in 0..1500 {
+            if let Some(r) = w.poll() {
+                return r;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("the meeting never ended");
+    }
+
+    fn rules() -> LanRules {
+        LanRules::decode("fighter_size=normal;air_jumps=0;air_dash=0;fast_fall=0;seed=7;life=5000")
+            .unwrap()
+    }
+
+    /// A guest without the host's fighter: both sides are told, nobody fights.
+    #[test]
+    fn a_missing_fighter_stops_both_sides() {
+        let (a, b) = (free_port(), free_port());
+        let at = |p| SocketAddr::from(([127, 0, 0, 1], p));
+        let picks = [pick('a', "kfm"), pick('b', "kfm2"), pick('c', "stage")];
+        let files = ["1", "2", "3"].map(PathBuf::from);
+        let host = Wait::start(
+            a,
+            at(b),
+            Seat::Host(Box::new((picks, files, rules()))),
+            library("host"),
+        );
+        let guest = Wait::start(b, at(a), Seat::Guest(None), library("guest"));
+        for side in [finish(&guest), finish(&host)] {
+            let e = side.err().expect("no match");
+            assert!(e.contains("KFM"), "{e}");
+        }
+    }
+
+    /// Giving up frees the port at once.
+    #[test]
+    fn giving_up_frees_the_port() {
+        let port = free_port();
+        let w = Wait::start(
+            port,
+            SocketAddr::from(([127, 0, 0, 1], free_port())),
+            Seat::Guest(None),
+            library("alone"),
+        );
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(w.poll().is_none(), "still waiting");
+        drop(w);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(Socket::bind(port).is_ok());
+    }
+}

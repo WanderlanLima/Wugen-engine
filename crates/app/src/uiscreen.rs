@@ -613,7 +613,7 @@ fn menu_desc(id: &str) -> &'static str {
 /// the modes it opens (when the theme has the page), else the title.
 fn select_exit(mode: Mode, motif: &Path) -> Transition {
     match mode {
-        Mode::Online => Transition::Online,
+        Mode::Online | Mode::Netplay => Transition::Online,
         // the team modes: back to the TEAM MODE step
         Mode::Versus | Mode::Watch if UiScreen::available(motif, UiKind::Teams(mode)) => {
             Transition::Select(mode)

@@ -41,6 +41,13 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 - Falta em aparelho: as telas de permissão (Android 8 a 10 e 11+), a migração do conteúdo e uma atualização de verdade.
 - Keystore fixa nos secrets desde a 0.8.0.5 (certificado SHA-256 `427345524b94c724...`). APKs anteriores precisam ser desinstalados.
 
+## Online (20/12/2026)
+
+- O APK leva a chave pública de `play.rugen.dev`. Ela foi conferida com uma assinatura real de `/v1/identity` sobre um nonce nosso.
+- `lan.rs`: o encontro LAN roda numa thread; as impressões digitais dos lutadores e do cenário vão nas regras do anfitrião, e o convidado responde se tem os arquivos.
+- Medido: duas cópias no Linux, pela tela e só com toque, conectaram e lutaram; com um lutador diferente, as duas avisaram.
+- Falta: conta, sala e luta no servidor oficial, e LAN entre dois aparelhos.
+
 ## Direção
 
 O projeto é só para Android. Os pacotes de desktop saíram; o alvo Linux ficou para desenvolver e testar.

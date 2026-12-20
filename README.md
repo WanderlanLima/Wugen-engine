@@ -76,6 +76,23 @@ também são aceitos, e o pad da tela some enquanto você usa um.
 Para ajustar o pad, edite `[touch]` em `Wugen/rugen.toml`: `pad` liga ou
 desliga, `scale` muda o tamanho e `opacity` a transparência.
 
+## Jogar com outra pessoa
+
+**Pela internet:** em **Online**, entre no servidor oficial do
+[rugen](https://rugen.dev), crie uma conta e abra uma sala. Vale também contra
+quem joga o rugen no computador. A luta vai direto de um aparelho para o outro
+e, se a rede não deixar, passa por um intermediário.
+
+**No mesmo Wi-Fi, sem servidor:** em **Online › LAN / IP Direto**:
+
+1. Um fica como **Host** e toca em **Escolher lutadores e cenário**. O outro
+   toca em **Entrar**.
+2. Cada um digita o endereço que aparece na tela do outro e toca em **Start**.
+
+Os dois precisam ter os mesmos arquivos. Se faltar algum, o jogo diz qual. Todas
+as lutas online usam rollback. Não saia do aplicativo durante a luta: o Android
+pode congelá-lo.
+
 ## Atualizações
 
 Quando sai uma versão nova, o jogo avisa na tela de título, baixa e abre a

@@ -5496,7 +5496,7 @@ nine = [12, 12, 12, 12]
   focus = true
   font = 6
   on_left = "direct_side:-"
-  on_press = "direct:go"
+  on_press = "direct_side:toggle"
   on_right = "direct_side:+"
   options = "direct.sides"
   pad = 16
@@ -5576,9 +5576,11 @@ nine = [12, 12, 12, 12]
   kind = "text"
   x = 30
   y = 332
+  w = 740
+  ellipsis = true
   bank = 17
   font = 2
-  text = "@online.fighters_and_stage_come_from_net"
+  text = "{direct.note}"
 
   [[node.children]]
   kind = "button"
@@ -5591,13 +5593,34 @@ nine = [12, 12, 12, 12]
   bank_focus = 14
   font = 3
   on_press = "direct:go"
-  text = "@common.start"
+  text = "{direct.go}"
   shadow_focus = [6, 6]
   image = "ui/plaque9_dark.webp"
   image_focus = "ui/plaque9_lit.webp"
   nine = [8, 8, 8, 10]
   border = 3
   border_color = [0.706, 0.188, 0.102, 1.0]
+  border_color_focus = [0.89, 0.702, 0.298, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "direct_pick"
+  visible = "direct.idle"
+  x = 30
+  y = 364
+  w = 740
+  h = 60
+  bank = 14
+  bank_focus = 14
+  font = 6
+  on_press = "direct:pick"
+  text = "@online.lan_choose"
+  shadow_focus = [6, 6]
+  image = "ui/plaque9.webp"
+  image_focus = "ui/plaque9_lit.webp"
+  nine = [8, 8, 8, 10]
+  border = 3
+  border_color = [0.0, 0.0, 0.0, 0.0]
   border_color_focus = [0.89, 0.702, 0.298, 1.0]
 
   [[node.children]]
