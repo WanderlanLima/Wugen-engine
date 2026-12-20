@@ -310,6 +310,8 @@ struct Block {
     /// `triggerN` command checks by N.
     numbered: std::collections::BTreeMap<u32, Vec<Vec<String>>>,
     power: Option<i32>,
+    /// Power checks of one `triggerN` (its own move's cost / super group).
+    numbered_power: std::collections::BTreeMap<u32, i32>,
     full: bool,
     /// Tag-team / partner system block.
     tag: bool,
@@ -336,6 +338,8 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
         State,
     }
     let mut sec = Sec::None;
+    // the last `[Statedef]` header was state -1 (its `[State N]` blocks follow)
+    let mut in_minus_one = false;
     let mut cur_name = String::new();
     let mut cur_cmd = String::new();
     for raw in text.lines() {
@@ -351,9 +355,17 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
             cur_cmd.clear();
             let inner = line.trim_matches(['[', ']']).trim();
             let lower = inner.to_ascii_lowercase();
+            // `[Statedef N]` opens a state; the controllers after it belong to
+            // it until the next header. `[State -1, name]` is a controller of
+            // state -1 too (older files). Anything else ends a state.
+            let head = lower.split(',').next().unwrap_or("").trim();
             if lower == "command" {
+                in_minus_one = false;
                 sec = Sec::Command;
-            } else if lower.starts_with("state -1") || lower.starts_with("state-1") {
+            } else if let Some(n) = head.strip_prefix("statedef") {
+                in_minus_one = n.trim() == "-1";
+                sec = Sec::None;
+            } else if is_state_controller(head, in_minus_one) {
                 let title = inner
                     .split_once(',')
                     .map(|(_, t)| t.trim().to_string())
@@ -365,6 +377,7 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
                 });
                 sec = Sec::State;
             } else {
+                in_minus_one = false;
                 sec = Sec::None;
             }
             continue;
@@ -407,7 +420,16 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
                 }
                 let (th, full) = power_check(line);
                 if let Some(t) = th {
-                    b.power = Some(b.power.unwrap_or(0).max(t));
+                    // a numbered trigger's power check is its own; `triggerall`
+                    // applies to every move of the block
+                    let rest = &key[7..];
+                    match rest.trim().parse::<u32>() {
+                        Ok(n) if rest != "all" => {
+                            let p = b.numbered_power.entry(n).or_insert(t);
+                            *p = (*p).max(t);
+                        }
+                        _ => b.power = Some(b.power.unwrap_or(0).max(t)),
+                    }
                 }
                 b.full |= full;
             }
@@ -428,141 +450,170 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
         if b.tag || !matches!(b.kind.as_str(), "changestate" | "selfstate") {
             continue;
         }
-        let mut reqs = b.all.clone();
-        if let Some((_, first)) = b.numbered.iter().next() {
-            reqs.extend(first.iter().cloned());
-        }
-        // each requirement in pieces; alternatives join with ` / `
-        let mut pieces: Vec<Vec<Part>> = Vec::new();
-        let mut first_name = String::new();
-        for alts in &reqs {
-            let mut alt_parts: Vec<Vec<Part>> = Vec::new();
-            for a in alts {
-                if let Some(c) = find(a) {
-                    if first_name.is_empty() {
-                        first_name = a.clone();
+        // each `triggerN` is a way into the state (MUGEN ORs them): its own
+        // move under the block's title; a block without one is one move
+        let groups: Vec<(Option<u32>, Vec<Vec<String>>)> = if b.numbered.is_empty() {
+            vec![(None, Vec::new())]
+        } else {
+            b.numbered
+                .iter()
+                .map(|(k, v)| (Some(*k), v.clone()))
+                .collect()
+        };
+        for (key, group) in groups {
+            let mut reqs = b.all.clone();
+            reqs.extend(group);
+            let own = key.and_then(|k| b.numbered_power.get(&k).copied());
+            let power = match (b.power, own) {
+                (Some(a), Some(c)) => Some(a.max(c)),
+                (a, c) => a.or(c),
+            };
+            // each requirement in pieces; alternatives join with ` / `
+            let mut pieces: Vec<Vec<Part>> = Vec::new();
+            let mut first_name = String::new();
+            for alts in &reqs {
+                let mut alt_parts: Vec<Vec<Part>> = Vec::new();
+                for a in alts {
+                    if let Some(c) = find(a) {
+                        if first_name.is_empty() {
+                            first_name = a.clone();
+                        }
+                        alt_parts.push(command_parts(&c));
                     }
-                    alt_parts.push(command_parts(&c));
                 }
-            }
-            let mut joined: Vec<Part> = Vec::new();
-            for (i, p) in alt_parts.into_iter().enumerate() {
-                if i > 0 {
-                    push_text(&mut joined, "/");
-                }
-                for part in p {
-                    match part {
-                        Part::Text(t) => push_text(&mut joined, &t),
-                        b => joined.push(b),
+                let mut joined: Vec<Part> = Vec::new();
+                for (i, p) in alt_parts.into_iter().enumerate() {
+                    if i > 0 {
+                        push_text(&mut joined, "/");
+                    }
+                    for part in p {
+                        match part {
+                            Part::Text(t) => push_text(&mut joined, &t),
+                            b => joined.push(b),
+                        }
                     }
                 }
-            }
-            if !joined.is_empty() && !pieces.contains(&joined) {
-                pieces.push(joined);
-            }
-        }
-        if pieces.is_empty() {
-            continue;
-        }
-        let has_button = |p: &Vec<Part>| p.iter().any(|x| matches!(x, Part::Button(_)));
-        // held directions and motions first, then the buttons
-        pieces.sort_by_key(has_button);
-        let mut parts: Vec<Part> = Vec::new();
-        for (i, p) in pieces.iter().enumerate() {
-            // a motion runs straight into its button (`↓↘→ [C]`); a held
-            // direction or a second command joins with `+`
-            let motion = i > 0
-                && pieces[i - 1].len() == 1
-                && matches!(&pieces[i - 1][0], Part::Text(t) if !t.starts_with("HOLD") && t.chars().count() > 1);
-            if i > 0 && !motion {
-                push_text(&mut parts, "+");
-            }
-            for part in p.iter().cloned() {
-                match part {
-                    Part::Text(t) => push_text(&mut parts, &t),
-                    b => parts.push(b),
+                if !joined.is_empty() && !pieces.contains(&joined) {
+                    pieces.push(joined);
                 }
             }
-        }
-        let buttons: Vec<&str> = parts
-            .iter()
-            .filter_map(|p| match p {
-                Part::Button(b) => Some(b.as_str()),
-                _ => None,
-            })
-            .collect();
-        let dirs: usize = parts
-            .iter()
-            .map(|p| match p {
-                Part::Text(t) => t.chars().filter(|c| "↑↓→←↗↘↖↙".contains(*c)).count(),
-                _ => 0,
-            })
-            .sum();
-        let single_button = buttons.len() == 1 && dirs == 0;
-        // only held directions and one button: a crouching / standing normal
-        let held_only = pieces.iter().all(|p| {
-            if has_button(p) {
-                p.len() == 1
-            } else {
-                matches!(p.as_slice(), [Part::Text(t)] if t.starts_with("HOLD"))
-            }
-        });
-        let title = b.title.to_ascii_uppercase();
-        let uses_s = buttons.iter().any(|b| b.eq_ignore_ascii_case("s"));
-        let group = if uses_s {
-            Group::System
-        } else if b.power.is_some_and(|p| p >= 1000) {
-            Group::Super
-        } else if buttons.is_empty() {
-            if dirs < 2 {
+            if pieces.is_empty() {
                 continue;
             }
-            Group::Movement
-        } else if title.contains("COMBO") && dirs == 0 {
-            Group::Combo
-        } else if single_button {
-            // a plain normal (`STAND LIGHT PUNCH`)
-            continue;
-        } else if buttons.len() == 1 && held_only && !title.contains("THROW") {
-            // crouching / standing normals (`HOLD ↓ + [X]`)
-            continue;
-        } else {
-            Group::Special
-        };
-        if uses_s && b.full {
-            push_text(&mut parts, "AT FULL POWER");
+            let has_button = |p: &Vec<Part>| p.iter().any(|x| matches!(x, Part::Button(_)));
+            // held directions and motions first, then the buttons
+            pieces.sort_by_key(has_button);
+            let mut parts: Vec<Part> = Vec::new();
+            for (i, p) in pieces.iter().enumerate() {
+                // a motion runs straight into its button (`↓↘→ [C]`); a held
+                // direction or a second command joins with `+`
+                let motion = i > 0
+                    && pieces[i - 1].len() == 1
+                    && matches!(&pieces[i - 1][0], Part::Text(t) if !t.starts_with("HOLD") && t.chars().count() > 1);
+                if i > 0 && !motion {
+                    push_text(&mut parts, "+");
+                }
+                for part in p.iter().cloned() {
+                    match part {
+                        Part::Text(t) => push_text(&mut parts, &t),
+                        b => parts.push(b),
+                    }
+                }
+            }
+            let buttons: Vec<&str> = parts
+                .iter()
+                .filter_map(|p| match p {
+                    Part::Button(b) => Some(b.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let dirs: usize = parts
+                .iter()
+                .map(|p| match p {
+                    Part::Text(t) => t.chars().filter(|c| "↑↓→←↗↘↖↙".contains(*c)).count(),
+                    _ => 0,
+                })
+                .sum();
+            let single_button = buttons.len() == 1 && dirs == 0;
+            // only held directions and one button: a crouching / standing normal
+            let held_only = pieces.iter().all(|p| {
+                if has_button(p) {
+                    p.len() == 1
+                } else {
+                    matches!(p.as_slice(), [Part::Text(t)] if t.starts_with("HOLD"))
+                }
+            });
+            let title = b.title.to_ascii_uppercase();
+            let uses_s = buttons.iter().any(|b| b.eq_ignore_ascii_case("s"));
+            let group = if uses_s {
+                Group::System
+            } else if power.is_some_and(|p| p >= 1000) {
+                Group::Super
+            } else if buttons.is_empty() {
+                if dirs < 2 {
+                    continue;
+                }
+                Group::Movement
+            } else if title.contains("COMBO") && dirs == 0 {
+                Group::Combo
+            } else if single_button {
+                // a plain normal (`STAND LIGHT PUNCH`)
+                continue;
+            } else if buttons.len() == 1 && held_only && !title.contains("THROW") {
+                // crouching / standing normals (`HOLD ↓ + [X]`)
+                continue;
+            } else {
+                Group::Special
+            };
+            if uses_s && b.full {
+                push_text(&mut parts, "AT FULL POWER");
+            }
+            let notation = parts_text(&parts);
+            let name = match (group, notation.as_str()) {
+                (Group::Movement, "→→") => "RUN".to_string(),
+                (Group::Movement, "←←") => "BACK DASH".to_string(),
+                _ if title.is_empty() => pretty(&first_name),
+                _ => title,
+            };
+            // the same input again under the same name (or a mode variant of
+            // it: `RUN AWAKENING`, `COMBO 1 BIJUU MODE`) is listed once
+            // (an untitled block repeating a listed input adds nothing either)
+            let untitled = b.title.is_empty();
+            if moves.iter().any(|m| {
+                (m.name == name && m.notation == notation)
+                    || (m.notation == notation
+                        && (untitled || name.starts_with(&format!("{} ", m.name))))
+            }) {
+                continue;
+            }
+            moves.push(Move {
+                cost: (group == Group::Super).then(|| bars(power.unwrap_or(1000))),
+                name,
+                notation,
+                parts,
+                group,
+            });
         }
-        let notation = parts_text(&parts);
-        let name = match (group, notation.as_str()) {
-            (Group::Movement, "→→") => "RUN".to_string(),
-            (Group::Movement, "←←") => "BACK DASH".to_string(),
-            _ if title.is_empty() => pretty(&first_name),
-            _ => title,
-        };
-        // the same input again under the same name (or a mode variant of
-        // it: `RUN AWAKENING`, `COMBO 1 BIJUU MODE`) is listed once
-        // (an untitled block repeating a listed input adds nothing either)
-        let untitled = b.title.is_empty();
-        if moves.iter().any(|m| {
-            m.name == name
-                || (m.notation == notation
-                    && (untitled || name.starts_with(&format!("{} ", m.name))))
-        }) {
-            continue;
-        }
-        moves.push(Move {
-            cost: (group == Group::Super).then(|| bars(b.power.unwrap_or(1000))),
-            name,
-            notation,
-            parts,
-            group,
-        });
     }
     moves.sort_by_key(|m| m.group);
     moves
 }
 
-/// The move list of a character .def and the command file's name.
+/// A `[State ...]` header that holds a controller of state -1: `[State -1,
+/// name]` anywhere, or any `[State ...]` (`[State 0]`, `[State 0, name]`,
+/// `[State 0 palfx rgb]`) while a `[Statedef -1]` is open. The simulator reads
+/// the same way: the controllers after a `[Statedef]` belong to it.
+fn is_state_controller(head: &str, in_minus_one: bool) -> bool {
+    let Some(n) = head.strip_prefix("state") else {
+        return false;
+    };
+    n.trim() == "-1" || in_minus_one
+}
+
+/// The move list of a character .def and the command file's name. The moves
+/// are triggered from state -1, which a character may define in its command
+/// file or in its `.cns` (`[Statedef -1]` there is the common case): read the
+/// same state files the simulator loads, in the same order.
 pub fn move_list(def: &Path) -> (String, Vec<Move>) {
     let Some(cmd) = cmd_path(def) else {
         return (String::new(), Vec::new());
@@ -571,10 +622,29 @@ pub fn move_list(def: &Path) -> (String, Vec<Move>) {
         .file_name()
         .map(|f| f.to_string_lossy().to_string())
         .unwrap_or_default();
-    let moves = read_lossy(&cmd)
-        .map(|t| parse_moves(&t))
-        .unwrap_or_default();
-    (name, moves)
+    let files = def_files(def);
+    let mut text = read_lossy(&cmd).unwrap_or_default();
+    let mut seen = vec![cmd];
+    let keys = [
+        "cns", "st", "st1", "st2", "st3", "st4", "st5", "st6", "st7", "st8", "st9", "stcommon",
+    ];
+    for key in keys {
+        let Some((_, v)) = files.iter().find(|(k, _)| k == key) else {
+            continue;
+        };
+        let Some(path) = resolve(def, v) else {
+            continue;
+        };
+        if seen.contains(&path) {
+            continue;
+        }
+        if let Ok(t) = read_lossy(&path) {
+            text.push('\n');
+            text.push_str(&t);
+        }
+        seen.push(path);
+    }
+    (name, parse_moves(&text))
 }
 
 /// `victoryN` lines of the undecorated `[Quotes]` group of the character's files.
@@ -912,6 +982,45 @@ trigger1 = command = "a"
         assert_eq!(m[0].cost.as_deref(), Some("1 BAR"));
         assert_eq!(m[1].notation, "↓↘→ X");
         assert_eq!(m[1].group, Group::Special);
+    }
+
+    /// The state -1 of a character's `.cns` (`[Statedef -1]`, controllers as
+    /// `[State 0]` and `[State 0 palfx rgb]`), read after the command file:
+    /// each `triggerN` is its own move.
+    #[test]
+    fn state_minus_one_in_the_cns_lists_every_trigger() {
+        let cmd = r#"
+[Command]
+name = "ultimate"
+command = ~D, DF, F, a+b
+[Command]
+name = "skill_1"
+command = ~D, DF, F, a
+[Statedef -2]
+[state > combo system]
+type = helper
+"#;
+        let cns = r#"
+[Statedef -1]
+type = c
+[state 0]
+type = changestate
+triggerall = (roundstate = 2)
+trigger1 = ((!ailevel) && (command = "ultimate"))
+trigger2 = ((!ailevel) && (command = "skill_1"))
+[state 0 palfx rgb]
+type = null
+trigger1 = var(53) = 1
+[Statedef 0]
+[state 0]
+type = changestate
+trigger1 = command = "skill_1"
+"#;
+        let m = parse_moves(&format!("{cmd}\n{cns}"));
+        let names: Vec<&str> = m.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["ULTIMATE", "SKILL 1"]);
+        assert_eq!(m[0].notation, "↓↘→ A + B");
+        assert_eq!(m[1].notation, "↓↘→ A");
     }
 
     const KFM_LIKE_DEF: &str = "[Files]\ncmd = Sub\\Tiny.CMD\n";
