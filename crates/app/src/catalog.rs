@@ -1,5 +1,5 @@
-//! The content catalogue: fighters, stages and songs of the project's
-//! releases, listed in the game and downloaded when somebody wants one.
+//! The content catalogue: fighters, stages and songs of the releases of
+//! Wugen-conteudo (its own repository), listed in the game and downloaded when somebody wants one.
 //!
 //! `catalog.json` (made by `scripts/catalog.py`) names every file with its
 //! size and SHA-256. It is kept in `cache/catalog/` with the portraits, so
@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 /// Where the catalogue is, unless `WUGEN_CATALOG` says otherwise.
 const URL: &str =
-    "https://github.com/WanderlanLima/Wugen-engine/releases/download/catalogo/catalog.json";
+    "https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/catalog.json";
 const VERSION: u32 = 1;
 /// Downloads at once: more only share the same connection.
 const WORKERS: usize = 2;

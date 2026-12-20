@@ -85,9 +85,9 @@ Não é preciso baixar antes: lutadores e cenários do catálogo também aparece
 tela de escolha, com uma seta no canto. Escolha um e ele é baixado na hora; a
 luta começa quando chegar.
 
-**Para publicar conteúdo** (só quem cuida do projeto): abra o release
-[`conteudo`](https://github.com/WanderlanLima/Wugen-engine/releases/tag/conteudo),
-toque em editar, anexe os arquivos (`.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`,
+**Para publicar conteúdo** (só quem cuida do projeto): no repositório
+[Wugen-conteudo](https://github.com/WanderlanLima/Wugen-conteudo), abra o release
+`conteudo`, toque em editar, anexe os arquivos (`.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`,
 `.mp3`, `.ogg`, `.wav` ou `.flac`) e salve. O workflow **Catálogo** converte,
 testa e publica a lista. O resumo da execução mostra o que não entrou e por quê.
 Para tirar algo do jogo, apague o arquivo do mesmo release.
