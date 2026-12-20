@@ -81,9 +81,12 @@ desliga, `scale` muda o tamanho e `opacity` a transparência.
 Quando sai uma versão nova, o jogo avisa na tela de título, baixa e abre a
 instalação. Para verificar na hora, vá em **Opções › Atualização**.
 
+Por enquanto, cada versão de teste tem uma assinatura diferente: o Android recusa
+a atualização, e é preciso desinstalar a anterior. A pasta `Wugen` continua.
+
 ## Andamento
 
-- [x] Motor rodando como aplicativo Android
+- [x] Motor compilado como aplicativo Android
 - [x] Pad na tela, gestos e gamepads
 - [x] Pasta `Wugen` e importação pelo **+**
 - [x] Aviso de versão nova e instalação dentro do jogo
