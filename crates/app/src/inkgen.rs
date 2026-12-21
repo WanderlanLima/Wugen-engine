@@ -1352,6 +1352,38 @@ mod tests {
     }
 
     /// Every file `rugen ui-gen --theme ink|dojo` and `rugen fontgen --roles`
+    /// A node whose image is missing from the theme draws nothing (no error):
+    /// every `image = "ui/…"` in the generated ink and dojo screens must exist.
+    #[test]
+    fn theme_screens_only_use_images_the_theme_has() {
+        let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
+        for theme in ["ink", "dojo"] {
+            let ui = motif.join("themes").join(theme).join("ui");
+            for entry in std::fs::read_dir(&ui).expect("theme ui folder") {
+                let path = entry.expect("entry").path();
+                if path.extension().is_none_or(|e| e != "toml") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).expect("screen");
+                for line in text.lines() {
+                    let Some(rest) = line.trim().strip_prefix("image = \"ui/") else {
+                        continue;
+                    };
+                    let name = rest.trim_end_matches('"');
+                    // a name built at run time (`cell_{item.kind}`) is not checked here
+                    if name.contains('{') {
+                        continue;
+                    }
+                    assert!(
+                        ui.join(name).exists(),
+                        "{}: image ui/{name} is not in themes/{theme}/ui",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
     /// write must match the committed one byte for byte: a change to a
     /// generator lands together with its regenerated output.
     #[test]
