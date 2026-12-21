@@ -128,9 +128,7 @@ fn init_log(root: &std::path::Path) {
         .open(&path)
         .ok();
     let _ = env_logger::Builder::new()
-        .parse_filters(
-            "info,wgpu_hal=error,wgpu_core=warn,naga=warn,arboard=error",
-        )
+        .parse_filters("info,wgpu_hal=error,wgpu_core=warn,naga=warn,arboard=error")
         .target(env_logger::Target::Pipe(Box::new(Sink(file))))
         .try_init();
 }
