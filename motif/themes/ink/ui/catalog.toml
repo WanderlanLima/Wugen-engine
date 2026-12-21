@@ -274,3 +274,67 @@ bank = 9
 align = "center"
 on_press = "cat:all"
 visible = "all.on"
+
+# BAIXAR: gets the card picked last (a tap on a card only picks it)
+[[node]]
+kind = "button"
+id = "pick"
+x = 592
+y = 646
+w = 460
+h = 48
+color = [0.784, 0.063, 0.102, 1.0]
+color_focus = [0.66, 0.05, 0.085, 1.0]
+border = 3
+border_color = [0.078, 0.071, 0.063, 1.0]
+border_focus = 5
+text = "{pick.label}"
+font = 1
+scale = 1
+bank = 11
+align = "center"
+on_press = "cat:get"
+visible = "pick.on"
+
+# ◀ ▶ turn the cards one page (the grid's id is "cards")
+[[node]]
+kind = "button"
+id = "page_prev"
+x = 1080
+y = 646
+w = 60
+h = 48
+color = [1.0, 1.0, 1.0, 1.0]
+color_focus = [0.984, 0.91, 0.902, 1.0]
+border = 3
+border_color = [0.078, 0.071, 0.063, 1.0]
+border_color_focus = [0.784, 0.063, 0.102, 1.0]
+border_focus = 5
+text = "<"
+font = 1
+scale = 1
+bank = 9
+align = "center"
+on_press = "page:cards:-1"
+visible = "paged"
+
+[[node]]
+kind = "button"
+id = "page_next"
+x = 1156
+y = 646
+w = 60
+h = 48
+color = [1.0, 1.0, 1.0, 1.0]
+color_focus = [0.984, 0.91, 0.902, 1.0]
+border = 3
+border_color = [0.078, 0.071, 0.063, 1.0]
+border_color_focus = [0.784, 0.063, 0.102, 1.0]
+border_focus = 5
+text = ">"
+font = 1
+scale = 1
+bank = 9
+align = "center"
+on_press = "page:cards:1"
+visible = "paged"

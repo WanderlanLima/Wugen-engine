@@ -20,6 +20,8 @@ pub struct Page {
     query: String,
     /// DOWNLOAD ALL was tapped once: the next tap starts it.
     sure: bool,
+    /// The card tapped last: BAIXAR gets it (a tap on a card never downloads).
+    picked: Option<String>,
     seen: u64,
 }
 
@@ -71,9 +73,16 @@ impl Page {
                 self.tab = arg.parse().unwrap_or(0).min(KINDS.len() - 1);
             }
             "query" => self.query = arg.to_string(),
+            "sel" => self.picked = Some(arg.to_string()),
             "get" => {
+                // BAIXAR: the card picked last (arg empty)
+                let id = if arg.is_empty() {
+                    self.picked.clone().unwrap_or_default()
+                } else {
+                    arg.to_string()
+                };
                 let kind = KINDS[self.tab].0;
-                if let Some((i, ..)) = c.list(kind).into_iter().find(|(i, ..)| i.id == arg) {
+                if let Some((i, ..)) = c.list(kind).into_iter().find(|(i, ..)| i.id == id) {
                     c.fetch(&i, true);
                 }
             }
@@ -106,6 +115,21 @@ impl Page {
             .collect();
         let rows = self.rows(c);
         let cards: Vec<Value> = rows.iter().map(|r| card(c, r)).collect();
+        // the card picked, if it is on this page's list and not here yet
+        let pick = self
+            .picked
+            .as_ref()
+            .and_then(|id| rows.iter().find(|r| &r.0.id == id));
+        let pick = match pick {
+            Some(r) if missing(r) => json!({
+                "on": true,
+                "label": tf(
+                    "catalog.get_one",
+                    &[("name", &r.0.name.to_uppercase()), ("size", &size(r.0.size))],
+                ),
+            }),
+            _ => json!({ "on": false, "label": "" }),
+        };
         let left: Vec<&Row> = rows.iter().filter(|r| missing(r)).collect();
         let bytes: u64 = left.iter().map(|r| r.0.size).sum();
         let busy = c.busy();
@@ -144,6 +168,7 @@ impl Page {
             "line": line,
             "paged": cards_paged(rows.len()),
             "all": { "on": busy > 0 || !left.is_empty(), "label": label },
+            "pick": pick,
         })
     }
 }
@@ -189,6 +214,6 @@ fn card(c: &Catalog, (i, here, job): &Row) -> Value {
         "here": here,
         "failed": failed,
         "get": !*here && !busy && !failed,
-        "action": if *here || busy { String::new() } else { format!("cat:get:{}", i.id) },
+        "action": format!("cat:sel:{}", i.id),
     })
 }
