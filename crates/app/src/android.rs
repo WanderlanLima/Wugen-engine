@@ -95,6 +95,46 @@ fn android_main(app: AndroidApp) {
     std::process::exit(i32::from(failure.is_some()));
 }
 
+/// The log goes to stderr (logcat) and to `Wugen/logs/rugen.log`, so a
+/// problem seen on the phone can be read from the Wugen folder. The file
+/// keeps the last run and the one before (`rugen.old.log`), about 512 KB each.
+fn init_log(root: &std::path::Path) {
+    use std::io::Write;
+    struct Sink(Option<std::fs::File>);
+    impl Write for Sink {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            let _ = std::io::stderr().write_all(b);
+            if let Some(f) = self.0.as_mut() {
+                let _ = f.write_all(b);
+            }
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            match self.0.as_mut() {
+                Some(f) => f.flush(),
+                None => Ok(()),
+            }
+        }
+    }
+    let dir = root.join("logs");
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("rugen.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > 512 << 10) {
+        let _ = std::fs::rename(&path, dir.join("rugen.old.log"));
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .ok();
+    let _ = env_logger::Builder::new()
+        .parse_filters(
+            "info,wgpu_hal=error,wgpu_core=warn,naga=warn,arboard=error",
+        )
+        .target(env_logger::Target::Pipe(Box::new(Sink(file))))
+        .try_init();
+}
+
 fn start() -> anyhow::Result<()> {
     use anyhow::Context;
     let app = app();
@@ -110,6 +150,7 @@ fn start() -> anyhow::Result<()> {
         std::fs::create_dir_all(root.join(d))
             .with_context(|| format!("cannot write to {}", root.display()))?;
     }
+    init_log(&root);
     let assets = private.join("assets");
     let id = String::from_utf8(asset(c"rugen-assets.id")?)?;
     let fresh = rugen_content::unpack_bundle(&asset(c"rugen-assets.zip")?, id.trim(), &assets)?;
