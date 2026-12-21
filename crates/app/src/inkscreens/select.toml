@@ -272,14 +272,14 @@ font = 2
 bank = 9
 visible = "!ready"
 
-# CONFIRM: picks the fighter on display (a tap only shows it)
+# CONFIRM: picks the fighter on display (a tap only shows it). Free space under VS, above the key hints.
 [[node]]
 kind = "button"
 id = "confirm"
-x = 880
-y = 500
-w = 220
-h = 44
+x = 493
+y = 616
+w = 300
+h = 36
 text = "@select.confirm_pick"
 image = "ui/plaque9_red.webp"
 nine = [8, 8, 8, 10]
@@ -293,25 +293,31 @@ visible = "!ready"
 kind = "button"
 id = "page_prev"
 x = 812
-y = 456
-w = 40
-h = 28
+y = 438
+w = 52
+h = 36
 text = "<"
-font = 2
-bank = 16
+image = "ui/plaque9_red.webp"
+nine = [8, 8, 8, 10]
+font = 6
+bank = 14
 on_press = "page:grid:-1"
+visible = "!searching"
 
 [[node]]
 kind = "button"
 id = "page_next"
 x = 1066
-y = 456
-w = 40
-h = 28
+y = 438
+w = 52
+h = 36
 text = ">"
-font = 2
-bank = 16
+image = "ui/plaque9_red.webp"
+nine = [8, 8, 8, 10]
+font = 6
+bank = 14
 on_press = "page:grid:1"
+visible = "!searching"
 
 [[node]]
 kind = "text"
