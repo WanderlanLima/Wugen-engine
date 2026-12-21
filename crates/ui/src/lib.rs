@@ -2303,7 +2303,7 @@ impl Ui {
         }
         let page = Self::grid_page(&d, o.rect);
         let cur = self.scroll.get(id).copied().unwrap_or(0.0);
-        let target = ((cur / page).round() + dir as f32).max(0.0) * page;
+        let target = (libm::roundf(cur / page) + dir as f32).max(0.0) * page;
         self.scroll.insert(id.to_string(), target);
         // lay the new page out (the layout clamps the scroll to the grid's end)
         self.layout(p);
@@ -2311,7 +2311,7 @@ impl Ui {
         let ch = d.cell_h.unwrap_or(o.rect.h).max(1.0);
         let row_h = ch + d.gap.unwrap_or(0.0);
         let s = self.scroll.get(id).copied().unwrap_or(0.0);
-        let first_row = (s / row_h).round().max(0.0) as usize;
+        let first_row = libm::roundf(s / row_h).max(0.0) as usize;
         let prefix = format!("{id}[{}].", first_row * cols);
         if let Some(cell) = self
             .instances
