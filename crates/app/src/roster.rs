@@ -265,6 +265,7 @@ impl Roster {
             | Mode::Survival
             | Mode::BossRush
             | Mode::TimeAttack
+            | Mode::Tournament
             | Mode::Netplay => [true, false],
             Mode::Watch | Mode::Options | Mode::Exit => [false, false],
         };
@@ -282,7 +283,8 @@ impl Roster {
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
-            | Mode::TimeAttack => [true, false],
+            | Mode::TimeAttack
+            | Mode::Tournament => [true, false],
             Mode::Options | Mode::Exit => [false, false],
         };
         let mut r = Self {

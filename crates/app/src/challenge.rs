@@ -83,6 +83,8 @@ pub struct Run {
     seed: u32,
     /// Roster index of the last opponent (Survival avoids a repeat).
     last_foe: Option<usize>,
+    /// Tournament: the cup (its fights are the run's).
+    pub bracket: Option<crate::tournament::Bracket>,
 }
 
 impl Run {
@@ -100,6 +102,7 @@ impl Run {
             new_best: false,
             seed: seed | 1,
             last_foe: None,
+            bracket: None,
         }
     }
 
@@ -108,6 +111,7 @@ impl Run {
         match self.mode {
             Mode::Survival => None,
             Mode::BossRush => Some(self.bosses.len() as u32),
+            Mode::Tournament => self.bracket.as_ref().map(|b| b.total_rounds() as u32),
             _ => Some(LADDER),
         }
     }
@@ -175,6 +179,21 @@ impl Run {
     /// True while the run goes on.
     pub fn finish(&mut self, won: bool, life: i32, life_max: i32) -> bool {
         if self.over.is_some() {
+            return false;
+        }
+        if self.mode == Mode::Tournament {
+            // the cup settles the other matches; the run ends when P1 is out
+            // or the cup is over
+            let Some(b) = self.bracket.as_mut() else {
+                self.over = Some(false);
+                return false;
+            };
+            b.report(won);
+            self.wins = b.wins;
+            if b.alive() && b.round < b.total_rounds() {
+                return true;
+            }
+            self.over = Some(b.champion() == Some(0));
             return false;
         }
         if !won {
@@ -252,8 +271,40 @@ impl Run {
                     &[("i", &(self.wins + 1).min(n)), ("n", &n)],
                 ),
             ),
+            Mode::Tournament => (
+                self.stage_label(),
+                tf("challenge.wins_n", &[("n", &self.wins)]),
+            ),
             _ => return None,
         })
+    }
+
+    /// The tournament's current stage, as the bracket names it.
+    fn stage_label(&self) -> String {
+        let Some(b) = self.bracket.as_ref() else {
+            return String::new();
+        };
+        let stage = if b.in_third_place() {
+            crate::tournament::Stage::Third
+        } else {
+            b.stage(b.round.min(b.total_rounds().saturating_sub(1)))
+        };
+        match stage {
+            crate::tournament::Stage::Round(n) => tf("cup.stage_round", &[("n", &n)]),
+            crate::tournament::Stage::Quarter => t("cup.stage_quarter").into(),
+            crate::tournament::Stage::Semi => t("cup.stage_semi").into(),
+            crate::tournament::Stage::Final => t("cup.stage_final").into(),
+            crate::tournament::Stage::Third => t("cup.stage_third").into(),
+        }
+    }
+
+    /// P1's place in the cup, once it is settled.
+    fn place_text(&self) -> String {
+        match self.bracket.as_ref().and_then(|b| b.entrants[0].place) {
+            Some(1) => t("cup.champion").into(),
+            Some(n) => tf("cup.place_n", &[("n", &n)]),
+            None => "-".into(),
+        }
     }
 
     /// The result screen's two run rows (after [`Run::finish`] and, for an
@@ -319,6 +370,14 @@ impl Run {
                         .time_attack
                         .map_or(t("challenge.none_yet").into(), run_time)),
                 ),
+            ],
+            (Mode::Tournament, None) => vec![
+                (t("cup.match").into(), self.stage_label()),
+                (t("common.wins").into(), self.wins.to_string()),
+            ],
+            (Mode::Tournament, Some(_)) => vec![
+                (t("cup.place").into(), self.place_text()),
+                (t("common.wins").into(), self.wins.to_string()),
             ],
             _ => Vec::new(),
         }
@@ -555,6 +614,39 @@ pub fn cards(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tournament_run_ends_when_p1_is_out_or_the_cup_is_over() {
+        let ids: Vec<String> = (0..8).map(|i| format!("f{i}")).collect();
+        let mut r = run(Mode::Tournament);
+        r.bracket = crate::tournament::Bracket::new(&ids, 8, true, 7);
+        // the first fight: a win goes on, the run is not over
+        assert!(r.finish(true, 1000, 1000));
+        assert_eq!(r.wins, 1);
+        assert!(r.over.is_none());
+        // a semi-final loss: the run goes on to the third-place match
+        assert!(r.finish(false, 0, 1000));
+        assert!(r.over.is_none());
+        // losing that too ends the run
+        assert!(!r.finish(false, 0, 1000));
+        assert_eq!(r.over, Some(false));
+        assert_eq!(r.rows(&ChallengeBest::default()).len(), 2);
+    }
+
+    #[test]
+    fn tournament_run_winning_every_fight_is_champion() {
+        let ids: Vec<String> = (0..8).map(|i| format!("f{i}")).collect();
+        let mut r = run(Mode::Tournament);
+        r.bracket = crate::tournament::Bracket::new(&ids, 8, true, 7);
+        let mut guard = 0;
+        while r.over.is_none() && guard < 10 {
+            r.finish(true, 1000, 1000);
+            guard += 1;
+        }
+        assert_eq!(r.over, Some(true));
+        assert_eq!(r.wins, 3);
+        assert_eq!(r.length(), Some(3));
+    }
 
     fn run(mode: Mode) -> Run {
         Run::new(mode, "p1.def".into(), "naruto".into(), "Naruto".into(), 7)

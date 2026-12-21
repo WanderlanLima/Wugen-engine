@@ -63,6 +63,10 @@ pub enum Mode {
     BossRush,
     /// CHALLENGE: the arcade ladder against a run timer.
     TimeAttack,
+    /// TOURNAMENT: a single-elimination cup (8 fighters) against the CPU
+    /// teams; P1 fights its own matches, the rest of the bracket is settled
+    /// by the dice (see `tournament.rs`).
+    Tournament,
     /// PRACTICE → DEBUGGER: one or two fighters and a stage, then the
     /// fighter debugger around the match (offline).
     Debugger,
@@ -82,6 +86,7 @@ impl Mode {
             Mode::Survival => t("common.survival"),
             Mode::BossRush => t("common.boss_rush"),
             Mode::TimeAttack => t("common.time_attack"),
+            Mode::Tournament => t("cup.name"),
             Mode::Debugger => t("practice.debugger"),
             Mode::Netplay => "LAN",
             Mode::Options | Mode::Exit => "",
@@ -93,7 +98,7 @@ impl Mode {
     pub fn is_ladder(self) -> bool {
         matches!(
             self,
-            Mode::Arcade | Mode::Survival | Mode::BossRush | Mode::TimeAttack
+            Mode::Arcade | Mode::Survival | Mode::BossRush | Mode::TimeAttack | Mode::Tournament
         )
     }
 
@@ -1245,6 +1250,39 @@ impl Shell {
             .map_or(0x9e37_79b9, |d| d.subsec_nanos());
         let mut run =
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
+        if mode == Mode::Tournament {
+            // the cup's field: P1 and the ready fighters the dice pick from
+            let mut ids = vec![setup.ids[0].clone()];
+            let mut others: Vec<String> = self
+                .lib
+                .chars()
+                .into_iter()
+                .filter(|e| {
+                    !e.id.eq_ignore_ascii_case(&setup.ids[0])
+                        && crate::prepare::get().is_none_or(|p| {
+                            p.state(false, &e.id)
+                                .is_none_or(|s| matches!(s, crate::prepare::State::Ready(_)))
+                        })
+                })
+                .map(|e| e.id.clone())
+                .collect();
+            others.truncate(crate::tournament::SIZE - 1);
+            ids.extend(others);
+            run.bracket = crate::tournament::Bracket::new(
+                &ids,
+                crate::tournament::SIZE,
+                crate::tournament::THIRD_PLACE,
+                seed,
+            );
+            if run.bracket.is_none() {
+                return Transition::Title;
+            }
+            self.run = Some(run);
+            // the first fight is the bracket's, not the select's opponent
+            return self
+                .run_fight(setup.stage.clone())
+                .unwrap_or(Transition::Title);
+        }
         let chars = self.lib.chars();
         run.first_foe(
             chars
@@ -1323,6 +1361,13 @@ impl Shell {
             chars
                 .iter()
                 .find(|e| e.id.eq_ignore_ascii_case(id))?
+                .clone()
+        } else if run.mode == Mode::Tournament {
+            let b = run.bracket.as_ref()?;
+            let id = b.entrants[b.player_opponent()?].id.clone();
+            chars
+                .iter()
+                .find(|e| e.id.eq_ignore_ascii_case(&id))?
                 .clone()
         } else {
             chars[run.next_foe(chars.len())].clone()

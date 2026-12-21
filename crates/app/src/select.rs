@@ -91,7 +91,8 @@ impl SelectScreen {
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
-            | Mode::TimeAttack => [true, false],
+            | Mode::TimeAttack
+            | Mode::Tournament => [true, false],
             Mode::Watch | Mode::Netplay | Mode::Options | Mode::Exit => [false, false],
         };
         let s = &sys.select;
@@ -371,6 +372,7 @@ impl SelectScreen {
             Mode::Survival => t("select.survival"),
             Mode::BossRush => t("select.boss_rush"),
             Mode::TimeAttack => t("select.time_attack"),
+            Mode::Tournament => t("cup.name"),
             Mode::Netplay | Mode::Options | Mode::Exit => "",
         };
         sys.text(r, s.title_font, title, s.title_offset);

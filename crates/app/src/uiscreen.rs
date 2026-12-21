@@ -598,6 +598,7 @@ fn menu_desc(id: &str) -> &'static str {
         "survival" => t("title.desc_survival"),
         "bossrush" => t("title.desc_bossrush"),
         "timeattack" => t("title.desc_timeattack"),
+        "tournament" => t("title.desc_tournament"),
         "versus" => t("title.desc_versus"),
         "arena" => t("title.desc_arena"),
         "practice" => t("title.desc_practice"),
@@ -1508,7 +1509,7 @@ impl UiScreen {
                     .filter_map(|(k, label)| {
                         let action = match k.as_str() {
                             "arcade" | "versus" | "training" | "watch" | "options" | "survival"
-                            | "bossrush" | "timeattack" => format!("mode:{k}"),
+                            | "bossrush" | "timeattack" | "tournament" => format!("mode:{k}"),
                             "exit" => "quit".to_string(),
                             _ => return None,
                         };
@@ -1547,6 +1548,14 @@ impl UiScreen {
                     menu.insert(
                         at,
                         json!({ "id": "challenge", "label": t("challenge.challenge"), "action": "challenge" }),
+                    );
+                }
+                // TOURNAMENT (offline cup) right after CHALLENGE
+                {
+                    let at = pos(&menu, "challenge");
+                    menu.insert(
+                        at,
+                        json!({ "id": "tournament", "label": t("cup.name"), "action": "mode:tournament" }),
                     );
                 }
                 // ARENA (platform fighter rules) right after the two-player mode
@@ -2354,6 +2363,7 @@ impl UiScreen {
                 "survival" => Transition::Select(Mode::Survival),
                 "bossrush" => Transition::Select(Mode::BossRush),
                 "timeattack" => Transition::Select(Mode::TimeAttack),
+                "tournament" => Transition::Select(Mode::Tournament),
                 "options" => Transition::Options,
                 _ => return None,
             }),

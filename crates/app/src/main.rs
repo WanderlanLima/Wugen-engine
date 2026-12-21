@@ -115,6 +115,7 @@ mod themes;
 mod timing;
 mod title;
 mod touch;
+mod tournament;
 mod training;
 mod tutorial;
 mod uiscreen;
