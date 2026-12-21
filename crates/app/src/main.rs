@@ -226,11 +226,12 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
     // wgpu reports harmless driver details as warnings, arboard every
     // compositor without the clipboard protocol it prefers
     let user = std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into());
-    env_logger::Builder::new()
+    // try_init: on Android the logger is already set up by android::init_log
+    let _ = env_logger::Builder::new()
         .parse_filters(&format!(
             "info,wgpu_hal=error,wgpu_core=warn,naga=warn,arboard=error,{user}"
         ))
-        .init();
+        .try_init();
     let mut args = argv;
     // `rugen debug` is `rugen play` with the fighter debugger beside the fight
     let debug = args.first().is_some_and(|a| a == "debug");
