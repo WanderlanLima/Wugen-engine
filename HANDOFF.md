@@ -61,3 +61,40 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 ## Direção
 
 O projeto é só para Android. Os pacotes de desktop saíram; o alvo Linux ficou para desenvolver e testar.
+
+## Seleção e torneio: estado e planejamento (21/12/2026)
+
+### Feito e publicado
+
+- `34a1418`: botões `<` `>` da seleção maiores (52×36), CONFIRMAR em área livre (abaixo do VS, acima das dicas) nos temas ink e dojo. Tap no cartão só mostra o lutador; CONFIRMAR escolhe.
+- `bad764b`: modo TORNEIO no menu de título, depois de CHALLENGE. Chave de 8 com terceiro lugar; as lutas do P1 são as da corrida, as outras são sorteadas 50/50. Lógica em `crates/app/src/tournament.rs`, ligação em `challenge.rs` (`Run.bracket`) e `game.rs` (`start_run`, `run_fight`).
+- APK `android-latest` build 14 (versionCode 8000014, commit `bad764b`) contém tudo isso: conferido baixando o APK e lendo `assets/rugen-assets.zip`.
+- Medido no Linux: 208 testes do `rugen` (inclui a checagem de idiomas e os testes da chave), `cargo fmt --check` ok.
+
+### Não verificado
+
+- Nada em aparelho: a tela nova, o botão no tamanho certo e a posição do CONFIRMAR, e a entrada TORNEIO no menu (a lista de itens do título ainda não foi vista rodando).
+- Traduções de `[cup]` revisadas só em pt-BR e en.
+- Clippy `-D warnings` falha em `play.rs:3338` e `training.rs:1015` também no HEAD (anterior às mudanças).
+
+### Por que "nada mudou" no aparelho (hipóteses, em ordem)
+
+1. O APK novo não foi instalado. O `Updater` só oferece a atualização ao verificar (manual ou após o intervalo) e a instalação exige confirmação do Android. Confirmar com `versionName` = `0.8.0.14` em Configurações → Apps → Wugen, ou com o log `rugen: assets unpacked`.
+2. Versão instalada anterior à build 13 (`34a1418`), se o usuário pulou atualizações.
+3. Assets: não é a causa provável. O `unpack_bundle` reextrai sempre que o `rugen-assets.id` (SHA-256 do zip) muda.
+
+### Planejamento: torneio igual ao BEYOND JUMP
+
+Ordem sugerida, com o que falta em cada item:
+
+1. **Melhor de N por confronto.** Hoje cada luta vale uma vitória. O BEYOND JUMP usa `wins` (padrão 2). Exige a corrida controlar rounds por confronto.
+2. **Força dos personagens na CPU.** Trocar o sorteio 50/50 pela faixa de poder (tier do MenuProto/`cardInfo`). Ler a tier do roster.
+3. **Tela de configuração.** Tamanho (2, 4, 8, 16, 32), tipo (SINGLE/TAG/TURNS) e tamanho do time (2 a 4), rounds para vencer, outras lutas QUICK/WATCH. Salvar em `rugen.toml`.
+4. **Revelação das outras partidas.** Após a sua luta, mostrar as outras da rodada, com opções assistir o resto, pular ou sair.
+5. **Tela da chave.** Chave completa com zoom e posição atual.
+6. **Pódio.** 1º, 2º, 3º e 4º.
+7. **Modos de equipe (TAG/TURNS).** Seleção de times de 2 a 4 e troca de quem entra. É o item mais complexo.
+8. **Configuração de cups e chefes.** Equivalente a `tournaments.json`, com chefes (`bosses`) e lista de estágios por cup.
+9. **Online.** Unificar `online.rs` (chave 8/16) com a nova lógica. Opcional.
+
+Referências no BEYOND JUMP: `external/mods/Tournament/Tournament.lua` (setup, `TM.bracketScreen`, `TM.podiumScreen`, `simulate`), `tournaments.json` e `save/mods/Tournament.json`.
