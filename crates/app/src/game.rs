@@ -229,10 +229,28 @@ impl ResultSource for Match {
 }
 
 /// Display name and big art for a prepared character .def (from its cache manifest).
+/// A catalogue fighter's portrait before its download: the face from the
+/// portrait pack, when that pack is unpacked (else `None`).
+fn catalog_face(id: &str) -> Option<crate::uiscreen::MemImage> {
+    let c = crate::catalog::get()?;
+    let face = c
+        .list(crate::catalog::Kind::Char)
+        .into_iter()
+        .find(|(i, _, _)| i.id.eq_ignore_ascii_case(id))?
+        .0
+        .face
+        .clone()?;
+    if !c.has_face(&face.file) {
+        return None;
+    }
+    crate::uiscreen::load_image(&c.dir().join(&face.file)).ok()
+}
+
 pub(crate) fn char_card(def: &std::path::Path) -> (String, Option<crate::uiscreen::MemImage>) {
-    // still being prepared: its id until then
+    // still being prepared: its id until then, and its catalogue portrait
+    // once the portrait pack is unpacked
     if let Some((_, id)) = crate::prepare::pending_of(def) {
-        return (id.replace('_', " "), None);
+        return (id.replace('_', " "), catalog_face(&id));
     }
     let found = rugen_content::manifest_for(def);
     let Some((dir, man)) = found else {
