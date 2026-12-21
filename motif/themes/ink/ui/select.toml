@@ -276,10 +276,10 @@ visible = "!ready"
 [[node]]
 kind = "button"
 id = "confirm"
-x = 493
-y = 616
-w = 300
-h = 36
+x = 473
+y = 612
+w = 340
+h = 44
 text = "@select.confirm_pick"
 image = "ui/key9.webp"
 nine = [4, 4, 4, 8]
@@ -1022,7 +1022,7 @@ visible = "ready"
 [[node]]
 kind = "hbox"
 x = 460
-y = 656
+y = 672
 w = 366
 h = 36
 gap = 8
