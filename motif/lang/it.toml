@@ -920,6 +920,7 @@ quote_4 = "La vittoria è scritta a inchiostro!"
 winner = "VINCITORE"
 
 [select]
+confirm_pick = "CONFERMA"
 sort_name = "NOME"
 sort_author = "AUTORE"
 sort_recent = "RECENTE"

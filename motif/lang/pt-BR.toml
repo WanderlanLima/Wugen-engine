@@ -918,6 +918,7 @@ quote_4 = "A vitória está escrita a tinta!"
 winner = "VENCEDOR"
 
 [select]
+confirm_pick = "CONFIRMAR"
 sort_name = "NOME"
 sort_author = "AUTOR"
 sort_recent = "RECENTE"

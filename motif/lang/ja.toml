@@ -921,6 +921,7 @@ quote_4 = "勝利は墨で記される！"
 winner = "WINNER"
 
 [select]
+confirm_pick = "決定"
 sort_name = "名前"
 sort_author = "作者"
 sort_recent = "最近"

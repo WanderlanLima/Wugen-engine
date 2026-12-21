@@ -922,6 +922,7 @@ quote_4 = "Victory is written in ink!"
 winner = "WINNER"
 
 [select]
+confirm_pick = "CONFIRM"
 sort_name = "NAME"
 sort_author = "AUTHOR"
 sort_recent = "RECENT"

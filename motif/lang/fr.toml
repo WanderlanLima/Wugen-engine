@@ -920,6 +920,7 @@ quote_4 = "La victoire s'écrit à l'encre !"
 winner = "VAINQUEUR"
 
 [select]
+confirm_pick = "CONFIRMER"
 sort_name = "NOM"
 sort_author = "AUTEUR"
 sort_recent = "RÉCENT"

@@ -918,6 +918,7 @@ quote_4 = "Zwycięstwo zapisane tuszem!"
 winner = "ZWYCIĘZCA"
 
 [select]
+confirm_pick = "POTWIERDŹ"
 sort_name = "NAZWA"
 sort_author = "AUTOR"
 sort_recent = "OSTATNIE"

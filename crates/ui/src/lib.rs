@@ -805,6 +805,8 @@ pub struct Ui {
     dual: bool,
     focus_age: f32,
     scroll: HashMap<String, f32>,
+    /// A page change asked by a `page_grid` call: (grid id, +1 next / -1 previous).
+    page_jump: Option<(String, i32)>,
     /// Edit buffers of inputs the user touched, by node id.
     inputs: HashMap<String, String>,
     /// Input currently taking keys.
@@ -1188,6 +1190,7 @@ impl Ui {
             dual: false,
             focus_age: 0.0,
             scroll: HashMap::new(),
+            page_jump: None,
             inputs: HashMap::new(),
             editing: None,
             edit_from: None,
@@ -2284,12 +2287,52 @@ impl Ui {
     }
 
     /// Advance one tick, apply both players' navigation and the mouse, return events.
+    /// Turn a paged grid one page forward (`dir` = 1) or back (`dir` = -1). Applied on the
+    /// next tick: the grid scrolls to that page and its first cell takes the focus.
+    pub fn page_grid(&mut self, id: &str, dir: i32) {
+        self.page_jump = Some((id.to_string(), dir));
+    }
+
+    fn jump_page(&mut self, id: &str, dir: i32, p: &mut dyn Painter) {
+        let Some(o) = self.find(id).cloned() else {
+            return;
+        };
+        let d = self.defs[o.def].clone();
+        if d.kind != Kind::Grid || !d.paged {
+            return;
+        }
+        let page = Self::grid_page(&d, o.rect);
+        let cur = self.scroll.get(id).copied().unwrap_or(0.0);
+        let target = ((cur / page).round() + dir as f32).max(0.0) * page;
+        self.scroll.insert(id.to_string(), target);
+        // lay the new page out (the layout clamps the scroll to the grid's end)
+        self.layout(p);
+        let cols = d.columns.unwrap_or(1).max(1) as usize;
+        let ch = d.cell_h.unwrap_or(o.rect.h).max(1.0);
+        let row_h = ch + d.gap.unwrap_or(0.0);
+        let s = self.scroll.get(id).copied().unwrap_or(0.0);
+        let first_row = (s / row_h).round().max(0.0) as usize;
+        let prefix = format!("{id}[{}].", first_row * cols);
+        if let Some(cell) = self
+            .instances
+            .iter()
+            .find(|i| i.focusable && !i.offpage && i.key.starts_with(&prefix))
+            .map(|i| i.key.clone())
+        {
+            self.focus = Some(cell);
+            self.focus_age = 0.0;
+        }
+    }
+
     pub fn tick2(&mut self, nav: Nav, nav2: Nav, p: &mut dyn Painter) -> Vec<Event> {
         self.time += 1.0;
         if let Some(t) = self.leaving.as_mut() {
             *t += 1.0;
         }
         self.layout(p);
+        if let Some((id, dir)) = self.page_jump.take() {
+            self.jump_page(&id, dir, p);
+        }
         let laid_out_for = (self.focus.clone(), self.focus2.clone());
         let mut events = std::mem::take(&mut self.pending);
         // a leaving screen ignores input
@@ -4762,6 +4805,56 @@ on_press = "pick:{index}"
         ui.tick(Nav::default(), &mut p);
         assert_eq!(ui.scroll["cells"], 400.0, "last page holds a single row");
         assert_eq!(ui.data()["pages"]["cells"]["page"], 3);
+    }
+
+    #[test]
+    fn page_grid_moves_to_the_next_and_previous_page_with_focus() {
+        let def = ScreenDef::parse(
+            r#"
+[[node]]
+kind = "grid"
+id = "cells"
+w = 400
+h = 200
+columns = 4
+cell_w = 100
+cell_h = 100
+paged = true
+items = "cells"
+[[node.children]]
+kind = "button"
+w = 90
+h = 90
+on_press = "pick:{index}"
+"#,
+        )
+        .unwrap();
+        let cells: Vec<Value> = (0..20).map(|i| serde_json::json!({ "i": i })).collect();
+        let mut ui = Ui::new(def, serde_json::json!({ "cells": cells }));
+        let mut p = rec();
+        ui.tick(Nav::default(), &mut p);
+        assert_eq!(ui.scroll.get("cells").copied().unwrap_or(0.0), 0.0);
+        ui.page_grid("cells", 1);
+        ui.tick(Nav::default(), &mut p);
+        assert_eq!(ui.scroll["cells"], 200.0, "page 2 is shown");
+        assert!(
+            ui.focused().is_some_and(|f| f.starts_with("cells[8].")),
+            "focus is on the first cell of page 2, got {:?}",
+            ui.focused()
+        );
+        ui.page_grid("cells", 1);
+        ui.tick(Nav::default(), &mut p);
+        ui.tick(Nav::default(), &mut p);
+        assert_eq!(ui.scroll["cells"], 400.0, "last page (one row)");
+        ui.page_grid("cells", -1);
+        ui.tick(Nav::default(), &mut p);
+        ui.tick(Nav::default(), &mut p);
+        assert_eq!(ui.scroll["cells"], 200.0, "back to page 2");
+        ui.page_grid("cells", -1);
+        ui.tick(Nav::default(), &mut p);
+        ui.tick(Nav::default(), &mut p);
+        assert_eq!(ui.scroll["cells"], 0.0, "back to page 1");
+        assert!(ui.focused().is_some_and(|f| f.starts_with("cells[0].")));
     }
 
     #[test]

@@ -787,6 +787,13 @@ impl Roster {
                 Ok(i) => self.pick(i, if self.dual() { Some(0) } else { None }),
                 Err(_) => Outcome::None,
             },
+            "look" => match arg.parse::<usize>() {
+                Ok(i) => {
+                    self.set_hover(0, i);
+                    Outcome::Refresh
+                }
+                Err(_) => Outcome::None,
+            },
             "pick2" => match arg.parse::<usize>() {
                 Ok(i) if self.dual() => self.pick(i, Some(1)),
                 _ => Outcome::None,
@@ -1048,7 +1055,8 @@ impl Roster {
                 v["progress"] = Value::from(pending.unwrap_or(1.0));
                 v["initial"] = Value::from(initial(&m.display_name));
                 v["warn"] = Value::from(m.verify.as_ref().is_some_and(|v| v.verdict == "warn"));
-                v["press"] = Value::from(format!("pick:{i}"));
+                // a tap only shows the fighter; CONFIRM (action "confirm") picks it
+                v["press"] = Value::from(format!("look:{i}"));
                 v["kind"] = Value::from(if is_broken(m) { "broken" } else { "char" });
                 v
             })

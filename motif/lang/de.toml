@@ -918,6 +918,7 @@ quote_4 = "Der Sieg steht in Tinte geschrieben!"
 winner = "SIEGER"
 
 [select]
+confirm_pick = "BESTÄTIGEN"
 sort_name = "NAME"
 sort_author = "AUTOR"
 sort_recent = "NEU"

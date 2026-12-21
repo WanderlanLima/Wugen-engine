@@ -272,6 +272,47 @@ font = 2
 bank = 9
 visible = "!ready"
 
+# CONFIRM: picks the fighter on display (a tap only shows it)
+[[node]]
+kind = "button"
+id = "confirm"
+x = 880
+y = 500
+w = 220
+h = 44
+text = "@select.confirm_pick"
+image = "ui/plaque9_red.webp"
+nine = [8, 8, 8, 10]
+font = 6
+bank = 14
+on_press = "confirm"
+visible = "!ready"
+
+# page keys: ◀ and ▶ turn the roster grid one page (the grid's id is "grid")
+[[node]]
+kind = "button"
+id = "page_prev"
+x = 812
+y = 456
+w = 40
+h = 28
+text = "<"
+font = 2
+bank = 16
+on_press = "page:grid:-1"
+
+[[node]]
+kind = "button"
+id = "page_next"
+x = 1066
+y = 456
+w = 40
+h = 28
+text = ">"
+font = 2
+bank = 16
+on_press = "page:grid:1"
+
 [[node]]
 kind = "text"
 text = "@select.page_page_count"

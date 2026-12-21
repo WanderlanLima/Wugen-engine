@@ -918,6 +918,7 @@ quote_4 = "Nakasulat sa tinta ang tagumpay!"
 winner = "WINNER"
 
 [select]
+confirm_pick = "KUMPIRMAHIN"
 sort_name = "PANGALAN"
 sort_author = "AUTHOR"
 sort_recent = "KAMAKAILAN"

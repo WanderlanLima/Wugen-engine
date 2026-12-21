@@ -918,6 +918,7 @@ quote_4 = "Zafer mürekkeple yazıldı!"
 winner = "GALİP"
 
 [select]
+confirm_pick = "ONAYLA"
 sort_name = "AD"
 sort_author = "YAZAR"
 sort_recent = "SON"

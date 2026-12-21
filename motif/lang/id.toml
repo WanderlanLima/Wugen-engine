@@ -918,6 +918,7 @@ quote_4 = "Kemenangan tertulis dengan tinta!"
 winner = "PEMENANG"
 
 [select]
+confirm_pick = "KONFIRMASI"
 sort_name = "NAMA"
 sort_author = "PEMBUAT"
 sort_recent = "TERBARU"

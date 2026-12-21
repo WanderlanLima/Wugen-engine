@@ -2687,6 +2687,15 @@ impl UiScreen {
                         out = Some(t);
                     }
                 }
+                Event::Action(a) if a.starts_with("page:") => {
+                    // "page:<grid id>:<+1 or -1>" from the ◀ ▶ buttons of a paged grid
+                    let mut parts = a["page:".len()..].rsplitn(2, ':');
+                    if let (Some(dir), Some(id)) = (parts.next(), parts.next())
+                        && let Ok(dir) = dir.parse::<i32>()
+                    {
+                        self.ui.page_grid(id, dir);
+                    }
+                }
                 Event::Action(a) => {
                     if !a.starts_with("query:") {
                         sfx(sys.title.done_snd);
