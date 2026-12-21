@@ -5,6 +5,10 @@
 //! when the cup has one. Places: 1st and 2nd in the final, 3rd and 4th in the
 //! third-place match, a loser of round `r` (0-based) shares place `n / 2^r`.
 //!
+//! A match is best of [`WINS`] fights for P1 (BEYOND JUMP's `wins`); the CPU
+//! matches are settled by a draw weighted by each fighter's power, or a coin
+//! toss when the power is unknown.
+//!
 //! This module is only the bracket. The fights are run by [`crate::challenge`]
 //! (the run asks [`Bracket::player_opponent`] for the next fight and reports
 //! the result with [`Bracket::report`]).
@@ -13,6 +17,8 @@
 pub const SIZE: usize = 8;
 /// BEYOND JUMP's default: a third-place match after the semi-finals.
 pub const THIRD_PLACE: bool = true;
+/// Fights a match takes to win (BEYOND JUMP's default: 2).
+pub const WINS: u32 = 2;
 
 /// A round's name in the bracket.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,11 +32,13 @@ pub enum Stage {
 }
 
 /// One fighter in the bracket. `id` is the roster id; index 0 is P1.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Entrant {
     pub id: String,
     /// Final place once out (1 = champion).
     pub place: Option<u32>,
+    /// Balance strength (`power_score`); 0 when unknown.
+    pub power: f32,
 }
 
 /// A match between two entrants (indices into [`Bracket::entrants`]).
@@ -39,6 +47,9 @@ pub struct Match {
     pub a: Option<usize>,
     pub b: Option<usize>,
     pub winner: Option<usize>,
+    /// Fights won in this match, by side (P1's fights only count for P1's side).
+    pub a_wins: u32,
+    pub b_wins: u32,
 }
 
 impl Match {
@@ -47,6 +58,8 @@ impl Match {
             a: None,
             b: None,
             winner: None,
+            a_wins: 0,
+            b_wins: 0,
         }
     }
 
@@ -81,6 +94,8 @@ pub struct Bracket {
     pub round: usize,
     /// Fights P1 has won.
     pub wins: u32,
+    /// Fights a match takes to win.
+    pub to_win: u32,
     seed: u32,
 }
 
@@ -110,6 +125,7 @@ impl Bracket {
             .map(|id| Entrant {
                 id: id.clone(),
                 place: None,
+                power: 0.0,
             })
             .collect();
         // a Fisher-Yates draw of the slots
@@ -133,8 +149,23 @@ impl Bracket {
             third,
             round: 0,
             wins: 0,
+            to_win: WINS,
             seed,
         })
+    }
+
+    /// Fights a match takes to win (at least one).
+    pub fn with_wins(mut self, n: u32) -> Self {
+        self.to_win = n.max(1);
+        self
+    }
+
+    /// Each entrant's balance strength, in the order of the ids given to `new`.
+    pub fn with_powers(mut self, powers: &[f32]) -> Self {
+        for (e, p) in self.entrants.iter_mut().zip(powers) {
+            e.power = p.max(0.0);
+        }
+        self
     }
 
     /// Number of rounds (the final is the last one).
@@ -199,10 +230,29 @@ impl Bracket {
         let Some((third, k, opp)) = self.player_slot() else {
             return;
         };
-        let winner = if won { 0 } else { opp };
         if won {
             self.wins += 1;
         }
+        let to_win = self.to_win;
+        let Some(m) = self.slot_mut(third, k) else {
+            return;
+        };
+        // P1 is entrant 0: its side is `a` or `b` of the match
+        let (mine, theirs) = if m.a == Some(0) {
+            (&mut m.a_wins, &mut m.b_wins)
+        } else {
+            (&mut m.b_wins, &mut m.a_wins)
+        };
+        if won {
+            *mine += 1;
+        } else {
+            *theirs += 1;
+        }
+        if *mine < to_win && *theirs < to_win {
+            // the match goes on: the same opponent, another fight
+            return;
+        }
+        let winner = if *mine >= to_win { 0 } else { opp };
         self.set_winner(self.round, if third { usize::MAX } else { k }, winner);
         self.settle_round();
         self.advance();
@@ -212,6 +262,33 @@ impl Bracket {
                 self.settle_round();
                 self.advance();
             }
+        }
+    }
+
+    /// The open match of the current round: the third-place match or round
+    /// match `k`.
+    fn slot_mut(&mut self, third: bool, k: usize) -> Option<&mut Match> {
+        if third {
+            self.third.as_mut()
+        } else {
+            let r = self.round;
+            self.rounds[r].get_mut(k)
+        }
+    }
+
+    /// Who wins a CPU match between `a` and `b`: a draw weighted by power
+    /// (`a` wins with `pa / (pa + pb)`), or a coin toss when neither is known.
+    fn cpu_winner(&mut self, a: usize, b: usize) -> usize {
+        let r = dice(&mut self.seed);
+        let pa = self.entrants[a].power;
+        let pb = self.entrants[b].power;
+        if pa + pb > 0.0 {
+            let x = r as f32 / u32::MAX as f32;
+            if x < pa / (pa + pb) { a } else { b }
+        } else if r & 1 == 0 {
+            a
+        } else {
+            b
         }
     }
 
@@ -231,17 +308,16 @@ impl Bracket {
             }
         }
         for (third, k) in open {
-            let roll = dice(&mut self.seed) & 1;
             let m = if third {
                 self.third.as_ref()
             } else {
                 self.rounds[r].get(k)
             };
-            let Some(m) = m else { continue };
-            let w = if roll == 0 { m.a } else { m.b };
-            if let Some(w) = w {
-                self.set_winner(r, if third { usize::MAX } else { k }, w);
-            }
+            let Some((a, b)) = m.and_then(|m| Some((m.a?, m.b?))) else {
+                continue;
+            };
+            let w = self.cpu_winner(a, b);
+            self.set_winner(r, if third { usize::MAX } else { k }, w);
         }
     }
 
@@ -361,7 +437,7 @@ mod tests {
 
     #[test]
     fn p1_fights_once_per_round_and_wins_the_cup() {
-        let mut b = Bracket::new(&ids(8), 8, true, 9).unwrap();
+        let mut b = Bracket::new(&ids(8), 8, true, 9).unwrap().with_wins(1);
         let mut fights = 0;
         while b.alive() && b.round < b.total_rounds() {
             assert!(
@@ -386,7 +462,7 @@ mod tests {
 
     #[test]
     fn losing_in_the_first_round_of_an_eight_cup_shares_eighth() {
-        let mut b = Bracket::new(&ids(8), 8, true, 5).unwrap();
+        let mut b = Bracket::new(&ids(8), 8, true, 5).unwrap().with_wins(1);
         b.report(false);
         assert!(!b.alive());
         // a first-round loser of an 8-cup shares 8th
@@ -398,7 +474,7 @@ mod tests {
 
     #[test]
     fn losing_the_final_is_second_place() {
-        let mut b = Bracket::new(&ids(4), 4, false, 3).unwrap();
+        let mut b = Bracket::new(&ids(4), 4, false, 3).unwrap().with_wins(1);
         // win the first round, lose the final
         b.report(true);
         b.report(false);
@@ -410,7 +486,7 @@ mod tests {
     #[test]
     fn a_semi_final_loser_plays_for_third_place() {
         // 4 fighters, third place on: P1 loses the semi-final and still fights for third
-        let mut b = Bracket::new(&ids(4), 4, true, 11).unwrap();
+        let mut b = Bracket::new(&ids(4), 4, true, 11).unwrap().with_wins(1);
         b.report(false);
         assert!(
             b.player_opponent().is_some(),
@@ -425,7 +501,7 @@ mod tests {
 
     #[test]
     fn losing_the_third_place_match_is_fourth() {
-        let mut b = Bracket::new(&ids(4), 4, true, 11).unwrap();
+        let mut b = Bracket::new(&ids(4), 4, true, 11).unwrap().with_wins(1);
         b.report(false);
         b.report(false);
         assert_eq!(b.entrants[0].place, Some(4));
@@ -435,7 +511,7 @@ mod tests {
     fn a_semi_final_winner_reaches_the_final_and_a_third_place_win_is_third() {
         // find a seed where P1 gets to the semi-finals and wins them
         for seed in 1..200 {
-            let mut b = Bracket::new(&ids(8), 8, true, seed).unwrap();
+            let mut b = Bracket::new(&ids(8), 8, true, seed).unwrap().with_wins(1);
             // round 0 and 1: win
             b.report(true);
             b.report(true);
@@ -460,6 +536,66 @@ mod tests {
         all_wins(&mut a);
         all_wins(&mut b);
         assert_eq!(a.entrants, b.entrants);
+    }
+
+    #[test]
+    fn a_best_of_two_match_needs_two_wins() {
+        let mut b = Bracket::new(&ids(4), 4, false, 3).unwrap();
+        assert_eq!(b.to_win, WINS);
+        let opp = b.player_opponent().unwrap();
+        b.report(true);
+        // one fight won: still P1's match, same opponent, round not over
+        assert_eq!(b.player_opponent(), Some(opp));
+        assert_eq!(b.round, 0);
+        assert!(b.alive());
+        b.report(true);
+        // two won: the match is P1's, the round moves on
+        assert_eq!(b.rounds[0][0].winner, Some(0));
+        assert_eq!(b.round, 1);
+        assert_eq!(b.wins, 2);
+    }
+
+    #[test]
+    fn a_lost_fight_does_not_end_a_best_of_two_match() {
+        let mut b = Bracket::new(&ids(4), 4, false, 3).unwrap();
+        let opp = b.player_opponent().unwrap();
+        b.report(false);
+        assert!(b.alive(), "one lost fight of two");
+        assert_eq!(b.player_opponent(), Some(opp));
+        b.report(true);
+        assert!(b.alive(), "one won, one lost");
+        b.report(false);
+        // two lost in the first round of a 4-cup: a loser of round 0 shares 4 (n / 2^0)
+        assert!(!b.alive());
+        assert_eq!(b.entrants[0].place, Some(4));
+    }
+
+    #[test]
+    fn the_cup_takes_as_many_fights_as_its_matches_need() {
+        let mut b = Bracket::new(&ids(8), 8, true, 9).unwrap();
+        let mut fights = 0;
+        while b.alive() && b.round < b.total_rounds() {
+            fights += 1;
+            b.report(true);
+        }
+        // three matches for P1, two fights each
+        assert_eq!(fights, 6);
+        assert_eq!(b.champion(), Some(0));
+    }
+
+    #[test]
+    fn cpu_matches_follow_power() {
+        let mut b = Bracket::new(&ids(4), 4, false, 7)
+            .unwrap()
+            .with_powers(&[0.0, 0.0, 0.0, 1.0]);
+        for _ in 0..200 {
+            assert_eq!(b.cpu_winner(3, 0), 3, "the only strong fighter always wins");
+            assert_eq!(b.cpu_winner(0, 3), 3);
+        }
+        // no power known: both sides win sometimes
+        let mut b = Bracket::new(&ids(4), 4, false, 7).unwrap();
+        let wins: usize = (0..200).filter(|_| b.cpu_winner(1, 2) == 1).count();
+        assert!(wins > 60 && wins < 140, "a coin toss, got {wins}");
     }
 
     #[test]

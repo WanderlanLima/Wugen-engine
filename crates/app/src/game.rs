@@ -1286,12 +1286,26 @@ impl Shell {
                 .collect();
             others.truncate(crate::tournament::SIZE - 1);
             ids.extend(others);
+            // each fighter's balance strength: the CPU matches follow it
+            let lib = &self.lib;
+            let powers: Vec<f32> = ids
+                .iter()
+                .map(|id| {
+                    lib.chars()
+                        .into_iter()
+                        .find(|e| e.id.eq_ignore_ascii_case(id))
+                        .and_then(|e| crate::prepare::ready_char(lib, &e))
+                        .and_then(|(_, m)| m.profile.as_ref().map(|p| p.power_score))
+                        .unwrap_or(0.0)
+                })
+                .collect();
             run.bracket = crate::tournament::Bracket::new(
                 &ids,
                 crate::tournament::SIZE,
                 crate::tournament::THIRD_PLACE,
                 seed,
-            );
+            )
+            .map(|b| b.with_powers(&powers));
             if run.bracket.is_none() {
                 return Transition::Title;
             }

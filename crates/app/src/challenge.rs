@@ -619,7 +619,7 @@ mod tests {
     fn tournament_run_ends_when_p1_is_out_or_the_cup_is_over() {
         let ids: Vec<String> = (0..8).map(|i| format!("f{i}")).collect();
         let mut r = run(Mode::Tournament);
-        r.bracket = crate::tournament::Bracket::new(&ids, 8, true, 7);
+        r.bracket = crate::tournament::Bracket::new(&ids, 8, true, 7).map(|b| b.with_wins(1));
         // the first fight: a win goes on, the run is not over
         assert!(r.finish(true, 1000, 1000));
         assert_eq!(r.wins, 1);
@@ -637,7 +637,7 @@ mod tests {
     fn tournament_run_winning_every_fight_is_champion() {
         let ids: Vec<String> = (0..8).map(|i| format!("f{i}")).collect();
         let mut r = run(Mode::Tournament);
-        r.bracket = crate::tournament::Bracket::new(&ids, 8, true, 7);
+        r.bracket = crate::tournament::Bracket::new(&ids, 8, true, 7).map(|b| b.with_wins(1));
         let mut guard = 0;
         while r.over.is_none() && guard < 10 {
             r.finish(true, 1000, 1000);
