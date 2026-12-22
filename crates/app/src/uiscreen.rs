@@ -3118,11 +3118,60 @@ pub fn load_image(path: &Path) -> anyhow::Result<(u32, u32, Vec<u8>)> {
         "webp" => decode_webp(&std::fs::read(path)?)
             .map_err(|e| anyhow::anyhow!("{}: {e}", path.display())),
         "png" => {
-            let (w, h, rgba) = rugen_content::read_png(path)?;
-            Ok((w, h, rgba))
+            let img = rugen_content::read_png(path)?;
+            Ok(if is_portrait(path) {
+                bust(&img).unwrap_or(img)
+            } else {
+                img
+            })
         }
         _ => anyhow::bail!("{}: unsupported image type", path.display()),
     }
+}
+
+/// A fighter's portrait as the preparation (`portrait_*.png`) or the
+/// catalogue (its folder) writes it.
+fn is_portrait(path: &Path) -> bool {
+    let name = |p: Option<&std::ffi::OsStr>| p.map(|n| n.to_string_lossy().to_string());
+    name(path.file_name()).is_some_and(|n| n.starts_with("portrait_"))
+        || name(path.parent().and_then(Path::file_name)).is_some_and(|n| n == "catalog")
+}
+
+/// Some fighters have a whole screen of art for a portrait, two poses side
+/// by side over the name. In a small cell it is noise: the face of the first
+/// pose, at the size portraits have. `None` for an ordinary portrait.
+fn bust(img: &MemImage) -> Option<MemImage> {
+    const SIZE: [u32; 2] = [120, 140];
+    let (w, h, px) = (img.0, img.1, &img.2);
+    if w < 960 || w * 10 < h * 16 {
+        return None;
+    }
+    // where the face is, as parts of the 1280x720 screen they are drawn for
+    let (x0, y0) = (w * 13 / 128, h / 72);
+    let (cw, ch) = (w / 4, h * 373 / 720);
+    let mut out = Vec::with_capacity((SIZE[0] * SIZE[1] * 4) as usize);
+    for y in 0..SIZE[1] {
+        for x in 0..SIZE[0] {
+            // the average of what each pixel covers
+            let span = |k: u32, of: u32, n: u32| k * of / n..((k + 1) * of).div_ceil(n);
+            let mut sum = [0u32; 4];
+            let mut n = 0;
+            for sy in span(y, ch, SIZE[1]) {
+                for sx in span(x, cw, SIZE[0]) {
+                    let i = (((y0 + sy) * w + x0 + sx) * 4) as usize;
+                    let a = u32::from(px[i + 3]);
+                    for c in 0..3 {
+                        sum[c] += u32::from(px[i + c]) * a;
+                    }
+                    sum[3] += a;
+                    n += 1;
+                }
+            }
+            let a = sum[3].max(1);
+            out.extend([sum[0] / a, sum[1] / a, sum[2] / a, sum[3] / n].map(|v| v as u8));
+        }
+    }
+    Some((SIZE[0], SIZE[1], out))
 }
 
 /// Decode a WebP (file contents or a card portrait off the wire) to RGBA.
@@ -3572,5 +3621,25 @@ mod tests {
             assert_eq!(ui.take_request(), Some(SaveRequest::Save));
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Screen-sized art becomes a face the size of a portrait; an ordinary
+    /// portrait and any other picture stay as they are.
+    #[test]
+    fn screen_sized_portraits_become_a_face() {
+        let art = |w: u32, h: u32| {
+            let px = (0..w * h).flat_map(|i| {
+                let left = i % w < w / 2;
+                [if left { 200 } else { 0 }, 50, 0, 255]
+            });
+            (w, h, px.collect::<Vec<u8>>())
+        };
+        let (w, h, px) = bust(&art(1280, 720)).expect("a screen of art");
+        assert_eq!((w, h, px.len()), (120, 140, 120 * 140 * 4));
+        assert!(px.chunks(4).all(|p| p == [200, 50, 0, 255]), "one pose");
+        assert!(bust(&art(120, 140)).is_none());
+        assert!(is_portrait(Path::new("cache/chars/x/portrait_big.png")));
+        assert!(is_portrait(Path::new("cache/catalog/1fa6.png")));
+        assert!(!is_portrait(Path::new("cache/stages/x/thumb.png")));
     }
 }

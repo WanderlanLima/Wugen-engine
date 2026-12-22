@@ -57,6 +57,7 @@
 
 use anyhow::Context;
 
+mod accents;
 #[cfg(target_os = "android")]
 mod android;
 mod bench;

@@ -250,4 +250,10 @@ Cor na tela de seleção (22/12/2026, commit local):
 - Retratos da barra de vida e das cenas usam a cor do lutador, quando o retrato usa a paleta do corpo.
 - Corrigido junto: o botão do controle ou teclado sobre um lutador só o mostrava, como o toque. Agora escolhe, também com o 2P.
 
+Retratos LOOPERS e acentos (22/12/2026, commit local):
+
+- Os 7 LOOPERS têm como retrato uma arte de 1280x720 com duas poses, que virava um borrão no quadrinho. `load_image` (`uiscreen.rs`, `bust`) recorta o rosto da primeira pose e reduz para 120x140, só em retratos do preparo e do catálogo.
+- A Press Start 2P espreme a maiúscula acentuada ("FêNIX"). `Generator::tall_accents` usa a letra inteira com o acento acima da linha; o `Offset` da fonte devolve as linhas a mais, então nenhum texto muda de lugar. Regerar com `fontgen --roles`.
+- As letras 3x5 da luta (`play.rs`, aviso de conexão) não tinham acentos: agora usam `accents.rs`.
+
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

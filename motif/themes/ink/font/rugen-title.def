@@ -8,5 +8,5 @@ Type = bitmap
 BankType = palette
 Size = 20,21
 Spacing = -4,0
-Offset = -2,3
+Offset = -2,-3
 File = rugen-title.sff

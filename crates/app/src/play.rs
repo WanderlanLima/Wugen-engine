@@ -4621,6 +4621,25 @@ fn glyph(c: char) -> [u8; 5] {
     }
 }
 
+/// The mark of an accented letter of [`glyph`]: rows from the letter's top
+/// (one blank row between them) and their bits.
+fn hud_mark(mark: char) -> [(f32, u8); 2] {
+    match mark {
+        '´' => [(-3.0, 0b001), (-2.0, 0b010)],
+        '`' => [(-3.0, 0b100), (-2.0, 0b010)],
+        '^' => [(-3.0, 0b010), (-2.0, 0b101)],
+        // (three columns are too few for a wave)
+        '~' => [(-2.0, 0b111), (-2.0, 0)],
+        'ˇ' | '˘' => [(-3.0, 0b101), (-2.0, 0b010)],
+        '¨' => [(-2.0, 0b101), (-2.0, 0)],
+        '˝' => [(-3.0, 0b011), (-2.0, 0b101)],
+        '˙' => [(-2.0, 0b010), (-2.0, 0)],
+        '¸' => [(5.0, 0b010), (6.0, 0b100)],
+        '˛' => [(5.0, 0b010), (6.0, 0b001)],
+        _ => [(0.0, 0); 2],
+    }
+}
+
 /// Harness: `RUGEN_HARNESS_PERKS=rpg` is a Survival fight with a grown
 /// sheet, `=1`..`4` a match in that season; both sides have full power.
 fn harness_perks(world: &mut World) {
@@ -4785,7 +4804,16 @@ pub(crate) fn draw_text(r: &mut Renderer, text: &str, center: [f32; 2], px: f32,
     let w = text.chars().count() as f32 * 4.0 * px;
     let mut x = center[0] - w / 2.0;
     for c in text.chars() {
-        let g = glyph(c);
+        // accents: the plain letter and its mark over or under it
+        let up = c.to_uppercase().next().unwrap_or(c);
+        let (base, mark) = crate::accents::split(up).unwrap_or((up, ' '));
+        for (row, bits) in hud_mark(mark) {
+            for col in (0..3).filter(|col| bits & (0b100 >> col) != 0) {
+                let (x0, y0) = (x + col as f32 * px, center[1] + row * px);
+                r.rect([x0, y0], [x0 + px, y0 + px], color);
+            }
+        }
+        let g = glyph(base);
         for (row, bits) in g.iter().enumerate() {
             for col in 0..3 {
                 if bits & (0b100 >> col) != 0 {

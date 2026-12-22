@@ -210,6 +210,9 @@ pub struct Generator<'a> {
     style: Style,
     cell_h: u32,
     ascent: f32,
+    /// Rows above the cell for the accents of full-height capitals (see
+    /// [`Self::tall_accents`]).
+    lift: u32,
     /// Red stamp ink (bank 10) without its dark outline: thin caption type
     /// stays sharp on paper instead of smudging into its own outline.
     plain_red: bool,
@@ -236,6 +239,7 @@ impl<'a> Generator<'a> {
             style,
             cell_h,
             ascent,
+            lift: 0,
             plain_red: false,
             px: style.size as f32,
             mult: 0,
@@ -285,6 +289,20 @@ impl<'a> Generator<'a> {
         self
     }
 
+    /// Accented capitals as tall as the plain ones, their marks above the
+    /// line: Press Start 2P squashes the letter under its accent, which then
+    /// reads as a lower-case one ("FêNIX"). Lines keep their place: the
+    /// font's offset takes the extra rows back.
+    pub fn tall_accents(mut self) -> Self {
+        self.lift = 3 * self.pixel();
+        self
+    }
+
+    /// Side of one design pixel of an 8 px grid face.
+    fn pixel(&self) -> u32 {
+        (self.style.size / 8).max(1)
+    }
+
     /// Drop the dark outline of the red ink bank (caption fonts).
     pub fn plain_red(mut self) -> Self {
         self.plain_red = true;
@@ -316,9 +334,43 @@ impl<'a> Generator<'a> {
         (self.style.size / 10).max(1) as i32
     }
 
-    /// Total sprite height.
+    /// Total sprite height (without the rows of the tall accents).
     pub fn height(&self) -> u32 {
         self.cell_h + 2 * self.pad() + 1
+    }
+
+    /// `mask` with `lift` rows on top, the marks of the capitals in them.
+    fn lifted_mask(&self, c: char) -> Option<(u32, u32, Vec<bool>)> {
+        if self.lift == 0 {
+            return self.mask(c);
+        }
+        let split = crate::accents::split(c)
+            .and_then(|(base, mark)| Some((base, crate::accents::above(mark)?)));
+        let (w, h, m) = self.mask(split.map_or(c, |(base, _)| base))?;
+        let up = (self.lift * w) as usize;
+        let mut out = vec![false; up];
+        out.extend_from_slice(&m);
+        if let Some((_, rows)) = split {
+            let u = self.pixel();
+            let ink = |x: &u32| (0..h).any(|y| m[(y * w + x) as usize]);
+            let left = (0..w).find(ink)?;
+            let right = (0..w).rev().find(ink)?;
+            let wide = rows[0].len() as u32 * u;
+            // centred on the letter, on its own pixel grid
+            let x0 = left + (right + 1 - left).saturating_sub(wide).div_ceil(2 * u) * u;
+            for (gy, row) in rows.iter().enumerate() {
+                for (gx, _) in row.bytes().enumerate().filter(|(_, b)| *b == b'X') {
+                    for k in 0..u * u {
+                        let x = x0 + gx as u32 * u + k % u;
+                        let y = gy as u32 * u + k / u;
+                        if x < w {
+                            out[(y * w + x) as usize] = true;
+                        }
+                    }
+                }
+            }
+        }
+        Some((w, h + self.lift, out))
     }
 
     /// Width used for spaces.
@@ -453,7 +505,7 @@ impl<'a> Generator<'a> {
 
     /// Render one glyph: shadow, rim, outline, face, highlight.
     pub fn glyph(&self, c: char) -> Option<Glyph> {
-        let (mw, mh, mask) = self.mask(c)?;
+        let (mw, mh, mask) = self.lifted_mask(c)?;
         if !mask.iter().any(|&m| m) {
             return None;
         }
@@ -546,7 +598,7 @@ impl<'a> Generator<'a> {
             self.space_width().max(self.style.size * 3 / 10) as i32 - spacing,
             self.height(),
             -(self.pad() as i32),
-            self.pad() as i32 + 1
+            self.pad() as i32 + 1 - self.lift as i32
         );
         (def, sff)
     }
@@ -1103,6 +1155,9 @@ pub fn write_roles(
         if role.name == CODE_FONT {
             g = g.ascii_only();
         }
+        if role.file.starts_with("PressStart2P") && role.name != CODE_FONT {
+            g = g.tall_accents();
+        }
         if role.name == JA_FONT {
             // thin strokes: no dark outline on the red bank either
             g = g.ascii_only().plain_red().with_chars(ja_chars(motif));
@@ -1286,6 +1341,33 @@ mod tests {
             }
         }
         assert!(checked >= 15, "only {checked} fonts checked");
+    }
+
+    /// The accented capitals of the Press Start fonts are whole capitals: the
+    /// letter's own rows, the mark above them, and no line moves.
+    #[test]
+    fn accented_capitals_keep_their_height() {
+        let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
+        for role in ["font/rugen-title", "font/rugen-small", "font/rugen-num"] {
+            let f = rugen_formats::fnt::Font::open(motif.join(format!("{role}.def"))).unwrap();
+            let rows = |c: char| -> Vec<Vec<bool>> {
+                let g = &f.glyphs[&c];
+                let ink = |p: &u8| matches!(*p, IDX_FACE | IDX_HI);
+                g.pixels
+                    .chunks(g.width as usize)
+                    .map(|r| r.iter().map(ink).collect())
+                    .collect()
+            };
+            let (top, _) = f.ink_rows().unwrap();
+            for (c, base) in [('Ê', 'E'), ('Ã', 'A'), ('Á', 'A'), ('Õ', 'O'), ('Ü', 'U')] {
+                let (with, plain) = (rows(c), rows(base));
+                let top = top as usize;
+                assert_eq!(with[top..], plain[top..], "{role}: {c}");
+                assert!(with[..top].iter().flatten().any(|&p| p), "{role}: {c}");
+            }
+            let lift = f.size[1] as i32 - f.glyphs[&'E'].height as i32;
+            assert!(lift < 0 && f.offset[1] < 0, "{role}: the extra rows go up");
+        }
     }
 
     /// Snapping a face already drawn on its grid changes nothing.
