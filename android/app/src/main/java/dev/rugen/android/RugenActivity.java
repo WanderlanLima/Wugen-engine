@@ -88,6 +88,7 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     @Override
     protected void onDestroy() {
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+        InviteService.hold(this, false);
         // super.onDestroy waits for the game's thread to end: tell it first
         nativeDestroyed();
         super.onDestroy();
@@ -246,6 +247,23 @@ public final class RugenActivity extends NativeActivity implements InputManager.
         ClipboardManager c = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         c.setPrimaryClip(ClipData.newPlainText("rugen", text));
         return true;
+    }
+
+    /** The system's share sheet with `text`: which messenger is the player's choice. */
+    public boolean shareText(String text) {
+        try {
+            startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, text), null));
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
+    }
+
+    /** Keep the game running while another app is in front, or no longer. */
+    public void hold(boolean on) {
+        InviteService.hold(this, on);
     }
 
     public String pasteText() {

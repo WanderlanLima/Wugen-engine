@@ -80,6 +80,7 @@ mod gpu;
 mod inkgen;
 mod inkscreens;
 mod input;
+mod invite;
 mod keepscreen;
 mod keylabel;
 mod kit;

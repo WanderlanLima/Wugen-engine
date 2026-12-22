@@ -24,4 +24,6 @@
     <string name="bad_type">only .zip, .rgc and .rgs (repack a .rar as .zip)</string>
     <string name="unreadable">the file could not be copied</string>
     <string name="no_picker">No file picker on this device</string>
+    <string name="invite_title">Match by code</string>
+    <string name="invite_text">Waiting for the other player. Tap to go back to the game.</string>
 </resources>

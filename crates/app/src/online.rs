@@ -327,6 +327,8 @@ enum State {
     Board,
     /// Typing the peer's address for a direct (LAN / IP) match.
     Direct,
+    /// Meeting somebody by code, without a server ([`crate::invite`]).
+    Invite,
     /// Bring-your-own-character matchup before a match.
     Matchup,
     /// Opening a match to watch: its stream and its files.
@@ -683,6 +685,11 @@ pub struct OnlineScreen {
     lan_note: String,
     /// The pick of both fighters and the stage should open.
     want_lan_select: bool,
+    /// The code being typed (PLAY BY CODE), the room as last shown, and
+    /// since when the other player is out of a match that began.
+    inv_typed: String,
+    inv_seen: Option<(bool, rugen_net::invite::View)>,
+    inv_left: Option<std::time::Instant>,
     pending_fight: Option<FightSetup>,
     /// A synced online match: VS screen, then the fight.
     pending_versus: Option<(FightSetup, [Portrait; 2])>,
@@ -1059,6 +1066,9 @@ impl OnlineScreen {
             lan: None,
             lan_note: String::new(),
             want_lan_select: false,
+            inv_typed: String::new(),
+            inv_seen: None,
+            inv_left: None,
             addr: String::new(),
             local_ip: rugen_net::socket::lan_ip()
                 .map(|ip| ip.to_string())
@@ -3134,6 +3144,7 @@ impl OnlineScreen {
                 push(enter, t("common.start"));
                 push(esc, t("common.back"));
             }
+            State::Invite => push(esc, t("common.back")),
             State::Matchup => {}
             State::Watch => push(esc, t("common.back")),
             State::Replays => {
@@ -4276,6 +4287,7 @@ impl OnlineScreen {
                 t("online.lan_direct_ip").into(),
                 t("online.no_server_type_each_others_address").into(),
             ),
+            State::Invite => (t("online.inv_title").into(), t("online.inv_sub").into()),
             State::Profile => (
                 t("title.profile").into(),
                 if self.connect_after {
@@ -4370,6 +4382,8 @@ impl OnlineScreen {
             "is_queue": self.state == State::Queue,
             "is_board": self.state == State::Board,
             "is_direct": self.state == State::Direct,
+            "is_invite": self.state == State::Invite,
+            "inv": if self.state == State::Invite { self.invite_json() } else { json!({}) },
             "is_profile": self.state == State::Profile,
             "is_matchup": self.state == State::Matchup,
             "is_watch": self.state == State::Watch,
@@ -4458,7 +4472,12 @@ impl OnlineScreen {
             && (self.dialog.is_some()
                 || matches!(
                     self.state,
-                    State::Join | State::Direct | State::Create | State::Profile | State::Replays
+                    State::Join
+                        | State::Direct
+                        | State::Invite
+                        | State::Create
+                        | State::Profile
+                        | State::Replays
                 ))
         {
             self.ui.text_key(k);
@@ -4537,6 +4556,11 @@ impl OnlineScreen {
                 return true;
             }
             return false;
+        }
+        if self.state == State::Invite {
+            self.invite_paste();
+            self.refresh();
+            return true;
         }
         if self.state != State::Join || self.ui.focused() == Some("password") {
             return false;
@@ -5256,6 +5280,18 @@ impl OnlineScreen {
                 self.ui.set_input("addr", &self.addr);
             }
             ("direct", "go") => self.direct_go(),
+            ("direct", "invite") => {
+                self.lan = None;
+                self.open_invite();
+            }
+            ("inv", what) => self.invite_action(what),
+            ("invcode", v) => {
+                self.inv_typed = v.chars().take(400).collect();
+                // pasted whole: no need to press anything
+                if rugen_net::invite::Code::parse(&self.inv_typed).is_ok() {
+                    self.invite_use(&self.inv_typed.clone());
+                }
+            }
             ("mx", "confirm") => {
                 if let Some(mx) = &self.mx {
                     mx.driver.accept();
@@ -5314,14 +5350,17 @@ impl OnlineScreen {
         self.config.net.stage = stage;
         self.status.clear();
         self.save_config();
-        self.ui.set_focus(Some("direct_go"));
+        self.ui.set_focus(Some(if self.state == State::Invite {
+            "inv_one"
+        } else {
+            "direct_go"
+        }));
         self.refresh();
     }
 
     /// Direct match: wait for the player at the typed address (see
     /// [`crate::lan`]); [`Self::poll_lan`] starts the fight.
     fn direct_go(&mut self) {
-        use crate::lan::{Seat, Wait, pick_of};
         use std::net::ToSocketAddrs as _;
         let typed = self.addr.trim();
         if typed.is_empty() {
@@ -5342,6 +5381,12 @@ impl OnlineScreen {
             self.ui.edit("addr");
             return;
         };
+        self.meet(remote);
+    }
+
+    /// Wait for the other player at `remote`, with our choice (as host).
+    fn meet(&mut self, remote: std::net::SocketAddr) {
+        use crate::lan::{Seat, Wait, pick_of};
         let n = self.config.net.clone();
         let host = self.direct_side == 0;
         let known = |id: &str| self.lib.find_char(id.trim()).is_some();
@@ -5429,10 +5474,393 @@ impl OnlineScreen {
             (Err(e), _) => {
                 log::warn!("lan: {e}");
                 self.status = e;
+                crate::invite::with(|r| r.tunnel.seat(false));
             }
             (Ok(_), None) => {}
         }
         self.refresh();
+    }
+
+    fn open_invite(&mut self) {
+        self.status.clear();
+        self.state = State::Invite;
+        self.inv_typed.clear();
+        self.ui.set_input("inv_code", "");
+        self.ui.set_focus(Some("inv_one"));
+    }
+
+    /// Back from a match of an open room: there again.
+    pub fn resume_invite(&mut self) {
+        // (REMATCH asked for the next one already; it may even have begun)
+        if crate::invite::view().is_none() {
+            return;
+        }
+        self.open_invite();
+        self.refresh();
+    }
+
+    fn invite_paste(&mut self) {
+        match crate::clipboard::paste() {
+            Some(text) => self.invite_use(&text),
+            None => self.status = t("online.inv_bad_none").into(),
+        }
+    }
+
+    /// A code from the other player: an invitation, or the answer to ours.
+    fn invite_use(&mut self, text: &str) {
+        use rugen_net::invite::{Bad, Code};
+        let hosting = crate::invite::with(|r| r.tunnel.host);
+        let done = Code::parse(text).and_then(|c| match (hosting, c.answer) {
+            (Some(true), _) => crate::invite::with(|r| r.tunnel.answered(c)).unwrap_or(Ok(())),
+            (_, true) => Err(Bad::WrongKind),
+            (_, false) => {
+                if let Err(e) = crate::invite::open(self.config.net.port, Some(c)) {
+                    log::warn!("invite: {e}");
+                    self.status = e;
+                    return Ok(());
+                }
+                Ok(())
+            }
+        });
+        match done {
+            Ok(()) => {
+                self.inv_typed.clear();
+                self.ui.set_input("inv_code", "");
+                self.ui.set_focus(Some("inv_one"));
+                self.status.clear();
+            }
+            Err(bad) => {
+                self.status = match bad {
+                    Bad::NoCode => t("online.inv_bad_none"),
+                    Bad::Broken => t("online.inv_bad_broken"),
+                    Bad::WrongKind if hosting == Some(true) => t("online.inv_bad_not_answer"),
+                    Bad::WrongKind => t("online.inv_bad_not_invite"),
+                    Bad::Other => t("online.inv_bad_other"),
+                }
+                .into();
+            }
+        }
+    }
+
+    fn invite_action(&mut self, what: &str) {
+        use rugen_net::invite::Status;
+        let view = crate::invite::view();
+        let status = view.as_ref().map(|(_, v)| v.status);
+        let open = |r: Result<(), String>, me: &mut Self| {
+            me.status = r
+                .inspect_err(|e| log::warn!("invite: {e}"))
+                .err()
+                .unwrap_or_default();
+        };
+        let port = self.config.net.port;
+        match (what, view) {
+            ("use", _) => self.invite_use(&self.inv_typed.clone()),
+            ("leave", _) => self.cancel(),
+            _ if self.lan.is_some() => {}
+            ("one", None) => open(crate::invite::open(port, None), self),
+            ("two", None) => self.invite_paste(),
+            ("one", _) if status == Some(Status::Lost) => {
+                open(crate::invite::open(port, None), self);
+            }
+            ("two", _) if status == Some(Status::Lost) => {
+                crate::invite::close();
+                self.invite_paste();
+            }
+            ("one", Some((_, v))) if status == Some(Status::Connected) => {
+                self.status.clear();
+                if v.ready {
+                    crate::invite::with(|r| r.tunnel.seat(false));
+                } else if crate::invite::with(|r| r.offer(&v)).flatten().is_some() {
+                    crate::invite::with(|r| r.tunnel.seat(true));
+                }
+            }
+            ("two", Some((true, _))) if status == Some(Status::Connected) => {
+                crate::invite::with(|r| r.tunnel.seat(false));
+                self.want_lan_select = true;
+            }
+            ("one", Some((_, v))) if v.moved || v.status == Status::Offline => {
+                open(crate::invite::reopen(port), self);
+            }
+            ("one", Some((_, v))) => {
+                if let Some(code) = v.code {
+                    self.status = if crate::invite::send(&code) {
+                        t("online.inv_copied").into()
+                    } else {
+                        // no clipboard here: the code is on the screen
+                        String::new()
+                    };
+                }
+            }
+            ("two", Some((true, _))) => self.invite_paste(),
+            _ => {}
+        }
+    }
+
+    /// Harness: `RUGEN_HARNESS_INVITE=host:DIR` / `guest:DIR` plays both
+    /// players' part of a match by code; the codes travel as files in DIR.
+    fn invite_harness(&mut self) {
+        use rugen_net::invite::Status;
+        let Ok(v) = std::env::var("RUGEN_HARNESS_INVITE") else {
+            return;
+        };
+        let Some((role, dir)) = v.split_once(':') else {
+            return;
+        };
+        // at a person's pace, and so that pictures catch each step
+        if self.tick % 60 != 0 {
+            return;
+        }
+        let dir = Path::new(dir);
+        let host = role == "host";
+        let (ours, theirs) = if host {
+            ("invite", "answer")
+        } else {
+            ("answer", "invite")
+        };
+        let read = || std::fs::read_to_string(dir.join(theirs)).ok();
+        match crate::invite::view() {
+            None if self.state != State::Invite => self.open_invite(),
+            None if host => self.invite_action("one"),
+            None => {
+                if let Some(code) = read() {
+                    self.invite_use(&code);
+                }
+            }
+            Some((_, v)) if v.status == Status::Connected => {
+                let offered = crate::invite::with(|r| r.offer(&v)).flatten().is_some();
+                if !v.ready && self.lan.is_none() && offered && self.tick > 240 {
+                    self.invite_action("one");
+                }
+            }
+            Some((_, v)) => {
+                if let Some(code) = &v.code
+                    && !dir.join(ours).exists()
+                {
+                    let _ = std::fs::write(dir.join("part"), code);
+                    let _ = std::fs::rename(dir.join("part"), dir.join(ours));
+                }
+                if let Some(code) = read().filter(|_| host && v.status == Status::Ready) {
+                    self.invite_use(&code);
+                }
+            }
+        }
+        self.refresh();
+    }
+
+    /// News of the room; both ready: the LAN meeting, through the tunnel.
+    fn poll_invite(&mut self) {
+        use rugen_net::invite::Status;
+        self.invite_harness();
+        if self.state != State::Invite {
+            return;
+        }
+        let Some((host, view)) = crate::invite::view() else {
+            if self.inv_seen.take().is_some() {
+                self.refresh();
+            }
+            return;
+        };
+        let mut news = false;
+        if view.status == Status::Connected {
+            let n = &self.config.net;
+            let choice = [n.p1.clone(), n.p2.clone(), n.stage.clone()];
+            let files = || {
+                let (lib, n) = (self.lib.clone(), n.clone());
+                move || Some((net_files(&lib, &n)?, lib.data_dir()))
+            };
+            news = crate::invite::with(|r| r.keep_offer(choice, files)) == Some(true);
+        }
+        if view.begin && self.lan.is_none() {
+            let remote = crate::invite::with(|r| {
+                r.tunnel.begun();
+                r.tunnel.remote()
+            });
+            if let Some(remote) = remote {
+                self.direct_side = usize::from(!host);
+                self.meet(remote);
+                if self.lan.is_none() {
+                    crate::invite::with(|r| r.tunnel.seat(false));
+                }
+                news = true;
+            }
+        }
+        // the other player went back out of it, or is gone (what it had to
+        // say about it comes first)
+        let left = self.lan.is_some() && (view.peer_left || view.status == Status::Lost);
+        if !left {
+            self.inv_left = None;
+        } else if self
+            .inv_left
+            .get_or_insert_with(std::time::Instant::now)
+            .elapsed()
+            .as_secs()
+            >= 2
+        {
+            self.lan = None;
+            self.inv_left = None;
+            crate::invite::with(|r| r.tunnel.seat(false));
+            self.status = t("online.lan_lost").into();
+            news = true;
+        }
+        let was = self.inv_seen.as_ref().map(|(_, v)| v.status);
+        if was != Some(view.status) {
+            if view.status == Status::Connected {
+                self.status.clear();
+            }
+            self.ui.set_focus(Some("inv_one"));
+        }
+        // READY is new on the screen
+        let offered = |v: &rugen_net::invite::View| !v.offer.is_empty();
+        if news
+            || (!host && offered(&view) != self.inv_seen.as_ref().is_some_and(|s| offered(&s.1)))
+        {
+            self.pending_focus_key = Some("inv_one".into());
+        }
+        if news || self.inv_seen.as_ref().map(|(_, v)| v) != Some(&view) {
+            self.inv_seen = Some((host, view));
+            self.refresh();
+        }
+    }
+
+    /// The `inv` block of the data context: a heading, what to do, our
+    /// code, two buttons.
+    fn invite_json(&self) -> Value {
+        use rugen_net::invite::Status;
+        let view = crate::invite::view();
+        let said = |s: &str| {
+            if self.status.is_empty() {
+                s.to_string()
+            } else {
+                self.status.clone()
+            }
+        };
+        let page = |head: &str, text: &str, one: &str, two: &str, code: &str, input: bool| {
+            json!({
+                "head": head, "text": text, "note": said(""), "one": one, "two": two,
+                "has_one": !one.is_empty(), "has_two": !two.is_empty(),
+                "code": code, "has_code": !code.is_empty(), "input": input,
+                "warn": "", "leave": t("common.back"),
+            })
+        };
+        let start = |head: &str| {
+            page(
+                head,
+                t("online.inv_start"),
+                t("online.inv_create"),
+                t("online.inv_paste_invite"),
+                "",
+                true,
+            )
+        };
+        let Some((host, v)) = view else {
+            return start(t("online.inv_how"));
+        };
+        let code = v.code.as_deref().unwrap_or_default();
+        let again = t("online.inv_again");
+        match v.status {
+            Status::Lost => start(t("online.inv_lost")),
+            Status::Offline => page(
+                t("online.inv_offline"),
+                t("online.inv_try_wifi"),
+                again,
+                "",
+                "",
+                false,
+            ),
+            Status::Connected => {
+                let offer = crate::invite::with(|r| r.offer(&v)).flatten();
+                let warnings = offer
+                    .as_ref()
+                    .map(crate::invite::Offer::warnings)
+                    .unwrap_or_default();
+                let ping = v.ping_ms.map_or_else(|| "-".to_string(), |p| p.to_string());
+                let text = match &offer {
+                    Some(o) => tf(
+                        "online.direct_fighters_line",
+                        &[
+                            ("p1", &o.names[0]),
+                            ("p2", &o.names[1]),
+                            ("stage", &o.names[2]),
+                        ],
+                    ),
+                    None if crate::invite::with(|r| r.reading()) == Some(true) => {
+                        t("online.inv_reading").into()
+                    }
+                    None if host => t("online.lan_choose_first").into(),
+                    None => t("online.inv_host_picks").into(),
+                };
+                let warn = if warnings.is_empty() {
+                    String::new()
+                } else {
+                    format!("{}. {}", warnings.join(". "), t("online.inv_warn"))
+                };
+                let one = match (&self.lan, &offer) {
+                    (None, Some(_)) if v.ready => t("online.inv_not_ready"),
+                    (None, Some(_)) => t("online.inv_ready"),
+                    _ => "",
+                };
+                let two = if host && self.lan.is_none() {
+                    t("online.lan_choose")
+                } else {
+                    ""
+                };
+                let mut j = page(
+                    &tf("online.inv_connected", &[("ms", &ping)]),
+                    &text,
+                    one,
+                    two,
+                    "",
+                    false,
+                );
+                j["warn"] = warn.into();
+                j["note"] = match &self.lan {
+                    Some(w) => w.note(),
+                    None if v.ready => said(t("online.inv_they_wait")),
+                    None if v.peer_ready => said(t("online.inv_they_ready")),
+                    None => said(""),
+                }
+                .into();
+                if self.lan.is_some() {
+                    j["leave"] = t("online.cancel").into();
+                }
+                j
+            }
+            _ if v.moved => page(
+                t("online.inv_moved"),
+                t("online.inv_moved_text"),
+                again,
+                "",
+                "",
+                false,
+            ),
+            status => {
+                let head = match status {
+                    Status::Preparing => t("online.inv_preparing"),
+                    Status::Hopeless => t("online.inv_hopeless"),
+                    Status::Trying if host => t("online.inv_trying"),
+                    _ if host => t("online.inv_host_head"),
+                    _ => t("online.inv_guest_head"),
+                };
+                let text = match status {
+                    Status::Hopeless => t("online.inv_try_wifi"),
+                    _ if host => t("online.inv_host_text"),
+                    _ => t("online.inv_guest_text"),
+                };
+                let one = if code.is_empty() {
+                    ""
+                } else {
+                    t("online.inv_send")
+                };
+                let two = if host && !code.is_empty() {
+                    t("online.inv_paste_answer")
+                } else {
+                    ""
+                };
+                let mut j = page(head, text, one, two, code, !two.is_empty());
+                j["note"] = said(t("online.inv_private")).into();
+                j
+            }
+        }
     }
 
     /// BACK leaves the ONLINE screen (to the home menu) from here.
@@ -5472,6 +5900,16 @@ impl OnlineScreen {
             return;
         }
         if self.lan.take().is_some() {
+            crate::invite::with(|r| r.tunnel.seat(false));
+            return;
+        }
+        if self.state == State::Invite {
+            crate::invite::close();
+            self.inv_seen = None;
+            self.status.clear();
+            self.state = State::Direct;
+            self.ui.set_input("addr", &self.addr);
+            self.ui.set_focus(Some("direct_invite"));
             return;
         }
         match self.state {
@@ -5559,7 +5997,7 @@ impl OnlineScreen {
             {
                 self.run_action("lobby");
             }
-            State::Servers | State::AddServer | State::Profile | State::Direct => {}
+            State::Servers | State::AddServer | State::Profile | State::Direct | State::Invite => {}
             _ => self.open_hub(),
         }
     }
@@ -6212,6 +6650,7 @@ impl OnlineScreen {
             return Some(Transition::Versus(setup, sides));
         }
         self.poll_lan();
+        self.poll_invite();
         if std::mem::take(&mut self.want_lan_select) {
             return Some(Transition::LanSelect);
         }

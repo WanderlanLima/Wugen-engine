@@ -58,6 +58,11 @@ const MAGIC: u8 = 0xD7;
 const D_CHECK: u8 = 1;
 const D_ACK: u8 = 2;
 const D_DATA: u8 = 3;
+/// First of the kinds an invite match ([`crate::invite`]) carries itself.
+pub(crate) const D_OWN: u8 = 4;
+/// An invite waits for people: how often it says so to the STUN server, so
+/// the NAT keeps the address the code names.
+const KEEP_ALIVE: Duration = Duration::from_secs(12);
 /// magic, type, from slot, counter u32
 const HEAD: usize = 7;
 const TAG: usize = 8;
@@ -68,6 +73,8 @@ pub const DEFAULT_STUN: &str = "stun.cloudflare.com:3478";
 /// mapping there means an endpoint-dependent NAT).
 const SECOND_STUN_PORT: u16 = 443;
 
+/// The "session" of every invite match, in its key.
+const INVITE_SESSION: u32 = 0x5755_4745;
 /// Unhealthy after this long without an authenticated datagram.
 const HEALTHY: Duration = Duration::from_millis(800);
 /// Give up on direct when no pair works after this long.
@@ -388,6 +395,11 @@ pub(crate) struct Direct {
     pub(crate) forged: u64,
     pub(crate) switches: u32,
     loopback: bool,
+    /// An invite match: the players carry the signalling in codes, at their
+    /// own pace, so nothing here gives up.
+    patient: bool,
+    /// The address a code named is no longer ours.
+    pub(crate) moved: bool,
 }
 
 fn random16() -> [u8; 16] {
@@ -457,6 +469,8 @@ impl Direct {
             forged: 0,
             switches: 0,
             loopback: cfg.loopback,
+            patient: false,
+            moved: false,
         };
         if !cfg.allowed {
             d.off = Some(Off::LocalPrivacy);
@@ -519,6 +533,64 @@ impl Direct {
             d.off = Some(Off::NoCandidates);
         }
         Some(d)
+    }
+
+    /// The path of an invite match ([`crate::invite`]).
+    pub(crate) fn invite(cfg: &DirectConfig, slot: u8) -> Option<Self> {
+        let mut d = Self::start(cfg, INVITE_SESSION, slot)?;
+        d.patient = true;
+        Some(d)
+    }
+
+    pub(crate) fn nonce(&self) -> [u8; 16] {
+        self.nonce
+    }
+
+    /// Our addresses, once every STUN answer is in or late (`None`: not yet).
+    pub(crate) fn gathered(&self) -> Option<&[Candidate]> {
+        let waiting = self.resolving.is_some() || self.probes.iter().any(|p| p.mapped.is_none());
+        let first = self.probes.iter().any(|p| !p.second && p.mapped.is_some());
+        let late = Duration::from_millis(if first { 1500 } else { 4000 });
+        (!waiting || self.started.elapsed() > late).then_some(&self.local[..])
+    }
+
+    /// Talk to the player whose code this is, forgetting any other.
+    pub(crate) fn dial(&mut self, nonce: [u8; 16], cands: &[Candidate]) {
+        self.peer_hello = None;
+        self.remote_gen = None;
+        self.pairs.clear();
+        self.selected = None;
+        self.heard = false;
+        self.inbox.clear();
+        self.started = Instant::now();
+        let mut hello = vec![SIG_HELLO, 1, HELLO_ALLOWED];
+        hello.extend(nonce);
+        self.on_signal(&hello);
+        for c in cands {
+            self.add_pair(*c);
+        }
+    }
+
+    /// [`Self::pump`] of an invite match: addresses, checks, keep-alive.
+    pub(crate) fn pump_invite(&mut self) {
+        let now = Instant::now();
+        self.gather(now);
+        if self.both_allowed() {
+            self.check(now);
+        }
+    }
+
+    /// One of our own datagrams to the peer, at once.
+    pub(crate) fn send_own(&mut self, kind: u8, body: &[u8]) {
+        if let Some(i) = self.selected {
+            let (fam, to) = (self.pairs[i].fam, self.pairs[i].remote.addr);
+            self.send_to(fam, to, kind, body);
+        }
+    }
+
+    /// Silence of the selected path.
+    pub(crate) fn silent(&self) -> Duration {
+        self.last_rx.elapsed()
     }
 
     fn now_us(&self) -> u64 {
@@ -685,6 +757,19 @@ impl Direct {
                 Err(TryRecvError::Disconnected) => self.resolving = None,
             }
         }
+        if self.patient {
+            // ask again now and then: the answer also tells whether the
+            // address is still the one we gave away
+            for p in self.probes.iter_mut().filter(|p| !p.second) {
+                if p.mapped.is_some() && p.sent.is_none_or(|t| now - t >= KEEP_ALIVE) {
+                    let req = Builder::new(method::BINDING, Class::Request, p.tid).finish();
+                    if let Some(s) = &self.socks[p.fam] {
+                        let _ = s.send_to(&req, p.server);
+                    }
+                    p.sent = Some(now);
+                }
+            }
+        }
         if now.duration_since(self.stun_started) > STUN_BUDGET {
             return;
         }
@@ -716,7 +801,8 @@ impl Direct {
         let Some(mapped) = m.xor_addr(attr::XOR_MAPPED_ADDRESS) else {
             return;
         };
-        if self.probes[i].mapped.is_some() {
+        if let Some(was) = self.probes[i].mapped {
+            self.moved |= self.patient && !self.probes[i].second && was != mapped;
             return;
         }
         self.probes[i].mapped = Some(mapped);
@@ -837,6 +923,9 @@ impl Direct {
             let p = &self.pairs[i];
             let every = if self.selected == Some(i) {
                 Duration::from_millis(200)
+            } else if self.selected.is_none() && self.patient && since > Duration::from_secs(30) {
+                // the other player is still busy with the code
+                Duration::from_millis(250)
             } else if self.selected.is_none() {
                 CHECK_EVERY
             } else if since < Duration::from_secs(10) {
@@ -848,7 +937,7 @@ impl Direct {
                 continue;
             }
             // pairs that never answered get quiet after a while
-            if p.last_ok.is_none() && p.checks > 200 {
+            if p.last_ok.is_none() && p.checks > 200 && !self.patient {
                 continue;
             }
             let id = self.next_check_id;
@@ -987,6 +1076,12 @@ impl Direct {
                     self.last_rx = now;
                 }
                 crate::batch::unpack(&body, &mut self.inbox);
+            }
+            k if k >= D_OWN && self.patient => {
+                self.last_rx = now;
+                let mut p = vec![k];
+                p.extend(body);
+                self.inbox.push_back(p);
             }
             _ => {}
         }

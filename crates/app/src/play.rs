@@ -1162,7 +1162,7 @@ impl Match {
             // a replay's recorded clock; offline: the options' round time;
             // online rooms: the room's (both sides run `match_config`); LAN
             // peers keep the motif's
-            round_time: setup.round_time.or_else(|| {
+            round_time: harness_round().or(setup.round_time).or_else(|| {
                 (setup.net.is_none() || cfg.game.match_wins.is_some())
                     .then_some(cfg.game.round_time)
             }),
@@ -4500,6 +4500,12 @@ fn harness_perks(world: &mut World) {
     for p in &mut world.players {
         p.power = p.power_max;
     }
+}
+
+/// Harness: `RUGEN_HARNESS_ROUND=n` seconds per round (both sides of a net
+/// match need the same).
+fn harness_round() -> Option<i32> {
+    std::env::var("RUGEN_HARNESS_ROUND").ok()?.parse().ok()
 }
 
 /// Harness: `RUGEN_HARNESS_LOWLIFE=1` makes P2 drop in one hit so matches end fast.

@@ -225,6 +225,8 @@ impl Wait {
                 };
                 tf(key, &[("what", &what), ("n", &n)])
             }
+            // an invite match: the tunnel stands in for the other player
+            None if self.remote.ip().is_loopback() => t("online.inv_starting").to_string(),
             None => tf("online.lan_waiting", &[("addr", &self.remote)]),
         }
     }

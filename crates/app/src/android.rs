@@ -301,6 +301,22 @@ pub fn clipboard_set(text: &str) -> bool {
     .unwrap_or(false)
 }
 
+/// Offer `text` to the other apps (a messenger).
+pub fn share(text: &str) -> bool {
+    call(
+        "shareText",
+        "(Ljava/lang/String;)Z",
+        &[Arg::Text(text)],
+        |_, v| v.z(),
+    )
+    .unwrap_or(false)
+}
+
+/// Keep running while the player is in another app (or no longer).
+pub fn hold(on: bool) {
+    call_void("hold", "(Z)V", &[Arg::Flag(on)]);
+}
+
 pub fn clipboard_get() -> Option<String> {
     call_string("pasteText")
 }

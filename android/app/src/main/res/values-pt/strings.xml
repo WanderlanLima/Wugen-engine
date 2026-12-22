@@ -23,4 +23,6 @@
     <string name="bad_type">só .zip, .rgc e .rgs (reempacote um .rar como .zip)</string>
     <string name="unreadable">não foi possível copiar o arquivo</string>
     <string name="no_picker">Nenhum seletor de arquivos neste aparelho</string>
+    <string name="invite_title">Partida por código</string>
+    <string name="invite_text">Esperando o outro jogador. Toque para voltar ao jogo.</string>
 </resources>

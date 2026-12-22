@@ -2360,6 +2360,11 @@ impl UiScreen {
         }
         if let Some(r) = &self.result {
             return match a {
+                // the same connection, once both want it
+                "rematch" if crate::invite::is_match(&r.setup) => {
+                    crate::invite::with(|r| r.tunnel.seat(true));
+                    Some(Transition::Online)
+                }
                 "rematch" => Some(Transition::Fight(r.setup.clone())),
                 "select" => Some(match r.setup.mode {
                     Some(m) => Transition::Select(m),

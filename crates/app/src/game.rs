@@ -2499,6 +2499,12 @@ impl Shell {
                     self.transition(Transition::Fight(info.setup));
                     return;
                 }
+                if self.rematches_left > 0 && crate::invite::is_match(&info.setup) {
+                    self.rematches_left -= 1;
+                    crate::invite::with(|r| r.tunnel.seat(true));
+                    self.transition(Transition::Online);
+                    return;
+                }
                 self.screen = match self.system.as_ref() {
                     Some(sys) if UiScreen::available(&self.motif_dir, UiKind::Result) => {
                         match UiScreen::load_result(
@@ -2640,7 +2646,10 @@ impl Shell {
                     }
                 };
                 self.screen = match r {
-                    Ok(o) => Screen::Online(Box::new(o)),
+                    Ok(mut o) => {
+                        o.resume_invite();
+                        Screen::Online(Box::new(o))
+                    }
                     Err(e) => {
                         log::error!("online: {e:#}");
                         self.transition(Transition::Title);
@@ -2713,6 +2722,7 @@ impl Shell {
                 }
             }
             Transition::Title => {
+                crate::invite::close();
                 // leaving the online flow drops a parked matchup (the worker leaves it)
                 self.parked_online = None;
                 self.online_match = None;

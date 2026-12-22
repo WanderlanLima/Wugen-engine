@@ -212,4 +212,16 @@ Os 25 módulos pedidos estão feitos.
 
 Troca com o super dash do Stardust Tag (feita): na troca por TAG, quem tem autor "Stardust Style" e o estado 60 entra direto nele, de trás da borda (`World::tag_dash_in` em `team.rs`). Fica invisível e intocável até cruzar a borda, a câmera não o segue antes disso, e o poder que o estado 60 tira é devolvido. A caixa de golpe é a do próprio personagem (helper 81001): pode errar. Os outros lutadores entram correndo, como no original. Não vale para assistência nem para quem entra no lugar de um caído. Regra `Combat::tag_dash`, opção `[game] tag_dash`, só offline, gravada no replay.
 
+Partida por código (22/12/2026, commit local): ONLINE, CÓDIGO / LAN / IP, JOGAR POR CÓDIGO.
+
+- Dois celulares em redes diferentes, sem servidor: o host gera um código (`WUGEN1-`), o convidado devolve outro (`WUGEN2-`) e os jogos se conectam direto. Só o endereço público é perguntado, ao STUN da Cloudflare. O código contém o IP e metade da chave da partida.
+- `crates/net/src/invite.rs`: código e `Tunnel`, que se passa pelo outro jogador em 127.0.0.1. Assim o encontro, o rollback e o envio de arquivos são os da LAN (`lan.rs`, `lanfiles.rs`), sem mudança. `crates/net/src/stream.rs`: envio confiável por UDP para os arquivos. O caminho é o `Direct` de sempre, em modo `patient`.
+- `crates/app/src/invite.rs`: a sala (sobrevive à luta; a tela de título fecha) e o aviso no lugar do bloqueio: os dois veem o que o servidor oficial barraria, e PRONTO aceita. Trocar a escolha desfaz o PRONTO.
+- Quem escolhe os dois lutadores e o cenário é o host, como na LAN. As mecânicas novas continuam desligadas.
+- Android: `InviteService` (serviço em primeiro plano, tipo `dataSync`) segura o processo enquanto a pessoa está no mensageiro; `shareText` abre o compartilhar do sistema.
+- Conferido: duas cópias no Linux (códigos, lutador de 47 MB enviado, luta, revanche sem código novo) e, em teste, roteador simulado com 8% de perda e atraso de 20 a 45 ms. Não verificado: dois celulares em internets diferentes, e o Java novo só será compilado de verdade na CI.
+- Teste instável antigo: `direct_path_that_comes_up_mid_match_takes_over` falha por volta de 1 em 4 vezes neste aparelho, igual em `2b63f1f`.
+- Redes que não deixam (NAT simétrico dos dois lados sem IPv6): a tela avisa e sugere Wi-Fi ou ZeroTier. Não há retransmissor.
+- Teste com duas cópias: `RUGEN_HARNESS_INVITE=host:PASTA` e `guest:PASTA`, `--open online`, `--root` e `[net] port` diferentes; `RUGEN_HARNESS_ROUND=2` e `RUGEN_HARNESS_REMATCH=1` para a revanche.
+
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

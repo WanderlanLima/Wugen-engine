@@ -12,12 +12,14 @@
 
 pub(crate) mod batch;
 pub mod direct;
+pub mod invite;
 pub mod online;
 pub mod path;
 pub mod predict;
 pub mod quality;
 pub mod relay;
 pub mod socket;
+pub(crate) mod stream;
 pub mod stun;
 pub mod turn;
 
