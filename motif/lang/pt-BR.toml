@@ -1156,6 +1156,8 @@ this_match_is_full = "ESTA PARTIDA ESTÁ CHEIA: GENTE DEMAIS ASSISTINDO. TENTE O
 this_match_is_played_with_other_version = "ESTA PARTIDA É JOGADA COM {theirs}, VOCÊ RODA {mine}: OS DOIS PRECISAM DA MESMA VERSÃO PARA ASSISTIR."
 
 [cup]
+others = "OUTRAS PARTIDAS"
+podium = "PÓDIO"
 name = "TORNEIO"
 stage_round = "RODADA {n}"
 stage_quarter = "QUARTAS DE FINAL"

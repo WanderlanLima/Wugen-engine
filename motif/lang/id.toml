@@ -1156,6 +1156,8 @@ this_match_is_full = "MATCH INI PENUH: TERLALU BANYAK PENONTON. COBA YANG LAIN."
 this_match_is_played_with_other_version = "MATCH INI DIMAINKAN DENGAN {theirs}, KAMU MEMAKAI {mine}: KEDUANYA BUTUH VERSI YANG SAMA UNTUK MENONTON."
 
 [cup]
+others = "PERTANDINGAN LAIN"
+podium = "PODIUM"
 name = "TURNAMEN"
 stage_round = "PUTARAN {n}"
 stage_quarter = "PEREMPAT FINAL"

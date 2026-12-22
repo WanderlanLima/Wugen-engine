@@ -1159,6 +1159,8 @@ this_match_is_full = "この試合は満員です: 観戦者が多すぎます�
 this_match_is_played_with_other_version = "この試合は {theirs} で行われ、あなたは {mine} です: 観戦には同じバージョンが必要です。"
 
 [cup]
+others = "ほかの試合"
+podium = "表彰台"
 name = "トーナメント"
 stage_round = "{n}回戦"
 stage_quarter = "準々決勝"

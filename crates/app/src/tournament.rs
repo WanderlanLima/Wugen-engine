@@ -386,6 +386,25 @@ impl Bracket {
         self.player_slot().is_some_and(|s| s.0)
     }
 
+    /// The settled matches of round `r` as (a, b, winner) entrant indices,
+    /// the third-place match first when it is in that round.
+    pub fn results(&self, r: usize) -> Vec<(usize, usize, usize)> {
+        self.round_matches(r)
+            .into_iter()
+            .filter_map(|m| Some((m.a?, m.b?, m.winner?)))
+            .collect()
+    }
+
+    /// The entrants placed 1st to 4th, in order (`None` where nobody took
+    /// that place, e.g. the third-place match of a cup without one).
+    pub fn podium(&self) -> [Option<usize>; 4] {
+        std::array::from_fn(|i| {
+            self.entrants
+                .iter()
+                .position(|e| e.place == Some(i as u32 + 1))
+        })
+    }
+
     /// The stage of round `r` (0-based).
     pub fn stage(&self, r: usize) -> Stage {
         let n = self.rounds.len();
@@ -602,5 +621,24 @@ mod tests {
         assert_eq!(b.stage(0), Stage::Quarter);
         let b = Bracket::new(&ids(16), 16, false, 1).unwrap();
         assert_eq!(b.stage(0), Stage::Round(1));
+    }
+
+    #[test]
+    fn results_and_podium_of_a_finished_cup() {
+        let mut b = Bracket::new(&ids(4), 4, true, 11).unwrap().with_wins(1);
+        // round 0: P1 wins; the other semi-final is the dice's
+        b.report(true);
+        let r0 = b.results(0);
+        assert_eq!(r0.len(), 2, "both semi-finals have a winner");
+        assert!(r0.iter().all(|&(a, c, w)| w == a || w == c));
+        // P1 wins the final and the third place is settled too
+        all_wins(&mut b);
+        let p = b.podium();
+        assert_eq!(p[0], Some(0), "P1 is the champion");
+        assert!(p[1].is_some() && p[2].is_some() && p[3].is_some());
+        let mut all = p.to_vec();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), 4, "four different fighters on the podium");
     }
 }

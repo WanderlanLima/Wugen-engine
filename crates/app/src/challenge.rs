@@ -85,6 +85,13 @@ pub struct Run {
     last_foe: Option<usize>,
     /// Tournament: the cup (its fights are the run's).
     pub bracket: Option<crate::tournament::Bracket>,
+    /// Tournament: the matches the last fight's round settled, as the
+    /// fighters' ids (a, b, winner).
+    pub last_round: Vec<(String, String, String)>,
+    /// Tournament: the other matches of that round, and the podium, as shown
+    /// on the result screen (set by [`Run::note_names`]).
+    pub others_text: String,
+    pub podium_text: String,
 }
 
 impl Run {
@@ -103,7 +110,37 @@ impl Run {
             seed: seed | 1,
             last_foe: None,
             bracket: None,
+            last_round: Vec::new(),
+            others_text: String::new(),
+            podium_text: String::new(),
         }
+    }
+
+    /// Turn the cup's ids into the result screen's text, with each
+    /// fighter's name from `name`.
+    pub fn note_names(&mut self, name: &dyn Fn(&str) -> String) {
+        let Some(b) = self.bracket.as_ref() else {
+            return;
+        };
+        let p1 = b.entrants[0].id.clone();
+        // P1's own match is in the rows already (its wins): the others are the dice's
+        self.others_text = self
+            .last_round
+            .iter()
+            .filter(|(a, c, _)| *a != p1 && *c != p1)
+            .map(|(a, c, w)| format!("{} × {} → {}", name(a), name(c), name(w)))
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        self.podium_text = b
+            .podium()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, e)| {
+                let e = e.as_ref()?;
+                Some(format!("{}º {}", i + 1, name(&b.entrants[*e].id)))
+            })
+            .collect::<Vec<_>>()
+            .join("  ·  ");
     }
 
     /// Fights in a full run (`None`: Survival never ends on its own).
@@ -188,7 +225,19 @@ impl Run {
                 self.over = Some(false);
                 return false;
             };
+            let round = b.round;
             b.report(won);
+            self.last_round = b
+                .results(round)
+                .into_iter()
+                .map(|(a, c, w)| {
+                    (
+                        b.entrants[a].id.clone(),
+                        b.entrants[c].id.clone(),
+                        b.entrants[w].id.clone(),
+                    )
+                })
+                .collect();
             self.wins = b.wins;
             if b.alive() && b.round < b.total_rounds() {
                 return true;
@@ -371,14 +420,26 @@ impl Run {
                         .map_or(t("challenge.none_yet").into(), run_time)),
                 ),
             ],
-            (Mode::Tournament, None) => vec![
-                (t("cup.match").into(), self.stage_label()),
-                (t("common.wins").into(), self.wins.to_string()),
-            ],
-            (Mode::Tournament, Some(_)) => vec![
-                (t("cup.place").into(), self.place_text()),
-                (t("common.wins").into(), self.wins.to_string()),
-            ],
+            (Mode::Tournament, None) => {
+                let mut v = vec![
+                    (t("cup.match").into(), self.stage_label()),
+                    (t("common.wins").into(), self.wins.to_string()),
+                ];
+                if !self.others_text.is_empty() {
+                    v.push((t("cup.others").into(), self.others_text.clone()));
+                }
+                v
+            }
+            (Mode::Tournament, Some(_)) => {
+                let mut v = vec![
+                    (t("cup.place").into(), self.place_text()),
+                    (t("common.wins").into(), self.wins.to_string()),
+                ];
+                if !self.podium_text.is_empty() {
+                    v.push((t("cup.podium").into(), self.podium_text.clone()));
+                }
+                v
+            }
             _ => Vec::new(),
         }
     }

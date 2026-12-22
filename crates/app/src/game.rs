@@ -1460,6 +1460,15 @@ impl Shell {
             return Vec::new();
         };
         run.finish(won, life, life_max);
+        let lib = &self.lib;
+        run.note_names(&|id| {
+            lib.chars()
+                .into_iter()
+                .find(|e| e.id.eq_ignore_ascii_case(id))
+                .and_then(|e| crate::prepare::ready_char(lib, &e))
+                .map(|(_, m)| m.display_name)
+                .unwrap_or_else(|| id.to_string())
+        });
         let mut profile = crate::uiscreen::Profile::load(&self.lib.root);
         let mut best = profile
             .challenge

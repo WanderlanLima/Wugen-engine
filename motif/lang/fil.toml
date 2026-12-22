@@ -1156,6 +1156,8 @@ this_match_is_full = "PUNO ANG MATCH NA ITO: MASYADONG MARAMI ANG NANONOOD. SUBU
 this_match_is_played_with_other_version = "NILALARO ANG MATCH NA ITO SA {theirs}, {mine} ANG GAMIT MO: KAILANGAN NG PAREHONG BERSYON PARA MANOOD."
 
 [cup]
+others = "IBA PANG LABAN"
+podium = "PODIUM"
 name = "TURNAMENTO"
 stage_round = "IKOT {n}"
 stage_quarter = "QUARTER-FINAL"

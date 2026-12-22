@@ -1156,6 +1156,8 @@ this_match_is_full = "DIESER KAMPF IST VOLL: ZU VIELE SEHEN ZU. VERSUCH EINEN AN
 this_match_is_played_with_other_version = "DIESER KAMPF LÄUFT MIT {theirs}, DU SPIELST {mine}: ZUM ZUSEHEN BRAUCHEN BEIDE DIESELBE VERSION."
 
 [cup]
+others = "WEITERE KÄMPFE"
+podium = "PODEST"
 name = "TURNIER"
 stage_round = "RUNDE {n}"
 stage_quarter = "VIERTELFINALE"

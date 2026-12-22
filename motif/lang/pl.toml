@@ -1156,6 +1156,8 @@ this_match_is_full = "TEN MECZ JEST PEŁNY: OGLĄDA GO ZA DUŻO OSÓB. SPRÓBUJ 
 this_match_is_played_with_other_version = "TEN MECZ JEST GRANY NA {theirs}, TY MASZ {mine}: OBIE STRONY POTRZEBUJĄ TEJ SAMEJ WERSJI, ABY OGLĄDAĆ."
 
 [cup]
+others = "INNE MECZE"
+podium = "PODIUM"
 name = "TURNIEJ"
 stage_round = "RUNDA {n}"
 stage_quarter = "ĆWIERĆFINAŁ"
