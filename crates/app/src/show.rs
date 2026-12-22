@@ -3,7 +3,7 @@
 //! captions, the fighters' speech bubbles, the cards of an intro, the flash
 //! at FIGHT and the confetti of a won match. Reads the [`World`] after each
 //! step and never writes to it. The lines are ours (`[narrator]` and
-//! `[talk]` of the language files); the pack's voices belong to other games.
+//! `[talk]` of the language files).
 
 use crate::config::Video;
 use rugen_render::Renderer;

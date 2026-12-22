@@ -36,6 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          cache: gradle
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
@@ -72,7 +73,15 @@ jobs:
           # unset, not empty: it is read at compile time
           if [ -n "$OFFICIAL_SERVER" ]; then export RUGEN_OFFICIAL_SERVER="$OFFICIAL_SERVER"; fi
           export RUGEN_OFFICIAL_KEY="$OFFICIAL_KEY"
-          cd android && ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER"
+          cd android
+          # Maven sometimes refuses downloads (429): fetch the plugins first,
+          # with a few tries, so a real build error still fails at once
+          for wait in 30 90 180 0; do
+            ./gradlew --no-daemon help "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER" && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
+          ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER"
       - name: The APK holds the game
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
