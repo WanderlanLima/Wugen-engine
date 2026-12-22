@@ -883,6 +883,8 @@ survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival dengan kelas, level, dan peningkatan tiap menang. Y + A memakai jurus kelas."
 narrator_voice = "SUARA NARATOR"
 narrator_voice_help = "Suara rekaman narator bersama teksnya."
+tag_dash = "GANTI DENGAN SUPER DASH"
+tag_dash_help = "Tim Tag offline: petarung yang punya super dash masuk dengannya dan mengejar lawan. Tanpa biaya tenaga."
 
 [pause]
 button_config = "KONFIGURASI TOMBOL"

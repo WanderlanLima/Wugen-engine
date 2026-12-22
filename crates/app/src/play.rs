@@ -286,6 +286,8 @@ pub struct CombatRules {
     pub parry: bool,
     #[serde(default)]
     pub throw_escape: bool,
+    #[serde(default)]
+    pub tag_dash: bool,
     /// `rugen_sim::perks`.
     #[serde(default)]
     pub limbs: bool,
@@ -310,6 +312,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             guard_break: c.guard_break,
             just_defend: c.just_defend,
             assist: c.assist,
+            tag_dash: c.tag_dash,
             more_ctrls: c.more_ctrls,
             burst: c.burst,
             clash: c.clash,
@@ -1208,6 +1211,7 @@ impl Match {
                 guard_break: cfg.game.guard_break,
                 just_defend: cfg.game.just_defend,
                 assist: cfg.game.assist,
+                tag_dash: cfg.game.tag_dash,
                 more_ctrls: true,
                 burst: cfg.game.burst,
                 clash: cfg.game.clash,

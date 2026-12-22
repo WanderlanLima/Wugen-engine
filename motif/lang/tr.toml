@@ -883,6 +883,8 @@ survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Sınıf, seviye ve her galibiyette geliştirme ile Survival. Y + A sınıf yeteneğini kullanır."
 narrator_voice = "ANLATICI SESİ"
 narrator_voice_help = "Altyazılarla birlikte anlatıcının kayıtlı sesi."
+tag_dash = "SÜPER DASH İLE DEĞİŞİM"
+tag_dash_help = "Çevrimdışı Tag takımları: süper dash'i olan onunla girer ve rakibi kovalar. Güç harcamaz."
 
 [pause]
 button_config = "TUŞ AYARLARI"

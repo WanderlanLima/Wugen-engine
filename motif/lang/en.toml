@@ -887,6 +887,8 @@ survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival with a class, levels and upgrades after each win. Y + A uses the class skill."
 narrator_voice = "NARRATOR VOICE"
 narrator_voice_help = "The narrator's recorded voice with the captions."
+tag_dash = "SUPER DASH SWITCH"
+tag_dash_help = "Offline Tag teams: a fighter with a super dash comes in with it, homing in on the rival. It costs no power."
 
 [pause]
 button_config = "BUTTON CONFIG"

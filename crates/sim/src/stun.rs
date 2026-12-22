@@ -58,6 +58,8 @@ pub struct Combat {
     /// The parry stance (B + Z).
     pub parry: bool,
     pub throw_escape: bool,
+    /// Tag: a fighter with a super dash of its own switches in with it.
+    pub tag_dash: bool,
     /// Hurt legs and arms ([`crate::perks`]).
     pub limbs: bool,
     /// Shadow Strike and Shadow Counter.

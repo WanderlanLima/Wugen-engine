@@ -208,6 +208,8 @@ Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commi
 - Golpe dado por fora da colisão: só vale dentro de `arts_collide` (o motor zera `gethit` no começo da detecção) e com o alvo fora da pausa.
 - Fotos sem tela: `Xvfb :97` + `rugen play ... --shot`; lutadores JUS pedem botões na introdução (`--script`).
 
-Os 25 módulos pedidos estão feitos. Ainda falta: a troca com o super dash do Stardust Tag.
+Os 25 módulos pedidos estão feitos.
+
+Troca com o super dash do Stardust Tag (feita): na troca por TAG, quem tem autor "Stardust Style" e o estado 60 entra direto nele, de trás da borda (`World::tag_dash_in` em `team.rs`). Fica invisível e intocável até cruzar a borda, a câmera não o segue antes disso, e o poder que o estado 60 tira é devolvido. A caixa de golpe é a do próprio personagem (helper 81001): pode errar. Os outros lutadores entram correndo, como no original. Não vale para assistência nem para quem entra no lugar de um caído. Regra `Combat::tag_dash`, opção `[game] tag_dash`, só offline, gravada no replay.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

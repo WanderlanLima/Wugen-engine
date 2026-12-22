@@ -508,6 +508,9 @@ pub struct World {
     /// Gauges and holds of the extra mechanics (not in any checksum: they
     /// are off wherever checksums are compared with another engine).
     pub arts: crate::arts::Arts,
+    /// Tag: each side's fighter still off screen in its super dash, and the
+    /// power to give back once the state has taken its own.
+    pub(crate) tag_dash: [Option<(usize, i32)>; 2],
     /// Boons, troubles and the menus between fights.
     pub perks: crate::perks::Perks,
     /// Arena AI plugin for computer fighters on `[Arena]` stages (a match
@@ -568,6 +571,7 @@ impl World {
             movement: Movement::default(),
             combat: Default::default(),
             arts: Default::default(),
+            tag_dash: [None; 2],
             perks: Default::default(),
             arena_ai: false,
             teams: Default::default(),
@@ -3988,6 +3992,7 @@ impl World {
             // Tag fighters entering, leaving or assisting are not followed:
             // the camera holds still through a swap
             !self.assisting(*i)
+                && !self.tag_dash.iter().flatten().any(|d| d.0 == *i)
                 && !p.removed
                 && !p.standby
                 && p.helper_index == 0

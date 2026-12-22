@@ -885,6 +885,8 @@ survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival con classe, livelli e potenziamenti dopo ogni vittoria. Y + A usa l'abilità di classe."
 narrator_voice = "VOCE DEL NARRATORE"
 narrator_voice_help = "La voce registrata del narratore con le didascalie."
+tag_dash = "CAMBIO CON SUPER DASH"
+tag_dash_help = "Squadre Tag offline: chi ha un super dash entra con quello e insegue il rivale. Non costa potere."
 
 [pause]
 button_config = "CONFIG. PULSANTI"

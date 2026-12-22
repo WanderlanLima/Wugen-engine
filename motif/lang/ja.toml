@@ -886,6 +886,8 @@ survival_rpg = "サバイバルRPG"
 survival_rpg_help = "クラス、レベル、勝利ごとの強化があるサバイバル。Y+Aでクラススキル。"
 narrator_voice = "ナレーター音声"
 narrator_voice_help = "字幕に合わせてナレーターの声が流れる。"
+tag_dash = "スーパーダッシュ交代"
+tag_dash_help = "オフラインのタッグ: スーパーダッシュを持つファイターは相手を追って入場する。パワーは減らない。"
 
 [pause]
 button_config = "ボタン設定"

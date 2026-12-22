@@ -111,6 +111,8 @@ mod tag_const {
     pub const GONE: f32 = 160.0;
     /// Where a waiting partner stands (x, facing the centre).
     pub const WAIT_X: f32 = 480.0;
+    /// The super dash of the "Stardust Style" fighters.
+    pub const DASH_STATE: i32 = 60;
     /// Red life regeneration: every 30 ticks, 0.5 % of max life.
     pub const REGEN_TICKS: u32 = 30;
     pub const REGEN_SHARE: f32 = 0.005;
@@ -404,6 +406,7 @@ impl World {
                 p.last_life = p.life;
             }
             if rs != 2 {
+                self.tag_dash[side] = None;
                 self.teams.assist[side] = None;
                 self.teams.assist_cool[side] = 0;
             }
@@ -433,6 +436,7 @@ impl World {
 
     fn tag_fight(&mut self, side: usize, members: &[usize]) {
         let leader = self.teams.leader[side];
+        self.tag_dash_step(side);
         self.assist_tick(side);
         // partners on screen (after the intro, or done assisting) leave
         for &i in members {
@@ -516,8 +520,60 @@ impl World {
         self.tag_out(leader);
         self.teams.last_out[side] = Some(leader);
         self.teams.leader[side] = next;
-        self.tag_enter(next, lx, lf);
+        if !self.tag_dash_in(side, next, lf) {
+            self.tag_enter(next, lx, lf);
+        }
         self.players[leader].tag_press = false;
+    }
+
+    /// Stardust Tag's switch: a "Stardust Style" fighter comes in with its
+    /// own super dash (state 60), from behind the back edge. It homes in on
+    /// the opponent with its real hitbox, so it hits or misses. The power
+    /// the state takes is given back. False: it has none.
+    fn tag_dash_in(&mut self, side: usize, next: usize, lf: f32) -> bool {
+        let d = &self.data[self.players[next].data];
+        if !self.combat.tag_dash
+            || !d.author.eq_ignore_ascii_case("Stardust Style")
+            || !d.states.contains_key(&tag_const::DASH_STATE)
+        {
+            return false;
+        }
+        let s = self.local_scale(next);
+        let back = self.edges(lf).0 - lf * tag_const::START_BEHIND * self.s240();
+        let p = &mut self.players[next];
+        let power = p.power;
+        p.standby = false;
+        p.tag = TagPhase::None;
+        p.facing = lf;
+        p.pos = [back / s, 0.0];
+        p.old_pos = p.pos;
+        self.self_state(next, tag_const::DASH_STATE, None, Some(false));
+        self.tag_dash[side] = Some((next, power));
+        self.tag_dash_step(side);
+        true
+    }
+
+    /// Hidden and safe until the dash crosses the edge of the screen.
+    fn tag_dash_step(&mut self, side: usize) {
+        use crate::player::assert;
+        let Some((i, power)) = self.tag_dash[side] else {
+            return;
+        };
+        // (the state is paid for as it starts, after the switch itself)
+        let p = &mut self.players[i];
+        if p.state_time > 0 && power >= 0 {
+            p.power = p.power.max(power);
+            self.tag_dash[side] = Some((i, -1));
+        }
+        if self.players[i].state_no != tag_const::DASH_STATE || self.back_dist(i) >= 0.0 {
+            self.tag_dash[side] = None;
+            return;
+        }
+        let p = &mut self.players[i];
+        p.screen_bound = false;
+        p.player_push = false;
+        p.unhittable_time = p.unhittable_time.max(2);
+        p.assert_flags |= assert::INVISIBLE | assert::NOSHADOW;
     }
 
     /// `StateTagEnteringScreen`: runs on from behind the back edge to `lx`
@@ -1553,6 +1609,92 @@ mod tests {
         assert!(w.teams.assist_cool[0] > 0);
         w.step(&[call]);
         assert_eq!(w.players[2].tag, TagPhase::Waiting, "still cooling down");
+    }
+
+    /// A Stardust Style partner dashes in and hits; it costs no power. Off
+    /// the rule, or with a fighter that has no such dash, it runs in.
+    #[test]
+    fn tag_switches_in_with_the_super_dash() {
+        let pack = reference().join("../../chars/GokuSSB.rgc");
+        if !pack.exists() {
+            return;
+        }
+        let goku = pack.join("GokuSSB.def");
+        let kfm = reference().join("chars/kfm/kfm.def");
+        for (on, partner) in [(true, &goku), (false, &goku), (true, &kfm)] {
+            let Some(mut w) = dash_world(partner) else {
+                return;
+            };
+            w.combat.tag_dash = on;
+            let dash = on && partner == &goku;
+            w.players[2].power = 300;
+            let (life, power) = (w.players[1].life, w.players[2].power);
+            w.step(&[TAG]);
+            assert_eq!(w.teams.leader[0], 2);
+            assert_eq!(w.players[2].state_no == 60, dash);
+            let (mut unseen, mut seen) = (0, 0);
+            for _ in 0..140 {
+                w.step(&[]);
+                if w.players[2].state_no == 60 {
+                    if w.tag_dash[0].is_some() {
+                        unseen += 1;
+                        assert!(w.players[2].asserted(crate::player::assert::INVISIBLE));
+                    } else {
+                        seen += 1;
+                    }
+                }
+            }
+            assert_eq!(unseen > 5 && seen > 5, dash, "{unseen} {seen}");
+            assert_eq!(w.players[1].life < life, dash, "it hits on its way in");
+            assert!(!dash || w.players[2].power >= power, "for free");
+            assert_eq!(w.tag_dash, [None; 2]);
+            until(&mut w, 300, |w| w.players[2].ctrl);
+        }
+    }
+
+    /// KFM and `partner` against KFM, ready to switch.
+    fn dash_world(partner: &std::path::Path) -> Option<World> {
+        let root = reference();
+        let kfm = root.join("chars/kfm/kfm.def");
+        if !kfm.exists() {
+            return None;
+        }
+        let spec = crate::headless::MatchSpec {
+            life: None,
+            p1: &kfm,
+            p2: &kfm,
+            stage: None,
+            data_dir: &root.join("data"),
+            motif: &root.join("data/system.def"),
+            zoom: (1.0, 1.0),
+            movement: Default::default(),
+            round_time: None,
+            ai: [0, 0],
+            fighter_size: Default::default(),
+            seed: crate::headless::LEGACY_SEED,
+        };
+        let t = crate::headless::TeamSpec {
+            mode: [TeamMode::Tag, TeamMode::Single],
+            partners: [vec![partner], vec![]],
+            partner_ai: [0, 0],
+        };
+        let mut w = crate::headless::build_team_world(&spec, &t).expect("team world");
+        // (their intros wait for a button)
+        for n in 0..3000 {
+            if w.round.round_state() == 2
+                && w.players[2].tag == TagPhase::Waiting
+                && w.players[0].ctrl
+                && w.players[0].state_no == 0
+            {
+                return Some(w);
+            }
+            let x = n % 20 == 0 && w.round.round_state() < 2;
+            w.step(&[crate::Buttons {
+                x,
+                ..Default::default()
+            }]);
+        }
+        panic!("the round never started");
     }
 
     /// Without the rule (replays made before it) DOWN + TAG switches.

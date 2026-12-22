@@ -883,6 +883,8 @@ survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival com classe, níveis e melhorias a cada vitória. Y + A usa a habilidade da classe."
 narrator_voice = "VOZ DO NARRADOR"
 narrator_voice_help = "A voz gravada do narrador junto com as legendas."
+tag_dash = "TROCA COM SUPER DASH"
+tag_dash_help = "Times Tag offline: quem tem super dash entra com ele, perseguindo o rival. Não gasta poder."
 
 [pause]
 button_config = "CONFIG. DE BOTÕES"
