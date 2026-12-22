@@ -71,7 +71,7 @@ pub struct LanRules {
 
 /// `[camera]` as a match rule: `zoom_out`, `zoom_in` in hundredths.
 pub fn camera_rule(c: &crate::config::CameraCfg) -> [u16; 2] {
-    [c.zoom_out, c.zoom_in].map(|z| (z.clamp(0.2, 2.0) * 100.0).round() as u16)
+    [c.zoom_out, c.zoom_in].map(|z| libm::roundf(z.clamp(0.2, 2.0) * 100.0) as u16)
 }
 
 /// The camera limits of a LAN match: the host's when both know the rule,
