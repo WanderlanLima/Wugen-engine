@@ -150,3 +150,20 @@ Item 9, online (22/12/2026, commit local):
 - Não verificado no aparelho nem contra o servidor.
 
 Referências no BEYOND JUMP: `external/mods/Tournament/Tournament.lua` (setup, `TM.bracketScreen`, `TM.podiumScreen`, `simulate`), `tournaments.json` e `save/mods/Tournament.json`.
+
+## Mecânicas de luta do BEYOND JUMP (22/12/2026)
+
+Atordoamento, quebra de guarda e Just Defend (commit local):
+
+- `crates/sim/src/stun.rs` segue `dizzy.zss`, `guardbreak.zss` e a checagem de Just Defend de `functions.zss` do Ikemen, com os números do `common.const`. O motor conduz o lutador enquanto ele está tonto ou com a guarda quebrada (`StunPhase`).
+- Atordoamento: 1,8 ponto por ponto de dano, nada em hyper; tonto por 1 a 5 s, apertar botões encurta, uma vez por combo.
+- Quebra de guarda: 1,5 ponto por ponto de dano do golpe defendido (0,33 em hyper); 1 s aberto.
+- Just Defend: defender até 3 ticks depois de segurar para trás. O Ikemen só mostra a mensagem; o bônus (sem dano, sem gastar guarda, metade do tempo preso) é do Wugen.
+- Opções em `[game]`: `dizzy`, `guard_break`, `just_defend`, ligadas por padrão. Mensagens em `Match::draw_announce`, pelo `Event::Announce`.
+- Online e LAN sempre sem as três: o servidor re-simula as partidas. O replay grava as regras (`SimRules::combat`); um replay antigo toca sem elas.
+- `golden_tests.rs`: só os quatro checksums profundos mudaram, porque o `Player` ganhou o campo `stun`.
+- Não verificado no aparelho: mensagens na tela, animações e equilíbrio.
+
+Ainda faltam, na ordem sugerida: mensagens de luta (First Attack, Counter Hit etc.) e assistência no Tag; comandos do Ikemen nos personagens (`MapSet`, `DizzyPoints`, `GuardPoints` etc.); módulos extras do `add004`.
+
+Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

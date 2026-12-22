@@ -2183,9 +2183,6 @@ impl Match {
         );
     }
 
-    /// Watching: a LIVE tag with both players over the fight, "CATCHING
-    /// UP" with the progress while fast-forwarding, a wait line while the
-    /// players are ahead of the stream.
     /// DIZZY! / GUARD BREAK! / JUST DEFEND under a side's life bar: a red
     /// plate in the HUD's small font that slides in and fades out.
     fn draw_announce(
@@ -2229,6 +2226,9 @@ impl Match {
         }
     }
 
+    /// Watching: a LIVE tag with both players over the fight, "CATCHING
+    /// UP" with the progress while fast-forwarding, a wait line while the
+    /// players are ahead of the stream.
     fn draw_watch_overlay(
         &self,
         r: &mut Renderer,
