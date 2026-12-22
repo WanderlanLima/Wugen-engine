@@ -1270,6 +1270,7 @@ impl Shell {
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
         if mode == Mode::Tournament {
             // the cup's field: P1 and the ready fighters the dice pick from
+            let cup = self.config.tournament.clamped();
             let mut ids = vec![setup.ids[0].clone()];
             let mut others: Vec<String> = self
                 .lib
@@ -1284,7 +1285,7 @@ impl Shell {
                 })
                 .map(|e| e.id.clone())
                 .collect();
-            others.truncate(crate::tournament::SIZE - 1);
+            others.truncate(cup.size - 1);
             ids.extend(others);
             // each fighter's balance strength: the CPU matches follow it
             let lib = &self.lib;
@@ -1299,13 +1300,8 @@ impl Shell {
                         .unwrap_or(0.0)
                 })
                 .collect();
-            run.bracket = crate::tournament::Bracket::new(
-                &ids,
-                crate::tournament::SIZE,
-                crate::tournament::THIRD_PLACE,
-                seed,
-            )
-            .map(|b| b.with_powers(&powers));
+            run.bracket = crate::tournament::Bracket::new(&ids, cup.size, cup.third_place, seed)
+                .map(|b| b.with_wins(cup.wins).with_powers(&powers));
             if run.bracket.is_none() {
                 return Transition::Title;
             }

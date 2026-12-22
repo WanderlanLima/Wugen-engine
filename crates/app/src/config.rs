@@ -17,6 +17,7 @@ pub struct Config {
     pub update: UpdateCfg,
     pub interface: InterfaceCfg,
     pub touch: TouchCfg,
+    pub tournament: TournamentCfg,
 }
 
 /// `[interface]`: the menus' language (OPTIONS › INTERFACE).
@@ -54,6 +55,45 @@ impl Default for TouchCfg {
             pad: true,
             scale: 1.0,
             opacity: 0.5,
+        }
+    }
+}
+
+/// `[tournament]`: the cup of TOURNAMENT (see `tournament.rs`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TournamentCfg {
+    /// Fighters in the cup: 4, 8, 16 or 32 (other values round down).
+    pub size: usize,
+    /// Fights a match takes to win, 1..5.
+    pub wins: u32,
+    /// A third-place match after the semi-finals.
+    pub third_place: bool,
+}
+
+impl Default for TournamentCfg {
+    fn default() -> Self {
+        Self {
+            size: 8,
+            wins: 2,
+            third_place: true,
+        }
+    }
+}
+
+impl TournamentCfg {
+    /// The values the cup can use: a size of 4..=32 (a power of two below
+    /// it) and 1..=5 wins.
+    pub fn clamped(&self) -> Self {
+        let size = self.size.clamp(4, 32);
+        let mut n = 4;
+        while n * 2 <= size {
+            n *= 2;
+        }
+        Self {
+            size: n,
+            wins: self.wins.clamp(1, 5),
+            third_place: self.third_place,
         }
     }
 }
@@ -975,5 +1015,16 @@ mod tests {
         assert_eq!(InputDelay(Some(0)).step(-1, false), InputDelay(None));
         assert_eq!(InputDelay(Some(8)).step(1, true), InputDelay(None));
         assert_eq!(InputDelay(Some(2)).to_string(), "2 F");
+    }
+
+    #[test]
+    fn tournament_cup_is_a_power_of_two_in_range() {
+        let c: Config = toml::from_str("[tournament]\nsize = 20\nwins = 9\n").unwrap();
+        let t = c.tournament.clamped();
+        assert_eq!((t.size, t.wins, t.third_place), (16, 5, true));
+        let c: Config = toml::from_str("[tournament]\nsize = 2\n").unwrap();
+        assert_eq!(c.tournament.clamped().size, 4);
+        let d = Config::default().tournament;
+        assert_eq!((d.size, d.wins, d.third_place), (8, 2, true));
     }
 }

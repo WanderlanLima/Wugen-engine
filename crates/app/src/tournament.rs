@@ -13,10 +13,6 @@
 //! (the run asks [`Bracket::player_opponent`] for the next fight and reports
 //! the result with [`Bracket::report`]).
 
-/// The cup's size (BEYOND JUMP's default: 8 fighters).
-pub const SIZE: usize = 8;
-/// BEYOND JUMP's default: a third-place match after the semi-finals.
-pub const THIRD_PLACE: bool = true;
 /// Fights a match takes to win (BEYOND JUMP's default: 2).
 pub const WINS: u32 = 2;
 
