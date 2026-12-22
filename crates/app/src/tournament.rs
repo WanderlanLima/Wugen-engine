@@ -92,6 +92,10 @@ pub struct Bracket {
     pub wins: u32,
     /// Fights a match takes to win.
     pub to_win: u32,
+    /// The CPU matches wait for [`Bracket::report_cpu`] (watched) or
+    /// [`Bracket::settle_quick`] (the dice) instead of being settled the
+    /// moment P1's match is (the cup screen's choice).
+    pub defer: bool,
     seed: u32,
 }
 
@@ -146,8 +150,15 @@ impl Bracket {
             round: 0,
             wins: 0,
             to_win: WINS,
+            defer: false,
             seed,
         })
+    }
+
+    /// The CPU matches wait for the cup screen (see [`Bracket::defer`]).
+    pub fn with_defer(mut self, defer: bool) -> Self {
+        self.defer = defer;
+        self
     }
 
     /// Fights a match takes to win (at least one).
@@ -250,11 +261,72 @@ impl Bracket {
         }
         let winner = if *mine >= to_win { 0 } else { opp };
         self.set_winner(self.round, if third { usize::MAX } else { k }, winner);
+        if self.defer {
+            // the other matches wait: watched or settled by the dice
+            self.advance();
+            return;
+        }
         self.settle_round();
         self.advance();
         // P1 has no fight left (out in an early round): the rest is settled by the dice
         if self.player_slot().is_none() {
             while self.round < self.total_rounds() {
+                self.settle_round();
+                self.advance();
+            }
+        }
+    }
+
+    /// The cup is over: every round has its winners.
+    pub fn finished(&self) -> bool {
+        self.round >= self.total_rounds()
+    }
+
+    /// The next CPU match of the current round still to settle, once P1 has
+    /// no open match in it: (is the third-place match, its index, a, b).
+    pub fn cpu_next(&self) -> Option<(bool, usize, usize, usize)> {
+        if self.finished() || self.player_slot().is_some() {
+            return None;
+        }
+        let r = self.round;
+        if r + 1 == self.total_rounds()
+            && let Some(t) = &self.third
+            && t.pending()
+        {
+            return Some((true, 0, t.a?, t.b?));
+        }
+        self.rounds[r]
+            .iter()
+            .enumerate()
+            .find(|(_, m)| m.pending())
+            .and_then(|(k, m)| Some((false, k, m.a?, m.b?)))
+    }
+
+    /// A watched CPU match is over: `a_won` says which side won it.
+    pub fn report_cpu(&mut self, third: bool, k: usize, a_won: bool) {
+        let m = if third {
+            self.third.as_ref()
+        } else {
+            self.rounds.get(self.round).and_then(|r| r.get(k))
+        };
+        let Some((a, b)) = m.filter(|m| m.pending()).and_then(|m| Some((m.a?, m.b?))) else {
+            return;
+        };
+        let w = if a_won { a } else { b };
+        self.set_winner(self.round, if third { usize::MAX } else { k }, w);
+        self.advance();
+    }
+
+    /// SKIP: the dice settle the rest of the current round, and with P1 out
+    /// the rest of the cup. Nothing while P1 still has a fight this round.
+    pub fn settle_quick(&mut self) {
+        if self.finished() || self.player_slot().is_some() {
+            return;
+        }
+        self.settle_round();
+        self.advance();
+        if !self.alive() {
+            while !self.finished() {
                 self.settle_round();
                 self.advance();
             }
@@ -640,5 +712,52 @@ mod tests {
         all.sort();
         all.dedup();
         assert_eq!(all.len(), 4, "four different fighters on the podium");
+    }
+
+    #[test]
+    fn deferred_cpu_matches_wait_for_the_cup_screen() {
+        let mut b = Bracket::new(&ids(8), 8, true, 9)
+            .unwrap()
+            .with_wins(1)
+            .with_defer(true);
+        assert!(b.cpu_next().is_none(), "P1 fights first");
+        b.report(true);
+        // P1's match is settled, the other three wait
+        assert_eq!(b.round, 0);
+        assert!(b.player_opponent().is_none());
+        let mut watched = 0;
+        while let Some((third, k, a, c)) = b.cpu_next() {
+            assert!(a != 0 && c != 0, "a CPU match");
+            assert!(!third);
+            b.report_cpu(third, k, true);
+            watched += 1;
+            assert!(b.rounds[0][k].winner == Some(a));
+        }
+        assert_eq!(watched, 3);
+        // the round is over: P1's semi-final is next
+        assert_eq!(b.round, 1);
+        assert!(b.player_opponent().is_some());
+    }
+
+    #[test]
+    fn skip_settles_the_round_and_with_p1_out_the_cup() {
+        let mut b = Bracket::new(&ids(8), 8, false, 5)
+            .unwrap()
+            .with_wins(1)
+            .with_defer(true);
+        // settle_quick does nothing while P1 has its fight
+        b.settle_quick();
+        assert_eq!(b.round, 0);
+        b.report(true);
+        b.settle_quick();
+        assert_eq!(b.round, 1, "the round is settled");
+        assert!(b.alive());
+        // P1 loses the semi-final: skipping settles everything left
+        b.report(false);
+        assert!(!b.alive());
+        assert!(!b.finished(), "the other semi-final and the final wait");
+        b.settle_quick();
+        assert!(b.finished());
+        assert!(b.champion().is_some());
     }
 }

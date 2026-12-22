@@ -69,6 +69,9 @@ pub struct TournamentCfg {
     pub wins: u32,
     /// A third-place match after the semi-finals.
     pub third_place: bool,
+    /// The CPU matches of a round: watched as fights (the cup screen offers
+    /// WATCH / SKIP) instead of settled by the dice at once.
+    pub watch_others: bool,
 }
 
 impl Default for TournamentCfg {
@@ -77,6 +80,7 @@ impl Default for TournamentCfg {
             size: 8,
             wins: 2,
             third_place: true,
+            watch_others: true,
         }
     }
 }
@@ -94,6 +98,7 @@ impl TournamentCfg {
             size: n,
             wins: self.wins.clamp(1, 5),
             third_place: self.third_place,
+            watch_others: self.watch_others,
         }
     }
 }

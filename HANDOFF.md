@@ -97,4 +97,16 @@ Ordem sugerida, com o que falta em cada item:
 8. **Configuração de cups e chefes.** Equivalente a `tournaments.json`, com chefes (`bosses`) e lista de estágios por cup.
 9. **Online.** Unificar `online.rs` (chave 8/16) com a nova lógica. Opcional.
 
+Estado (21/12/2026): itens 1 a 6 feitos (commit local, ainda não publicado na main).
+
+- 1 e 2: `tournament.rs` (`with_wins`, `with_powers`, `cpu_winner`), publicados na 0.8.0.26.
+- 3: tela SETUP de `ui/cup.toml` (TORNEIO no título abre ela): 4/8/16/32 lutadores, vitórias por confronto 1 a 5, disputa de 3º lugar, outras partidas ASSISTIR/RÁPIDO. Salva em `[tournament]` do `rugen.toml` (`size`, `wins`, `third_place`, `watch_others`). Tamanho 2 ficou de fora (não é chave); tipo e tamanho de time ficam para o item 7.
+- 4: vista ROUND após a decisão do seu confronto: as partidas da rodada, ASSISTIR (a próxima partida da CPU como luta CPU × CPU), PULAR (os dados decidem o resto), SAIR. Com RÁPIDO os dados decidem sozinhos e a vista só mostra os resultados. `Bracket::defer` segura as partidas da CPU até a tela decidir (`cpu_next`, `report_cpu`, `settle_quick`).
+- 5: vista BRACKET antes de cada luta sua: o zoom (padrão) mostra o seu pedaço da chave com retratos; VER CHAVE mostra a chave inteira em árvore, coluna por rodada, o seu confronto marcado.
+- 6: vista PODIUM no fim (1º a 4º, retratos, a sua colocação).
+- Luta assistida não conta nas estatísticas do perfil (`Run::watched`).
+- Código: `cupscreen.rs` (dados e botões `cup:*`), `UiKind::Cup`, transições `Cup*` em `game.rs`. Temas: `inkscreens/cup.toml`, `dojoscreens/cup.toml`. Um tema sem `cup.toml` cai no fluxo antigo (sem tela, CPU decidida na hora).
+- Prévia sem janela: `RUGEN_CUP_PREVIEW=<pasta> cargo test -p rugen --lib cup_preview -- --ignored` grava PNGs simplificados das vistas.
+- Não verificado no aparelho: aparência real (fontes, retratos), toque nos botões, luta assistida.
+
 Referências no BEYOND JUMP: `external/mods/Tournament/Tournament.lua` (setup, `TM.bracketScreen`, `TM.podiumScreen`, `simulate`), `tournaments.json` e `save/mods/Tournament.json`.

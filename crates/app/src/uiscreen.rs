@@ -47,6 +47,8 @@ pub enum UiKind {
     Catalog,
     /// TEAM MODE step before the fighter grid of VS MODE / WATCH (`ui/teams.toml`).
     Teams(Mode),
+    /// TOURNAMENT: the cup's setup, round reveal, bracket and podium (`ui/cup.toml`).
+    Cup,
     /// The fighter debugger's panel around a running match (`ui/debug.toml`).
     Debug,
 }
@@ -401,6 +403,8 @@ pub struct UiScreen {
     challenge: Value,
     /// TEAM MODE step only.
     teamstep: Option<crate::teamstep::TeamStep>,
+    /// TOURNAMENT page (setup, round, bracket, podium).
+    cup: Option<crate::cupscreen::CupPage>,
     /// The CATALOGUE page.
     catalog: Option<crate::catalogscreen::Page>,
 }
@@ -620,6 +624,10 @@ fn menu_desc(id: &str) -> &'static str {
 fn select_exit(mode: Mode, motif: &Path) -> Transition {
     match mode {
         Mode::Online | Mode::Netplay => Transition::Online,
+        // back to the cup's setup
+        Mode::Tournament if UiScreen::available(motif, UiKind::Cup) => {
+            Transition::Cup(crate::cupscreen::View::Setup)
+        }
         // the team modes: back to the TEAM MODE step
         Mode::Versus | Mode::Watch if UiScreen::available(motif, UiKind::Teams(mode)) => {
             Transition::Select(mode)
@@ -701,6 +709,7 @@ impl UiScreen {
             UiKind::Practice => "practice.toml",
             UiKind::Catalog => "catalog.toml",
             UiKind::Teams(_) => "teams.toml",
+            UiKind::Cup => "cup.toml",
             UiKind::Debug => "debug.toml",
         }
     }
@@ -772,6 +781,21 @@ impl UiScreen {
     ) -> anyhow::Result<Self> {
         let mut s = Self::load(UiKind::Teams(mode), motif, root, sys, config, lib)?;
         s.teamstep = Some(crate::teamstep::TeamStep::new(mode, last, tag_keys));
+        s.refresh_data(sys);
+        Ok(s)
+    }
+
+    /// The TOURNAMENT page on `page`'s view.
+    pub fn load_cup(
+        motif: &Path,
+        root: &Path,
+        sys: &SystemData,
+        config: &Config,
+        lib: &rugen_content::Library,
+        page: crate::cupscreen::CupPage,
+    ) -> anyhow::Result<Self> {
+        let mut s = Self::load(UiKind::Cup, motif, root, sys, config, lib)?;
+        s.cup = Some(page);
         s.refresh_data(sys);
         Ok(s)
     }
@@ -1215,6 +1239,7 @@ impl UiScreen {
             from_pause: false,
             challenge: Value::Null,
             teamstep: None,
+            cup: None,
             catalog: (kind == UiKind::Catalog).then(crate::catalogscreen::Page::open),
         };
         if kind == UiKind::Title {
@@ -1634,6 +1659,17 @@ impl UiScreen {
                 }
                 d
             }
+            UiKind::Cup => {
+                let mut d = self
+                    .cup
+                    .as_ref()
+                    .map_or(Value::Null, crate::cupscreen::CupPage::data);
+                if let Value::Object(m) = &mut d {
+                    m.insert("keys".into(), self.keys_json());
+                    m.insert("profile".into(), self.profile_json());
+                }
+                d
+            }
             UiKind::Catalog => {
                 let mut d = self
                     .catalog
@@ -1953,6 +1989,14 @@ impl UiScreen {
                 None
             }
             UiKind::Controls => self.guard(Transition::Options, sys),
+            // the setup and the podium leave; a cup in progress waits for LEAVE
+            UiKind::Cup => {
+                let out = self.cup.as_mut().and_then(|p| p.action("back"));
+                if out.is_none() {
+                    self.refresh_data(sys);
+                }
+                out
+            }
             // back to the fighters, both picks still locked
             UiKind::Stages => self.stages.as_mut().map(|s| s.back()),
             // Esc is player 1's back: un-ready, else leave
@@ -2035,7 +2079,7 @@ impl UiScreen {
                 }
                 Some(Transition::Resume)
             }
-            UiKind::Options => self.escape(sys),
+            UiKind::Options | UiKind::Cup => self.escape(sys),
             UiKind::Challenge | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
@@ -2188,6 +2232,16 @@ impl UiScreen {
             }
             self.refresh_data(sys);
             return None;
+        }
+        // TOURNAMENT page: its buttons, and BACK
+        if let Some(p) = self.cup.as_mut()
+            && let Some(rest) = a.strip_prefix("cup:").or((a == "back").then_some("back"))
+        {
+            let out = p.action(rest);
+            if out.is_none() {
+                self.refresh_data(sys);
+            }
+            return out;
         }
         // TEAM MODE step: a card or a size square
         if let Some(step) = self.teamstep.as_mut() {
@@ -2363,6 +2417,10 @@ impl UiScreen {
                 "survival" => Transition::Select(Mode::Survival),
                 "bossrush" => Transition::Select(Mode::BossRush),
                 "timeattack" => Transition::Select(Mode::TimeAttack),
+                // the cup's setup first, when the theme has the page
+                "tournament" if UiScreen::available(&self.motif, UiKind::Cup) => {
+                    Transition::Cup(crate::cupscreen::View::Setup)
+                }
                 "tournament" => Transition::Select(Mode::Tournament),
                 "options" => Transition::Options,
                 _ => return None,

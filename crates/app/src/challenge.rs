@@ -92,6 +92,15 @@ pub struct Run {
     /// on the result screen (set by [`Run::note_names`]).
     pub others_text: String,
     pub podium_text: String,
+    /// Tournament: the fight on now is a watched CPU match (is the
+    /// third-place match, its index in the round); its side 0 is `a`.
+    pub watching: Option<(bool, usize)>,
+    /// Tournament: the last fight was a watched CPU match (no P1 stats).
+    pub watched: bool,
+    /// Tournament: the round of P1's last fight (the cup screen reveals it).
+    pub reveal_round: usize,
+    /// Tournament: the stage picked on the select, for the first fight.
+    pub first_stage: Option<PathBuf>,
 }
 
 impl Run {
@@ -113,7 +122,29 @@ impl Run {
             last_round: Vec::new(),
             others_text: String::new(),
             podium_text: String::new(),
+            watching: None,
+            watched: false,
+            reveal_round: 0,
+            first_stage: None,
         }
+    }
+
+    /// Tournament: the run is over once the cup is (P1's place is final).
+    pub fn cup_update(&mut self) {
+        if let Some(b) = self.bracket.as_ref()
+            && b.finished()
+        {
+            self.over = Some(b.champion() == Some(0));
+        }
+    }
+
+    /// Tournament SKIP: the dice settle the CPU matches left (see
+    /// [`crate::tournament::Bracket::settle_quick`]).
+    pub fn cup_skip(&mut self) {
+        if let Some(b) = self.bracket.as_mut() {
+            b.settle_quick();
+        }
+        self.cup_update();
     }
 
     /// Turn the cup's ids into the result screen's text, with each
@@ -226,6 +257,14 @@ impl Run {
                 return false;
             };
             let round = b.round;
+            // a watched CPU match: its side 0 won or lost, P1 is not in it
+            self.watched = self.watching.is_some();
+            self.reveal_round = round;
+            if let Some((third, k)) = self.watching.take() {
+                b.report_cpu(third, k, won);
+                self.cup_update();
+                return self.over.is_none();
+            }
             b.report(won);
             self.last_round = b
                 .results(round)
@@ -239,11 +278,8 @@ impl Run {
                 })
                 .collect();
             self.wins = b.wins;
-            if b.alive() && b.round < b.total_rounds() {
-                return true;
-            }
-            self.over = Some(b.champion() == Some(0));
-            return false;
+            self.cup_update();
+            return self.over.is_none();
         }
         if !won {
             self.over = Some(false);

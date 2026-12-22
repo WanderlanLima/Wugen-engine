@@ -1235,7 +1235,7 @@ pub fn screens(ui: &Path) -> anyhow::Result<()> {
 }
 
 /// The dojo screens (options / controls come from `settings_gen`).
-pub const SCREENS: [(&str, &str); 12] = [
+pub const SCREENS: [(&str, &str); 13] = [
     ("title.toml", include_str!("dojoscreens/title.toml")),
     ("select.toml", include_str!("dojoscreens/select.toml")),
     ("vs.toml", include_str!("dojoscreens/vs.toml")),
@@ -1247,6 +1247,7 @@ pub const SCREENS: [(&str, &str); 12] = [
     ("practice.toml", include_str!("dojoscreens/practice.toml")),
     ("catalog.toml", include_str!("dojoscreens/catalog.toml")),
     ("teams.toml", include_str!("dojoscreens/teams.toml")),
+    ("cup.toml", include_str!("dojoscreens/cup.toml")),
     ("debug.toml", include_str!("dojoscreens/debug.toml")),
 ];
 

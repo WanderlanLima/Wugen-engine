@@ -66,6 +66,7 @@ mod catalogscreen;
 mod challenge;
 mod clipboard;
 mod config;
+mod cupscreen;
 mod debugger;
 mod deck;
 mod dojogen;

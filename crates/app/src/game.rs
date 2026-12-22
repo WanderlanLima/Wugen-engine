@@ -156,6 +156,22 @@ pub enum Transition {
     Result(Box<ResultInfo>),
     /// Result screen "continue": next arcade opponent or the title.
     Continue,
+    /// TOURNAMENT page on that view (`ui/cup.toml`).
+    Cup(crate::cupscreen::View),
+    /// The cup's setup is done: keep it, then the fighter select.
+    CupStart(crate::config::TournamentCfg),
+    /// WATCH: the round's next CPU match as a CPU-vs-CPU fight.
+    CupWatch,
+    /// SKIP: the dice settle the CPU matches left.
+    CupSkip,
+    /// After the round's reveal: the bracket, or the podium.
+    CupContinue,
+    /// The bracket's FIGHT: P1's next match.
+    CupFight,
+    /// LEAVE the cup in progress.
+    CupQuit,
+    /// The podium is closed: the cup is over.
+    CupDone,
     /// CHALLENGE menu: a card per challenge mode (`ui/challenge.toml`).
     Challenge,
     /// PRACTICE page: TRAINING, WATCH, DEBUGGER (`ui/practice.toml`).
@@ -1300,12 +1316,19 @@ impl Shell {
                         .unwrap_or(0.0)
                 })
                 .collect();
+            // the cup screen reveals the CPU matches: they wait for it
+            let page = UiScreen::available(&self.motif_dir, UiKind::Cup);
             run.bracket = crate::tournament::Bracket::new(&ids, cup.size, cup.third_place, seed)
-                .map(|b| b.with_wins(cup.wins).with_powers(&powers));
+                .map(|b| b.with_wins(cup.wins).with_powers(&powers).with_defer(page));
             if run.bracket.is_none() {
                 return Transition::Title;
             }
+            run.first_stage = setup.stage.clone();
             self.run = Some(run);
+            if page {
+                // the draw first: the bracket, P1's first match marked
+                return Transition::Cup(crate::cupscreen::View::Bracket);
+            }
             // the first fight is the bracket's, not the select's opponent
             return self
                 .run_fight(setup.stage.clone())
@@ -1452,6 +1475,163 @@ impl Shell {
         ))
     }
 
+    /// The cup's fighters for the TOURNAMENT page: names and portraits.
+    fn cup_fighters(&self) -> Vec<crate::cupscreen::Fighter> {
+        let Some(b) = self.run.as_ref().and_then(|r| r.bracket.as_ref()) else {
+            return Vec::new();
+        };
+        let chars = self.lib.chars();
+        b.entrants
+            .iter()
+            .map(|e| {
+                let found = chars
+                    .iter()
+                    .find(|c| c.id.eq_ignore_ascii_case(&e.id))
+                    .and_then(|c| crate::prepare::ready_char(&self.lib, c));
+                match found {
+                    Some((dir, m)) => crate::cupscreen::Fighter {
+                        face: m
+                            .portrait_small
+                            .as_ref()
+                            .or(m.portrait_big.as_ref())
+                            .map(|p| dir.join(&p.file).display().to_string())
+                            .unwrap_or_default(),
+                        name: m.display_name,
+                    },
+                    None => crate::cupscreen::Fighter {
+                        name: e.id.clone(),
+                        face: String::new(),
+                    },
+                }
+            })
+            .collect()
+    }
+
+    /// The TOURNAMENT page on `view` (SETUP from the config, the rest from
+    /// the run's bracket).
+    fn open_cup(&mut self, view: crate::cupscreen::View) {
+        use crate::cupscreen::{CupPage, View};
+        if view == View::Setup {
+            self.run = None;
+        }
+        let bracket = self
+            .run
+            .as_ref()
+            .and_then(|r| r.bracket.clone())
+            .filter(|_| view != View::Setup);
+        if view != View::Setup && bracket.is_none() {
+            self.transition(Transition::Title);
+            return;
+        }
+        let page = CupPage::new(
+            view,
+            self.config.tournament.clone(),
+            bracket,
+            self.cup_fighters(),
+        );
+        self.screen = match self.system.as_ref() {
+            Some(sys) if UiScreen::available(&self.motif_dir, UiKind::Cup) => {
+                match UiScreen::load_cup(
+                    &self.motif_dir,
+                    &self.lib.root,
+                    sys,
+                    &self.config,
+                    &self.lib,
+                    page,
+                ) {
+                    Ok(u) => Screen::Ui(Box::new(u)),
+                    Err(e) => {
+                        log::error!("cup page: {e:#}");
+                        self.transition(Transition::Title);
+                        return;
+                    }
+                }
+            }
+            _ => {
+                self.transition(Transition::Select(Mode::Tournament));
+                return;
+            }
+        };
+    }
+
+    /// WATCH: the round's next CPU match, both sides on the CPU.
+    fn cup_watch(&mut self) -> Option<Transition> {
+        let run = self.run.as_mut()?;
+        let (third, k, a, b) = run.bracket.as_ref()?.cpu_next()?;
+        let ids = {
+            let br = run.bracket.as_ref()?;
+            [br.entrants[a].id.clone(), br.entrants[b].id.clone()]
+        };
+        let chars = self.lib.chars();
+        let def = |id: &str| {
+            let e = chars.iter().find(|e| e.id.eq_ignore_ascii_case(id))?;
+            let (dir, m) = crate::prepare::ready_char(&self.lib, e)?;
+            Some((m.def_path(&dir), m.id.clone()))
+        };
+        let ((p1, id1), (p2, id2)) = (def(&ids[0])?, def(&ids[1])?);
+        let stages = crate::challenge::fight_stages(&self.lib);
+        let stage = stages
+            .get(run.next_stage(stages.len()))
+            .cloned()
+            .or_else(|| self.lib.default_stage());
+        run.watching = Some((third, k));
+        let side = |def: &PathBuf| {
+            let (name, img) = char_card(def);
+            Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
+        };
+        let level = self.config.game.ai_level.max(1);
+        let sides = [side(&p1), side(&p2)];
+        Some(Transition::Versus(
+            FightSetup {
+                sim: Default::default(),
+                life: None,
+                p1,
+                p2,
+                stage,
+                ai: [level, level],
+                net: None,
+                tutorial: false,
+                ids: [id1, id2],
+                mode: Some(Mode::Tournament),
+                fighter_size: None,
+                arena_ai: None,
+                round_time: None,
+                teams: None,
+                run: None,
+                seed: None,
+            },
+            sides,
+        ))
+    }
+
+    /// The result screen's CONTINUE in a cup with the TOURNAMENT page: the
+    /// rest of P1's match, the round's reveal or the podium.
+    fn cup_after_fight(&mut self) -> Transition {
+        use crate::cupscreen::View;
+        let watch = self.config.tournament.watch_others;
+        let Some(run) = self.run.as_mut() else {
+            return Transition::Title;
+        };
+        let Some(b) = run.bracket.as_ref() else {
+            return Transition::Title;
+        };
+        // P1's match goes on (best of N): the next fight right away
+        if !run.watched
+            && !b.finished()
+            && b.round == run.reveal_round
+            && b.player_opponent().is_some()
+        {
+            return self.run_fight(None).unwrap_or(Transition::Title);
+        }
+        if !watch {
+            run.cup_skip();
+        }
+        if run.over.is_some() {
+            return Transition::Cup(View::Podium);
+        }
+        Transition::Cup(View::Round(run.reveal_round))
+    }
+
     /// A run's fight ended (P1 `won` with `life` of `life_max` left): count
     /// it, keep an ended CHALLENGE run's best in the profile, and return
     /// the result screen's run rows.
@@ -1494,6 +1674,10 @@ impl Shell {
             return;
         }
         m.stats_recorded = true;
+        // a watched CPU match of a cup: not P1's fight
+        if self.run.as_ref().is_some_and(|r| r.watched) {
+            return;
+        }
         let won = m.world.round.wins[0] > m.world.round.wins[1];
         let mut p = crate::uiscreen::Profile::load(&self.lib.root);
         p.record(&m.setup_ids()[0], won);
@@ -1750,6 +1934,67 @@ impl Shell {
                     // the recording no longer replays from the first frame
                     m.record = None;
                 }
+            }
+            Transition::Continue
+                if self.run.as_ref().is_some_and(|r| {
+                    r.mode == Mode::Tournament && r.bracket.as_ref().is_some_and(|b| b.defer)
+                }) =>
+            {
+                let t = self.cup_after_fight();
+                self.transition(t);
+            }
+            Transition::Cup(view) => self.open_cup(view),
+            Transition::CupStart(cfg) => {
+                self.config.tournament = cfg.clone();
+                self.saved.tournament = cfg;
+                self.save_config();
+                self.transition(Transition::Select(Mode::Tournament));
+            }
+            Transition::CupWatch => {
+                let t = self.cup_watch().unwrap_or(Transition::CupSkip);
+                self.transition(t);
+            }
+            Transition::CupSkip => {
+                let lib = &self.lib;
+                if let Some(run) = self.run.as_mut() {
+                    run.cup_skip();
+                    run.note_names(&|id| {
+                        lib.chars()
+                            .into_iter()
+                            .find(|e| e.id.eq_ignore_ascii_case(id))
+                            .and_then(|e| crate::prepare::ready_char(lib, &e))
+                            .map(|(_, m)| m.display_name)
+                            .unwrap_or_else(|| id.to_string())
+                    });
+                }
+                let r = self.run.as_ref().map_or(0, |r| r.reveal_round);
+                self.transition(Transition::Cup(crate::cupscreen::View::Round(r)));
+            }
+            Transition::CupContinue => {
+                use crate::cupscreen::View;
+                let view = match self.run.as_ref().and_then(|r| r.bracket.as_ref()) {
+                    None => None,
+                    Some(b) if b.finished() => Some(View::Podium),
+                    // P1 out: the next round's reveal (WATCH / SKIP)
+                    Some(b) if !b.alive() || b.cpu_next().is_some() => Some(View::Round(b.round)),
+                    Some(_) => Some(View::Bracket),
+                };
+                if let Some(run) = self.run.as_mut() {
+                    run.cup_update();
+                }
+                match view {
+                    Some(v) => self.transition(Transition::Cup(v)),
+                    None => self.transition(Transition::Title),
+                }
+            }
+            Transition::CupFight => {
+                let stage = self.run.as_mut().and_then(|r| r.first_stage.take());
+                let t = self.run_fight(stage).unwrap_or(Transition::Title);
+                self.transition(t);
+            }
+            Transition::CupQuit | Transition::CupDone => {
+                self.run = None;
+                self.transition(Transition::Title);
             }
             Transition::Continue => match self.run_next() {
                 Some(t) => self.transition(t),
