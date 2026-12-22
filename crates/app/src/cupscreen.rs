@@ -544,8 +544,8 @@ mod tests {
         impl Raster {
             fn fill(&mut self, r: Rect, c: [f32; 4]) {
                 let (x0, y0) = (r.x.max(0.0) as usize, r.y.max(0.0) as usize);
-                let x1 = ((r.x + r.w).min(1280.0)).max(0.0) as usize;
-                let y1 = ((r.y + r.h).min(720.0)).max(0.0) as usize;
+                let x1 = (r.x + r.w).clamp(0.0, 1280.0) as usize;
+                let y1 = (r.y + r.h).clamp(0.0, 720.0) as usize;
                 for y in y0..y1 {
                     for x in x0..x1 {
                         let i = (y * 1280 + x) * 3;
