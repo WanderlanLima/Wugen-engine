@@ -72,6 +72,8 @@ pub struct Run {
     pub bosses: Vec<String>,
     /// Survival: P1's life for the next fight (`None` = full).
     pub life: Option<i32>,
+    /// Survival: the character sheet (`None`: the option is off).
+    pub rpg: Option<rugen_sim::perks::Rpg>,
     /// Time Attack: frames of fighting so far (every round, intros and
     /// KOs included; the pause menu and the screens between fights not).
     pub frames: u32,
@@ -137,6 +139,7 @@ impl Run {
             new_best: false,
             seed: seed | 1,
             last_foe: None,
+            rpg: None,
             bracket: None,
             last_round: Vec::new(),
             others_text: String::new(),
@@ -244,11 +247,13 @@ impl Run {
             Mode::Survival => Some(RunRules {
                 match_wins: 1,
                 p1_life: self.life,
+                rpg: self.rpg,
             }),
             // the cup's rounds to win a fight
             Mode::Tournament => Some(RunRules {
                 match_wins: self.cup_wins.max(1),
                 p1_life: None,
+                rpg: None,
             }),
             _ => None,
         }
@@ -865,7 +870,8 @@ mod tests {
             r.rules(),
             Some(RunRules {
                 match_wins: 1,
-                p1_life: None
+                p1_life: None,
+                rpg: None
             })
         );
         assert!(r.finish(true, 400, 1000));

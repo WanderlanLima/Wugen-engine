@@ -831,6 +831,11 @@ mod tests {
         setup.run = Some(crate::play::RunRules {
             match_wins: 1,
             p1_life: Some(640),
+            rpg: Some(rugen_sim::perks::Rpg {
+                class: 2,
+                level: 7,
+                ..Default::default()
+            }),
         });
         let r = Replay::new(&setup, FighterSize::Normal, false, 60, 1, None);
         let back: Replay = serde_json::from_slice(&serde_json::to_vec(&r).unwrap()).unwrap();

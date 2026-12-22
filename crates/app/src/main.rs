@@ -96,6 +96,7 @@ mod music;
 mod official;
 mod online;
 mod options;
+mod perkhud;
 mod pixelize;
 mod play;
 mod practice;

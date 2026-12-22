@@ -25,6 +25,7 @@ pub mod attr {
     pub const AT_HT: u32 = 1 << 13;
     pub const AT_HP: u32 = 1 << 14;
     pub const AT_AT: u32 = AT_NT | AT_ST | AT_HT;
+    pub const AT_AP: u32 = AT_NP | AT_SP | AT_HP;
     pub const AT_AH: u32 = AT_HA | AT_HT | AT_HP;
     pub const AT_ALL: u32 = 0x7fc0;
 

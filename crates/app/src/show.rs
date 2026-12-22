@@ -84,6 +84,10 @@ pub struct Show {
     card: i32,
     flash: i32,
     paper: Vec<Paper>,
+    /// The recording to play (`motif/sound/narrator.snd`).
+    pub voice: Option<i32>,
+    voices: bool,
+    season: u8,
     rng: u32,
 }
 
@@ -94,6 +98,7 @@ impl Show {
             speech: cfg.speech,
             cards: cfg.intro_cards,
             win: cfg.win_fx,
+            voices: cfg.narrator_voice,
             rng: 0x2545_f491,
             ..Default::default()
         }
@@ -119,6 +124,12 @@ impl Show {
         }
         let text = self.line(&format!("narrator.{key}"), name);
         self.caption_wait = CAPTION_WAIT;
+        // (the pack plays its fourth nowhere: the combos get it)
+        self.voice = ["calm", "sneaky", "damage", "combo"]
+            .iter()
+            .position(|k| *k == key)
+            .filter(|_| self.voices)
+            .map(|n| n as i32);
         self.caption = Some(Caption {
             text,
             shown: 0,
@@ -176,6 +187,7 @@ impl Show {
         let who: [&Player; 2] = [&w.players[a], &w.players[b]];
         let name = |s: usize| w.data[who[s].data].display_name.clone();
         let state = w.round.round_state();
+        self.weather(w.perks.season);
         self.ticks += 1;
         if self.round != w.round.round_no {
             self.round = w.round.round_no;
@@ -246,7 +258,10 @@ impl Show {
                 self.first = true;
             }
             if heavy {
-                out.push((1 - s, "fight.power_break"));
+                // (the rule of the same name says it itself)
+                if !w.combat.power_break {
+                    out.push((1 - s, "fight.power_break"));
+                }
                 self.narrate("damage", &name(1 - s), false);
                 self.say(s, "heavy");
             }
@@ -307,6 +322,31 @@ impl Show {
             let key = if whole { "perfect" } else { "ko" };
             self.narrate(key, &name(won), true);
         }
+    }
+
+    /// Snow, petals, light and leaves.
+    fn weather(&mut self, s: rugen_sim::perks::Season) {
+        if s.kind != self.season {
+            self.season = s.kind;
+            self.paper.clear();
+        }
+        if s.kind == 0 || self.paper.len() >= 70 || self.dice() > 0.3 {
+            return;
+        }
+        let color = match s.kind {
+            1 => [0.92, 0.96, 1.0],
+            2 => [1.0, 0.62, 0.76],
+            3 => [1.0, 0.9, 0.35],
+            _ => [0.88, 0.42, 0.1],
+        };
+        let fast = if s.face == 2 { 2.0 } else { 1.0 };
+        let paper = Paper {
+            pos: [self.dice(), -0.05],
+            fall: (0.002 + 0.003 * self.dice()) * fast,
+            sway: self.dice() * std::f32::consts::TAU,
+            color,
+        };
+        self.paper.push(paper);
     }
 
     fn throw_paper(&mut self, side: usize) {

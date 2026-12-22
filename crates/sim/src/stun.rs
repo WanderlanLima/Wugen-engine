@@ -58,6 +58,22 @@ pub struct Combat {
     /// The parry stance (B + Z).
     pub parry: bool,
     pub throw_escape: bool,
+    /// Hurt legs and arms ([`crate::perks`]).
+    pub limbs: bool,
+    /// Shadow Strike and Shadow Counter.
+    pub shadow: bool,
+    /// Two items a round (Single and Turns).
+    pub items: bool,
+    pub meta: bool,
+    pub seasons: bool,
+    /// A combo of a third of the life holds the victim's power.
+    pub power_break: bool,
+    /// Turns: the winner of a round picks a bonus.
+    pub turns_bonus: bool,
+    /// Survival with a character sheet ([`World::rpg_begin`] sets it).
+    ///
+    /// [`World::rpg_begin`]: crate::World::rpg_begin
+    pub rpg: bool,
 }
 
 impl Combat {
@@ -77,11 +93,31 @@ impl Combat {
             || self.dramatic_zoom
             || self.duel
             || self.throw_escape
+            || self.perks()
     }
 
     /// A rule that spends the dash gauge.
     pub fn gauge(&self) -> bool {
-        self.burst || self.dash_cancel || self.roman_cancel || self.parry
+        self.burst
+            || self.dash_cancel
+            || self.roman_cancel
+            || self.parry
+            || self.shadow
+            || self.items
+            || self.meta
+            || self.rpg
+    }
+
+    /// A rule of [`crate::perks`].
+    pub fn perks(&self) -> bool {
+        self.limbs
+            || self.shadow
+            || self.items
+            || self.meta
+            || self.seasons
+            || self.power_break
+            || self.turns_bonus
+            || self.rpg
     }
 }
 
@@ -127,6 +163,24 @@ pub enum Announce {
     Parry,
     PerfectParry,
     ThrowEscape,
+    LegHurt,
+    LegBroken,
+    ArmHurt,
+    ArmBroken,
+    PowerBreak,
+    ShadowStrike,
+    ShadowCounter,
+    /// An item was used (18: the flow feather).
+    Item(u8),
+    Dice(u8),
+    World(u8),
+    WorldOver,
+    /// 0: the year is over.
+    Season(u8),
+    ArmorBreak,
+    ShieldOver,
+    Dodge,
+    ClassSkill,
 }
 
 /// A fighter's points and timers.

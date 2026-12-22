@@ -286,6 +286,21 @@ pub struct CombatRules {
     pub parry: bool,
     #[serde(default)]
     pub throw_escape: bool,
+    /// `rugen_sim::perks`.
+    #[serde(default)]
+    pub limbs: bool,
+    #[serde(default)]
+    pub power_break: bool,
+    #[serde(default)]
+    pub shadow: bool,
+    #[serde(default)]
+    pub items: bool,
+    #[serde(default)]
+    pub meta: bool,
+    #[serde(default)]
+    pub seasons: bool,
+    #[serde(default)]
+    pub turns_bonus: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -308,6 +323,15 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             duel: c.duel,
             parry: c.parry,
             throw_escape: c.throw_escape,
+            limbs: c.limbs,
+            power_break: c.power_break,
+            shadow: c.shadow,
+            items: c.items,
+            meta: c.meta,
+            seasons: c.seasons,
+            turns_bonus: c.turns_bonus,
+            // (a run's rules bring it)
+            rpg: false,
         }
     }
 }
@@ -421,6 +445,9 @@ pub struct RunRules {
     /// `None` = full.
     #[serde(default)]
     pub p1_life: Option<i32>,
+    /// Survival's character sheet at the start of the fight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rpg: Option<rugen_sim::perks::Rpg>,
 }
 
 impl RunRules {
@@ -430,6 +457,9 @@ impl RunRules {
         if self.match_wins <= 1 {
             // one round: a draw ends the fight instead of replaying the round
             world.round.config.max_drawgames = 0;
+        }
+        if let Some(r) = self.rpg {
+            world.rpg_begin(r);
         }
         if let (Some(life), Some(p)) = (self.p1_life, world.players.first_mut()) {
             p.life = life.clamp(1, p.life_max.max(1));
@@ -796,6 +826,7 @@ const EARLY_LINGER: u32 = 300;
 pub struct SoundBanks {
     common: BankId,
     announcer: BankId,
+    narrator: BankId,
     /// One per `world.data` slot.
     chars: Vec<BankId>,
 }
@@ -805,6 +836,7 @@ impl SoundBanks {
         Self {
             common: rugen_audio::new_bank(),
             announcer: rugen_audio::new_bank(),
+            narrator: rugen_audio::new_bank(),
             chars: Vec::new(),
         }
     }
@@ -1189,6 +1221,13 @@ impl Match {
                 duel: cfg.game.duel,
                 parry: cfg.game.parry,
                 throw_escape: cfg.game.throw_escape,
+                limbs: cfg.game.limbs,
+                power_break: cfg.game.power_break,
+                shadow: cfg.game.shadow,
+                items: cfg.game.items,
+                meta: cfg.game.meta,
+                seasons: cfg.game.seasons,
+                turns_bonus: cfg.game.turns_bonus,
             }
         };
         world.combat = combat.into();
@@ -1205,6 +1244,7 @@ impl Match {
         if let Some(rules) = setup.run.filter(|_| setup.net.is_none() && teams.is_none()) {
             rules.apply(&mut world);
         }
+        harness_perks(&mut world);
         // a match rule for CPU sides; online rooms are human vs human
         world.arena_ai = setup.net.is_none() && setup.arena_ai.unwrap_or(cfg.game.arena_ai);
         for d in &world.data {
@@ -1911,6 +1951,7 @@ impl Match {
         for (side, key) in self.show.observe(&self.world) {
             self.call_out(side, t(key));
         }
+        self.narrate(audio);
         if let Some(f) = self.fight_msgs.as_mut() {
             for (side, key) in f.observe(&self.world) {
                 self.call_out(side, t(key));
@@ -2984,6 +3025,32 @@ impl Match {
         audio.play(key, root, channel, volume, pan, false);
     }
 
+    /// The narrator's recording for the caption just shown, if it has one.
+    fn narrate(&mut self, audio: &mut Option<Audio>) {
+        static VOICE: std::sync::LazyLock<Option<rugen_formats::snd::Snd>> =
+            std::sync::LazyLock::new(|| {
+                let bytes = include_bytes!("../../../motif/sound/narrator.snd");
+                rugen_formats::snd::Snd::parse(bytes)
+                    .map_err(|e| log::warn!("narrator.snd: {e:#}"))
+                    .ok()
+            });
+        let (Some(number), Some(audio)) = (self.show.voice.take(), audio.as_mut()) else {
+            return;
+        };
+        let key = SoundKey {
+            bank: self.banks.narrator,
+            group: 1,
+            number,
+        };
+        if !audio.is_loaded(key) {
+            let Some(s) = VOICE.as_ref().and_then(|v| v.sounds.get(&(1, number))) else {
+                return;
+            };
+            audio.load_sound(key, s);
+        }
+        audio.play(key, 0, -1, 75, 0.0, false);
+    }
+
     pub fn handle_events(&mut self, events: Vec<Event>, audio: &mut Option<Audio>) {
         if let Some(lb) = self.lifebar.as_mut() {
             for e in &events {
@@ -3035,6 +3102,14 @@ impl Match {
                 Event::Spark { .. } => {}
                 Event::Announce { side, kind } => {
                     use rugen_sim::stun::Announce;
+                    if let Announce::Season(n) = kind {
+                        self.banner = Some((crate::perkhud::season_name(n), 90));
+                        continue;
+                    }
+                    if let Some(text) = crate::perkhud::call_out(kind) {
+                        self.call_out(side, &text);
+                        continue;
+                    }
                     let key = match kind {
                         Announce::Dizzy => "fight.dizzy",
                         Announce::GuardBreak => "fight.guard_break",
@@ -3061,6 +3136,8 @@ impl Match {
                         Announce::Parry => "fight.parry",
                         Announce::PerfectParry => "fight.perfect_parry",
                         Announce::ThrowEscape => "fight.throw_escape",
+                        // (said above)
+                        _ => continue,
                     };
                     self.call_out(side, t(key));
                 }
@@ -3829,6 +3906,18 @@ impl Match {
             }
             self.show.draw(r, &hud, size);
         }
+        if !self.hud_hidden
+            && let Some(lb) = lifebar.as_mut()
+            && self.world.combat.perks()
+        {
+            crate::perkhud::Ctx {
+                hud: &hud,
+                u,
+                size: [screen_w, screen_h],
+                scale: self.text_size.hud(),
+            }
+            .draw(r, lb, &self.world);
+        }
         if brightness < 1.0 {
             r.rect(
                 [-4000.0, -4000.0],
@@ -4385,6 +4474,30 @@ fn glyph(c: char) -> [u8; 5] {
     }
 }
 
+/// Harness: `RUGEN_HARNESS_PERKS=rpg` is a Survival fight with a grown
+/// sheet, `=1`..`4` a match in that season; both sides have full power.
+fn harness_perks(world: &mut World) {
+    let Ok(v) = std::env::var("RUGEN_HARNESS_PERKS") else {
+        return;
+    };
+    if v == "rpg" {
+        world.rpg_begin(rugen_sim::perks::Rpg {
+            class: 1,
+            level: 9,
+            wins: 9,
+            items: true,
+            meta: true,
+            ..Default::default()
+        });
+    }
+    if let Ok(kind) = v.parse() {
+        world.perks.season = rugen_sim::perks::Season::of(kind);
+    }
+    for p in &mut world.players {
+        p.power = p.power_max;
+    }
+}
+
 /// Harness: `RUGEN_HARNESS_LOWLIFE=1` makes P2 drop in one hit so matches end fast.
 fn harness_lowlife() -> bool {
     static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -4935,6 +5048,7 @@ mod tests {
         let rules = RunRules {
             match_wins: 1,
             p1_life: Some(150),
+            rpg: None,
         };
         let build = || {
             let mut w = rugen_sim::headless::build_world(&spec).expect("KFM world");
@@ -4961,6 +5075,7 @@ mod tests {
         RunRules {
             match_wins: 1,
             p1_life: Some(0),
+            rpg: None,
         }
         .apply(&mut w);
         assert_eq!(w.players[0].life, 1);

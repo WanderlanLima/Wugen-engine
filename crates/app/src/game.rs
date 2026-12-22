@@ -1293,6 +1293,9 @@ impl Shell {
             .map_or(0x9e37_79b9, |d| d.subsec_nanos());
         let mut run =
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
+        if mode == Mode::Survival && self.config.game.survival_rpg {
+            run.rpg = Some(Default::default());
+        }
         if mode == Mode::Tournament {
             // the cup's field: P1 (and P1's team) and the ready fighters the
             // dice pick from, in teams of P1's size
@@ -3760,6 +3763,16 @@ impl Shell {
                     } else {
                         let p = &m.world.players[0];
                         run_end = Some((m.winner() == Some(0), p.life, p.life_max));
+                        // Survival: the sheet as the fight left it, and its EXP
+                        if let (Some(run), Some(mut sheet)) = (self.run.as_mut(), m.world.perks.rpg)
+                        {
+                            if m.winner() == Some(0) {
+                                let s = &self.match_stats;
+                                let exp = crate::show::exp_earned(s.lives(0), s.max_combo[0], true);
+                                sheet.earn(exp);
+                            }
+                            run.rpg = Some(sheet);
+                        }
                         result = Some(m.result_card(self.quick, self.run.is_some()));
                     }
                 }

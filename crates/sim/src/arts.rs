@@ -253,7 +253,7 @@ impl World {
     }
 
     /// 320x240 units in fighter `i`'s own.
-    fn k320(&self, i: usize) -> f32 {
+    pub(crate) fn k320(&self, i: usize) -> f32 {
         self.s240() / self.local_scale(i)
     }
 
@@ -269,7 +269,7 @@ impl World {
     }
 
     /// A sound of the engine's common.snd / fight.snd set.
-    fn art_sound(&mut self, i: usize, group: i32, number: i32) {
+    pub(crate) fn art_sound(&mut self, i: usize, group: i32, number: i32) {
         self.events.push(Event::Sound {
             player: i,
             own: false,
@@ -289,7 +289,7 @@ impl World {
     }
 
     /// Fighter `i` in the fight, free of every other hold of the engine.
-    fn art_free(&self, i: usize) -> bool {
+    pub(crate) fn art_free(&self, i: usize) -> bool {
         let p = &self.players[i];
         !p.removed
             && !p.standby
@@ -302,6 +302,40 @@ impl World {
             && p.ledge.is_none()
             && p.state_owner == p.data
             && !self.assisting(i)
+    }
+
+    /// The combo breaker's blow, for free.
+    pub(crate) fn arts_burst(&mut self, i: usize, e: usize) {
+        self.begin_burst(i, e, false);
+    }
+
+    /// The same blow from a fighter that goes on with what it was doing.
+    pub(crate) fn arts_blow(&mut self, i: usize, e: usize) {
+        self.arts.blows.push((i, e, false));
+    }
+
+    pub(crate) fn arts_give_armor(&mut self, i: usize, hits: i32) {
+        self.arts.at(i).armor = hits;
+    }
+
+    pub(crate) fn arts_gauge_set(&mut self, i: usize, gauge: f32) {
+        self.arts.at(i).gauge = gauge;
+    }
+
+    /// Summer's dry face: no gauge, and nothing gets burnt out by it.
+    pub(crate) fn arts_gauge_drain(&mut self, i: usize) {
+        let a = self.arts.at(i);
+        a.gauge = a.gauge.min(1.0);
+    }
+
+    /// Ticks before the gauge fills again.
+    pub(crate) fn arts_cool(&mut self, i: usize, ticks: i32) {
+        self.arts.at(i).cool = ticks;
+    }
+
+    /// Damage taken in the running combo.
+    pub(crate) fn arts_taken(&self, i: usize) -> i32 {
+        self.arts.get(i).taken
     }
 
     /// Spend `cost` of the gauge; false when there is not enough.
@@ -320,6 +354,9 @@ impl World {
         let c = self.combat;
         if !c.arts() {
             return;
+        }
+        if c.perks() {
+            self.perks_step();
         }
         let rs = self.round.round_state();
         if c.duel {
@@ -418,7 +455,7 @@ impl World {
     }
 
     /// The nearest opponent, when it stands within reach of a burst.
-    fn near_enemy(&self, i: usize) -> Option<usize> {
+    pub(crate) fn near_enemy(&self, i: usize) -> Option<usize> {
         let e = self.nearest_enemy(i)?;
         let s = self.local_scale(i) / self.s240();
         let d = self.rel_pos(i, e);
@@ -428,7 +465,7 @@ impl World {
     }
 
     /// `random < per_mille * AILevel / 8`, for computer fighters.
-    fn ai_roll(&mut self, i: usize, per_mille: i32) -> bool {
+    pub(crate) fn ai_roll(&mut self, i: usize, per_mille: i32) -> bool {
         let lv = self.players[i].ai_level;
         lv > 0 && (self.rng.below(1000) as i32) < per_mille * lv / 8
     }
@@ -935,7 +972,7 @@ impl World {
     }
 
     /// Out of the running move, free to act.
-    fn cancel_flash(&mut self, i: usize) {
+    pub(crate) fn cancel_flash(&mut self, i: usize) {
         // (the buttons that asked for it ask for nothing else)
         self.players[i].cmds.reset();
         self.players[i].hitdef = None;
@@ -1179,6 +1216,7 @@ impl World {
 
     /// A new round: gauges full again, what was won from behind paid out.
     pub(crate) fn arts_new_round(&mut self) {
+        self.perks_new_round();
         let old = std::mem::take(&mut self.arts);
         for (i, a) in old.list.iter().enumerate() {
             if a.came_back
@@ -1577,19 +1615,31 @@ impl World {
         let a = self.arts.get(g);
         let throw = hd.attr & attr::AT_AT != 0;
         let stance = matches!(a.hold, Hold::Parry | Hold::Parried);
+        if body && !stance && self.perk_dodge(g, hd.attr) {
+            return Some(0);
+        }
+        let shell = self.perk_armor(g);
         if stance && !throw {
             if a.hold == Hold::Parry {
                 self.parried(c, g);
             }
-        } else if a.armor > 0 && !stance && self.players[g].move_type != MoveType::H {
+        } else if (a.armor > 0 || shell.is_some())
+            && !stance
+            && self.players[g].move_type != MoveType::H
+        {
             if throw || (body && hd.p2stateno >= 0) {
                 return Some(0);
             }
             let d = collision::compute_damage(self, g, c, hd.damage, hd.kill, true);
+            let share = shell.unwrap_or_else(|| self.perk_soft(g));
+            let d = (d as f32 * share) as i32;
             if d >= self.players[g].life {
                 return None;
             }
-            self.arts.at(g).armor -= 1;
+            if shell.is_none() {
+                self.arts.at(g).armor -= 1;
+            }
+            self.perk_armor_hit(g, self.arts.get(g).armor);
             let p = &mut self.players[g];
             p.life -= d;
             p.palfx = crate::fx::PalFx {
@@ -1687,7 +1737,9 @@ impl World {
         } else {
             self.players[c].root
         };
-        let mut d = damage as f32;
+        let Some(mut d) = self.perk_damage(c, root, g, damage as f32) else {
+            return 0;
+        };
         let art = self.arts.get(g);
         if art.cancelled {
             let half = k::SCALING * self.players[g].life_max.max(1) as f32 / 1000.0;
@@ -1708,6 +1760,9 @@ impl World {
             d = d.min(left - 1).max(0);
         }
         self.arts.at(g).taken += d;
+        if r.perks() {
+            return self.perk_hit(c, root, g, d);
+        }
         d
     }
 
@@ -1786,12 +1841,14 @@ impl World {
 
     /// A hit of `damage` lands on `g`: the extra damage if it is a critical.
     pub(crate) fn critical_roll(&mut self, c: usize, g: usize, hd_attr: u32, damage: i32) -> i32 {
-        if !self.combat.critical
+        let berry = self.perks.get(c).berry > 0;
+        if !(self.combat.critical || berry)
             || damage < 10
             || self.players[c].helper_index != 0
             || self.players[g].helper_index != 0
             || !self.players[g].alive()
-            || self.rng.below(100) >= k::CRIT_CHANCE
+            || !(berry && self.perk_berry(c)
+                || self.combat.critical && self.rng.below(100) < k::CRIT_CHANCE)
         {
             return 0;
         }

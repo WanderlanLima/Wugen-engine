@@ -213,6 +213,22 @@ pub struct GameCfg {
     pub parry: bool,
     /// B + Z as a throw starts.
     pub throw_escape: bool,
+    /// Hurt legs and arms (`rugen_sim::perks`).
+    pub limbs: bool,
+    /// A combo of a third of the life holds the victim's power.
+    pub power_break: bool,
+    /// START in a special: the shadow does it. Y + B: it strikes back.
+    pub shadow: bool,
+    /// Two items a round (back / forward + TAG).
+    pub items: bool,
+    /// Down + START: a Meta World.
+    pub meta: bool,
+    /// The arena's seasons.
+    pub seasons: bool,
+    /// Turns: the winner of a round picks a bonus.
+    pub turns_bonus: bool,
+    /// Survival with a class, levels and upgrades.
+    pub survival_rpg: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
     pub fight_messages: bool,
     /// Arena AI: computer fighters on arena stages avoid the pit, recover
@@ -270,6 +286,14 @@ impl Default for GameCfg {
             duel: true,
             parry: true,
             throw_escape: true,
+            limbs: true,
+            power_break: true,
+            shadow: true,
+            items: true,
+            meta: true,
+            seasons: true,
+            turns_bonus: true,
+            survival_rpg: true,
             fight_messages: true,
             arena_ai: true,
             round_time: 99,
@@ -361,6 +385,8 @@ pub struct Video {
     pub full_results: bool,
     /// EXP and rank after offline matches.
     pub ranks: bool,
+    /// The narrator's recorded voice.
+    pub narrator_voice: bool,
 }
 
 /// `[video] fight_text`.
@@ -713,6 +739,7 @@ impl Default for Video {
             win_fx: true,
             full_results: true,
             ranks: true,
+            narrator_voice: true,
         }
     }
 }

@@ -508,6 +508,8 @@ pub struct World {
     /// Gauges and holds of the extra mechanics (not in any checksum: they
     /// are off wherever checksums are compared with another engine).
     pub arts: crate::arts::Arts,
+    /// Boons, troubles and the menus between fights.
+    pub perks: crate::perks::Perks,
     /// Arena AI plugin for computer fighters on `[Arena]` stages (a match
     /// rule, see [`crate::arena_ai`]).
     pub arena_ai: bool,
@@ -566,6 +568,7 @@ impl World {
             movement: Movement::default(),
             combat: Default::default(),
             arts: Default::default(),
+            perks: Default::default(),
             arena_ai: false,
             teams: Default::default(),
             items: crate::items::Items::new(seed),
@@ -1088,6 +1091,11 @@ impl World {
         if let Some(t) = self.trace.as_mut() {
             t.clear();
         }
+        // a choice before the fight goes on (perks.rs)
+        if self.menu_step(inputs) {
+            self.frame += 1;
+            return;
+        }
         let n = self.players.len();
 
         // 0. pause timers (a pause requested last tick starts now)
@@ -1176,6 +1184,7 @@ impl World {
                     .unwrap_or_default()
             };
             let b = self.item_buttons(i, b);
+            let b = self.perk_input(i, b);
             // an assisting partner does its move and nothing else: the
             // buttons are its leader's
             let b = if self.assisting(i) {
