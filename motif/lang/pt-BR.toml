@@ -172,6 +172,9 @@ step_back_n = "VOLTAR PASSO ({n})"
 variables_changed_in_red = "VARIÁVEIS (ALTERADAS EM VERMELHO)"
 
 [fight]
+dizzy = "ATORDOADO!"
+guard_break = "GUARDA QUEBRADA!"
+just_defend = "JUST DEFEND"
 casual_recorded_as_a_flee = "CASUAL: REGISTRADO COMO FUGA"
 catching_up = "ALCANÇANDO..."
 climb = "SUBIR"
@@ -625,6 +628,12 @@ your_ip = "SEU-IP"
 your_rating = "SUA NOTA"
 
 [options]
+dizzy = "ATORDOAMENTO"
+dizzy_help = "Offline: os golpes enchem uma barra; quando ela acaba, o lutador fica tonto por um instante."
+guard_break = "QUEBRA DE GUARDA"
+guard_break_help = "Offline: defender desgasta a guarda; quando ela acaba, a guarda se quebra."
+just_defend = "JUST DEFEND"
+just_defend_help = "Offline: defenda bem na hora em que aperta para trás e não perde vida, e se recupera mais rápido."
 ask_keep_help = "Personagens baixados na seleção ou para um torneio são temporários. Ligado: pergunta quais manter. Desligado: apaga."
 ask_keep = "PERGUNTAR SE MANTÉM BAIXADOS"
 active = "ATIVO"

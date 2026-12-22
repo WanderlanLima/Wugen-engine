@@ -243,6 +243,28 @@ pub struct SimRules {
     /// COMPUTER LEVEL the team partners played at (offline team matches).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_level: Option<i32>,
+    /// Dizzy, guard break and Just Defend (`rugen_sim::stun`); a recording
+    /// without it played with none of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat: Option<CombatRules>,
+}
+
+/// [`rugen_sim::stun::Combat`] as a replay writes it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CombatRules {
+    pub dizzy: bool,
+    pub guard_break: bool,
+    pub just_defend: bool,
+}
+
+impl From<CombatRules> for rugen_sim::stun::Combat {
+    fn from(c: CombatRules) -> Self {
+        Self {
+            dizzy: c.dizzy,
+            guard_break: c.guard_break,
+            just_defend: c.just_defend,
+        }
+    }
 }
 
 impl SimRules {
@@ -266,6 +288,7 @@ impl SimRules {
             online: true,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
+            combat: None,
         }
     }
 }
@@ -845,6 +868,8 @@ pub struct Match {
     debug: bool,
     /// Announcement text and ticks left to show it (fallback when fight.def is missing).
     banner: Option<(String, i32)>,
+    /// A side's DIZZY! / GUARD BREAK! / JUST DEFEND (text, ticks left).
+    announce: [Option<(String, i32)>; 2],
     stage_visual: Option<crate::stage::StageVisual>,
     lifebar: Option<crate::lifebar::Lifebar>,
     /// Ticks since the match ended.
@@ -1085,6 +1110,21 @@ impl Match {
         if let Some(w) = setup.sim.match_wins.filter(|_| setup.net.is_none()) {
             world.round.config.match_wins = w;
         }
+        // dizzy, guard break, Just Defend: a recording's own (none for one
+        // made before them), offline the options', never online or on LAN
+        // (the other side, and the server's re-simulation, play without)
+        let combat = if setup.net.is_some() || online_rules {
+            CombatRules::default()
+        } else if setup.sim.movement.is_some() {
+            setup.sim.combat.unwrap_or_default()
+        } else {
+            CombatRules {
+                dizzy: cfg.game.dizzy,
+                guard_break: cfg.game.guard_break,
+                just_defend: cfg.game.just_defend,
+            }
+        };
+        world.combat = combat.into();
         // what a recording of this match must play with
         let sim_rules = SimRules {
             zoom: Some([zoom.0, zoom.1]),
@@ -1092,6 +1132,7 @@ impl Match {
             online: online_rules,
             match_wins: online_rules.then_some(world.round.config.match_wins),
             ai_level: teams.is_some().then_some(partner_level),
+            combat: (combat != CombatRules::default()).then_some(combat),
         };
         // a CHALLENGE run's fight: its rounds and P1's carried life
         if let Some(rules) = setup.run.filter(|_| setup.net.is_none() && teams.is_none()) {
@@ -1174,6 +1215,7 @@ impl Match {
             debugger: None,
             debug: true,
             banner: None,
+            announce: [None, None],
             stage_visual: visual,
             lifebar,
             over_ticks: 0,
@@ -1785,6 +1827,14 @@ impl Match {
         if self.banner.as_ref().is_some_and(|(_, t)| *t <= 0) {
             self.banner = None;
         }
+        for a in &mut self.announce {
+            if let Some((_, t)) = a.as_mut() {
+                *t -= 1;
+            }
+            if a.as_ref().is_some_and(|(_, t)| *t <= 0) {
+                *a = None;
+            }
+        }
         if harness_lowlife()
             && self.world.round.round_state() == 2
             && let Some(p2) = self.world.side_leader(1)
@@ -2136,6 +2186,49 @@ impl Match {
     /// Watching: a LIVE tag with both players over the fight, "CATCHING
     /// UP" with the progress while fast-forwarding, a wait line while the
     /// players are ahead of the stream.
+    /// DIZZY! / GUARD BREAK! / JUST DEFEND under a side's life bar: a red
+    /// plate in the HUD's small font that slides in and fades out.
+    fn draw_announce(
+        &self,
+        r: &mut Renderer,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        screen_w: f32,
+        mut lifebar: Option<&mut crate::lifebar::Lifebar>,
+    ) {
+        for (side, a) in self.announce.iter().enumerate() {
+            let Some((text, left)) = a else { continue };
+            let shown = ANNOUNCE_TICKS - left;
+            let slide = (1.0 - shown as f32 / 8.0).max(0.0);
+            let alpha = (*left as f32 / 12.0).min(1.0);
+            let dir = if side == 0 { -1.0 } else { 1.0 };
+            let cx = screen_w * if side == 0 { 0.22 } else { 0.78 } + dir * slide * 40.0;
+            let y = 58.0;
+            let raw = lifebar
+                .as_deref_mut()
+                .and_then(|lb| lb.text_size(1, text))
+                .map(|[w, _]| w);
+            let tw = raw.unwrap_or(text.chars().count() as f32 * 4.0) + 14.0;
+            r.rect(
+                hud(cx - tw / 2.0 + 2.0, y - 5.0 + 2.0),
+                hud(cx + tw / 2.0 + 2.0, y + 6.0 + 2.0),
+                [0.08, 0.07, 0.06, 0.8 * alpha],
+            );
+            r.rect(
+                hud(cx - tw / 2.0, y - 5.0),
+                hud(cx + tw / 2.0, y + 6.0),
+                [0.78, 0.06, 0.1, 0.95 * alpha],
+            );
+            match lifebar.as_deref_mut() {
+                Some(lb) if raw.is_some() => {
+                    let th = lb.text_size(1, text).map_or(8.0, |[_, h]| h);
+                    lb.text_at(r, 1, text, hud(cx, y + th / 2.0), 0, 0, u);
+                }
+                _ => draw_text(r, text, hud(cx, y - 2.5), u, [1.0, 1.0, 1.0, alpha]),
+            }
+        }
+    }
+
     fn draw_watch_overlay(
         &self,
         r: &mut Renderer,
@@ -2608,6 +2701,17 @@ impl Match {
                     self.banner = Some((tf("fight.name_wins", &[("name", &name)]), 100_000));
                 }
                 Event::Spark { .. } => {}
+                Event::Announce { side, kind } => {
+                    use rugen_sim::stun::Announce;
+                    let key = match kind {
+                        Announce::Dizzy => "fight.dizzy",
+                        Announce::GuardBreak => "fight.guard_break",
+                        Announce::JustDefend => "fight.just_defend",
+                    };
+                    if let Some(a) = self.announce.get_mut(side) {
+                        *a = Some((t(key).to_string(), ANNOUNCE_TICKS));
+                    }
+                }
             }
         }
         if let Some(a) = audio.as_mut() {
@@ -3298,6 +3402,7 @@ impl Match {
         }
         self.draw_flee_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
         self.draw_watch_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
+        self.draw_announce(r, &hud, u, screen_w, lifebar.as_mut());
         if brightness < 1.0 {
             r.rect(
                 [-4000.0, -4000.0],
@@ -3978,6 +4083,9 @@ fn tutorial_layout(inks: &[[f32; 3]; 3]) -> TutorialLayout {
         baselines,
     }
 }
+
+/// Ticks a DIZZY! / GUARD BREAK! / JUST DEFEND plate stays up.
+const ANNOUNCE_TICKS: i32 = 90;
 
 pub(crate) fn draw_text(r: &mut Renderer, text: &str, center: [f32; 2], px: f32, color: [f32; 4]) {
     let w = text.chars().count() as f32 * 4.0 * px;

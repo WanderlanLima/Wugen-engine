@@ -176,6 +176,9 @@ step_back_n = "STEP BACK ({n})"
 variables_changed_in_red = "VARIABLES (CHANGED IN RED)"
 
 [fight]
+dizzy = "DIZZY!"
+guard_break = "GUARD BREAK!"
+just_defend = "JUST DEFEND"
 casual_recorded_as_a_flee = "CASUAL: RECORDED AS A FLEE"
 catching_up = "CATCHING UP..."
 climb = "CLIMB"
@@ -629,6 +632,12 @@ your_ip = "YOUR-IP"
 your_rating = "YOUR RATING"
 
 [options]
+dizzy = "DIZZY"
+dizzy_help = "Offline: hits fill a stun bar; when it runs out the fighter is left dizzy for a moment."
+guard_break = "GUARD BREAK"
+guard_break_help = "Offline: blocking wears the guard down; when it runs out the guard shatters."
+just_defend = "JUST DEFEND"
+just_defend_help = "Offline: block right as you press back to take no chip damage and recover sooner."
 ask_keep_help = "Fighters downloaded on the select or for a tournament are temporary. On: ask which to keep. Off: delete them."
 ask_keep = "ASK TO KEEP DOWNLOADS"
 active = "ACTIVE"

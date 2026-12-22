@@ -381,6 +381,11 @@ pub enum Event {
     RoundWon(u8),
     /// Winning team or -1 for a draw.
     MatchOver(i32),
+    /// Dizzy, guard break or Just Defend on a side (`crate::stun`).
+    Announce {
+        side: usize,
+        kind: crate::stun::Announce,
+    },
     /// Hit/guard spark at a stage position. `own` = from the player's AIR, else fightfx.
     Spark {
         player: usize,
@@ -494,6 +499,9 @@ pub struct World {
     pub bgpalfx: PalFx,
     /// Engine movement options (config merged with the stage's `[Arena]`).
     pub movement: Movement,
+    /// Dizzy, guard break and Just Defend (`crate::stun`): off unless the
+    /// game turns them on.
+    pub combat: crate::stun::Combat,
     /// Arena AI plugin for computer fighters on `[Arena]` stages (a match
     /// rule, see [`crate::arena_ai`]).
     pub arena_ai: bool,
@@ -548,6 +556,7 @@ impl World {
             allpalfx: PalFx::default(),
             bgpalfx: PalFx::default(),
             movement: Movement::default(),
+            combat: Default::default(),
             arena_ai: false,
             teams: Default::default(),
             items: crate::items::Items::new(seed),
@@ -1183,6 +1192,8 @@ impl World {
         if self.teams.active() {
             self.tag_step();
         }
+        // dizzy, guard break, Just Defend (stun.rs)
+        self.stun_step();
 
         // stage hazards: platforms move or drop, the wind blows
         self.step_hazards();
@@ -1194,7 +1205,9 @@ impl World {
                 self.players[i].acted = false;
                 self.running = Some(i);
                 if self.players[i].tag == crate::team::TagPhase::None {
-                    if !self.ledge_step(i) {
+                    if self.players[i].stun.phase != crate::stun::StunPhase::None {
+                        self.stun_phase_step(i);
+                    } else if !self.ledge_step(i) {
                         self.run(i);
                     }
                 } else {
@@ -1946,6 +1959,9 @@ impl World {
         }
         // enter the get-hit state
         if self.players[i].gethit {
+            if self.players[i].stun.phase != crate::stun::StunPhase::None {
+                self.stun_hit(i);
+            }
             let p = &mut self.players[i];
             p.ledge = None;
             p.move_type = MoveType::H;
@@ -5127,6 +5143,146 @@ mod tests {
         );
         assert_eq!(w.players[1].life, life0, "no chip damage from a normal");
         assert!(move_guarded, "MoveGuarded / GuardCount on attacker");
+    }
+
+    /// Steps until `done` (at most `n` ticks), noting the announcements.
+    fn step_until(
+        w: &mut World,
+        n: usize,
+        p1: Buttons,
+        p2: Buttons,
+        seen: &mut Vec<crate::stun::Announce>,
+        done: impl Fn(&World) -> bool,
+    ) -> bool {
+        for _ in 0..n {
+            w.step(&[p1, p2]);
+            for e in &w.events {
+                if let Event::Announce { kind, .. } = e {
+                    seen.push(*kind);
+                }
+            }
+            if done(w) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn combat_systems_are_off_by_default() {
+        let Some(mut w) = world() else { return };
+        walk_until_close(&mut w);
+        let mut seen = Vec::new();
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        step_until(&mut w, 120, punch, Buttons::default(), &mut seen, |_| false);
+        assert!(seen.is_empty());
+        assert_eq!(w.players[1].stun.dizzy_max, 0, "no points without the rule");
+    }
+
+    #[test]
+    fn a_fighter_out_of_dizzy_points_gets_up_dizzy_and_recovers() {
+        use crate::stun::{Announce, StunPhase};
+        let Some(mut w) = world() else { return };
+        w.combat.dizzy = true;
+        walk_until_close(&mut w);
+        assert_eq!(w.players[1].stun.dizzy_max, w.players[1].life_max);
+        w.players[1].stun.dizzy_points = 1;
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        let mut seen = Vec::new();
+        let dizzy = step_until(&mut w, 400, punch, Buttons::default(), &mut seen, |w| {
+            w.players[1].stun.phase == StunPhase::Dizzy
+        });
+        assert!(dizzy, "P2 stood dizzy, was in {}", w.players[1].state_no);
+        assert!(seen.contains(&Announce::Dizzy));
+        assert!(!w.players[1].ctrl);
+        // left alone it shakes it off within the 5 seconds, once per combo
+        let back = step_until(
+            &mut w,
+            320,
+            Buttons::default(),
+            Buttons::default(),
+            &mut seen,
+            |w| w.players[1].stun.phase == StunPhase::None,
+        );
+        assert!(back, "P2 recovered");
+        assert!(w.players[1].ctrl && !w.players[1].stun.dizzy);
+        assert_eq!(w.players[1].stun.dizzy_points, w.players[1].stun.dizzy_max);
+    }
+
+    #[test]
+    fn an_empty_guard_breaks_and_comes_back_full() {
+        use crate::stun::{Announce, StunPhase};
+        let Some(mut w) = world() else { return };
+        w.combat.guard_break = true;
+        walk_until_close(&mut w);
+        let hold = Buttons {
+            r: true,
+            ..Default::default()
+        };
+        for _ in 0..5 {
+            w.step(&[Buttons::default(), hold]);
+        }
+        w.players[1].stun.guard_points = 1;
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        let mut seen = Vec::new();
+        let broke = step_until(&mut w, 60, punch, hold, &mut seen, |w| {
+            w.players[1].stun.phase == StunPhase::GuardBreak
+        });
+        assert!(broke, "the guard broke, P2 in {}", w.players[1].state_no);
+        assert!(seen.contains(&Announce::GuardBreak));
+        let back = step_until(&mut w, 90, Buttons::default(), hold, &mut seen, |w| {
+            w.players[1].stun.phase == StunPhase::None
+        });
+        assert!(back);
+        assert_eq!(w.players[1].stun.guard_points, w.players[1].stun.guard_max);
+        assert!(w.players[1].ctrl);
+    }
+
+    #[test]
+    fn a_block_right_as_back_is_pressed_is_a_just_defend() {
+        use crate::stun::Announce;
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        let hold = Buttons {
+            r: true,
+            ..Default::default()
+        };
+        // when does the punch reach P2? (holding back all along: no Just Defend)
+        let Some(mut w) = world() else { return };
+        w.combat.just_defend = true;
+        w.combat.guard_break = true;
+        walk_until_close(&mut w);
+        let start = w.frame;
+        let mut seen = Vec::new();
+        assert!(step_until(&mut w, 60, punch, hold, &mut seen, |w| {
+            (150..=155).contains(&w.players[1].state_no)
+        }));
+        assert!(!seen.contains(&Announce::JustDefend), "held too long");
+        assert!(w.players[1].stun.guard_points < w.players[1].stun.guard_max);
+        let lands = w.frame - start;
+        // the same punch, back pressed two ticks before it lands
+        let Some(mut w) = world() else { return };
+        w.combat.just_defend = true;
+        w.combat.guard_break = true;
+        walk_until_close(&mut w);
+        for _ in 0..lands - 3 {
+            w.step(&[punch, Buttons::default()]);
+        }
+        let mut seen = Vec::new();
+        step_until(&mut w, 30, punch, hold, &mut seen, |_| false);
+        assert!(seen.contains(&Announce::JustDefend), "{seen:?}");
+        assert_eq!(w.players[1].stun.guard_points, w.players[1].stun.guard_max);
     }
 
     /// P2 overrides P1's standing normal with a custom state via HitOverride.

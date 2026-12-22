@@ -147,13 +147,15 @@ fn kfm_matches_are_bit_identical() {
 // report: fighters walked past the end of HD stages' art). These zoom out
 // (ONLINE_ZOOM) and fight near the stage's ends, so the three changed then;
 // the arena run kept its value.
+// The deep checksums moved when Player gained `stun` (crate::stun): its Debug
+// text grew; the match checksums and results did not (the rules are off here).
 const GOLDEN_KFM: [(u64, u32, [u8; 2], u64); 4] = [
-    (0xeaf07d0ce97df321, 12000, [1, 0], 0x0ee7c18781d2049e),
-    (0x24a46a57967e1c02, 20000, [2, 1], 0x2dd68218a01d96e6),
-    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0xb658b61cc084852f),
+    (0xeaf07d0ce97df321, 12000, [1, 0], 0xbcc999b67e51beb0),
+    (0x24a46a57967e1c02, 20000, [2, 1], 0xc6095c7768f86652),
+    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x70ee7ff454bb0dd3),
     // examples/arena has items and hazards (moving / dropping platforms,
     // wind) since those features, on purpose
-    (0xc540f0b530e524f5, 4000, [0, 0], 0x6a2d133e6d08d3b6),
+    (0xc540f0b530e524f5, 4000, [0, 0], 0xa3539be5ed191280),
 ];
 
 /// The same with real community fighters (Naruto, Sasuke and Goku have

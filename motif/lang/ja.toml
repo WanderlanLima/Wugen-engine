@@ -175,6 +175,9 @@ step_back_n = "コマ戻し ({n})"
 variables_changed_in_red = "変数 (変化は赤)"
 
 [fight]
+dizzy = "気絶！"
+guard_break = "ガードクラッシュ！"
+just_defend = "ジャストディフェンス"
 casual_recorded_as_a_flee = "カジュアル: 離脱として記録"
 catching_up = "追いつき中..."
 climb = "登る"
@@ -628,6 +631,12 @@ your_ip = "あなたの-IP"
 your_rating = "あなたのレート"
 
 [options]
+dizzy = "気絶"
+dizzy_help = "オフライン：攻撃を受けるとゲージがたまり、尽きるとしばらく気絶する。"
+guard_break = "ガードクラッシュ"
+guard_break_help = "オフライン：ガードするとゲージが減り、尽きるとガードが崩れる。"
+just_defend = "ジャストディフェンス"
+just_defend_help = "オフライン：後ろを押した瞬間にガードすると削られず、早く立て直せる。"
 ask_keep_help = "選択画面やトーナメントでダウンロードしたキャラは一時的です。オン:残すか聞く。オフ:削除。"
 ask_keep = "ダウンロードを残すか聞く"
 active = "使用中"

@@ -240,6 +240,8 @@ pub struct Player {
     pub tag_dist: f32,
     /// Tag: life it wins back while waiting outside (Ikemen red life).
     pub red_life: i32,
+    /// Dizzy, guard break and Just Defend (`crate::stun`).
+    pub stun: crate::stun::Stun,
     /// Life last tick (red life follows the damage taken).
     pub last_life: i32,
     /// The TAG button: held last tick, pressed this tick.
@@ -481,6 +483,7 @@ impl Player {
             tag: crate::team::TagPhase::None,
             tag_dist: 0.0,
             red_life: life,
+            stun: Default::default(),
             last_life: life,
             tag_held: false,
             tag_press: false,

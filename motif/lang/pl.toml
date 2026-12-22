@@ -172,6 +172,9 @@ step_back_n = "KROK WSTECZ ({n})"
 variables_changed_in_red = "ZMIENNE (ZMIENIONE NA CZERWONO)"
 
 [fight]
+dizzy = "OGŁUSZENIE!"
+guard_break = "GARDA ZŁAMANA!"
+just_defend = "JUST DEFEND"
 casual_recorded_as_a_flee = "CASUAL: ZAPISANO JAKO UCIECZKĘ"
 catching_up = "NADRABIANIE..."
 climb = "WEJDŹ"
@@ -625,6 +628,12 @@ your_ip = "TWOJE-IP"
 your_rating = "TWOJA OCENA"
 
 [options]
+dizzy = "OGŁUSZENIE"
+dizzy_help = "Offline: ciosy zapełniają pasek; gdy się skończy, zawodnik jest na chwilę ogłuszony."
+guard_break = "ZŁAMANIE GARDY"
+guard_break_help = "Offline: blokowanie zużywa gardę; gdy się skończy, garda pęka."
+just_defend = "JUST DEFEND"
+just_defend_help = "Offline: zablokuj w chwili wciśnięcia w tył, a nie stracisz życia i szybciej wrócisz do gry."
 ask_keep_help = "Zawodnicy pobrani w wyborze lub do turnieju są tymczasowi. Wł.: pyta, których zostawić. Wył.: usuwa."
 ask_keep = "PYTAJ O POBRANYCH"
 active = "AKTYWNY"

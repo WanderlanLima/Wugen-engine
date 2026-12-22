@@ -172,6 +172,9 @@ step_back_n = "STEP BACK ({n})"
 variables_changed_in_red = "MGA VARIABLE (PULA ANG NAGBAGO)"
 
 [fight]
+dizzy = "NAHILO!"
+guard_break = "SIRA ANG DEPENSA!"
+just_defend = "JUST DEFEND"
 casual_recorded_as_a_flee = "CASUAL: NAITALA BILANG FLEE"
 catching_up = "HUMAHABOL..."
 climb = "AKYAT"
@@ -625,6 +628,12 @@ your_ip = "IYONG-IP"
 your_rating = "RATING MO"
 
 [options]
+dizzy = "PAGKAHILO"
+dizzy_help = "Offline: pinupuno ng mga tama ang isang bar; kapag naubos, nahihilo saglit ang manlalaban."
+guard_break = "PAGSIRA NG DEPENSA"
+guard_break_help = "Offline: nauubos ang depensa sa pag-block; kapag naubos, nasisira ito."
+just_defend = "JUST DEFEND"
+just_defend_help = "Offline: mag-block mismo sa pagpindot ng atras para walang bawas na buhay at mas mabilis makabawi."
 ask_keep_help = "Pansamantala ang mga manlalabang na-download sa pagpili o para sa torneo. Bukas: itatanong kung alin ang itatabi. Sarado: buburahin."
 ask_keep = "ITANONG KUNG ITATABI"
 active = "ACTIVE"

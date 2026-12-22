@@ -172,6 +172,9 @@ step_back_n = "GERİ ADIM ({n})"
 variables_changed_in_red = "DEĞİŞKENLER (DEĞİŞENLER KIRMIZI)"
 
 [fight]
+dizzy = "SERSEM!"
+guard_break = "SAVUNMA KIRILDI!"
+just_defend = "JUST DEFEND"
 casual_recorded_as_a_flee = "SIRADAN: KAÇIŞ OLARAK KAYDEDİLDİ"
 catching_up = "YETİŞİLİYOR..."
 climb = "TIRMAN"
@@ -625,6 +628,12 @@ your_ip = "IP'N"
 your_rating = "DERECEN"
 
 [options]
+dizzy = "SERSEMLEME"
+dizzy_help = "Çevrimdışı: vuruşlar bir çubuğu doldurur; bitince dövüşçü kısa süre sersemler."
+guard_break = "SAVUNMA KIRILMASI"
+guard_break_help = "Çevrimdışı: bloklamak savunmayı yıpratır; bitince savunma kırılır."
+just_defend = "JUST DEFEND"
+just_defend_help = "Çevrimdışı: geri bastığın anda blokla; hasar almazsın ve daha çabuk toparlanırsın."
 ask_keep_help = "Seçimde veya turnuva için indirilen dövüşçüler geçicidir. Açık: hangilerinin kalacağını sorar. Kapalı: siler."
 ask_keep = "İNDİRİLENLERİ SOR"
 active = "ETKİN"

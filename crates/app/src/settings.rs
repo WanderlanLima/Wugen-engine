@@ -144,6 +144,27 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.fast_fall_help"),
             ),
             row(
+                "dizzy",
+                t("options.dizzy"),
+                on_off(c.game.dizzy),
+                String::new(),
+                t("options.dizzy_help"),
+            ),
+            row(
+                "guard_break",
+                t("options.guard_break"),
+                on_off(c.game.guard_break),
+                String::new(),
+                t("options.guard_break_help"),
+            ),
+            row(
+                "just_defend",
+                t("options.just_defend"),
+                on_off(c.game.just_defend),
+                String::new(),
+                t("options.just_defend_help"),
+            ),
+            row(
                 "arena_ai",
                 t("options.arena_ai"),
                 on_off(c.game.arena_ai),
@@ -857,6 +878,9 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "air_dash" => c.game.air_dash = !c.game.air_dash,
         "ask_keep" => c.content.ask_keep = !c.content.ask_keep,
         "fast_fall" => c.game.fast_fall = !c.game.fast_fall,
+        "dizzy" => c.game.dizzy = !c.game.dizzy,
+        "guard_break" => c.game.guard_break = !c.game.guard_break,
+        "just_defend" => c.game.just_defend = !c.game.just_defend,
         "arena_ai" => c.game.arena_ai = !c.game.arena_ai,
         "mouse" => c.input.mouse = !c.input.mouse,
         "ai" => {
@@ -951,6 +975,9 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "air_dash" => c.game.air_dash = on,
         "ask_keep" => c.content.ask_keep = on,
         "fast_fall" => c.game.fast_fall = on,
+        "dizzy" => c.game.dizzy = on,
+        "guard_break" => c.game.guard_break = on,
+        "just_defend" => c.game.just_defend = on,
         "arena_ai" => c.game.arena_ai = on,
         "mouse" => c.input.mouse = on,
         "good_conn" => c.net.good_connections_only = on,
@@ -1480,14 +1507,14 @@ mod tests {
         assert_eq!(c.game.round_time, 0, "clamped at the end");
         adjust(&mut c, "round_time", 1, true);
         assert_eq!(c.game.round_time, 30, "enter wraps");
-        let d = options_data(0, &c, &[], Some("rows[7].row"));
+        let d = options_data(0, &c, &[], Some("rows[10].row"));
         assert!(
             d["help"]
                 .as_str()
                 .unwrap()
                 .starts_with("Normal: fighters already")
         );
-        let d = options_data(0, &c, &[], Some("rows[8].row"));
+        let d = options_data(0, &c, &[], Some("rows[11].row"));
         assert_eq!(d["rows"][1]["sel"], 0);
         assert!(
             d["help"]

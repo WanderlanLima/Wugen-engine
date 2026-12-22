@@ -172,6 +172,9 @@ step_back_n = "STEP MUNDUR ({n})"
 variables_changed_in_red = "VARIABEL (YANG BERUBAH MERAH)"
 
 [fight]
+dizzy = "PUSING!"
+guard_break = "PERTAHANAN PECAH!"
+just_defend = "JUST DEFEND"
 casual_recorded_as_a_flee = "KASUAL: DICATAT SEBAGAI KABUR"
 catching_up = "MENGEJAR..."
 climb = "PANJAT"
@@ -625,6 +628,12 @@ your_ip = "IP-MU"
 your_rating = "RATING-MU"
 
 [options]
+dizzy = "PUSING"
+dizzy_help = "Offline: pukulan mengisi bar; saat habis, petarung pusing sejenak."
+guard_break = "PERTAHANAN PECAH"
+guard_break_help = "Offline: menangkis mengikis pertahanan; saat habis, pertahanan pecah."
+just_defend = "JUST DEFEND"
+just_defend_help = "Offline: tangkis tepat saat menekan mundur agar tak kena damage dan pulih lebih cepat."
 ask_keep_help = "Petarung yang diunduh di pemilihan atau untuk turnamen bersifat sementara. Aktif: tanya mana yang disimpan. Mati: dihapus."
 ask_keep = "TANYA SIMPAN UNDUHAN"
 active = "AKTIF"

@@ -180,6 +180,12 @@ pub struct GameCfg {
     pub air_dash: bool,
     /// Hold down while falling to drop faster.
     pub fast_fall: bool,
+    /// Ikemen's dizzy (stun) in offline fights (`rugen_sim::stun`).
+    pub dizzy: bool,
+    /// Ikemen's guard break in offline fights.
+    pub guard_break: bool,
+    /// Just Defend: a block right as back is pressed, no chip damage.
+    pub just_defend: bool,
     /// Arena AI: computer fighters on arena stages avoid the pit, recover
     /// and use platforms (their own AI still picks the attacks).
     pub arena_ai: bool,
@@ -219,6 +225,9 @@ impl Default for GameCfg {
             air_jumps: 0,
             air_dash: false,
             fast_fall: false,
+            dizzy: true,
+            guard_break: true,
+            just_defend: true,
             arena_ai: true,
             round_time: 99,
             fighter_size: rugen_sim::scale::FighterSize::Normal,

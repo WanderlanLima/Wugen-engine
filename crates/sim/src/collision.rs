@@ -727,6 +727,8 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
     let can_guard = w.players[g].guarding && (!w.players[g].gethit || w.players[g].ghv.guarded);
     let mut result: i32 = 1;
     w.players[g].ghv.kill = hd.kill;
+    // a block right as back was pressed: no chip damage (stun.rs)
+    let jd = can_guard && w.just_defend(g);
     if can_guard {
         let gst = w.players[g].state_type;
         if (hd.guardflag & hf::H != 0 && gst == StateType::S)
@@ -734,7 +736,11 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
             || (hd.guardflag & hf::A != 0 && gst == StateType::A)
         {
             w.players[g].ghv.kill = hd.guard_kill;
-            let dmg = compute_damage(w, g, c, hd.guard_damage, hd.guard_kill, true);
+            let dmg = if jd {
+                0
+            } else {
+                compute_damage(w, g, c, hd.guard_damage, hd.guard_kill, true)
+            };
             if w.players[g].life > dmg {
                 result = 2;
             } else {
@@ -889,6 +895,10 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
                 }
                 ghv.fallflag = false;
                 ghv.guardcount += 1;
+                if jd {
+                    ghv.hittime /= 2;
+                    ghv.hitshaketime /= 2;
+                }
             } else {
                 ghv.guarded = false;
                 ghv.hitshaketime = hd.pausetime[1].max(0);
@@ -1039,10 +1049,30 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
             let kill = w.players[g].ghv.kill;
             let d = compute_damage(w, g, c, hd.damage, kill, true);
             w.players[g].ghv.damage += d;
-        } else {
+        } else if !(jd && result == 2) {
             let kill = w.players[g].ghv.kill;
             let d = compute_damage(w, g, c, hd.guard_damage, kill, true);
             w.players[g].ghv.damage += d;
+        }
+        // dizzy / guard points (stun.rs): the hit's damage either way
+        if w.combat.dizzy || w.combat.guard_break {
+            let guarded = result == 2;
+            if !(guarded && jd) {
+                let d = compute_damage(w, g, c, hd.damage, true, false);
+                w.stun_on_hit(g, hd.attr, d, guarded);
+            }
+        }
+        if jd && result == 2 {
+            w.players[g].palfx = crate::fx::PalFx {
+                time: 8,
+                add: [128, 128, 128],
+                ..Default::default()
+            };
+            let side = w.players[g].team as usize;
+            w.events.push(Event::Announce {
+                side,
+                kind: crate::stun::Announce::JustDefend,
+            });
         }
         if ghvset && w.players[g].ghv.damage >= w.players[g].life {
             if w.players[g].ghv.kill || !w.players[g].alive() {

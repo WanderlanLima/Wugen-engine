@@ -289,9 +289,11 @@ impl World {
             p.sysfvars.iter_mut().for_each(|v| *v = 0.0);
             p.cmds.reset();
             p.input = Default::default();
+            p.stun = Default::default();
             if self.teams.active() && self.teams.mode[p.team as usize] == TeamMode::Tag {
                 self.tag_reset(i);
             }
+            self.stun_init(i);
             self.self_state(i, 5900, Some(0), Some(false));
             self.run_current_pub(i);
         }

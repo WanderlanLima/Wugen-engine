@@ -308,7 +308,7 @@ impl World {
     }
 
     /// 240p units in stage units (Ikemen `const240p`).
-    fn s240(&self) -> f32 {
+    pub(crate) fn s240(&self) -> f32 {
         self.stage.width / 320.0
     }
 
