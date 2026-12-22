@@ -705,6 +705,8 @@ impl World {
                     && o.player_type
                     && o.team != p.team
                     && o.tag == crate::team::TagPhase::None
+                    // (nor is an assist: the fight is with the leader)
+                    && !self.assisting(*i)
             })
             .min_by(|(a, _), (b, _)| {
                 let da = self.rel_pos(me, *a)[0].abs();
@@ -1163,6 +1165,13 @@ impl World {
                     .unwrap_or_default()
             };
             let b = self.item_buttons(i, b);
+            // an assisting partner does its move and nothing else: the
+            // buttons are its leader's
+            let b = if self.assisting(i) {
+                Buttons::default()
+            } else {
+                b
+            };
             let p = &mut self.players[i];
             // TAG (team Tag matches): an edge, read by `tag_step`
             p.tag_press = b.t && !p.tag_held;
@@ -3866,10 +3875,11 @@ impl World {
             (f32::MAX, f32::MIN, 0.0f32, 0.0f32);
         // the camera works in stage units; positions are in each fighter's
         // own (localcoord) units
-        for (i, p) in self.players.iter().enumerate().filter(|(_, p)| {
-            // Tag fighters entering or leaving are not followed: the
-            // camera holds still through a swap
-            !p.removed
+        for (i, p) in self.players.iter().enumerate().filter(|(i, p)| {
+            // Tag fighters entering, leaving or assisting are not followed:
+            // the camera holds still through a swap
+            !self.assisting(*i)
+                && !p.removed
                 && !p.standby
                 && p.helper_index == 0
                 && p.player_type

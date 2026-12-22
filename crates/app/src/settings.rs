@@ -165,6 +165,20 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.just_defend_help"),
             ),
             row(
+                "assist",
+                t("options.assist"),
+                on_off(c.game.assist),
+                String::new(),
+                t("options.assist_help"),
+            ),
+            row(
+                "fight_messages",
+                t("options.fight_messages"),
+                on_off(c.game.fight_messages),
+                String::new(),
+                t("options.fight_messages_help"),
+            ),
+            row(
                 "arena_ai",
                 t("options.arena_ai"),
                 on_off(c.game.arena_ai),
@@ -881,6 +895,8 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "dizzy" => c.game.dizzy = !c.game.dizzy,
         "guard_break" => c.game.guard_break = !c.game.guard_break,
         "just_defend" => c.game.just_defend = !c.game.just_defend,
+        "assist" => c.game.assist = !c.game.assist,
+        "fight_messages" => c.game.fight_messages = !c.game.fight_messages,
         "arena_ai" => c.game.arena_ai = !c.game.arena_ai,
         "mouse" => c.input.mouse = !c.input.mouse,
         "ai" => {
@@ -978,6 +994,8 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "dizzy" => c.game.dizzy = on,
         "guard_break" => c.game.guard_break = on,
         "just_defend" => c.game.just_defend = on,
+        "assist" => c.game.assist = on,
+        "fight_messages" => c.game.fight_messages = on,
         "arena_ai" => c.game.arena_ai = on,
         "mouse" => c.input.mouse = on,
         "good_conn" => c.net.good_connections_only = on,
@@ -1507,14 +1525,14 @@ mod tests {
         assert_eq!(c.game.round_time, 0, "clamped at the end");
         adjust(&mut c, "round_time", 1, true);
         assert_eq!(c.game.round_time, 30, "enter wraps");
-        let d = options_data(0, &c, &[], Some("rows[10].row"));
+        let d = options_data(0, &c, &[], Some("rows[12].row"));
         assert!(
             d["help"]
                 .as_str()
                 .unwrap()
                 .starts_with("Normal: fighters already")
         );
-        let d = options_data(0, &c, &[], Some("rows[11].row"));
+        let d = options_data(0, &c, &[], Some("rows[13].row"));
         assert_eq!(d["rows"][1]["sel"], 0);
         assert!(
             d["help"]

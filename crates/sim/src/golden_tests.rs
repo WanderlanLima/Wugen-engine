@@ -149,13 +149,15 @@ fn kfm_matches_are_bit_identical() {
 // the arena run kept its value.
 // The deep checksums moved when Player gained `stun` (crate::stun): its Debug
 // text grew; the match checksums and results did not (the rules are off here).
+// Again when Teams gained `assist` / `assist_cool`: with those two left out of
+// the text the values before were the same.
 const GOLDEN_KFM: [(u64, u32, [u8; 2], u64); 4] = [
-    (0xeaf07d0ce97df321, 12000, [1, 0], 0xbcc999b67e51beb0),
-    (0x24a46a57967e1c02, 20000, [2, 1], 0xc6095c7768f86652),
-    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x70ee7ff454bb0dd3),
+    (0xeaf07d0ce97df321, 12000, [1, 0], 0x8d8456b5c66470c2),
+    (0x24a46a57967e1c02, 20000, [2, 1], 0x87a59005101c5efc),
+    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x537846f46223d7a7),
     // examples/arena has items and hazards (moving / dropping platforms,
     // wind) since those features, on purpose
-    (0xc540f0b530e524f5, 4000, [0, 0], 0xa3539be5ed191280),
+    (0xc540f0b530e524f5, 4000, [0, 0], 0x4d12af458757b1c0),
 ];
 
 /// The same with real community fighters (Naruto, Sasuke and Goku have

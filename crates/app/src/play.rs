@@ -255,6 +255,9 @@ pub struct CombatRules {
     pub dizzy: bool,
     pub guard_break: bool,
     pub just_defend: bool,
+    /// Tag assists (a recording made before them has none).
+    #[serde(default)]
+    pub assist: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -263,6 +266,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             dizzy: c.dizzy,
             guard_break: c.guard_break,
             just_defend: c.just_defend,
+            assist: c.assist,
         }
     }
 }
@@ -868,8 +872,11 @@ pub struct Match {
     debug: bool,
     /// Announcement text and ticks left to show it (fallback when fight.def is missing).
     banner: Option<(String, i32)>,
-    /// A side's DIZZY! / GUARD BREAK! / JUST DEFEND (text, ticks left).
-    announce: [Option<(String, i32)>; 2],
+    /// Each side's call-outs under its life bar, newest last (text, ticks
+    /// left): DIZZY!, FIRST ATTACK, DANGER ...
+    announce: [Vec<(String, i32)>; 2],
+    /// Follows the fight for them (`None`: the option is off).
+    fight_msgs: Option<crate::fightmsg::FightMsgs>,
     stage_visual: Option<crate::stage::StageVisual>,
     lifebar: Option<crate::lifebar::Lifebar>,
     /// Ticks since the match ended.
@@ -1122,6 +1129,7 @@ impl Match {
                 dizzy: cfg.game.dizzy,
                 guard_break: cfg.game.guard_break,
                 just_defend: cfg.game.just_defend,
+                assist: cfg.game.assist,
             }
         };
         world.combat = combat.into();
@@ -1215,7 +1223,8 @@ impl Match {
             debugger: None,
             debug: true,
             banner: None,
-            announce: [None, None],
+            announce: Default::default(),
+            fight_msgs: cfg.game.fight_messages.then(Default::default),
             stage_visual: visual,
             lifebar,
             over_ticks: 0,
@@ -1828,11 +1837,14 @@ impl Match {
             self.banner = None;
         }
         for a in &mut self.announce {
-            if let Some((_, t)) = a.as_mut() {
+            a.retain_mut(|(_, t)| {
                 *t -= 1;
-            }
-            if a.as_ref().is_some_and(|(_, t)| *t <= 0) {
-                *a = None;
+                *t > 0
+            });
+        }
+        if let Some(f) = self.fight_msgs.as_mut() {
+            for (side, key) in f.observe(&self.world) {
+                self.call_out(side, t(key));
             }
         }
         if harness_lowlife()
@@ -2183,8 +2195,22 @@ impl Match {
         );
     }
 
-    /// DIZZY! / GUARD BREAK! / JUST DEFEND under a side's life bar: a red
-    /// plate in the HUD's small font that slides in and fades out.
+    /// Put a call-out up on a side: at most [`CALL_OUTS`] at once, the
+    /// oldest gives way; one already up starts over.
+    fn call_out(&mut self, side: usize, text: &str) {
+        let Some(a) = self.announce.get_mut(side) else {
+            return;
+        };
+        a.retain(|(t, _)| t != text);
+        if a.len() >= CALL_OUTS {
+            a.remove(0);
+        }
+        a.push((text.to_string(), ANNOUNCE_TICKS));
+    }
+
+    /// The call-outs (DIZZY!, FIRST ATTACK, DANGER ...) under each side's
+    /// life bar: red plates in the HUD's small font that slide in and fade
+    /// out, one below the other.
     fn draw_announce(
         &self,
         r: &mut Renderer,
@@ -2193,14 +2219,18 @@ impl Match {
         screen_w: f32,
         mut lifebar: Option<&mut crate::lifebar::Lifebar>,
     ) {
-        for (side, a) in self.announce.iter().enumerate() {
-            let Some((text, left)) = a else { continue };
+        let lines = self
+            .announce
+            .iter()
+            .enumerate()
+            .flat_map(|(side, a)| a.iter().enumerate().map(move |(n, c)| (side, n, c)));
+        for (side, n, (text, left)) in lines {
             let shown = ANNOUNCE_TICKS - left;
             let slide = (1.0 - shown as f32 / 8.0).max(0.0);
             let alpha = (*left as f32 / 12.0).min(1.0);
             let dir = if side == 0 { -1.0 } else { 1.0 };
             let cx = screen_w * if side == 0 { 0.22 } else { 0.78 } + dir * slide * 40.0;
-            let y = 58.0;
+            let y = 58.0 + 14.0 * n as f32;
             let raw = lifebar
                 .as_deref_mut()
                 .and_then(|lb| lb.text_size(1, text))
@@ -2707,10 +2737,9 @@ impl Match {
                         Announce::Dizzy => "fight.dizzy",
                         Announce::GuardBreak => "fight.guard_break",
                         Announce::JustDefend => "fight.just_defend",
+                        Announce::Assist => "fight.assist",
                     };
-                    if let Some(a) = self.announce.get_mut(side) {
-                        *a = Some((t(key).to_string(), ANNOUNCE_TICKS));
-                    }
+                    self.call_out(side, t(key));
                 }
             }
         }
@@ -4084,8 +4113,10 @@ fn tutorial_layout(inks: &[[f32; 3]; 3]) -> TutorialLayout {
     }
 }
 
-/// Ticks a DIZZY! / GUARD BREAK! / JUST DEFEND plate stays up.
+/// Ticks a call-out (DIZZY!, FIRST ATTACK ...) stays up.
 const ANNOUNCE_TICKS: i32 = 90;
+/// Call-outs a side shows at once.
+const CALL_OUTS: usize = 3;
 
 pub(crate) fn draw_text(r: &mut Renderer, text: &str, center: [f32; 2], px: f32, color: [f32; 4]) {
     let w = text.chars().count() as f32 * 4.0 * px;

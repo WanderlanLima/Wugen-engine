@@ -73,6 +73,9 @@ impl TeamMode {
     }
 }
 
+/// MUGEN's id of the first player.
+const FIRST_ID: i32 = 56;
+
 /// Largest team.
 pub const MAX_MEMBERS: usize = 4;
 
@@ -119,6 +122,24 @@ mod tag_const {
     /// one step every this many ticks, then is gone.
     pub const FADE_STEP: i32 = 6;
     pub const FADE_STEPS: i32 = 5;
+    /// Ticks before the side may call another assist (Stardust Tag's
+    /// `TagAssistCooldown`).
+    pub const ASSIST_COOLDOWN: i32 = 400;
+    /// An assist that has not finished its move by then leaves anyway.
+    pub const ASSIST_MAX: i32 = 300;
+    /// A computer leader's chance per eligible tick to call one (1 in N).
+    pub const ASSIST_AI_CHANCE: u32 = 300;
+}
+
+/// A partner called in for one move (DOWN + TAG): it runs on, does the move
+/// and leaves; the leader stays in the fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Assist {
+    pub who: usize,
+    /// The state it attacks with.
+    pub state: i32,
+    /// Ticks since it started the move (0: still on its way).
+    pub time: i32,
 }
 
 impl crate::player::Player {
@@ -151,6 +172,10 @@ pub struct Teams {
     pub leader: [usize; 2],
     /// Tag: the last leader, until it is outside or down (no switch before).
     pub(crate) last_out: [Option<usize>; 2],
+    /// Tag: the partner on screen for an assist, and the ticks before the
+    /// side may call the next one.
+    pub assist: [Option<Assist>; 2],
+    pub assist_cool: [i32; 2],
 }
 
 impl Teams {
@@ -186,6 +211,19 @@ impl World {
         let i = self.add_player(data, side, pal_no);
         self.enlist(i, side as usize);
         i
+    }
+
+    /// Player ids of a team match as MUGEN and Ikemen give them: from 56 on,
+    /// P1's team first, each team in a row. Characters look their partners
+    /// up by these numbers (the BEYOND JUMP ones wait for id 56, 57 .. in
+    /// turn in their intro, and never started a team fight without them).
+    /// Call once everybody is added; a 1v1 match keeps 1 and 2, which
+    /// online matches and recorded ones were played with.
+    pub(crate) fn number_teams(&mut self) {
+        let order = self.teams.members.iter().flatten().copied();
+        for (id, i) in (FIRST_ID..).zip(order.collect::<Vec<_>>()) {
+            self.players[i].id = id;
+        }
     }
 
     fn enlist(&mut self, i: usize, side: usize) {
@@ -365,6 +403,10 @@ impl World {
                 p.red_life = p.red_life.clamp(p.life.max(0), p.life_max);
                 p.last_life = p.life;
             }
+            if rs != 2 {
+                self.teams.assist[side] = None;
+                self.teams.assist_cool[side] = 0;
+            }
             if rs == 2 {
                 self.tag_fight(side, &members);
             } else if rs == 3 {
@@ -391,10 +433,12 @@ impl World {
 
     fn tag_fight(&mut self, side: usize, members: &[usize]) {
         let leader = self.teams.leader[side];
-        // partners on screen (after the intro) leave
+        self.assist_tick(side);
+        // partners on screen (after the intro, or done assisting) leave
         for &i in members {
             let p = &self.players[i];
             if i != leader
+                && !self.assisting(i)
                 && p.alive()
                 && p.tag == TagPhase::None
                 && !self.being_hit(i)
@@ -411,7 +455,12 @@ impl World {
                 if let Some(next) = self.tag_partner(side, leader, 1) {
                     self.teams.last_out[side] = Some(leader);
                     self.teams.leader[side] = next;
-                    self.tag_jump_in(side, next);
+                    if self.assisting(next) {
+                        // already on screen: it stays and takes over
+                        self.teams.assist[side] = None;
+                    } else {
+                        self.tag_jump_in(side, next);
+                    }
                 }
             }
             return;
@@ -423,6 +472,9 @@ impl World {
                 return;
             }
             self.teams.last_out[side] = None;
+        }
+        if self.assist_call(side, leader) {
+            return;
         }
         let lp = &self.players[leader];
         // no switch in a hitstun, mid-move or while frozen by a (Super)Pause
@@ -464,6 +516,13 @@ impl World {
         self.tag_out(leader);
         self.teams.last_out[side] = Some(leader);
         self.teams.leader[side] = next;
+        self.tag_enter(next, lx, lf);
+        self.players[leader].tag_press = false;
+    }
+
+    /// `StateTagEnteringScreen`: runs on from behind the back edge to `lx`
+    /// (stage units), facing `lf`.
+    fn tag_enter(&mut self, next: usize, lx: f32, lf: f32) {
         let s = self.local_scale(next);
         let back = self.edges(lf).0 - lf * tag_const::START_BEHIND * self.s240();
         let dist = (lx - back).abs();
@@ -481,7 +540,130 @@ impl World {
         p.state_no = 6565600;
         p.state_time = 0;
         self.change_anim(next, anim, None);
-        self.players[leader].tag_press = false;
+    }
+
+    /// Player `i` is on screen (or on its way) for an assist.
+    pub fn assisting(&self, i: usize) -> bool {
+        self.teams.assist.iter().flatten().any(|a| a.who == i)
+    }
+
+    /// The assist under way: over when its move is, or when it was hit out
+    /// of it (then it leaves like any partner on screen).
+    fn assist_tick(&mut self, side: usize) {
+        let cool = &mut self.teams.assist_cool[side];
+        *cool = (*cool - 1).max(0);
+        let Some(mut a) = self.teams.assist[side] else {
+            return;
+        };
+        let p = &self.players[a.who];
+        if !p.alive() {
+            // it stays down, out of the fight, like a fallen leader
+            if matches!(p.state_no, 5110 | 5150) {
+                self.players[a.who].standby = true;
+                self.teams.assist[side] = None;
+            }
+            return;
+        }
+        if p.tag != TagPhase::None {
+            return;
+        }
+        a.time += 1;
+        let own = p.state_owner == p.data;
+        let done = a.time > 1 && own && (p.ctrl || p.state_no == 0);
+        let late = a.time > tag_const::ASSIST_MAX && own;
+        self.teams.assist[side] = (!done && !late).then_some(a);
+    }
+
+    /// DOWN + TAG (or the computer now and then) calls the next partner in
+    /// for one move, also in the middle of the leader's own: that is how
+    /// combos go on. Returns true when the press was for an assist, so it
+    /// never switches as well.
+    fn assist_call(&mut self, side: usize, leader: usize) -> bool {
+        if !self.combat.assist {
+            return false;
+        }
+        let ready = self.teams.assist[side].is_none() && self.teams.assist_cool[side] == 0;
+        let lp = &self.players[leader];
+        let asked = if lp.ai_level > 0 {
+            ready && self.rng.below(tag_const::ASSIST_AI_CHANCE) == 0
+        } else {
+            lp.tag_press && lp.input.db > 0
+        };
+        if !asked {
+            return false;
+        }
+        let lp = &self.players[leader];
+        // not while hit, guarding, frozen, dizzy or in a hyper of its own
+        if !ready
+            || lp.pause_bool
+            || self.being_hit(leader)
+            || lp.stun.phase != crate::stun::StunPhase::None
+            || (3000..4000).contains(&lp.state_no)
+        {
+            return true;
+        }
+        let (lx, lf) = (lp.pos[0] * self.local_scale(leader), lp.facing);
+        let Some(next) = self.tag_partner(side, leader, 1) else {
+            return true;
+        };
+        if self.players[next].tag != TagPhase::Waiting {
+            return true;
+        }
+        let Some(state) = self.assist_move(next) else {
+            return true;
+        };
+        self.teams.assist[side] = Some(Assist {
+            who: next,
+            state,
+            time: 0,
+        });
+        self.teams.assist_cool[side] = tag_const::ASSIST_COOLDOWN;
+        self.tag_enter(next, lx, lf);
+        self.events.push(crate::world::Event::Announce {
+            side,
+            kind: crate::stun::Announce::Assist,
+        });
+        true
+    }
+
+    /// The move a partner assists with. BEYOND JUMP sets one per character
+    /// in its scripts; here it is the first special its own `[Statedef -1]`
+    /// can start from the ground that costs no power, else its strongest
+    /// (last) standing normal.
+    fn assist_move(&mut self, i: usize) -> Option<i32> {
+        use crate::sctrl::Sctrl;
+        use rugen_cns::state::{MoveType, StateType};
+        let d = self.data[self.players[i].data].clone();
+        let mut moves: Vec<i32> = Vec::new();
+        for c in d.states.get(&-1).map_or(&[][..], |s| &s.ctrls) {
+            if let Sctrl::ChangeState { value, .. } = &c.op {
+                let v = self.eval(i, value).to_i();
+                if !moves.contains(&v) {
+                    moves.push(v);
+                }
+            }
+        }
+        moves.sort_unstable();
+        moves.retain(|no| {
+            let Some(st) = d.states.get(no) else {
+                return false;
+            };
+            if st.def.state_type != StateType::S || st.def.move_type != MoveType::A {
+                return false;
+            }
+            let header = st.def.poweradd.as_ref();
+            let spent = st.ctrls.iter().filter_map(|c| match &c.op {
+                Sctrl::PowerAdd { value, .. } => Some(value),
+                _ => None,
+            });
+            !header
+                .into_iter()
+                .chain(spent)
+                .any(|c| self.eval(i, c).to_i() < 0)
+        });
+        let special = moves.iter().find(|no| (1000..3000).contains(*no));
+        let normal = moves.iter().rev().find(|no| (200..400).contains(*no));
+        special.or(normal).copied()
     }
 
     /// The first of `anims` the player has (Ikemen falls back to its own).
@@ -602,7 +784,13 @@ impl World {
                     // in place: normal play, with control only while the
                     // round is still on (a KO or time over mid-swap)
                     let fight = self.round.round_state() == 2;
-                    self.tag_land(i, fight);
+                    let assist = self.teams.assist.iter().flatten().find(|a| a.who == i);
+                    if let Some(no) = assist.filter(|_| fight).map(|a| a.state) {
+                        // called in for one move: straight into it
+                        self.tag_land_in(i, no, false);
+                    } else {
+                        self.tag_land(i, fight);
+                    }
                 }
             }
             TagPhase::JumpingIn => {
@@ -662,11 +850,15 @@ impl World {
 
     /// Back on its feet in its own states (state 0, `ctrl`).
     fn tag_land(&mut self, i: usize, ctrl: bool) {
+        self.tag_land_in(i, 0, ctrl);
+    }
+
+    fn tag_land_in(&mut self, i: usize, state: i32, ctrl: bool) {
         let p = &mut self.players[i];
         p.tag = TagPhase::None;
         p.vel = [0.0, 0.0];
         p.pos[1] = 0.0;
-        self.self_state(i, 0, None, Some(ctrl));
+        self.self_state(i, state, None, Some(ctrl));
         self.run_current_pub(i);
     }
 
@@ -1312,5 +1504,115 @@ mod tests {
         assert_eq!(TeamMode::Turns.raw(), 2);
         assert_eq!(TeamMode::Single.sizes(), 1..=1);
         assert_eq!(TeamMode::Simul.sizes(), 2..=4);
+    }
+
+    /// DOWN + TAG: the partner runs on, does one move and leaves; the leader
+    /// keeps the fight, its control and the camera.
+    #[test]
+    fn tag_assist_does_one_move_and_leaves() {
+        let Some(mut w) = tag_ready(TeamMode::Single, 1) else {
+            return;
+        };
+        w.combat.assist = true;
+        let call = crate::Buttons { d: true, ..TAG };
+        w.step(&[call]);
+        assert_eq!(w.teams.leader[0], 0, "no switch");
+        assert_eq!(w.players[2].tag, TagPhase::Entering);
+        let state = w.teams.assist[0].expect("called").state;
+        assert!((200..3000).contains(&state), "{state}");
+        assert!(w.events.iter().any(|e| matches!(
+            e,
+            crate::world::Event::Announce {
+                side: 0,
+                kind: crate::stun::Announce::Assist
+            }
+        )));
+        // its leader's buttons are not its own
+        let other = crate::Buttons {
+            x: true,
+            ..Default::default()
+        };
+        let mut attacked = false;
+        for _ in 0..700 {
+            w.step(&[other]);
+            attacked |= w.players[2].state_no == state;
+            assert_eq!(w.teams.leader[0], 0);
+            if w.assisting(2) {
+                assert!(!w.players[2].standby);
+                assert_eq!(w.nearest_enemy(1), Some(0), "the leader is P2");
+            }
+            if w.players[2].tag == TagPhase::Waiting {
+                break;
+            }
+        }
+        assert!(attacked, "it did its move");
+        assert_eq!(w.players[2].tag, TagPhase::Waiting, "and left");
+        assert!(w.teams.assist[0].is_none());
+        // the next one has to wait
+        until(&mut w, 300, |w| w.players[0].ctrl);
+        assert!(w.teams.assist_cool[0] > 0);
+        w.step(&[call]);
+        assert_eq!(w.players[2].tag, TagPhase::Waiting, "still cooling down");
+    }
+
+    /// Without the rule (replays made before it) DOWN + TAG switches.
+    #[test]
+    fn tag_assist_is_off_by_default() {
+        let Some(mut w) = tag_ready(TeamMode::Single, 1) else {
+            return;
+        };
+        w.step(&[crate::Buttons { d: true, ..TAG }]);
+        assert_eq!(w.teams.leader[0], 2);
+        assert!(w.teams.assist[0].is_none());
+    }
+
+    /// The leader falls while its partner assists: the partner takes over.
+    #[test]
+    fn tag_assist_takes_over_a_fallen_leader() {
+        let Some(mut w) = tag_ready(TeamMode::Single, 1) else {
+            return;
+        };
+        w.combat.assist = true;
+        w.step(&[crate::Buttons { d: true, ..TAG }]);
+        w.players[0].life = 0;
+        until(&mut w, 900, |w| w.teams.leader[0] == 2);
+        until(&mut w, 900, |w| {
+            w.players[2].tag == TagPhase::None && w.players[2].ctrl
+        });
+        assert_eq!(w.round.round_state(), 2, "the fight goes on");
+        assert!(!w.players[2].standby && !w.assisting(2));
+    }
+
+    /// Rollback: a world copied in the middle of an assist plays on the same.
+    #[test]
+    fn tag_assist_survives_rollback() {
+        let Some(mut w) = tag_ready(TeamMode::Single, 1) else {
+            return;
+        };
+        w.combat.assist = true;
+        w.step(&[crate::Buttons { d: true, ..TAG }]);
+        ticks(&mut w, 25);
+        let mut copy = w.clone();
+        for _ in 0..300 {
+            w.step(&[]);
+            copy.step(&[]);
+            assert_eq!(w.checksum(), copy.checksum());
+        }
+    }
+
+    /// Team ids run from 56, each team in a row (the BEYOND JUMP fighters'
+    /// intros wait for their partner by these numbers).
+    #[test]
+    fn team_ids_are_numbered_like_ikemen() {
+        let Some(w) = team_world([TeamMode::Tag, TeamMode::Simul], [2, 3], [0, 0]) else {
+            return;
+        };
+        let ids = |side: usize| -> Vec<i32> {
+            w.teams.members[side]
+                .iter()
+                .map(|&i| w.players[i].id)
+                .collect()
+        };
+        assert_eq!((ids(0), ids(1)), (vec![56, 57], vec![58, 59, 60]));
     }
 }

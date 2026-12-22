@@ -33,9 +33,12 @@ pub struct Combat {
     pub dizzy: bool,
     pub guard_break: bool,
     pub just_defend: bool,
+    /// Tag: DOWN + TAG calls a partner in for one move (`crate::team`).
+    pub assist: bool,
 }
 
 impl Combat {
+    /// A rule that needs the points and timers of [`Stun`].
     pub fn any(&self) -> bool {
         self.dizzy || self.guard_break || self.just_defend
     }
@@ -58,6 +61,8 @@ pub enum Announce {
     Dizzy,
     GuardBreak,
     JustDefend,
+    /// A Tag partner was called in for an assist.
+    Assist,
 }
 
 /// A fighter's points and timers.

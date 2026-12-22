@@ -148,6 +148,7 @@ fn build(spec: &MatchSpec, teams: Option<&TeamSpec>) -> crate::Result<World> {
                 .clamp(0, 8);
             }
         }
+        world.number_teams();
     }
     world.start_round();
     Ok(world)

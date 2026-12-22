@@ -186,6 +186,10 @@ pub struct GameCfg {
     pub guard_break: bool,
     /// Just Defend: a block right as back is pressed, no chip damage.
     pub just_defend: bool,
+    /// DOWN + TAG calls a Tag partner in for one move (offline fights).
+    pub assist: bool,
+    /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
+    pub fight_messages: bool,
     /// Arena AI: computer fighters on arena stages avoid the pit, recover
     /// and use platforms (their own AI still picks the attacks).
     pub arena_ai: bool,
@@ -228,6 +232,8 @@ impl Default for GameCfg {
             dizzy: true,
             guard_break: true,
             just_defend: true,
+            assist: true,
+            fight_messages: true,
             arena_ai: true,
             round_time: 99,
             fighter_size: rugen_sim::scale::FighterSize::Normal,

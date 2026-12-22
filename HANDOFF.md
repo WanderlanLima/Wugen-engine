@@ -164,6 +164,17 @@ Atordoamento, quebra de guarda e Just Defend (commit local):
 - `golden_tests.rs`: só os quatro checksums profundos mudaram, porque o `Player` ganhou o campo `stun`.
 - Não verificado no aparelho: mensagens na tela, animações e equilíbrio.
 
-Ainda faltam, na ordem sugerida: mensagens de luta (First Attack, Counter Hit etc.) e assistência no Tag; comandos do Ikemen nos personagens (`MapSet`, `DizzyPoints`, `GuardPoints` etc.); módulos extras do `add004`.
+Mensagens de luta e assistência no Tag (commit local):
+
+- `crates/app/src/fightmsg.rs` lê o `World` depois de cada passo e não o altera, então vale também online e em replays. Condições de `action.zss`/`functions.zss`: primeiro ataque, contra-ataque, technical, reversal, parry (ReversalDef), perigo (25% da vida), parceiro caiu, troca, elogio de combo (3, 5, 10, 15, 20, 25) e tipo de vitória. "Clutch" é vencer com até 10% da vida: esse número é nosso.
+- Até 3 avisos por lado (`Match::call_out`). Opção `[game] fight_messages`.
+- Assistência: BAIXO + TAG (TAG sozinho continua trocando). O parceiro entra, dá um golpe e sai; o líder segue no controle. Espera de 400 ticks, como no Stardust Tag. `Teams::assist`, `World::assist_call`, regra `Combat::assist`, opção `[game] assist`. O replay grava a regra. Só offline.
+- Golpe da assistência (`World::assist_move`): no BEYOND JUMP ele vem de scripts por personagem, que não temos. Aqui é o primeiro especial (1000 a 2999) que o `[Statedef -1]` do lutador alcança sem gastar barra, ou o último golpe normal em pé.
+- Se o líder cai durante a assistência, o parceiro assume. A CPU também chama assistência.
+- Correção: em lutas de equipe os IDs vão de 56 em diante, um time após o outro (`World::number_teams`). Os lutadores JUS esperam por esses números na introdução, e antes a luta em equipe não saía dela. O 1x1 mantém 1 e 2.
+- Conferido sem tela com 7 lutadores instalados (Arale, GokuSSB, Kohaku, Labrys, Lily, Shiryu, Yuta). Não verificado no aparelho: posição dos avisos (o terceiro pode encostar no contador de combo) e BAIXO + TAG no toque.
+- `rugen-formats`: dois testes (`all_reference_*_parse`) falham neste aparelho porque falta `reference/ikemen-go-v1.0.0`; sem a pasta de referência (CI) eles se pulam.
+
+Ainda faltam, na ordem sugerida: comandos do Ikemen nos personagens (`MapSet`, `DizzyPoints`, `GuardPoints` etc.); módulos extras do `add004`; troca com o super dash do Stardust Tag.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

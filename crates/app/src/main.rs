@@ -71,6 +71,7 @@ mod cupscreen;
 mod debugger;
 mod deck;
 mod dojogen;
+mod fightmsg;
 mod fontgen;
 mod framestats;
 mod game;
