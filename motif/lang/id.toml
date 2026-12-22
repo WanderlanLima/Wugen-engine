@@ -243,6 +243,10 @@ wall_break = "DINDING JEBOL!"
 critical = "SERANGAN KRITIS!"
 burnout = "KEHABISAN TENAGA"
 gauge_ready = "DASH SIAP"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "TERLALU PANAS"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "RATING TIAP PEMAIN DENGAN FIGHTER INI"
@@ -812,6 +816,12 @@ critical_help = "Offline: 12% pukulan memberi kerusakan setengah lebih besar dan
 tab_mechanics = "MEKANIK"
 tab_mechanics_help = "Pusing, tangkisan, pematah kombo, bentrok, dinding, dan kritis."
 tab_mechanics_sub = "Aturan tambahan, hanya offline"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Offline: ketuk maju dua kali saat serangan kena untuk lari keluar darinya dengan 20% bar dash (40% dari hyper). Bisa juga saat menangkis."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Offline: maju + START mengakhiri serangan yang kena dan membekukan lawan dengan 50% bar dash."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Offline: tahan mundur + START agar lebih cepat, dan lebih kuat di bawah separuh nyawa, selagi nyawamu terbakar."
 
 [pause]
 button_config = "KONFIGURASI TOMBOL"

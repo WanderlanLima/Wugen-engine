@@ -246,6 +246,10 @@ wall_break = "壁破壊!"
 critical = "クリティカル!"
 burnout = "ゲージ切れ"
 gauge_ready = "ダッシュ OK"
+dash_cancel = "ダッシュキャンセル"
+roman_cancel = "ロマンキャンセル"
+heat_drive = "ヒートドライブ!"
+heat_over = "オーバーヒート"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "このファイターでの各プレイヤーのレート"
@@ -815,6 +819,12 @@ critical_help = "オフライン: 12%のヒットはダメージが1.5倍にな�
 tab_mechanics = "メカニクス"
 tab_mechanics_help = "気絶、ガード、コンボブレイク、相殺、壁、クリティカル。"
 tab_mechanics_sub = "追加ルール（オフラインのみ）"
+dash_cancel = "ダッシュキャンセル"
+dash_cancel_help = "オフライン: ヒット時に前を2回押すと、ダッシュゲージ20%で攻撃から走り出せる（ハイパーは40%）。ガード中も使える。"
+roman_cancel = "ロマンキャンセル"
+roman_cancel_help = "オフライン: 前+STARTでヒットした攻撃を止め、相手を固める。ダッシュゲージ50%。"
+heat_drive = "ヒートドライブ"
+heat_drive_help = "オフライン: 後ろ+STARTを押し続けると速くなり、体力半分以下では強くなる。その間は体力が減る。"
 
 [pause]
 button_config = "ボタン設定"

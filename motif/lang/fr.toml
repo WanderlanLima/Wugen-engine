@@ -245,6 +245,10 @@ wall_break = "MUR BRISÉ !"
 critical = "COUP CRITIQUE !"
 burnout = "ÉPUISÉ"
 gauge_ready = "DASH PRÊT"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE !"
+heat_over = "SURCHAUFFE"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "LE RATING DE CHAQUE JOUEUR AVEC CE COMBATTANT"
@@ -814,6 +818,12 @@ critical_help = "Hors ligne : 12% des coups font moitié plus de dégâts et ét
 tab_mechanics = "MÉCANIQUES"
 tab_mechanics_help = "Étourdissement, garde, brise-combo, chocs, murs et coups critiques."
 tab_mechanics_sub = "Règles en plus, hors ligne"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Hors ligne : deux fois avant quand un coup touche pour en sortir en courant, pour 20% de la jauge de dash (40% depuis un hyper). Aussi en garde."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Hors ligne : avant + START arrête un coup qui a touché et fige l'adversaire, pour 50% de la jauge de dash."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Hors ligne : maintenez arrière + START pour être plus rapide, et plus fort sous la mi-vie, pendant que votre vie brûle."
 
 [pause]
 button_config = "CONFIG. BOUTONS"

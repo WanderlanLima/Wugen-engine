@@ -183,6 +183,16 @@ Comandos que os personagens usam e o motor ignorava (22/12/2026, commit local):
 - Conferido sem tela com 7 lutadores: aproxima até 2x na introdução, nos especiais e na vitória, com um lutador na tela quase o tempo todo. Não verificado no aparelho.
 - Sobra pouco: `VictoryQuote` (20), `ModifyPlayer` (Ichibei), `SndPan` (GojoShinjuku), `DisplayToClipboard` (só depuração), e linhas com `AnimElem` sem `=`, que são descartadas com aviso (vistas em 5 dos 11 da amostra).
 
-Ainda faltam, na ordem sugerida: módulos extras do `add004`; troca com o super dash do Stardust Tag.
+Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commits locais):
+
+- Motor em `crates/sim/src/arts.rs`; regras em `stun::Combat` (só offline, gravadas no replay por `CombatRules`); estado em `World::arts`, fora dos checksums. Opções na aba MECÂNICAS. Barra de dash em `lifebar.rs::draw_gauge`.
+- Lote 1 feito: quebra de combo, Mega Burst (TAG, Single e Turns), choque de golpes, batida na parede e parede quebrada, golpe crítico.
+- Lote 2 feito: dash cancel (frente, frente), Roman Cancel (frente + START), Heat Drive (segurar trás + START).
+- Escolhas nossas: no máximo 2 batidas na parede por combo; a quebra de combo pede um toque novo de botão; a CPU usa dados mais raros onde o módulo sorteia a cada tick.
+- Partes desses módulos que não foram feitas: Counter Breaker e Psychic Breaker, Critical Blow, Baroque, Flow Grid, Excel Drive, Rush Chain, Rush Impact, retratos e efeitos próprios (faíscas e sons usam os do jogo).
+- Golpe dado por fora da colisão: só vale dentro de `arts_collide` (o motor zera `gethit` no começo da detecção) e com o alvo fora da pausa.
+- Fotos sem tela: `Xvfb :97` + `rugen play ... --shot`; lutadores JUS pedem botões na introdução (`--script`).
+
+Ainda faltam, na ordem sugerida: fúria e Critical Art, zoom dramático, duelo, parry com postura e fuga de agarrão; zoom de super, sangue, tinta, narrador, balões, vitória e ranks, resultados, introduções; dano em membros, sombra, itens, Meta World, estações, RPG no Survival. Depois, a troca com o super dash do Stardust Tag.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

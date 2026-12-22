@@ -245,6 +245,10 @@ wall_break = "MURO SFONDATO!"
 critical = "COLPO CRITICO!"
 burnout = "ESAUSTO"
 gauge_ready = "DASH PRONTO"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "SURRISCALDATO"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "IL RATING DI OGNI GIOCATORE CON QUESTO PERSONAGGIO"
@@ -814,6 +818,12 @@ critical_help = "Offline: il 12% dei colpi toglie metà vita in più e stordisce
 tab_mechanics = "MECCANICHE"
 tab_mechanics_help = "Stordimento, guardia, spezza combo, scontri, muri e critici."
 tab_mechanics_sub = "Regole extra, solo offline"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Offline: premi due volte avanti quando il colpo va a segno per uscirne correndo, con il 20% della barra dash (40% da una hyper). Anche in parata."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Offline: avanti + START chiude un colpo a segno e blocca l'avversario, con il 50% della barra dash."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Offline: tieni indietro + START per essere più veloce, e più forte sotto metà vita, mentre la tua vita brucia."
 
 [pause]
 button_config = "CONFIG. PULSANTI"

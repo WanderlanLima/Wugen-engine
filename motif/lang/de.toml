@@ -243,6 +243,10 @@ wall_break = "WANDBRUCH!"
 critical = "KRITISCHER TREFFER!"
 burnout = "ERSCHÖPFT"
 gauge_ready = "DASH BEREIT"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "ÜBERHITZT"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "WERTUNG JEDES SPIELERS MIT DIESEM CHARAKTER"
@@ -812,6 +816,12 @@ critical_help = "Offline: 12% der Treffer machen die Hälfte mehr Schaden und be
 tab_mechanics = "MECHANIKEN"
 tab_mechanics_help = "Betäubung, Block, Combo-Brecher, Zusammenprall, Wände und kritische Treffer."
 tab_mechanics_sub = "Zusatzregeln, nur offline"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Offline: Bei einem Treffer zweimal vorwärts tippen, um für 20% der Dash-Leiste aus dem Angriff zu laufen (40% bei Hypers). Geht auch beim Blocken."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Offline: Vorwärts + START beendet einen Treffer und friert den Gegner ein, für 50% der Dash-Leiste."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Offline: Zurück + START halten: schneller, unter halbem Leben auch stärker, während dein Leben verbrennt."
 
 [pause]
 button_config = "TASTENBELEGUNG"

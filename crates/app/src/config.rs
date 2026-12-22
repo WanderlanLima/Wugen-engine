@@ -197,6 +197,12 @@ pub struct GameCfg {
     pub wall_hit: bool,
     /// 12 % of hits do half as much more damage.
     pub critical: bool,
+    /// Run out of an attack that connects (forward, forward).
+    pub dash_cancel: bool,
+    /// End an attack on the spot (forward + START).
+    pub roman_cancel: bool,
+    /// Hold back + START: quicker and stronger while the life burns.
+    pub heat_drive: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
     pub fight_messages: bool,
     /// Arena AI: computer fighters on arena stages avoid the pit, recover
@@ -246,6 +252,9 @@ impl Default for GameCfg {
             clash: true,
             wall_hit: true,
             critical: true,
+            dash_cancel: true,
+            roman_cancel: true,
+            heat_drive: true,
             fight_messages: true,
             arena_ai: true,
             round_time: 99,

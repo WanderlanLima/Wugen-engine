@@ -243,6 +243,10 @@ wall_break = "DUVAR KIRILDI!"
 critical = "KRİTİK VURUŞ!"
 burnout = "TÜKENDİ"
 gauge_ready = "DASH HAZIR"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "AŞIRI ISINDI"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "HER OYUNCUNUN BU DÖVÜŞÇÜYLE DERECESİ"
@@ -812,6 +816,12 @@ critical_help = "Çevrimdışı: vuruşların %12'si yarı oranında fazla hasar
 tab_mechanics = "MEKANİKLER"
 tab_mechanics_help = "Sersemleme, savunma, kombo kırıcı, çarpışma, duvar ve kritik vuruş."
 tab_mechanics_sub = "Ek kurallar, yalnızca çevrimdışı"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Çevrimdışı: vuruş değince iki kez ileri bas, dash çubuğunun %20'si ile saldırıdan koşarak çık (hyperde %40). Savunurken de olur."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Çevrimdışı: ileri + START değen saldırıyı bitirir ve rakibi dondurur, dash çubuğunun %50'si ile."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Çevrimdışı: geri + START basılı tut; canın yanarken daha hızlı, yarı canın altında daha güçlü olursun."
 
 [pause]
 button_config = "TUŞ AYARLARI"

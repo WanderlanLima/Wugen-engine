@@ -14,6 +14,14 @@
 //!   fighter slams against it; a KO that does it stops the show.
 //! - **Critical hit** (`VP_CriticalHit`): 12 % of hits do half as much more
 //!   damage and hold the target 5 ticks longer.
+//! - **Dash cancel** (`VP_RushCancel`): forward, forward as an attack
+//!   connects runs out of it for 200 (400 from a hyper); while blocking it
+//!   breaks out of the block. **Roman cancel** (`VP_Roman`): forward and
+//!   START ends the attack on the spot for 500 while the target hangs. A
+//!   combo stretched with either does less and less damage.
+//! - **Heat Drive** (`VP_HeatDrive`): hold back and START with a quarter of
+//!   the life or more. Quicker, and stronger below half life, but the life
+//!   burns away until a hit under a quarter ends it.
 //!
 //! Match rules like the ones in [`crate::stun`]: off in a plain [`World`],
 //! never on online. The state lives in [`Arts`], outside the players, so a
@@ -50,6 +58,22 @@ mod k {
     /// Wall hits in one combo (ours: a long life must not mean an endless
     /// corner combo; the module stops at a third of the life instead).
     pub const WALL_MAX: u8 = 2;
+    /// A double tap: the ticks between, and how long it waits for a hit.
+    pub const TAP: i32 = 12;
+    pub const TAP_KEEP: i32 = 10;
+    /// Ticks after contact a dash cancel is open.
+    pub const CONTACT: i32 = 15;
+    pub const DASH_COST: f32 = 200.0;
+    pub const DASH_COST_SUPER: f32 = 400.0;
+    pub const DASH_SAFE: i32 = 30;
+    pub const ROMAN_COST: f32 = 500.0;
+    pub const ROMAN_PAUSE: i32 = 50;
+    /// Combo damage (of 1000 life) at which a cancelled combo does half.
+    pub const SCALING: f32 = 500.0;
+    pub const AI_DASH_WAIT: i32 = 300;
+    pub const AI_ROMAN_WAIT: i32 = 900;
+    /// Ticks back + START are held for the Heat Drive.
+    pub const HEAT_HOLD: i32 = 12;
     pub const CRIT_CHANCE: u32 = 12;
     pub const CRIT_STUN: i32 = 5;
     /// Engine state numbers (the modules').
@@ -91,6 +115,19 @@ pub struct Art {
     wall_hits: i32,
     walls: u8,
     broke_wall: bool,
+    /// The Heat Drive is on.
+    pub heat: bool,
+    heat_hold: i32,
+    /// Ticks left for the second tap forward / a double tap to be used.
+    tap: i32,
+    dash_cmd: i32,
+    contact: i32,
+    ai_dash: i32,
+    ai_roman: i32,
+    /// This combo was stretched with a cancel.
+    cancelled: bool,
+    /// Damage taken in the running combo.
+    taken: i32,
 }
 
 impl Default for Art {
@@ -106,6 +143,15 @@ impl Default for Art {
             wall_hits: 0,
             walls: 0,
             broke_wall: false,
+            heat: false,
+            heat_hold: 0,
+            tap: 0,
+            dash_cmd: 0,
+            contact: 0,
+            ai_dash: 0,
+            ai_roman: 0,
+            cancelled: false,
+            taken: 0,
         }
     }
 }
@@ -215,11 +261,32 @@ impl World {
             if c.wall_hit && rs >= 2 && !p.pause_bool {
                 self.wall_step(i);
             }
+            // the round is decided, or it is down: the heat is out
+            if rs != 2 || !self.players[i].alive() {
+                if self.arts.get(i).heat {
+                    self.arts.at(i).heat = false;
+                }
+            }
             if rs != 2 || self.players[i].pause_bool {
                 continue;
             }
-            if c.burst {
+            if self.players[i].move_type != MoveType::H {
+                let a = self.arts.at(i);
+                (a.cancelled, a.taken) = (false, 0);
+            }
+            if c.gauge() {
                 self.gauge_step(i);
+            }
+            if c.dash_cancel {
+                self.dash_step(i);
+            }
+            if c.roman_cancel {
+                self.roman_step(i);
+            }
+            if c.heat_drive {
+                self.heat_step(i);
+            }
+            if c.burst {
                 self.breaker_step(i);
                 self.mega_step(i);
             }
@@ -767,6 +834,295 @@ impl World {
             side: by,
             kind: Announce::WallBreak,
         });
+    }
+
+    /// Which opponent the attack of `i` has just hit, if any.
+    fn hit_target(&self, i: usize) -> Option<usize> {
+        let p = &self.players[i];
+        self.enemy_roots(i).into_iter().find(|&e| {
+            let o = &self.players[e];
+            o.move_type == MoveType::H && !o.ghv.guarded && o.ghv.playerid == p.id
+        })
+    }
+
+    /// Out of the running move, free to act.
+    fn cancel_flash(&mut self, i: usize) {
+        // (the buttons that asked for it ask for nothing else)
+        self.players[i].cmds.reset();
+        self.players[i].hitdef = None;
+        self.players[i].hit_pause_time = 0;
+        self.players[i].palfx = crate::fx::PalFx {
+            time: 15,
+            add: [128, 128, 128],
+            sinadd: [-128, -128, -128],
+            cycletime: [60, 0, 0, 0],
+            ..Default::default()
+        };
+        if let Some(e) = self.hit_target(i) {
+            self.arts.at(e).cancelled = true;
+        }
+    }
+
+    fn dash_step(&mut self, i: usize) {
+        let p = &self.players[i];
+        let press = p.input.fb == 1 && p.ai_level == 0;
+        let contact = p.move_type == MoveType::A
+            && matches!(p.mctype, MoveContact::Hit | MoveContact::Guarded)
+            && p.mctime.abs() == 1;
+        let a = self.arts.at(i);
+        a.tap -= i32::from(a.tap > 0);
+        a.dash_cmd -= i32::from(a.dash_cmd > 0);
+        a.ai_dash -= i32::from(a.ai_dash > 0);
+        if press {
+            if a.tap > 0 {
+                (a.tap, a.dash_cmd) = (0, k::TAP_KEEP);
+            } else {
+                a.tap = k::TAP;
+            }
+        }
+        if contact {
+            a.contact = k::CONTACT;
+        }
+        let p = &self.players[i];
+        if p.hit_pause_time > 0 {
+            // (the command and the window both wait for the hit pause)
+            let a = self.arts.at(i);
+            a.dash_cmd += i32::from(a.dash_cmd > 0);
+            return;
+        }
+        let a = self.arts.at(i);
+        a.contact -= i32::from(a.contact > 0);
+        let a = self.arts.get(i);
+        let block = (150..=152).contains(&p.state_no) && p.move_type == MoveType::H;
+        let open = a.contact > 0 && p.move_type != MoveType::H && !p.ctrl;
+        if !(open || block) || a.burnout || a.gauge <= 0.0 || !self.art_free(i) {
+            return;
+        }
+        if a.hold != Hold::None || (100..=119).contains(&p.state_no) || p.state_time == 0 {
+            return;
+        }
+        // not out of a throw
+        if self.hit_target(i).is_some_and(|e| {
+            self.players[e].bind.is_some() || self.players[e].state_owner != self.players[e].data
+        }) {
+            return;
+        }
+        let wants = if p.ai_level > 0 {
+            a.ai_dash == 0 && self.ai_roll(i, if a.gauge <= 500.0 { 25 } else { 50 })
+        } else {
+            a.dash_cmd > 0
+        };
+        if !wants {
+            return;
+        }
+        let p = &self.players[i];
+        let hyper = !block
+            && ((3000..5000).contains(&p.state_no)
+                || p.hitdef.as_ref().is_some_and(|h| h.attr & attr::AT_AH != 0));
+        let cost = if hyper {
+            k::DASH_COST_SUPER
+        } else {
+            k::DASH_COST
+        };
+        let a = self.arts.at(i);
+        // the last of the gauge is enough, and then it is burnt out
+        a.gauge = (a.gauge - cost).max(0.0);
+        (a.cool, a.dash_cmd, a.contact) = (k::COOLDOWN, 0, 0);
+        a.ai_dash = k::AI_DASH_WAIT;
+        self.cancel_flash(i);
+        // (forward is still held: a run needs to know)
+        let input = self.players[i].input.clone();
+        self.players[i].cmds.step(&input);
+        if block {
+            let p = &mut self.players[i];
+            p.unhittable_time = p.unhittable_time.max(k::DASH_SAFE);
+            p.ghv.hitshaketime = 0;
+            p.ghv.hittime = 0;
+        }
+        let d = self.data[self.players[i].data].clone();
+        let run = d.konst("velocity.run.fwd.x").unwrap_or(0.0);
+        let walk = d.konst("velocity.walk.fwd.x").unwrap_or(0.0);
+        let air = self.players[i].state_type == StateType::A;
+        self.players[i].move_type = MoveType::I;
+        let runs = !air && run > 0.0 && d.air.get(100).is_some() && d.states.contains_key(&100);
+        self.self_state(
+            i,
+            if air {
+                50
+            } else if runs {
+                100
+            } else {
+                0
+            },
+            None,
+            Some(true),
+        );
+        let p = &mut self.players[i];
+        p.vel[0] = run.max(1.5 * walk);
+        if air {
+            p.vel[1] = p.vel[1].min(0.0);
+        }
+        self.art_say(i, Announce::DashCancel);
+    }
+
+    fn roman_step(&mut self, i: usize) {
+        let a = self.arts.at(i);
+        a.ai_roman -= i32::from(a.ai_roman > 0);
+        let a = self.arts.get(i);
+        let p = &self.players[i];
+        if a.burnout
+            || a.gauge < k::ROMAN_COST
+            || a.hold != Hold::None
+            || p.move_type != MoveType::A
+            || !(200..5000).contains(&p.state_no)
+            || !self.art_free(i)
+        {
+            return;
+        }
+        let Some(e) = self.hit_target(i) else { return };
+        let o = &self.players[e];
+        if o.bind.is_some() || o.state_owner != o.data {
+            return;
+        }
+        let wants = if p.ai_level > 0 {
+            a.ai_roman == 0 && o.ghv.frame && self.near_enemy(i).is_some() && self.ai_roll(i, 60)
+        } else {
+            p.input.sb == 1 && p.input.fb > 0
+        };
+        if !wants || !self.art_spend(i, k::ROMAN_COST) {
+            return;
+        }
+        self.arts.at(i).ai_roman = k::AI_ROMAN_WAIT;
+        self.cancel_flash(i);
+        let both_up = self.players[i].state_type == StateType::A
+            && self.players[e].state_type == StateType::A;
+        if both_up {
+            let y = self.players[e].pos[1] * self.local_scale(e) / self.local_scale(i);
+            self.players[i].pos[1] = y.min(self.players[i].ground);
+        }
+        let air = self.players[i].state_type == StateType::A;
+        self.players[i].move_type = MoveType::I;
+        self.self_state(i, if air { 50 } else { 0 }, None, Some(true));
+        self.players[i].vel = self.players[i].vel.map(|v| v * 0.5);
+        self.set_pause_time(i, k::ROMAN_PAUSE, k::ROMAN_PAUSE);
+        self.bgpalfx = crate::fx::PalFx {
+            time: 30,
+            add: [-128, -128, -128],
+            ..Default::default()
+        };
+        self.art_say(i, Announce::RomanCancel);
+    }
+
+    fn heat_step(&mut self, i: usize) {
+        let a = self.arts.get(i);
+        let p = &self.players[i];
+        let enough = p.life * 4 >= p.life_max;
+        if !a.heat {
+            let still = p.move_type == MoveType::I
+                && matches!(p.state_type, StateType::S | StateType::C)
+                && enough
+                && self.art_free(i)
+                && a.hold == Hold::None;
+            let (level, keys) = (p.ai_level, p.input.sb > 0 && p.input.bb > 0);
+            let mid = p.life * 2 >= p.life_max && p.life * 5 <= p.life_max * 4;
+            let wants = if level > 0 {
+                still && mid && self.rng.below(600) == 0
+            } else {
+                let a = self.arts.at(i);
+                a.heat_hold = if keys && still { a.heat_hold + 1 } else { 0 };
+                a.heat_hold >= k::HEAT_HOLD
+            };
+            if wants {
+                let a = self.arts.at(i);
+                (a.heat, a.heat_hold) = (true, 0);
+                self.art_say(i, Announce::HeatDrive);
+                self.bgpalfx = crate::fx::PalFx {
+                    time: 30,
+                    add: [-128, -128, -128],
+                    ..Default::default()
+                };
+                self.set_pause_time(i, 30, 0);
+                let x = self.players[i].pos[0] * self.local_scale(i);
+                self.art_zoom(x, 1.25, 30, 0.5);
+            }
+            return;
+        }
+        if !enough && p.move_type == MoveType::H && !p.ghv.guarded {
+            self.arts.at(i).heat = false;
+            self.art_say(i, Announce::HeatOver);
+            return;
+        }
+        // the life burns while nothing happens
+        if enough && p.move_type == MoveType::I && self.frame.is_multiple_of(4) {
+            let burn = (p.life_max / 1000).max(1);
+            let p = &mut self.players[i];
+            p.life = (p.life - burn).max(1);
+        }
+        let p = &mut self.players[i];
+        if p.palfx.time <= 0 {
+            p.palfx = crate::fx::PalFx {
+                time: 1,
+                mul: [256, 200, 180],
+                add: [40, 0, 0],
+                ..Default::default()
+            };
+        }
+        if p.hit_pause_time > 0 || p.bind.is_some() || p.state_owner != p.data {
+            return;
+        }
+        if matches!(p.state_no, 20 | 50 | 100) {
+            p.pos[0] += p.vel[0] * 0.8 * p.facing;
+        }
+        // normal attacks play half as fast again; never past the first or
+        // the last tick of an element, where content looks for them
+        let normal = p.move_type == MoveType::A
+            && p.hitdef.as_ref().is_some_and(|h| h.attr & attr::AT_NA != 0);
+        if (normal || p.state_no == 20)
+            && self.frame.is_multiple_of(2)
+            && let Some(a) = self.data[p.anim_owner].air.get(p.anim.action)
+            && let Some(f) = p.anim.frame(a)
+            && p.anim.elem_time > 0
+            && p.anim.elem_time + 2 < f.time
+        {
+            p.anim.step(a);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn heat_check(&mut self, i: usize) {
+        self.heat_step(i);
+    }
+
+    /// The damage of a hit after the cancel scaling and the Heat Drive.
+    pub(crate) fn arts_damage(&mut self, c: usize, g: usize, damage: i32) -> i32 {
+        let r = self.combat;
+        if damage <= 0 || self.players[g].helper_index != 0 || !r.arts() {
+            return damage;
+        }
+        let root = if self.players[c].helper_index == 0 {
+            c
+        } else {
+            self.players[c].root
+        };
+        let mut d = damage as f32;
+        let art = self.arts.get(g);
+        if art.cancelled {
+            let half = k::SCALING * self.players[g].life_max.max(1) as f32 / 1000.0;
+            d *= half / (half + art.taken as f32);
+        }
+        let p = &self.players[root];
+        if self.arts.get(root).heat && p.life * 2 <= p.life_max {
+            d *= 1.25;
+        }
+        // rounded, and a hit that did not finish still does not
+        let mut d = (libm::roundf(d) as i32).max(1);
+        let o = &self.players[g];
+        let left = o.life - o.ghv.damage;
+        if damage < left {
+            d = d.min(left - 1).max(0);
+        }
+        self.arts.at(g).taken += d;
+        d
     }
 
     /// Before hits are looked for: bursts land, attacks that meet cancel

@@ -247,6 +247,10 @@ wall_break = "WALL BREAK!"
 critical = "CRITICAL HIT!"
 burnout = "BURNOUT"
 gauge_ready = "DASH READY"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "OVERHEATED"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "EACH PLAYER'S RATING WITH THIS FIGHTER"
@@ -816,6 +820,12 @@ critical_help = "Offline: 12% of hits deal half as much more damage and stun a l
 tab_mechanics = "MECHANICS"
 tab_mechanics_help = "Stun, guard, combo breaker, clashes, walls and critical hits."
 tab_mechanics_sub = "Extra fight rules, offline only"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Offline: tap forward twice as a hit connects to run out of the attack for 20% of the dash gauge (40% from a hyper). Works while blocking too."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Offline: forward + START ends an attack that hit and freezes the opponent, for 50% of the dash gauge."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Offline: hold back + START to get quicker, and stronger below half life, while your life burns away."
 
 [pause]
 button_config = "BUTTON CONFIG"

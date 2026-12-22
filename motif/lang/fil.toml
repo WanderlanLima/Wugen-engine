@@ -243,6 +243,10 @@ wall_break = "BASAG ANG PADER!"
 critical = "CRITICAL HIT!"
 burnout = "UBOS NA"
 gauge_ready = "HANDA ANG DASH"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "SOBRANG INIT"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "RATING NG BAWAT PLAYER SA FIGHTER NA ITO"
@@ -812,6 +816,12 @@ critical_help = "Offline: 12% ng tama ay may dagdag na kalahating pinsala at mas
 tab_mechanics = "MEKANIKA"
 tab_mechanics_help = "Hilo, depensa, combo breaker, salpukan, pader at critical."
 tab_mechanics_sub = "Dagdag na patakaran, offline lang"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Offline: pindutin nang dalawang beses ang pasulong kapag tumama para makatakbo palabas ng atake sa 20% ng dash gauge (40% sa hyper). Puwede rin habang dumedepensa."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Offline: pasulong + START ang tatapos sa tumamang atake at magpapatigil sa kalaban sa 50% ng dash gauge."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Offline: hawakan ang paatras + START para bumilis, at lumakas kapag wala pang kalahating buhay, habang nauubos ang buhay mo."
 
 [pause]
 button_config = "BUTTON CONFIG"

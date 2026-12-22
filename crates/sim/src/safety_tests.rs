@@ -277,6 +277,9 @@ fn fuzzed_controllers_never_panic() {
         w.combat.clash = true;
         w.combat.wall_hit = true;
         w.combat.critical = true;
+        w.combat.dash_cancel = true;
+        w.combat.roman_cancel = true;
+        w.combat.heat_drive = true;
         w.start_round();
         for t in 0..600u32 {
             let a = Buttons::from_bits((rng.next_u64() & 0x7ff) as u16);

@@ -245,6 +245,10 @@ wall_break = "¡PARED ROTA!"
 critical = "¡GOLPE CRÍTICO!"
 burnout = "AGOTADO"
 gauge_ready = "DASH LISTO"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "¡HEAT DRIVE!"
+heat_over = "SOBRECALENTADO"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "LA VALORACIÓN DE CADA JUGADOR CON ESTE PERSONAJE"
@@ -814,6 +818,12 @@ critical_help = "Sin conexión: el 12% de los golpes quita la mitad más de vida
 tab_mechanics = "MECÁNICAS"
 tab_mechanics_help = "Aturdimiento, guardia, rompecombos, choques, paredes y críticos."
 tab_mechanics_sub = "Reglas extra, solo sin conexión"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Sin conexión: pulsa adelante dos veces al acertar para salir corriendo del ataque por el 20% de la barra de dash (40% en un hyper). También al bloquear."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Sin conexión: adelante + START termina un ataque que acertó y congela al rival por el 50% de la barra de dash."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Sin conexión: mantén atrás + START para ser más rápido, y más fuerte con menos de media vida, mientras tu vida se quema."
 
 [pause]
 button_config = "CONFIG. DE BOTONES"

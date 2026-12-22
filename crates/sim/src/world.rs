@@ -5434,6 +5434,9 @@ mod tests {
         w.combat.clash = true;
         w.combat.wall_hit = true;
         w.combat.critical = true;
+        w.combat.dash_cancel = true;
+        w.combat.roman_cancel = true;
+        w.combat.heat_drive = true;
     }
 
     /// P2 is five hits into a combo with P1 attacking next to it.
@@ -5604,6 +5607,100 @@ mod tests {
                 assert!(back, "y {y} hits {hits}: in {}", w.players[1].state_no);
             }
         }
+    }
+
+    /// P1's punch has just hit P2 (the hit pause over).
+    fn punch_lands(w: &mut World) {
+        walk_until_close(w);
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        run(w, 1, punch);
+        for _ in 0..40 {
+            w.step(&[]);
+            if w.players[1].move_type == MoveType::H {
+                break;
+            }
+        }
+        assert_eq!(w.players[1].move_type, MoveType::H, "the punch lands");
+    }
+
+    #[test]
+    fn two_taps_forward_run_out_of_a_punch_that_hit() {
+        for on in [true, false] {
+            let Some(mut w) = world() else { return };
+            w.combat.dash_cancel = on;
+            w.combat.burst = true;
+            punch_lands(&mut w);
+            let f = Buttons {
+                r: true,
+                ..Default::default()
+            };
+            let mut dashed = false;
+            for b in [f, Buttons::default(), f] {
+                w.step(&[b]);
+            }
+            for _ in 0..12 {
+                dashed |= w.players[0].state_no == 100 && w.players[0].ctrl;
+                w.step(&[f]);
+            }
+            assert_eq!(dashed, on);
+            assert_eq!(w.arts.get(0).gauge < 850.0, on);
+        }
+    }
+
+    #[test]
+    fn forward_and_start_end_a_punch_while_the_target_hangs() {
+        for (gauge, works) in [(1000.0, true), (400.0, false)] {
+            let Some(mut w) = world() else { return };
+            w.combat.roman_cancel = true;
+            punch_lands(&mut w);
+            assert!(w.art_spend(0, 1000.0 - gauge));
+            assert!(!w.players[0].ctrl);
+            let b = Buttons {
+                r: true,
+                s: true,
+                ..Default::default()
+            };
+            w.step(&[b]);
+            assert_eq!(w.players[0].ctrl, works);
+            if works {
+                w.step(&[]);
+                w.step(&[]);
+                assert!(w.players[1].pause_bool && !w.players[0].pause_bool);
+                let first = w.arts_damage(0, 1, 100);
+                assert!((60..100).contains(&first), "{first}");
+                assert!(w.arts_damage(0, 1, 100) < first, "less and less");
+            }
+        }
+    }
+
+    #[test]
+    fn heat_drive_burns_life_and_ends_on_a_hit_under_a_quarter() {
+        let Some(mut w) = world() else { return };
+        w.combat.heat_drive = true;
+        walk_until_close(&mut w);
+        let b = Buttons {
+            l: true,
+            s: true,
+            ..Default::default()
+        };
+        run(&mut w, 20, b);
+        assert!(w.arts.get(0).heat);
+        run(&mut w, 200, Buttons::default());
+        let p = &w.players[0];
+        assert!(p.life < p.life_max && p.life > p.life_max * 9 / 10);
+        assert_eq!(w.arts_damage(0, 1, 100), 100);
+        w.players[0].life = w.players[0].life_max / 5;
+        let left = w.players[0].life;
+        assert_eq!(w.arts_damage(0, 1, 100), 125);
+        run(&mut w, 100, Buttons::default());
+        assert_eq!(w.players[0].life, left, "a quarter is where it stops");
+        w.players[0].move_type = MoveType::H;
+        w.players[0].ghv.guarded = false;
+        w.heat_check(0);
+        assert!(!w.arts.get(0).heat);
     }
 
     #[test]

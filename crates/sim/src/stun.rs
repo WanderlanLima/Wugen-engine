@@ -45,6 +45,10 @@ pub struct Combat {
     /// Wall hits and wall break KOs.
     pub wall_hit: bool,
     pub critical: bool,
+    /// Dash and Roman Cancels (they spend the dash gauge).
+    pub dash_cancel: bool,
+    pub roman_cancel: bool,
+    pub heat_drive: bool,
 }
 
 impl Combat {
@@ -55,12 +59,12 @@ impl Combat {
 
     /// A rule of [`crate::arts`].
     pub fn arts(&self) -> bool {
-        self.burst || self.clash || self.wall_hit || self.critical
+        self.gauge() || self.clash || self.wall_hit || self.critical || self.heat_drive
     }
 
     /// A rule that spends the dash gauge.
     pub fn gauge(&self) -> bool {
-        self.burst
+        self.burst || self.dash_cancel || self.roman_cancel
     }
 }
 
@@ -94,6 +98,10 @@ pub enum Announce {
     /// The dash gauge ran out / is full again.
     Burnout,
     GaugeReady,
+    DashCancel,
+    RomanCancel,
+    HeatDrive,
+    HeatOver,
 }
 
 /// A fighter's points and timers.

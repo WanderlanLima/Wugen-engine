@@ -1076,6 +1076,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         if result == 1 {
             let kill = w.players[g].ghv.kill;
             let d = compute_damage(w, g, c, hd.damage, kill, true);
+            let d = w.arts_damage(c, g, d);
             let d = d + w.critical_roll(c, g, hd.attr, d);
             w.players[g].ghv.damage += d;
         } else if !(jd && result == 2) {

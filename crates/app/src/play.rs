@@ -270,6 +270,12 @@ pub struct CombatRules {
     pub wall_hit: bool,
     #[serde(default)]
     pub critical: bool,
+    #[serde(default)]
+    pub dash_cancel: bool,
+    #[serde(default)]
+    pub roman_cancel: bool,
+    #[serde(default)]
+    pub heat_drive: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -284,6 +290,9 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             clash: c.clash,
             wall_hit: c.wall_hit,
             critical: c.critical,
+            dash_cancel: c.dash_cancel,
+            roman_cancel: c.roman_cancel,
+            heat_drive: c.heat_drive,
         }
     }
 }
@@ -1152,6 +1161,9 @@ impl Match {
                 clash: cfg.game.clash,
                 wall_hit: cfg.game.wall_hit,
                 critical: cfg.game.critical,
+                dash_cancel: cfg.game.dash_cancel,
+                roman_cancel: cfg.game.roman_cancel,
+                heat_drive: cfg.game.heat_drive,
             }
         };
         world.combat = combat.into();
@@ -2769,6 +2781,10 @@ impl Match {
                         Announce::Critical => "fight.critical",
                         Announce::Burnout => "fight.burnout",
                         Announce::GaugeReady => "fight.gauge_ready",
+                        Announce::DashCancel => "fight.dash_cancel",
+                        Announce::RomanCancel => "fight.roman_cancel",
+                        Announce::HeatDrive => "fight.heat_drive",
+                        Announce::HeatOver => "fight.heat_over",
                     };
                     self.call_out(side, t(key));
                 }

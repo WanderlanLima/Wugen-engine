@@ -243,6 +243,10 @@ wall_break = "ŚCIANA ROZBITA!"
 critical = "CIOS KRYTYCZNY!"
 burnout = "WYCZERPANIE"
 gauge_ready = "DASH GOTOWY"
+dash_cancel = "DASH CANCEL"
+roman_cancel = "ROMAN CANCEL"
+heat_drive = "HEAT DRIVE!"
+heat_over = "PRZEGRZANIE"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "OCENA KAŻDEGO GRACZA Z TĄ POSTACIĄ"
@@ -812,6 +816,12 @@ critical_help = "Offline: 12% trafień zadaje o połowę więcej obrażeń i og�
 tab_mechanics = "MECHANIKI"
 tab_mechanics_help = "Ogłuszenie, garda, przerwanie kombo, zderzenia, ściany i ciosy krytyczne."
 tab_mechanics_sub = "Dodatkowe zasady, tylko offline"
+dash_cancel = "DASH CANCEL"
+dash_cancel_help = "Offline: dwa razy w przód przy trafieniu, by wybiec z ataku za 20% paska dash (40% z hypera). Działa też w bloku."
+roman_cancel = "ROMAN CANCEL"
+roman_cancel_help = "Offline: przód + START kończy celny atak i zamraża rywala za 50% paska dash."
+heat_drive = "HEAT DRIVE"
+heat_drive_help = "Offline: przytrzymaj tył + START, by być szybszym, a poniżej połowy życia silniejszym, gdy twoje życie się spala."
 
 [pause]
 button_config = "PRZYCISKI"
