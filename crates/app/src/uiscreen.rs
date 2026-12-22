@@ -100,6 +100,9 @@ pub struct Profile {
     pub wins: u32,
     pub losses: u32,
     pub shards: u32,
+    /// Fight rank (0..=30) and the EXP behind it (`show.rs`).
+    pub fight_rank: u32,
+    pub fight_exp: u32,
     pub avatar: String,
     /// Per-character plays / wins keyed by cache manifest id.
     #[serde(default)]
@@ -199,6 +202,8 @@ impl Default for Profile {
             wins: 0,
             losses: 0,
             shards: 0,
+            fight_rank: 0,
+            fight_exp: 0,
             avatar: "ui/avatar.webp".into(),
             chars: Default::default(),
             online_key: String::new(),
@@ -219,6 +224,35 @@ impl Profile {
         if let Ok(text) = serde_json::to_string_pretty(self) {
             let _ = std::fs::write(root.join("profile.json"), text);
         }
+    }
+
+    /// EXP of an offline match: the line for the result screen.
+    pub fn earn(&mut self, exp: u32) -> String {
+        use crate::show::{RANK_MAX, rank_goal};
+        self.fight_exp = self.fight_exp.saturating_add(exp);
+        let was = self.fight_rank;
+        while self.fight_rank < RANK_MAX && self.fight_exp >= rank_goal(self.fight_rank) {
+            self.fight_rank += 1;
+        }
+        let key = if self.fight_rank > was {
+            "result.rank_up"
+        } else {
+            "result.rank_line"
+        };
+        let goal = if self.fight_rank < RANK_MAX {
+            rank_goal(self.fight_rank).to_string()
+        } else {
+            "MAX".into()
+        };
+        tf(
+            key,
+            &[
+                ("rank", &self.fight_rank),
+                ("exp", &exp),
+                ("total", &self.fight_exp),
+                ("goal", &goal),
+            ],
+        )
     }
 
     /// Record a finished match for character `id`; levels up every 100 xp.
@@ -1398,6 +1432,10 @@ impl UiScreen {
                         "profile": self.profile_json(),
                         "quote": r.quote,
                         "stats": r.stats.iter().map(|(k, v)| json!({ "label": k, "value": v })).collect::<Vec<_>>(),
+                        "full": r.full.iter().map(|(k, v)| json!({ "label": k, "won": v[0], "lost": v[1] })).collect::<Vec<_>>(),
+                        "has_full": !r.full.is_empty(),
+                        "rank": r.rank,
+                        "has_rank": !r.rank.is_empty(),
                         "loser": match w {
                             Some(i) => json!({
                                 "name": r.names[1 - i],

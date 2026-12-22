@@ -920,6 +920,8 @@ pub struct Match {
     fight_msgs: Option<crate::fightmsg::FightMsgs>,
     /// Ink, blood and the super zoom (display only).
     fx: crate::fightfx::FightFx,
+    /// Narrator, bubbles, intro cards, confetti (display only).
+    show: crate::show::Show,
     text_size: crate::config::TextSize,
     stage_visual: Option<crate::stage::StageVisual>,
     lifebar: Option<crate::lifebar::Lifebar>,
@@ -1286,6 +1288,7 @@ impl Match {
             announce: Default::default(),
             fight_msgs: cfg.game.fight_messages.then(Default::default),
             fx: crate::fightfx::FightFx::new(&cfg.video),
+            show: crate::show::Show::new(&cfg.video),
             text_size: cfg.video.fight_text,
             stage_visual: visual,
             lifebar,
@@ -1905,6 +1908,9 @@ impl Match {
             });
         }
         self.fx.observe(&self.world);
+        for (side, key) in self.show.observe(&self.world) {
+            self.call_out(side, t(key));
+        }
         if let Some(f) = self.fight_msgs.as_mut() {
             for (side, key) in f.observe(&self.world) {
                 self.call_out(side, t(key));
@@ -2269,6 +2275,175 @@ impl Match {
             a.remove(0);
         }
         a.push((text.to_string(), ANNOUNCE_TICKS));
+    }
+
+    /// The intro's cards: each side's name and portrait sliding in, 1P's
+    /// from the left, 2P's from the right.
+    fn draw_intro_cards(
+        &mut self,
+        r: &mut Renderer,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        [w, h]: [f32; 2],
+        lb: &mut crate::lifebar::Lifebar,
+    ) {
+        let k = self.show.cards();
+        if k <= 0.0 {
+            return;
+        }
+        let (ink, paper, bank) = lb.card_colors();
+        let size = 0.9 + 0.9 * self.text_size.call_out();
+        for side in 0..2 {
+            let Some((data, name)) = self.world.side_leader(side).map(|i| {
+                let d = self.world.players[i].data;
+                (d, self.world.data[d].display_name.to_uppercase())
+            }) else {
+                continue;
+            };
+            let dir = if side == 0 { 1.0 } else { -1.0 };
+            // from the outer edge: x(0) is the edge, x(1) the inner end
+            let edge = if side == 0 { 0.0 } else { w };
+            let wide = w * 0.4;
+            let slide = (1.0 - k) * wide * 1.1;
+            let x = |f: f32| edge + dir * (f * wide - slide);
+            let mid = h * if side == 0 { 0.42 } else { 0.6 };
+            let half = h * 0.075;
+            let bar = |r: &mut Renderer, x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]| {
+                r.rect(hud(x0.min(x1), y0), hud(x0.max(x1), y1), c);
+            };
+            let line = h * 0.008;
+            bar(r, x(0.0), mid - half - line, x(1.0), mid + half + line, ink);
+            bar(r, x(0.0), mid - half, x(0.985), mid + half, paper);
+            let spr = self
+                .sprite_from(r, Some(data), 9000, 1)
+                .or_else(|| self.sprite_from(r, Some(data), 9000, 0));
+            if let Some((tex, pal, _)) = spr {
+                let (tw, th) = r.texture_size(tex);
+                let (tw, th) = (tw.max(1) as f32, th.max(1) as f32);
+                let pw = wide * 0.24;
+                let s = (pw / tw).max(half * 2.0 / th);
+                let (sw, sh) = ((pw / s).min(tw), (half * 2.0 / s).min(th));
+                let mut d = Draw::new(tex, pal, hud(x(0.12), mid), [sw / 2.0, sh / 2.0]);
+                d.src = Some([
+                    ((tw - sw) / 2.0) as u32,
+                    ((th - sh) * 0.15) as u32,
+                    sw as u32,
+                    sh as u32,
+                ]);
+                d.scale = [s * u, s * u];
+                d.hflip = side == 1;
+                r.draw(d);
+            }
+            // the name fits what is left of the card
+            let Some([tw, th]) = lb.text_size(1, &name) else {
+                continue;
+            };
+            let room = wide * 0.66;
+            let s = (size * w / 320.0).min(room / tw.max(1.0));
+            let at = hud(x(0.61), mid + th * s * 0.45);
+            lb.text_at(r, 1, &name, at, bank, 0, s * u);
+        }
+    }
+
+    /// The narrator's caption and the fighters' speech bubbles.
+    fn draw_talk(
+        &self,
+        r: &mut Renderer,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        [w, h]: [f32; 2],
+        floor: f32,
+        lb: &mut crate::lifebar::Lifebar,
+    ) {
+        let s = self.text_size.call_out() * w / 320.0;
+        let (ink, paper, bank) = lb.card_colors();
+        let fade = |c: &crate::show::Caption| {
+            (c.shown as f32 / 8.0)
+                .min(c.left as f32 / 10.0)
+                .clamp(0.0, 1.0)
+        };
+        if let Some(c) = &self.show.caption {
+            let k = fade(c);
+            if let Some([tw, th]) = lb.text_size(1, &c.text) {
+                // never wider than the room between the power bars
+                let s = s.min(w * 0.42 / tw.max(1.0));
+                let (cx, cy) = (w / 2.0, h * 0.86);
+                let (hw, hh) = ((tw / 2.0 + 7.0) * s, 7.0 * s * k);
+                r.rect(
+                    hud(cx - hw, cy - hh),
+                    hud(cx + hw, cy + hh),
+                    [0.05, 0.05, 0.06, 0.85 * k],
+                );
+                if k > 0.8 {
+                    lb.text_at(r, 1, &c.text, hud(cx, cy + th * s * 0.45), 0, 0, s * u);
+                }
+            }
+        }
+        // bubbles sit over the heads, inside the screen
+        let origin = hud(0.0, 0.0);
+        for side in 0..2 {
+            let Some(c) = &self.show.bubbles[side] else {
+                continue;
+            };
+            let Some(p) = self.world.side_leader(side).map(|i| &self.world.players[i]) else {
+                continue;
+            };
+            let Some([tw, th]) = lb.text_size(1, &c.text) else {
+                continue;
+            };
+            let k = fade(c);
+            let ds = self.world.data_scale(p.data);
+            // over the head: a standing sprite is taller than `size.height`
+            let data = &self.world.data[p.data];
+            let tall = data.konst("size.height").unwrap_or(60.0).abs() * 1.7;
+            let head_y = data.konst("size.head.pos.y").unwrap_or(0.0).abs() + 18.0;
+            let tall = tall.max(head_y);
+            let head = [
+                (p.pos[0] * ds - origin[0]) / u,
+                (floor + (p.pos[1] - tall) * ds - origin[1]) / u,
+            ];
+            let (hw, hh) = ((tw / 2.0 + 6.0) * s, 7.0 * s);
+            let cx = head[0].clamp(hw + 2.0 * s, (w - hw - 2.0 * s).max(hw + 2.0 * s));
+            // (the two of a close fight, one over the other)
+            let lift = if side == 1 && self.show.bubbles[0].is_some() {
+                2.6 * hh
+            } else {
+                0.0
+            };
+            let cy = (head[1] - hh - 5.0 * s - lift).max(h * 0.2 + hh);
+            let b = 1.2 * s;
+            let (ink, paper) = (
+                [ink[0], ink[1], ink[2], k],
+                [paper[0], paper[1], paper[2], k],
+            );
+            r.rect(
+                hud(cx - hw - b, cy - hh - b),
+                hud(cx + hw + b, cy + hh + b),
+                ink,
+            );
+            // the tail, in steps
+            let tx = head[0].clamp(cx - hw + 5.0 * s, cx + hw - 5.0 * s);
+            for (n, half) in [3.0, 2.0, 1.0].into_iter().enumerate() {
+                let y = cy + hh + (n as f32 * 1.5) * s;
+                r.rect(
+                    hud(tx - half * s - b, y),
+                    hud(tx + half * s + b, y + 1.5 * s + b),
+                    ink,
+                );
+            }
+            r.rect(hud(cx - hw, cy - hh), hud(cx + hw, cy + hh), paper);
+            for (n, half) in [3.0, 2.0, 1.0].into_iter().enumerate() {
+                let y = cy + hh + (n as f32 * 1.5) * s;
+                r.rect(
+                    hud(tx - half * s, y),
+                    hud(tx + half * s, y + 1.5 * s),
+                    paper,
+                );
+            }
+            if k > 0.8 {
+                lb.text_at(r, 1, &c.text, hud(cx, cy + th * s * 0.45), bank, 0, s * u);
+            }
+        }
     }
 
     /// Behind the fighters while a super starts: a dark band with its owner's
@@ -3646,6 +3821,14 @@ impl Match {
         self.draw_flee_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
         self.draw_watch_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
         self.draw_announce(r, &hud, u, screen_w, lifebar.as_mut());
+        if !self.hud_hidden && self.training.is_none() && self.tutorial.is_none() {
+            let size = [screen_w, screen_h];
+            if let Some(lb) = lifebar.as_mut() {
+                self.draw_intro_cards(r, &hud, u, size, lb);
+                self.draw_talk(r, &hud, u, size, floor, lb);
+            }
+            self.show.draw(r, &hud, size);
+        }
         if brightness < 1.0 {
             r.rect(
                 [-4000.0, -4000.0],

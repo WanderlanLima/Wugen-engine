@@ -695,6 +695,13 @@ pub struct MatchStats {
     pub max_combo: [i32; 2],
     pub damage: [i32; 2],
     pub supers: [u32; 2],
+    /// Most damage in one combo, counter hits and critical hits.
+    pub best_damage: [i32; 2],
+    pub counters: [u32; 2],
+    pub criticals: [u32; 2],
+    life_max: [i32; 2],
+    combo_damage: [i32; 2],
+    countering: [bool; 2],
     /// Ticks of live fighting (round state 2).
     pub ticks: u32,
     last_life: [i32; 2],
@@ -734,9 +741,28 @@ impl MatchStats {
                 self.damage[side] += lost;
             }
             let hits = w.players[roots[other]].received_hits;
+            self.combo_damage[side] = if hits > 0 {
+                self.combo_damage[side] + lost.max(0)
+            } else {
+                0
+            };
+            self.best_damage[side] = self.best_damage[side].max(self.combo_damage[side]);
+            let p = &w.players[roots[side]];
+            let counter = p.counter_hit && p.mctype == rugen_sim::hit::MoveContact::Hit;
+            self.counters[side] += u32::from(counter && !self.countering[side]);
+            self.countering[side] = counter;
+            self.life_max[side] = p.life_max;
             self.max_combo[side] = self.max_combo[side].max(hits);
             if self.last_power[side] - power[side] >= 1000 {
                 self.supers[side] += 1;
+            }
+        }
+        for e in &w.events {
+            if let rugen_sim::world::Event::Announce { side, kind } = e
+                && *kind == rugen_sim::stun::Announce::Critical
+                && let Some(n) = self.criticals.get_mut(*side)
+            {
+                *n += 1;
             }
         }
         if w.round.round_state() == 2 {
@@ -744,6 +770,33 @@ impl MatchStats {
         }
         self.last_life = life;
         self.last_power = power;
+    }
+
+    /// Damage `side` dealt, in whole lives of the other one.
+    pub fn lives(&self, side: usize) -> f32 {
+        self.damage[side] as f32 / self.life_max[1 - side].max(1) as f32
+    }
+
+    /// The full report: a label, then `side`'s number and the other's.
+    pub fn full_rows(&self, side: usize, wins: [u8; 2]) -> Vec<(String, [String; 2])> {
+        let both = |v: [String; 2]| [v[side].clone(), v[1 - side].clone()];
+        let ints = |v: [i32; 2]| both(v.map(|n| n.max(0).to_string()));
+        let uints = |v: [u32; 2]| both(v.map(|n| n.to_string()));
+        let secs = self.ticks / 60;
+        let time = format!("{}:{:02}", secs / 60, secs % 60);
+        [
+            ("result.row_rounds", both(wins.map(|n| n.to_string()))),
+            ("result.row_max_combo", ints(self.max_combo)),
+            ("result.row_max_damage", ints(self.best_damage)),
+            ("result.row_damage", ints(self.damage)),
+            ("result.row_counters", uints(self.counters)),
+            ("result.row_criticals", uints(self.criticals)),
+            ("result.row_supers", uints(self.supers)),
+            ("result.row_time", [String::new(), time]),
+        ]
+        .into_iter()
+        .map(|(k, v)| (crate::lang::t(k).to_string(), v))
+        .collect()
     }
 
     /// `(label, value)` rows for `side`'s match report.

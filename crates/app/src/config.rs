@@ -349,6 +349,18 @@ pub struct Video {
     pub ink_outline: bool,
     /// Blood on a fighter under half its life.
     pub blood: bool,
+    /// The narrator's captions.
+    pub narrator: bool,
+    /// The fighters' speech bubbles.
+    pub speech: bool,
+    /// Portraits on the first intro and a flash at FIGHT.
+    pub intro_cards: bool,
+    /// Confetti after a won match.
+    pub win_fx: bool,
+    /// Both sides' numbers on the result screen.
+    pub full_results: bool,
+    /// EXP and rank after offline matches.
+    pub ranks: bool,
 }
 
 /// `[video] fight_text`.
@@ -695,6 +707,12 @@ impl Default for Video {
             ink_sparks: true,
             ink_outline: true,
             blood: true,
+            narrator: true,
+            speech: true,
+            intro_cards: true,
+            win_fx: true,
+            full_results: true,
+            ranks: true,
         }
     }
 }

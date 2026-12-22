@@ -185,6 +185,51 @@ enter_time = 16
       w = 382
       h = 4
 
+  # both sides' numbers (the winner's, then the loser's)
+  [[node.children]]
+  kind = "vbox"
+  x = 24
+  y = 58
+  w = 382
+  gap = 4
+  items = "full"
+  stagger = 2
+  visible = "has_full"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 382
+    h = 28
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      w = 232
+      h = 28
+      ellipsis = true
+      font = 2
+      bank = 9
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.won}"
+      x = 232
+      w = 70
+      h = 28
+      align = "right"
+      font = 2
+      bank = 9
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.lost}"
+      x = 307
+      w = 75
+      h = 28
+      align = "right"
+      font = 2
+      bank = 9
+
   [[node.children]]
   kind = "image"
   image = "{loser.art}"
@@ -212,6 +257,24 @@ enter_time = 16
   bank = 10
   angle = -8
   visible = "!draw"
+
+# EXP and rank
+[[node]]
+kind = "text"
+dock = "right"
+text = "{rank}"
+x = 800
+y = 20
+w = 438
+h = 32
+pad = 12
+color = [0.07, 0.07, 0.07, 1.0]
+font = 2
+bank = 11
+ellipsis = true
+visible = "has_rank"
+enter = "right"
+enter_time = 16
 
 # buttons
 [[node]]

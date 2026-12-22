@@ -191,6 +191,9 @@ Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commi
 - Lote 3 feito: fúria (Blood Rage, Critical Art e poder cheio depois da virada), zoom dramático, duelo (START na introdução do round decisivo; os dois = morte súbita), parry (segurar B + Z) e fuga de agarrão (B + Z no começo do agarrão).
 - Lote 4 (visual) feito em `crates/app/src/fightfx.rs`, só desenho (lê o `World`, nunca escreve; vale online e em replay): zoom de super com fantasmas e cartão do retrato 9000,1, respingos de tinta, contorno e sangue (abaixo de meia vida). Opções na aba VÍDEO, `[video]` em `rugen.toml`. O zoom não age em arena, nem quando o personagem já mexe na câmera ou não usa SuperPause.
 - `[video] fight_text` (small, medium, large): nomes, avisos, combo e "WINS". No Android o padrão é small. Os avisos agora são medidos pela tela, não pela largura do cenário.
+- Lote 5 (apresentação) feito em `crates/app/src/show.rs`, também só desenho: legendas do narrador, balões de fala, cartões de entrada no round 1, clarão no FIGHT e confete. Opções `narrator`, `speech`, `intro_cards`, `win_fx`, `full_results` e `ranks` em `[video]`. As falas são nossas (`[narrator]` e `[talk]` em `motif/lang`): as vozes do BJ são de jogos comerciais e não foram copiadas.
+- Resultado completo: números dos dois lados (`MatchStats::full_rows`). Rank 0 a 30 e EXP no `profile.json`, só em luta offline do P1; as metas são as do `VP_Win`, a conta do EXP é nossa (o Wugen não tem o score do Ikemen).
+- Do lote 5 ficaram de fora: vozes, a parte de regra do Power Break (+100 de poder e quebra da barra) e o menu de bônus entre lutadores no Turns (vai no lote de regras).
 - `ghv.frame` fica ligado até o lutador se recuperar; para contar golpes ou sortear uma vez por golpe, usar `gethit`.
 - Escolhas nossas no lote 3: a câmera lenta do zoom dramático tem limite; o duelo não vale no primeiro round; o terceiro parry seguido solta o golpe da quebra de combo.
 - Escolhas nossas: no máximo 2 batidas na parede por combo; a quebra de combo pede um toque novo de botão; a CPU usa dados mais raros onde o módulo sorteia a cada tick.
@@ -198,6 +201,6 @@ Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commi
 - Golpe dado por fora da colisão: só vale dentro de `arts_collide` (o motor zera `gethit` no começo da detecção) e com o alvo fora da pausa.
 - Fotos sem tela: `Xvfb :97` + `rugen play ... --shot`; lutadores JUS pedem botões na introdução (`--script`).
 
-Ainda faltam, na ordem sugerida: narrador, balões, vitória e ranks, resultados, introduções; dano em membros, sombra, itens, Meta World, estações, RPG no Survival. Depois, a troca com o super dash do Stardust Tag.
+Ainda faltam, na ordem sugerida: dano em membros, sombra, itens, Meta World, estações, RPG no Survival, menu de bônus do Turns. Depois, a troca com o super dash do Stardust Tag.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

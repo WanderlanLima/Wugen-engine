@@ -212,6 +212,10 @@ pub struct ResultInfo {
     pub quote: String,
     /// Winner's match report rows.
     pub stats: Vec<(String, String)>,
+    /// Both sides' numbers, the winner's first (empty: `stats` instead).
+    pub full: Vec<(String, [String; 2])>,
+    /// EXP earned and the fight rank (empty: none).
+    pub rank: String,
 }
 
 /// Raw result data pulled out of a finished match: setup, winner, wins, names, arts, quick, arcade.
@@ -3790,6 +3794,22 @@ impl Shell {
                 stats.truncate(3);
                 stats.extend(run_rows);
             }
+            // a watched CPU match of a cup is not P1's fight
+            let watched = self.run.as_ref().is_some_and(|r| r.watched);
+            let mine = setup.net.is_none() && setup.ai[0] == 0 && !watched;
+            let mut full = Vec::new();
+            if self.config.video.full_results && self.run.is_none() {
+                full = self.match_stats.full_rows(side, wins);
+                stats.clear();
+            }
+            let mut rank = String::new();
+            if self.config.video.ranks && mine {
+                let s = &self.match_stats;
+                let exp = crate::show::exp_earned(s.lives(0), s.max_combo[0], winner == Some(0));
+                let mut p = crate::uiscreen::Profile::load(&self.lib.root);
+                rank = p.earn(exp);
+                p.save(&self.lib.root);
+            }
             next = Some(Transition::Result(Box::new(ResultInfo {
                 setup,
                 winner,
@@ -3801,6 +3821,8 @@ impl Shell {
                 rating,
                 quote,
                 stats,
+                full,
+                rank,
             })));
         }
         if next.is_some() {

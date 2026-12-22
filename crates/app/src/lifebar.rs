@@ -889,6 +889,12 @@ impl Lifebar {
             .map_or(0.0, |[_, top, bottom]| -(top + bottom) / 2.0 * scale)
     }
 
+    /// Ink, paper and the font bank that reads on it (the name plates').
+    pub fn card_colors(&self) -> ([f32; 4], [f32; 4], i32) {
+        let bank = self.names[0].font.map_or(0, |f| f.f.bank);
+        (self.team.ink, self.team.paper, bank)
+    }
+
     /// Unscaled width and height of `line` in fight.def font `index`.
     pub fn text_size(&self, index: i32, line: &str) -> Option<[f32; 2]> {
         let f = self.fonts.get(&index)?;
