@@ -66,6 +66,40 @@ pub struct PalFx {
     pub invertall: bool,
 }
 
+/// Which palette of the character's SFF each of its palettes is drawn with
+/// (`RemapPal`, `remappal =`). Drawing only: no trigger reads it back.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PalMap {
+    /// Every palette (the `remappal` of an explod, helper or projectile).
+    all: Option<usize>,
+    /// `(from, to)` SFF palette slots, one entry per `from`.
+    map: Vec<(usize, usize)>,
+}
+
+impl PalMap {
+    /// The palette slot to draw slot `p` with.
+    pub fn get(&self, p: usize) -> usize {
+        self.map
+            .iter()
+            .find(|(from, _)| *from == p)
+            .map(|(_, to)| *to)
+            .or(self.all)
+            .unwrap_or(p)
+    }
+
+    pub fn set(&mut self, from: usize, to: usize) {
+        match self.map.iter_mut().find(|(f, _)| *f == from) {
+            Some(e) => e.1 = to,
+            None => self.map.push((from, to)),
+        }
+    }
+
+    pub fn set_all(&mut self, to: usize) {
+        self.map.clear();
+        self.all = Some(to);
+    }
+}
+
 impl Default for PalFx {
     fn default() -> Self {
         Self {

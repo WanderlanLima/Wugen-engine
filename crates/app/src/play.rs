@@ -67,6 +67,9 @@ pub struct LanRules {
     /// The host's camera limits, in hundredths (LAN protocol 5): the camera
     /// is part of the simulation. An older host sends none.
     pub zoom: Option<[u16; 2]>,
+    /// Every fighter starts in its first colour (LAN protocol 7,
+    /// [`SimRules::colours`]); an older host sends nothing.
+    pub colours: bool,
 }
 
 /// `[camera]` as a match rule: `zoom_out`, `zoom_in` in hundredths.
@@ -94,6 +97,19 @@ pub(crate) fn lan_zoom(
     })
 }
 
+/// Does a LAN match play [`SimRules::colours`]? When both know the rule.
+pub(crate) fn lan_colours(
+    side: usize,
+    peer_protocol: Option<u32>,
+    agreed: Option<&LanRules>,
+) -> bool {
+    if side == 0 {
+        peer_protocol.is_some_and(|v| v >= rugen_net::LAN_PROTOCOL_COLOURS)
+    } else {
+        agreed.is_some_and(|r| r.colours)
+    }
+}
+
 impl LanRules {
     /// `fighter_size=normal;air_jumps=1;air_dash=0;fast_fall=1;seed=123`
     /// (no spaces). Protocol 2 peers skip the `seed` they do not know.
@@ -115,6 +131,9 @@ impl LanRules {
         if let Some([o, i]) = self.zoom {
             s.push_str(&format!(";zoom={o}-{i}"));
         }
+        if self.colours {
+            s.push_str(";colours=1");
+        }
         s
     }
 
@@ -124,6 +143,7 @@ impl LanRules {
         let mut seed = None;
         let mut life = None;
         let mut zoom = None;
+        let mut colours = false;
         for kv in s.split(';') {
             let (k, v) = kv.split_once('=')?;
             let flag = || match v {
@@ -144,6 +164,7 @@ impl LanRules {
                         .split_once('-')
                         .and_then(|(o, i)| Some([limit(o)?, limit(i)?]));
                 }
+                "colours" => colours = flag() == Some(true),
                 _ => {} // a newer host's extra rule
             }
         }
@@ -157,6 +178,7 @@ impl LanRules {
             seed,
             life,
             zoom,
+            colours,
         })
     }
 }
@@ -283,6 +305,11 @@ pub struct SimRules {
     /// COMPUTER LEVEL the team partners played at (offline team matches).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ai_level: Option<i32>,
+    /// Every fighter starts in its first colour, one picked again in its
+    /// next (`World::first_colours`); a recording without it, and the
+    /// official server's matches, give P2 the second.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub colours: bool,
     /// Dizzy, guard break and Just Defend (`rugen_sim::stun`); a recording
     /// without it played with none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -398,6 +425,7 @@ impl SimRules {
                 fast_fall: g.fast_fall,
             }),
             online: true,
+            colours: false,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
             combat: None,
@@ -1102,6 +1130,12 @@ impl Match {
         // LAN: the host's camera limits, agreed on below
         let mut camera = camera_rule(&cfg.camera);
         let mut net_zoom = None;
+        // offline: always, but a recording plays its own
+        let mut colours = match &setup.net {
+            None => setup.sim.movement.is_none() || setup.sim.colours,
+            Some(NetMode::SyncTest) => true,
+            Some(_) => false,
+        };
         let net = match &setup.net {
             Some(NetMode::P2P { port, remote, side }) => {
                 // the host's FIGHTER SIZE and movement ride the handshake:
@@ -1127,6 +1161,7 @@ impl Match {
                             seed: Some(seed),
                             life: Some(life),
                             zoom: Some(camera),
+                            colours: true,
                         }
                         .encode();
                         let rules = if *side == 0 {
@@ -1151,6 +1186,7 @@ impl Match {
                     .with_context(|| format!("netplay with {remote}"))?;
                 seed = lan_seed(*side, shake.peer_protocol, seed, agreed.as_ref());
                 life = lan_life(*side, shake.peer_protocol, life, agreed.as_ref());
+                colours = lan_colours(*side, shake.peer_protocol, agreed.as_ref());
                 net_zoom = Some(lan_zoom(
                     *side,
                     shake.peer_protocol,
@@ -1243,6 +1279,9 @@ impl Match {
             }
         }
         .with_context(|| format!("{} vs {}", setup.p1.display(), setup.p2.display()))?;
+        if colours {
+            world.first_colours();
+        }
         // the room's ROUNDS (online; the same on both sides and in the server's re-simulation)
         if let Some(w) = cfg.game.match_wins.filter(|_| setup.net.is_some()) {
             world.round.config.match_wins = w;
@@ -1295,6 +1334,7 @@ impl Match {
             online: online_rules,
             match_wins: online_rules.then_some(world.round.config.match_wins),
             ai_level: teams.is_some().then_some(partner_level),
+            colours,
             combat: (combat != CombatRules::default()).then_some(combat),
         };
         // a CHALLENGE run's fight: its rounds and P1's carried life
@@ -2414,8 +2454,8 @@ impl Match {
             bar(r, x(0.0), mid - half - line, x(1.0), mid + half + line, ink);
             bar(r, x(0.0), mid - half, x(0.985), mid + half, paper);
             let spr = self
-                .sprite_from(r, Some(data), 9000, 1)
-                .or_else(|| self.sprite_from(r, Some(data), 9000, 0));
+                .sprite_from(r, Some(data), 9000, 1, &Default::default())
+                .or_else(|| self.sprite_from(r, Some(data), 9000, 0, &Default::default()));
             if let Some((tex, pal, _)) = spr {
                 let (tw, th) = r.texture_size(tex);
                 let (tw, th) = (tw.max(1) as f32, th.max(1) as f32);
@@ -2574,7 +2614,8 @@ impl Match {
         let line = h * 0.008;
         r.rect(hud(0.0, mid - half - line), hud(w, mid - half), red);
         r.rect(hud(0.0, mid + half), hud(w, mid + half + line), red);
-        let Some((tex, pal, _)) = self.sprite_from(r, Some(data), 9000, 1) else {
+        let Some((tex, pal, _)) = self.sprite_from(r, Some(data), 9000, 1, &Default::default())
+        else {
             return;
         };
         let (tw, th) = r.texture_size(tex);
@@ -3222,6 +3263,7 @@ impl Match {
         src: Option<usize>,
         group: i32,
         number: i32,
+        palmap: &rugen_sim::fx::PalMap,
     ) -> Option<(TextureId, Option<PaletteId>, [f32; 2])> {
         let key = (u16::try_from(group).ok()?, u16::try_from(number).ok()?);
         let (sff, slot) = match src {
@@ -3241,7 +3283,7 @@ impl Match {
         });
         let (tex, pal) = (*entry)?;
         let pal = pal.map(|p| {
-            let k = p.min(cg.palettes.len() - 1);
+            let k = palmap.get(p).min(cg.palettes.len() - 1);
             *cg.palettes[k].get_or_insert_with(|| match sff.palettes.get(k) {
                 Some(colors) => r.add_palette(colors),
                 None => r.add_palette(&[[0; 4]; 256]),
@@ -3270,6 +3312,7 @@ impl Match {
             };
             let p_boxes = Some((p.anim_owner, p.anim.action, p.anim.elem));
             let sprite_data = p.data;
+            let palmap = self.world.drawn_palmap(i).clone();
             let invisible = p.asserted(rugen_sim::player::assert::INVISIBLE);
             let p_action = p.anim.action;
             let p_owner = p.anim_owner;
@@ -3310,7 +3353,8 @@ impl Match {
                     else {
                         continue;
                     };
-                    let spr = self.sprite_from(r, Some(img.sprite_data), f.group, f.number);
+                    let spr =
+                        self.sprite_from(r, Some(img.sprite_data), f.group, f.number, &palmap);
                     let blend = resolve_blend(&f, ai_trans, ai_alpha);
                     items.push(Item {
                         spr,
@@ -3336,7 +3380,7 @@ impl Match {
             if invisible || p_none {
                 continue;
             }
-            let spr = self.sprite_from(r, Some(sprite_data), frame.group, frame.number);
+            let spr = self.sprite_from(r, Some(sprite_data), frame.group, frame.number, &palmap);
             items.push(Item {
                 spr,
                 pos,
@@ -3397,6 +3441,12 @@ impl Match {
             } else {
                 PalFxOut::default()
             };
+            // palette slots are those of the creator's sprites
+            let palmap = match (src, self.world.players.get(e.owner)) {
+                (Some(_), _) if e.ownpal => e.palmap.clone(),
+                (Some(d), Some(p)) if p.data == d => self.world.drawn_palmap(e.owner).clone(),
+                _ => Default::default(),
+            };
             let (pos, facing, vfacing, escale, layer, prio, angle, owner, action) = (
                 e.draw_pos(),
                 e.facing,
@@ -3414,7 +3464,7 @@ impl Match {
                 e.owner,
                 e.anim.action,
             );
-            let spr = self.sprite_from(r, src, frame.group, frame.number);
+            let spr = self.sprite_from(r, src, frame.group, frame.number, &palmap);
             items.push(Item {
                 spr,
                 pos,
@@ -3452,6 +3502,7 @@ impl Match {
             };
             let blend = resolve_blend(&frame, Trans::Default, [255, 0]);
             let owner_pfx = self.world.drawn_palfx(pr.owner).sample();
+            let palmap = pr.palmap.clone();
             let (pos, facing, pscale, prio, owner, anim_no, elem) = (
                 [pr.pos[0] + off[0], pr.pos[1] + off[1]],
                 pr.facing,
@@ -3461,7 +3512,7 @@ impl Match {
                 pr.anim_no,
                 pr.anim.elem,
             );
-            let spr = self.sprite_from(r, Some(d), frame.group, frame.number);
+            let spr = self.sprite_from(r, Some(d), frame.group, frame.number, &palmap);
             items.push(Item {
                 spr,
                 pos,
@@ -3696,7 +3747,7 @@ impl Match {
                     self.world.players[i].helper_index == 0,
                     self.world.players[i].data,
                 );
-                root.then(|| self.sprite_from(r, Some(data), 9000, 0))
+                root.then(|| self.sprite_from(r, Some(data), 9000, 0, &Default::default()))
                     .flatten()
             })
             .collect();
@@ -5631,6 +5682,7 @@ mod tests {
             seed: Some(77),
             life: Some(5000),
             zoom: Some([55, 70]),
+            colours: true,
         };
         let wire = host.encode();
         assert!(!wire.contains(' '), "the punch format splits at spaces");
@@ -5684,6 +5736,18 @@ mod tests {
         let no_zoom = LanRules { zoom: None, ..host }.encode();
         let from_p4 = lan_agreement(1, p4, Some(&no_zoom)).unwrap();
         assert_eq!(lan_zoom(1, p4, [55, 70], from_p4.as_ref()), fixed);
+        // the first colours (protocol 7): both or neither
+        assert!(lan_colours(0, v, None) && lan_colours(1, v, guest.as_ref()));
+        let p6 = Some(rugen_net::LAN_PROTOCOL_OWN);
+        assert!(!lan_colours(0, p6, None));
+        let plain = LanRules {
+            colours: false,
+            ..host
+        }
+        .encode();
+        assert!(!plain.contains("colours"));
+        let from_p6 = lan_agreement(1, p6, Some(&plain)).unwrap();
+        assert!(!lan_colours(1, p6, from_p6.as_ref()));
 
         // and the worlds really agree (bundled KFM, skipped when absent)
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

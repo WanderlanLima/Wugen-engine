@@ -621,6 +621,66 @@ impl World {
         &self.players.get(k).unwrap_or(p).palfx
     }
 
+    /// The palettes player `i` is drawn with ([`World::drawn_palfx`]'s rule).
+    pub fn drawn_palmap(&self, i: usize) -> &crate::fx::PalMap {
+        let p = &self.players[i];
+        let k = if p.ownpal { i } else { p.root };
+        &self.players.get(k).unwrap_or(p).palmap
+    }
+
+    /// The SFF palette slot `group, number` of player `i`, if it has it.
+    /// Only the colours depend on the expressions, so they never move the
+    /// match's random numbers (a build that ignores RemapPal, or the
+    /// server, simulates the same).
+    fn palette_slot(&mut self, i: usize, codes: &[Code]) -> Option<usize> {
+        let rng = self.rng.clone();
+        let mut at = |k: usize| u16::try_from(self.eval(i, &codes[k]).to_i()).ok();
+        let key = (at(0), at(1));
+        self.rng = rng;
+        let sff = &self.data[self.players[i].data].sff;
+        sff.palette_keys.get(&(key.0?, key.1?)).copied()
+    }
+
+    /// `RemapPal`: an unknown palette changes nothing (Ikemen `remapPal`).
+    fn remap_pal(&mut self, i: usize, source: &[Code], dest: &[Code]) {
+        let from = self.palette_slot(i, source);
+        let to = self.palette_slot(i, dest);
+        if let (Some(from), Some(to)) = (from, to) {
+            let p = &self.players[i];
+            let k = if p.ownpal { i } else { p.root };
+            if let Some(p) = self.players.get_mut(k) {
+                p.palmap.set(from, to);
+            }
+        }
+    }
+
+    /// Every fighter starts in its first colour, and one picked again in its
+    /// next (MUGEN gives P2 the second whoever P2 is, which recorded and
+    /// official online matches keep). Call once the players are in, before
+    /// the first tick: characters copy `PalNo` in the round's first ticks.
+    pub fn first_colours(&mut self) {
+        for i in 0..self.players.len() {
+            if self.players[i].helper_index != 0 {
+                continue;
+            }
+            let d = self.players[i].data;
+            let same = (0..i).filter(|&k| {
+                let o = &self.players[k];
+                o.helper_index == 0
+                    && self.data[o.data].name == self.data[d].name
+                    && self.data[o.data].dir == self.data[d].dir
+            });
+            let pal = same.count() as i32 + 1;
+            self.players[i].pal_no = pal;
+            // Ikemen maps 1, 1 to 1, PalNo when a fighter loads
+            let keys = &self.data[d].sff.palette_keys;
+            let slot = |n: i32| keys.get(&(1, n as u16)).copied();
+            if let (Some(from), Some(to)) = (slot(1), slot(pal)) {
+                self.players[i].palmap.set(from, to);
+            }
+        }
+    }
+
     /// Stage units per local unit of data slot `d` for what it draws in
     /// screen space: its localcoord alone. FIGHTER SIZE zooms the fighter in
     /// the stage, never a screen overlay authored for a whole screen.
@@ -1540,7 +1600,11 @@ impl World {
             time: 0,
             remove_done: false,
             removed: false,
+            palmap: self.drawn_palmap(i).clone(),
         };
+        if let Some(to) = spec.remappal.as_ref().and_then(|c| self.palette_slot(i, c)) {
+            p.palmap.set_all(to);
+        }
         if p.hitdef.hitonce < 0 {
             p.hitdef.hitonce = 0;
         }
@@ -1755,6 +1819,13 @@ impl World {
         // aura helper, tinted red, flashes the screen red with one)
         if e.ownpal && spec.palfx.is_none() && e.src != AnimSrc::Fx {
             e.palfx = self.drawn_palfx(i).clone();
+        }
+        // ... and its palettes, or the one it asks for
+        if e.src != AnimSrc::Fx {
+            e.palmap = self.drawn_palmap(i).clone();
+            if let Some(to) = spec.remappal.as_ref().and_then(|c| self.palette_slot(i, c)) {
+                e.palmap.set_all(to);
+            }
         }
         self.explod_set_pos(&mut e, i);
         self.explods.push(e);
@@ -3002,6 +3073,7 @@ impl World {
                     self.players[i].palfx = pf;
                 }
             }
+            Sctrl::RemapPal { source, dest } => self.remap_pal(i, source, dest),
             Sctrl::AllPalFx(spec) => {
                 self.allpalfx = self.eval_palfx(i, spec);
             }
@@ -3109,6 +3181,7 @@ impl World {
                 supermovetime,
                 pausemovetime,
                 ownpal,
+                remappal,
                 size,
             } => {
                 // size.* in the parent's context; omitted ones are inherited
@@ -3151,11 +3224,19 @@ impl World {
                 let pmt = pausemovetime.as_ref().map_or(0, |c| self.eval(i, c).to_i());
                 let own = ownpal.as_ref().is_some_and(|c| self.eval(i, c).to_b());
                 let pt = postype.unwrap_or(PosType::P1);
+                let mut palmap = crate::fx::PalMap::default();
+                if own {
+                    palmap = self.drawn_palmap(i).clone();
+                    if let Some(to) = remappal.as_ref().and_then(|c| self.palette_slot(i, c)) {
+                        palmap.set_all(to);
+                    }
+                }
                 if let Some(h) = self.spawn_helper(i, st, hid, [px, py], pt, f, kc, *player_type) {
                     self.players[h].super_move_time = smt;
                     self.players[h].pause_move_time = pmt;
                     self.players[h].size = sz;
                     self.players[h].ownpal = own;
+                    self.players[h].palmap = palmap;
                 }
             }
             Sctrl::DestroySelf {
@@ -3189,6 +3270,12 @@ impl World {
                 for k in idxs {
                     let mut e = self.explods[k].clone();
                     self.apply_explod_spec(i, &mut e, spec, false);
+                    if e.src != AnimSrc::Fx
+                        && let Some(to) =
+                            (spec.remappal.as_ref()).and_then(|c| self.palette_slot(i, c))
+                    {
+                        e.palmap.set_all(to);
+                    }
                     if spec.postype.is_some() || spec.pos.is_some() {
                         self.explod_set_pos(&mut e, i);
                     }

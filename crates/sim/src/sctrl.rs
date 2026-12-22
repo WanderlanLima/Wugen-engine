@@ -42,6 +42,8 @@ pub struct ExplodSpec {
     pub ownpal: Option<Code>,
     /// `palfx.*` (Ikemen): the explod's own PalFX, used with `ownpal = 1`.
     pub palfx: Option<Box<PalFxSpec>>,
+    /// `remappal = group, number`: every sprite in that palette (`ownpal`).
+    pub remappal: Option<Vec<Code>>,
 }
 
 /// `trans = none/add/add1/addalpha/sub` (case-insensitive).
@@ -189,13 +191,25 @@ impl ExplodSpec {
                 let pf = PalFxSpec::compile(c, "palfx.")?;
                 pf.any().then(|| Box::new(pf))
             },
+            remappal: remap_param(c, "remappal"),
         })
     }
+}
+
+/// A `group, number` palette parameter. Lenient: an effect with a bad one
+/// still shows, in its own colours.
+pub(crate) fn remap_param(c: &Controller, name: &str) -> Option<Vec<Code>> {
+    c.exprs(name).ok().flatten().filter(|v| v.len() >= 2)
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
 pub enum Sctrl {
     Null,
+    /// Draw the sprites of one palette (`group, number`) with another.
+    RemapPal {
+        source: Vec<Code>,
+        dest: Vec<Code>,
+    },
     ChangeState {
         value: Code,
         ctrl: Option<Code>,
@@ -475,6 +489,7 @@ pub enum Sctrl {
         supermovetime: Option<Code>,
         pausemovetime: Option<Code>,
         ownpal: Option<Code>,
+        remappal: Option<Vec<Code>>,
         /// `size.*` parameters given, as (key without `size.`, values).
         size: Vec<(String, Vec<Code>)>,
     },
@@ -829,7 +844,11 @@ impl Sctrl {
                 value: req(c, "value")?,
             },
             "fallenvshake" => Sctrl::FallEnvShake,
-            "forcefeedback" | "remappal" => Sctrl::Null,
+            "forcefeedback" => Sctrl::Null,
+            "remappal" => match (remap_param(c, "source"), remap_param(c, "dest")) {
+                (Some(source), Some(dest)) => Sctrl::RemapPal { source, dest },
+                _ => Sctrl::Null,
+            },
             "reversaldef" => Sctrl::HitDef(Box::new(HitDefSpec::compile_reversal(c)?)),
             "hitoverride" => {
                 let a = c
@@ -943,6 +962,7 @@ impl Sctrl {
                 supermovetime: one(c, "supermovetime")?,
                 pausemovetime: one(c, "pausemovetime")?,
                 ownpal: one(c, "ownpal")?,
+                remappal: remap_param(c, "remappal"),
                 size: {
                     let mut v = Vec::new();
                     // lenient: a bad size parameter is dropped, the helper still spawns

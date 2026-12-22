@@ -52,6 +52,7 @@ pub struct ProjectileSpec {
     pub postype: Option<PosType>,
     pub supermovetime: Option<Code>,
     pub pausemovetime: Option<Code>,
+    pub remappal: Option<Vec<Code>>,
 }
 
 impl ProjectileSpec {
@@ -82,6 +83,7 @@ impl ProjectileSpec {
             postype: c.param("postype").and_then(PosType::parse),
             supermovetime: one("supermovetime")?,
             pausemovetime: one("pausemovetime")?,
+            remappal: crate::sctrl::remap_param(c, "remappal"),
         })
     }
 }
@@ -126,6 +128,8 @@ pub struct Projectile {
     pub time: i32,
     pub remove_done: bool,
     pub removed: bool,
+    /// Its owner's palettes when it was fired, or its `remappal`.
+    pub palmap: crate::fx::PalMap,
 }
 
 impl Projectile {

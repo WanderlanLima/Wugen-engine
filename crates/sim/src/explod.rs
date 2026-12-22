@@ -109,6 +109,8 @@ pub struct Explod {
     /// its owner's PalFX (the default for fightfx animations).
     pub ownpal: bool,
     pub palfx: crate::fx::PalFx,
+    /// Its own palettes, used with `ownpal` (else its owner's).
+    pub palmap: crate::fx::PalMap,
     pub removed: bool,
 }
 
@@ -149,6 +151,7 @@ impl Explod {
             animfreeze: false,
             ownpal: src == AnimSrc::Fx,
             palfx: crate::fx::PalFx::default(),
+            palmap: Default::default(),
             removed: false,
         }
     }

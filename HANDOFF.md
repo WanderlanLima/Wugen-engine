@@ -235,4 +235,11 @@ Cada um com o seu lutador, e universos (22/12/2026, commit local):
 - LAN, IP e código: protocolo LAN 6. O convidado entrega o seu lutador na conexão de arquivos (`rugen-put1`, `lanfiles.rs`), que ele mesmo abre; o host confere a impressão digital e joga com ele como P2. As regras do host levam o lutador do host duas vezes: um convidado mais antigo joga com ele. Na sala por código os dois lados mandam a oferta (`invite.rs`, `table`) e PRONTO só aparece com as duas.
 - Seleção: coluna de universos (`universe.rs`, `universes.json`, lista do `MenuProto.json` do BEYOND JUMP com ajustes). Fora da lista: OUTROS. Um `universes.json` igual na pasta do jogo soma e vence. Ordem padrão: UNIVERSO. RANDOM sorteia dentro do universo aberto; a busca olha todos e aceita o nome do universo.
 
+Troca de cor no começo da luta (22/12/2026, commit local):
+
+- Os personagens do BEYOND JUMP abrem no 1º round a própria etapa de cor (estado 5903): esquerda e direita trocam a cor, cima e baixo a forma (quem tem), START confirma, baixo + START sorteia. O Wugen já mostrava as setas, mas ignorava `RemapPal`.
+- `RemapPal` e `remappal =` (explod, helper, projétil) agora funcionam: `PalMap` em `fx.rs`, regras do Ikemen (paleta que não existe não muda nada; sem `ownpal` vale a da raiz). É só desenho: fora do `checksum`, e os sorteios usados na conta da cor são devolvidos, para dar a mesma luta que uma versão sem isso. Só SFF v2 tem paletas com número.
+- P2 começava com `PalNo` 2, fosse quem fosse. Agora cada lutador começa na cor 1 e o repetido na seguinte (`World::first_colours`, `SimRules::colours`, protocolo LAN 7). Replays antigos, servidor oficial e LAN com versão anterior continuam com a 2.
+- Falta: escolher a cor já na tela de seleção (no BEYOND JUMP o menu faz isso e pula o 5903) e o retrato acompanhar a cor.
+
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

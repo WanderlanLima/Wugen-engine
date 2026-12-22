@@ -1314,6 +1314,7 @@ mod tests {
                 .unwrap();
         assert_eq!(rec.sim.zoom, Some([0.3, 2.5]));
         assert_eq!(rec.sim.movement.map(|m| m.air_jumps), Some(3));
+        assert!(rec.sim.colours, "P2 starts in its first colour");
         assert!(!rec.sim.online && rec.sim.match_wins.is_none());
         // watched later with the default options
         let now = Config::default();

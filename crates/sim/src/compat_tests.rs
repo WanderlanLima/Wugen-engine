@@ -855,3 +855,74 @@ fn hd_stage_ends_hold_the_fighters() {
         ..Stage::default()
     });
 }
+
+/// `RemapPal` recolours the fighter, its helpers without `ownpal` and its
+/// explods; an unknown palette changes nothing; `remappal =` puts an own
+/// explod whole in one palette. None of it moves the simulation.
+#[test]
+fn remappal_changes_colours_only() {
+    let Some(mut w) = kfm_world(FighterSize::None) else {
+        return;
+    };
+    let body = |dest: &str| {
+        format!(
+            "[State 7900, h]\ntype = Helper\ntrigger1 = time = 0\nstateno = 7901\nid = 91\n\n\
+             [State 7900, own]\ntype = Helper\ntrigger1 = time = 0\nstateno = 7901\nid = 92\n\
+             ownpal = 1\nremappal = 1, 3\n\n\
+             [State 7900, e]\ntype = Explod\ntrigger1 = time = 0\nanim = 0\nid = 1\n\
+             removetime = -1\nownpal = 1\nremappal = 1, 2\n\n\
+             [State 7900, r]\ntype = RemapPal\ntrigger1 = 1\nsource = 1, 1\ndest = 1, {dest}\n"
+        )
+    };
+    let start = |w: &mut World, dest: &str| {
+        let text = state_text(7900, &body(dest)) + &state_text(7901, "");
+        let mut d = (*w.data[0].with_states("compat", &text).unwrap()).clone();
+        let first = d.sff.palettes.len();
+        for n in 1..=3u16 {
+            d.sff.palettes.push(vec![[n as u8; 4]; 256]);
+            d.sff
+                .palette_keys
+                .insert((1, n), first + usize::from(n) - 1);
+        }
+        w.data[0] = std::sync::Arc::new(d);
+        w.change_state(0, 7900, None, None);
+        first
+    };
+    let mut other = w.clone();
+    let first = start(&mut w, "2 + random % 1");
+    run(&mut w, 3);
+    assert_eq!(w.drawn_palmap(0).get(first), first + 1, "1,1 drawn as 1,2");
+    assert_eq!(w.drawn_palmap(0).get(first + 2), first + 2, "others alone");
+    let helper = |w: &World, id: i32| {
+        w.players
+            .iter()
+            .position(|p| !p.removed && p.helper_index > 0 && p.helper_id == id)
+            .unwrap()
+    };
+    assert_eq!(w.drawn_palmap(helper(&w, 91)).get(first), first + 1);
+    assert_eq!(w.drawn_palmap(helper(&w, 92)).get(0), first + 2);
+    assert_eq!(explod_by_id(&w, 1).palmap.get(0), first + 1);
+
+    // a palette it lacks: no change, and the same match either way
+    start(&mut other, "77");
+    run(&mut other, 3);
+    assert_eq!(other.drawn_palmap(0).get(first), first);
+    assert_eq!(other.checksum(), w.checksum());
+}
+
+/// Different fighters both start in their first colour; the same one picked
+/// twice wears its next, and `PalNo` says so.
+#[test]
+fn first_colours_tell_a_mirror_match_apart() {
+    let Some(mut w) = kfm_world(FighterSize::None) else {
+        return;
+    };
+    assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 2]);
+    w.first_colours();
+    assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 2]);
+    let mut d = (*w.data[1]).clone();
+    d.name = "someone else".into();
+    w.data[1] = std::sync::Arc::new(d);
+    w.first_colours();
+    assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 1]);
+}

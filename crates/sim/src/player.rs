@@ -273,6 +273,8 @@ pub struct Player {
     pub angle_drawn: bool,
     pub angle_scale: [f32; 2],
     pub palfx: PalFx,
+    /// `RemapPal`: a helper without `ownpal` wears its root's instead.
+    pub palmap: crate::fx::PalMap,
     /// Own palette effects (MUGEN `ownpal`): roots always; a helper only
     /// with `ownpal = 1`, else it shows its root's PalFX and its own PalFX
     /// controllers do nothing (Ikemen `getPalfx`, `palFX.Run`).
@@ -503,6 +505,7 @@ impl Player {
             angle_drawn: false,
             angle_scale: [1.0, 1.0],
             palfx: PalFx::default(),
+            palmap: Default::default(),
             ownpal: true,
             acted: false,
             anim_none: false,
