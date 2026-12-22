@@ -262,10 +262,8 @@ impl World {
                 self.wall_step(i);
             }
             // the round is decided, or it is down: the heat is out
-            if rs != 2 || !self.players[i].alive() {
-                if self.arts.get(i).heat {
-                    self.arts.at(i).heat = false;
-                }
+            if (rs != 2 || !self.players[i].alive()) && self.arts.get(i).heat {
+                self.arts.at(i).heat = false;
             }
             if rs != 2 || self.players[i].pause_bool {
                 continue;
@@ -1053,7 +1051,7 @@ impl World {
             return;
         }
         // the life burns while nothing happens
-        if enough && p.move_type == MoveType::I && self.frame.is_multiple_of(4) {
+        if enough && p.move_type == MoveType::I && self.frame % 4 == 0 {
             let burn = (p.life_max / 1000).max(1);
             let p = &mut self.players[i];
             p.life = (p.life - burn).max(1);
@@ -1078,7 +1076,7 @@ impl World {
         let normal = p.move_type == MoveType::A
             && p.hitdef.as_ref().is_some_and(|h| h.attr & attr::AT_NA != 0);
         if (normal || p.state_no == 20)
-            && self.frame.is_multiple_of(2)
+            && self.frame % 2 == 0
             && let Some(a) = self.data[p.anim_owner].air.get(p.anim.action)
             && let Some(f) = p.anim.frame(a)
             && p.anim.elem_time > 0
