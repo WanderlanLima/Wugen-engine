@@ -1180,6 +1180,8 @@ wins = "PANALO"
 universe_all = "LAHAT"
 universe_others = "IBA PA"
 sort_universe = "UNIBERSO"
+pn_choose_the_colour = "P{p}: PUMILI NG KULAY"
+colour = "KULAY"
 
 [stages]
 any_installed_stage = "KAHIT ANONG STAGE"

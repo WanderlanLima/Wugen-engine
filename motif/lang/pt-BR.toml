@@ -1180,6 +1180,8 @@ wins = "VITÓRIAS"
 universe_all = "TODOS"
 universe_others = "OUTROS"
 sort_universe = "UNIVERSO"
+pn_choose_the_colour = "P{p}: ESCOLHA A COR"
+colour = "COR"
 
 [stages]
 any_installed_stage = "QUALQUER CENÁRIO INSTALADO"

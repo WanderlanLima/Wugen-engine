@@ -3,7 +3,7 @@
 //!
 //! One connection serves the whole visit: `rugen-get1 <fingerprint>\n` is
 //! answered with `<size>\n` and the bytes, or `no\n`. The guest names the
-//! fighter it brings with `rugen-put1 <fingerprint> <size> <name>\n`: `have\n`,
+//! fighter it brings with `rugen-put1 <fingerprint> <size> <name> <colour>\n`: `have\n`,
 //! or `send\n`, the bytes and `ok\n`. The host gives only its own choice, only to the player it is meeting. Neither side trusts the other:
 //! the library recomputes the fingerprint from the content before keeping it,
 //! in the download cache, never in `chars/` or `stages/`.
@@ -92,7 +92,7 @@ fn copy(
 pub struct Server {
     over: Arc<AtomicBool>,
     visit: Arc<Mutex<Visit>>,
-    brought: Arc<Mutex<Option<PathBuf>>>,
+    brought: Arc<Mutex<Option<(PathBuf, u8)>>>,
 }
 
 #[derive(Default)]
@@ -152,8 +152,9 @@ impl Server {
         })
     }
 
-    /// The fighter the guest brought (its def, in our library).
-    pub fn brought(&self) -> Option<PathBuf> {
+    /// The fighter the guest brought (its def, in our library) and the
+    /// colour it chose.
+    pub fn brought(&self) -> Option<(PathBuf, u8)> {
         self.brought.lock().ok()?.clone()
     }
 
@@ -174,7 +175,7 @@ fn serve(
     s: TcpStream,
     files: &[(Pick, PathBuf)],
     lib: &Library,
-    brought: &Mutex<Option<PathBuf>>,
+    brought: &Mutex<Option<(PathBuf, u8)>>,
     progress: &Progress,
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
@@ -204,13 +205,15 @@ fn serve(
             Err(e) => return Err(e),
         }
         if let Some(put) = line.strip_prefix(PUT).and_then(parse_put) {
+            // (an older guest says none)
+            let colour = line.split_whitespace().nth(4).and_then(|c| c.parse().ok());
             line.clear();
             // (both ends of the connection share the time limit)
             out.set_read_timeout(Some(SILENCE))?;
             let (def, answer) = take_theirs(&put, &mut lines, &mut out, lib, progress, stop)?;
             // noted before the guest hears of it: it may start at once
             if let Ok(mut b) = brought.lock() {
-                *b = Some(def);
+                *b = Some((def, colour.unwrap_or(0)));
             }
             out.write_all(answer)?;
             out.set_read_timeout(Some(Duration::from_millis(250)))?;
@@ -296,8 +299,7 @@ pub enum Failure {
 fn give(
     mut s: &TcpStream,
     lines: &mut impl BufRead,
-    p: &Pick,
-    package: &std::path::Path,
+    (p, package, colour): (&Pick, &std::path::Path, u8),
     progress: &Progress,
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
@@ -305,7 +307,7 @@ fn give(
     s.set_read_timeout(Some(SILENCE))?;
     let mut f = std::fs::File::open(package)?;
     let size = f.metadata()?.len();
-    s.write_all(format!("{PUT}{} {size} {}\n", p.fingerprint, p.name).as_bytes())?;
+    s.write_all(format!("{PUT}{} {size} {} {colour}\n", p.fingerprint, p.name).as_bytes())?;
     let mut heard = |what: &str| -> std::io::Result<bool> {
         let mut line = String::new();
         lines.take(32).read_line(&mut line)?;
@@ -331,7 +333,7 @@ fn give(
 /// connection comes back open: closing it tells the host we are done.
 pub fn fetch(
     host: SocketAddr,
-    mine: Option<(&Pick, &std::path::Path)>,
+    mine: Option<(&Pick, &std::path::Path, u8)>,
     picks: &[Pick],
     lib: &Library,
     max_bytes: u64,
@@ -346,8 +348,9 @@ pub fn fetch(
         log::warn!("lan: {e}");
         Failure::NotOffered
     })?;
-    if let Some((p, package)) = mine {
-        give(&s, &mut lines, p, package, progress, stop).map_err(|e| {
+    if let Some(mine) = mine {
+        let p = mine.0;
+        give(&s, &mut lines, mine, progress, stop).map_err(|e| {
             log::warn!("lan: {} did not get there: {e}", p.name);
             Failure::Broken(p.name.clone())
         })?;
@@ -491,7 +494,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let bring = |p: &Pick| {
             let moved = Progress::default();
-            let r = fetch(at, Some((p, &kfm)), &[], &guest, 1 << 20, &moved, &stop);
+            let r = fetch(at, Some((p, &kfm, 5)), &[], &guest, 1 << 20, &moved, &stop);
             (r.is_ok(), moved.now())
         };
         let lie = Pick {
@@ -504,7 +507,7 @@ mod tests {
         assert!(!seen.sending(), "it came to the host");
         let def = host.def_for_fingerprint(&pick.fingerprint);
         assert!(def.is_some());
-        assert_eq!(server.brought(), def);
+        assert_eq!(server.brought(), def.map(|d| (d, 5)));
         assert_eq!(bring(&pick), (true, None), "known: nothing crosses");
         drop(server);
         let _ = std::fs::remove_dir_all(&root);

@@ -1180,6 +1180,8 @@ wins = "MENANG"
 universe_all = "SEMUA"
 universe_others = "LAINNYA"
 sort_universe = "SEMESTA"
+pn_choose_the_colour = "P{p}: PILIH WARNA"
+colour = "WARNA"
 
 [stages]
 any_installed_stage = "STAGE TERPASANG APA PUN"

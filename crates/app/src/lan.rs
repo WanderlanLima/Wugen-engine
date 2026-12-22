@@ -114,7 +114,7 @@ fn bring(
     host: SocketAddr,
     lib: &Library,
     picks: &Picks,
-    mine: Option<(&Pick, &Path)>,
+    mine: Option<(&Pick, &Path, u8)>,
     progress: &Progress,
     stop: &AtomicBool,
 ) -> (Result<Files, String>, Option<std::net::TcpStream>) {
@@ -154,6 +154,8 @@ pub struct Link {
     pub shake: Punched,
     /// The host's rules as it sent them (`None` for a guest).
     pub sent: Option<LanRules>,
+    /// The colours P1 and P2 chose, as both sides know them (0: none).
+    pub colours: [u8; 2],
 }
 
 static LINK: Mutex<Option<Link>> = Mutex::new(None);
@@ -178,8 +180,8 @@ pub enum Seat {
     /// Our choice and rules.
     Host(Box<(Picks, Files, LanRules)>),
     /// Our own `[net]` choice, for a host that sends none, and the fighter
-    /// we bring.
-    Guest(Option<Files>, Option<(Pick, PathBuf)>),
+    /// we bring, in the colour we chose for it (0: none).
+    Guest(Option<Files>, Option<(Pick, PathBuf, u8)>),
 }
 
 /// The wait for the other player. Dropping it gives the wait up.
@@ -242,6 +244,11 @@ impl Wait {
     pub fn poll(&self) -> Option<Result<(Link, Files), String>> {
         self.done.try_recv().ok()
     }
+}
+
+/// Peers from this protocol on say which colour they chose.
+fn tells_colour(protocol: u32) -> bool {
+    protocol >= rugen_net::LAN_PROTOCOL_PICKED
 }
 
 fn meet(
@@ -310,13 +317,19 @@ fn meet(
                 }
                 _ => {}
             }
-            if let Some(theirs) = server.as_ref().and_then(Server::brought) {
+            let mut colours = [0; 2];
+            if shake.peer_protocol.is_some_and(tells_colour) {
+                colours[0] = rules.colour;
+            }
+            if let Some((theirs, colour)) = server.as_ref().and_then(Server::brought) {
                 files[1] = theirs;
+                colours[1] = colour;
             }
             let link = Link {
                 socket,
                 shake,
                 sent: Some(rules),
+                colours,
             };
             Ok((link, files))
         }
@@ -324,21 +337,30 @@ fn meet(
             let shake = socket
                 .handshake_full(remote, forever, HandshakeRules::Receive, Some(&hello), log)
                 .map_err(text)?;
+            let mut colours = [0; 2];
             let files = match shake.rules.as_deref().and_then(decode) {
                 Some(mut picks) => {
                     let takes = |v| v >= rugen_net::LAN_PROTOCOL_OWN;
                     let mine = mine
                         .filter(|_| shake.peer_protocol.is_some_and(takes))
-                        .map(|(p, def)| {
+                        .map(|(p, def, colour)| {
                             let (dir, m) = rugen_content::manifest_for(&def)?;
-                            Some((p, lib.package(&dir, &m).ok()?, def))
+                            Some((p, lib.package(&dir, &m).ok()?, colour))
                         })
                         .map(|m| m.ok_or_else(|| t("online.lan_choose_first").to_string()))
                         .transpose()?;
+                    // (an older host would not hear of ours, nor send its own)
+                    if shake.peer_protocol.is_some_and(tells_colour) {
+                        let theirs = shake.rules.as_deref().and_then(LanRules::decode);
+                        colours[0] = theirs.map_or(0, |r| r.colour);
+                        colours[1] = mine.as_ref().map_or(0, |m| m.2);
+                    }
                     if let Some((p, ..)) = &mine {
                         picks[1] = p.clone();
                     }
-                    let ours = mine.as_ref().map(|(p, package, _)| (p, package.as_path()));
+                    let ours = mine
+                        .as_ref()
+                        .map(|(p, package, _)| (p, package.as_path(), colours[1]));
                     let (found, _visit) =
                         bring(&mut socket, remote, lib, &picks, ours, progress, stop);
                     let answer = found.as_ref().map(|_| ()).map_err(String::as_str);
@@ -362,6 +384,7 @@ fn meet(
                 socket,
                 shake,
                 sent: None,
+                colours,
             };
             Ok((link, files))
         }
@@ -394,6 +417,7 @@ mod tests {
             life: Some(99_999),
             zoom: Some([100, 160]),
             colours: true,
+            colour: 60,
         };
         let picks = [
             pick('a', "Evil Ryu (por alguém) com nome comprido"),

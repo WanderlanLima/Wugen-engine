@@ -4641,6 +4641,7 @@ impl OnlineScreen {
         c.net.servers = self.config.net.servers.clone();
         c.net.server = self.config.net.server.clone();
         c.net.p1 = self.config.net.p1.clone();
+        c.net.colour = self.config.net.colour;
         c.net.p2 = self.config.net.p2.clone();
         c.net.stage = self.config.net.stage.clone();
         if let Err(e) = c.save(&self.root) {
@@ -5358,8 +5359,9 @@ impl OnlineScreen {
     }
 
     /// Our fighter and, as host, the stage (ids) of the next direct match.
-    pub fn lan_picked(&mut self, fighter: String, stage: Option<String>) {
+    pub fn lan_picked(&mut self, fighter: String, colour: u8, stage: Option<String>) {
         self.config.net.p1 = fighter;
+        self.config.net.colour = colour;
         if let Some(stage) = stage {
             self.config.net.stage = stage;
         }
@@ -5422,6 +5424,7 @@ impl OnlineScreen {
             life: Some(g.life),
             zoom: Some(crate::play::camera_rule(&self.config.camera)),
             colours: true,
+            colour: n.colour,
         };
         let lib = self.lib.clone();
         // a fighter still being converted takes a while: not on this thread
@@ -5436,7 +5439,10 @@ impl OnlineScreen {
                 let def = net_char(&lib, &n.p1)
                     .ok_or_else(|| t("online.lan_choose_first").to_string())?;
                 let mine = pick_of(&def).ok_or_else(|| unusable(&def))?;
-                return Ok(Seat::Guest(net_files(&lib, &n), Some((mine, def))));
+                return Ok(Seat::Guest(
+                    net_files(&lib, &n),
+                    Some((mine, def, n.colour)),
+                ));
             }
             // P2 is the guest's own; one too old to bring it plays ours
             n.p2.clone_from(&n.p1);

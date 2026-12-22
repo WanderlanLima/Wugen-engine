@@ -911,18 +911,34 @@ fn remappal_changes_colours_only() {
 }
 
 /// Different fighters both start in their first colour; the same one picked
-/// twice wears its next, and `PalNo` says so.
+/// twice never wears one colour unless both asked for it.
 #[test]
-fn first_colours_tell_a_mirror_match_apart() {
+fn colours_tell_a_mirror_match_apart() {
     let Some(mut w) = kfm_world(FighterSize::None) else {
         return;
     };
-    assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 2]);
-    w.first_colours();
-    assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 2]);
+    for data in &mut w.data {
+        let mut d = (**data).clone();
+        for n in 1..=4u16 {
+            d.sff.push_palette((1, n), vec![[n as u8; 4]; 256]);
+        }
+        *data = std::sync::Arc::new(d);
+    }
+    let mut wear = |a: u8, b: u8| {
+        w.set_colours([[a, 0, 0, 0], [b, 0, 0, 0]]);
+        [w.players[0].pal_no, w.players[1].pal_no]
+    };
+    assert_eq!(wear(0, 0), [1, 2]);
+    assert_eq!(wear(2, 0), [2, 1]);
+    assert_eq!(wear(0, 1), [2, 1]);
+    assert_eq!(wear(3, 3), [3, 3], "both asked for it");
+    assert_eq!(wear(99, 4), [1, 4], "a colour it lacks");
+    let first = w.data[1].sff.palette_keys[&(1, 1)];
+    let fourth = w.data[1].sff.palette_keys[&(1, 4)];
+    assert_eq!(w.drawn_palmap(1).get(first), fourth);
     let mut d = (*w.data[1]).clone();
     d.name = "someone else".into();
     w.data[1] = std::sync::Arc::new(d);
-    w.first_colours();
+    w.set_colours(Default::default());
     assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 1]);
 }

@@ -1180,6 +1180,8 @@ wins = "WYGRANE"
 universe_all = "WSZYSCY"
 universe_others = "INNI"
 sort_universe = "UNIWERSUM"
+pn_choose_the_colour = "P{p}: WYBIERZ KOLOR"
+colour = "KOLOR"
 
 [stages]
 any_installed_stage = "DOWOLNA ZAINSTALOWANA ARENA"

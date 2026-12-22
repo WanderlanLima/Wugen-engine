@@ -654,29 +654,46 @@ impl World {
         }
     }
 
-    /// Every fighter starts in its first colour, and one picked again in its
-    /// next (MUGEN gives P2 the second whoever P2 is, which recorded and
-    /// official online matches keep). Call once the players are in, before
-    /// the first tick: characters copy `PalNo` in the round's first ticks.
-    pub fn first_colours(&mut self) {
-        for i in 0..self.players.len() {
-            if self.players[i].helper_index != 0 {
-                continue;
+    /// Dress the fighters: `picks[side][member]` is a colour chosen on the
+    /// select, 0 the first one no other copy of that fighter wears (MUGEN
+    /// gives P2 the second whoever P2 is, which recorded and official online
+    /// matches keep). Call once the players are in, before the first tick:
+    /// characters copy `PalNo` in the round's first ticks.
+    pub fn set_colours(&mut self, picks: [[u8; crate::team::MAX_MEMBERS]; 2]) {
+        let roots: Vec<usize> = (0..self.players.len())
+            .filter(|&i| self.players[i].helper_index == 0)
+            .collect();
+        let mut seen = [0usize; 2];
+        let mut pals: Vec<i32> = Vec::new();
+        for &i in &roots {
+            let p = &self.players[i];
+            let side = usize::from(p.team).min(1);
+            let pick = picks[side].get(seen[side]).copied().unwrap_or(0);
+            seen[side] += 1;
+            let has = |n: u8| {
+                let keys = &self.data[p.data].sff.palette_keys;
+                keys.contains_key(&(1, n.into()))
+            };
+            pals.push(if has(pick) { pick.into() } else { 0 });
+        }
+        for k in 0..roots.len() {
+            let d = &self.data[self.players[roots[k]].data];
+            if pals[k] == 0 {
+                let worn = |pal: i32| {
+                    roots.iter().zip(&pals).any(|(&o, &worn)| {
+                        let o = &self.data[self.players[o].data];
+                        worn == pal && o.name == d.name && o.dir == d.dir
+                    })
+                };
+                pals[k] = (1..).find(|&n| !worn(n)).unwrap_or(1);
             }
-            let d = self.players[i].data;
-            let same = (0..i).filter(|&k| {
-                let o = &self.players[k];
-                o.helper_index == 0
-                    && self.data[o.data].name == self.data[d].name
-                    && self.data[o.data].dir == self.data[d].dir
-            });
-            let pal = same.count() as i32 + 1;
-            self.players[i].pal_no = pal;
             // Ikemen maps 1, 1 to 1, PalNo when a fighter loads
-            let keys = &self.data[d].sff.palette_keys;
-            let slot = |n: i32| keys.get(&(1, n as u16)).copied();
-            if let (Some(from), Some(to)) = (slot(1), slot(pal)) {
-                self.players[i].palmap.set(from, to);
+            let slot = |n: i32| d.sff.palette_keys.get(&(1, n as u16)).copied();
+            let to = slot(1).zip(slot(pals[k]));
+            let p = &mut self.players[roots[k]];
+            p.pal_no = pals[k];
+            if let Some((from, to)) = to {
+                p.palmap.set(from, to);
             }
         }
     }

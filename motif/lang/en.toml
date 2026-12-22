@@ -1184,6 +1184,8 @@ wins = "WINS"
 universe_all = "ALL"
 universe_others = "OTHERS"
 sort_universe = "UNIVERSE"
+pn_choose_the_colour = "P{p}: CHOOSE THE COLOUR"
+colour = "COLOUR"
 
 [stages]
 any_installed_stage = "ANY INSTALLED STAGE"

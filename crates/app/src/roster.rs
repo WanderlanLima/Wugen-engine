@@ -84,6 +84,8 @@ pub type Team = (TeamMode, usize);
 pub struct Picks {
     pub ids: [Vec<String>; 2],
     pub team: [Team; 2],
+    /// The colour chosen for each pick (0: none).
+    pub colours: [Vec<u8>; 2],
 }
 
 impl Default for Picks {
@@ -91,6 +93,7 @@ impl Default for Picks {
         Self {
             ids: [Vec::new(), Vec::new()],
             team: [(TeamMode::Single, 1); 2],
+            colours: Default::default(),
         }
     }
 }
@@ -104,6 +107,37 @@ impl Picks {
             ..Default::default()
         }
     }
+}
+
+/// A fighter's colours ([`rugen_content::colour_looks`]): `dir/<n>.png`.
+#[derive(Clone, Debug)]
+struct Looks {
+    dir: PathBuf,
+    count: u8,
+}
+
+/// A side's fighter is chosen, its colour not yet.
+struct Colouring {
+    /// Index into `cells`.
+    cell: usize,
+    colour: u8,
+    /// The colours are still being read (off the game's thread).
+    reading: Option<std::sync::mpsc::Receiver<Looks>>,
+}
+
+/// Read the colours of the fighter `def`, once per version of it.
+fn read_looks(def: &std::path::Path, dir: PathBuf) -> Looks {
+    let note = dir.join("count");
+    let known = std::fs::read_to_string(&note).ok();
+    let count = known.and_then(|n| n.parse().ok()).unwrap_or_else(|| {
+        let n = rugen_content::colour_looks(def, &dir).unwrap_or_else(|e| {
+            log::warn!("{}: colours: {e}", def.display());
+            0
+        });
+        let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&note, n.to_string()));
+        n
+    });
+    Looks { dir, count }
 }
 
 pub enum Outcome {
@@ -126,6 +160,11 @@ pub struct Roster {
     chooses: [bool; 2],
     /// Each side's fighters so far (indices into `cells`), in pick order.
     picks: [Vec<usize>; 2],
+    /// The colour chosen for each of `picks` (0: none).
+    colours: [Vec<u8>; 2],
+    colouring: [Option<Colouring>; 2],
+    /// By `cells` index.
+    looks: std::collections::HashMap<usize, Looks>,
     /// Each side's team mode and size (Single, 1 outside VS / WATCH).
     team: [Team; 2],
     /// Team modes may be chosen here (VS MODE and WATCH; offline only).
@@ -296,6 +335,9 @@ impl Roster {
             human,
             chooses,
             picks: [Vec::new(), Vec::new()],
+            colours: Default::default(),
+            colouring: Default::default(),
+            looks: Default::default(),
             team: [(TeamMode::Single, 1); 2],
             // a tournament's team comes from its setup
             teams_ok: matches!(mode, Mode::Versus | Mode::Watch | Mode::Tournament),
@@ -624,6 +666,8 @@ impl Roster {
                 (t.0, size.max(2))
             };
             self.picks[side].truncate(self.team[side].1);
+            self.colours[side].truncate(self.team[side].1);
+            self.colouring[side] = None;
         }
         self.picking = self.next_picking();
         self.ready_in = None;
@@ -644,6 +688,11 @@ impl Roster {
     /// Back / Esc: take back `side`'s pick (None: the last pick made on this
     /// screen). False when there was nothing to take back (leave the screen).
     pub fn cancel(&mut self, side: Option<usize>) -> bool {
+        // back from the colours to the fighters
+        if let Some(s) = self.colouring(side.filter(|_| self.dual())) {
+            self.colouring[s] = None;
+            return true;
+        }
         let side = match side {
             // two cursors: each player's back only touches their own pick
             Some(s) if self.dual() => Some(s).filter(|&s| !self.picks[s].is_empty()),
@@ -655,6 +704,7 @@ impl Roster {
         match side {
             Some(s) => {
                 self.picks[s].pop();
+                self.colours[s].truncate(self.picks[s].len());
                 self.picking = self.next_picking();
                 self.ready_in = None;
                 true
@@ -676,9 +726,12 @@ impl Roster {
                 continue;
             }
             self.picks[side].clear();
-            for id in ids.iter().take(self.team[side].1) {
+            self.colours[side].clear();
+            for (k, id) in ids.iter().take(self.team[side].1).enumerate() {
                 if let Some(i) = self.cells.iter().position(|c| &c.manifest.id == id) {
                     self.picks[side].push(i);
+                    let colour = picks.colours[side].get(k).copied().unwrap_or(0);
+                    self.colours[side].push(colour);
                     if side == 0 || !self.dual() {
                         self.hover = Some(i);
                     } else {
@@ -696,7 +749,10 @@ impl Roster {
     /// without any, the partner is picked: the highlighted fighter, else a
     /// random one (never the player's own).
     pub fn partner_idle_tick(&mut self, active: bool) -> Outcome {
-        let waiting = self.mode == Mode::Training && self.picking == 1 && !self.done(1);
+        let waiting = self.mode == Mode::Training
+            && self.picking == 1
+            && !self.done(1)
+            && self.colouring[1].is_none();
         if !waiting || active {
             self.partner_idle = 0;
             return Outcome::None;
@@ -718,14 +774,129 @@ impl Roster {
             None if ok.is_empty() => return Outcome::None,
             None => ok[self.rand(ok.len())],
         };
-        self.picks[1].push(cell);
+        self.lock(1, cell, 0);
+        Outcome::Refresh
+    }
+
+    /// `cell` is `side`'s next fighter, in `colour` (0: none chosen).
+    fn lock(&mut self, side: usize, cell: usize, colour: u8) {
+        self.colouring[side] = None;
+        self.colours[side].resize(self.picks[side].len(), 0);
+        self.picks[side].push(cell);
+        self.colours[side].push(colour);
         self.picking = self.next_picking();
         self.arm_ready();
-        Outcome::Refresh
+    }
+
+    /// `side` chose the fighter `cell`: its colour comes next, when it has
+    /// more than one.
+    fn choose(&mut self, side: usize, cell: usize) {
+        // (the official server's matches have no colours, the tutorial no
+        // opponent to tell apart)
+        let asks = !matches!(self.mode, Mode::Online | Mode::Tutorial);
+        let c = &self.cells[cell];
+        let def = c.manifest.def_path(&c.dir);
+        if !asks || c.pending.is_some() || !rugen_formats::vfs::exists(&def) {
+            return self.lock(side, cell, 0);
+        }
+        let reading = match self.looks.get(&cell) {
+            Some(l) if l.count < 2 => return self.lock(side, cell, 0),
+            Some(_) => None,
+            None => {
+                let m = &c.manifest;
+                let of = m.fingerprint.as_ref().unwrap_or(&m.source_hash);
+                let key: String = format!("{}-{of}", m.id)
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect();
+                let dir = self.lib.cache_dir().join("colours").join(key);
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let _ = tx.send(read_looks(&def, dir));
+                });
+                Some(rx)
+            }
+        };
+        self.colouring[side] = Some(Colouring {
+            cell,
+            colour: 1,
+            reading,
+        });
+        self.first_free(side);
+    }
+
+    /// Start on a colour no other copy of the fighter wears.
+    fn first_free(&mut self, side: usize) {
+        let Some(c) = self.colouring[side].as_ref() else {
+            return;
+        };
+        let count = self.looks.get(&c.cell).map_or(1, |l| l.count);
+        let worn: Vec<u8> = (0..2)
+            .flat_map(|s| self.picks[s].iter().zip(&self.colours[s]))
+            .filter(|(p, _)| **p == c.cell)
+            .map(|(_, &n)| n.max(1))
+            .collect();
+        let free = (1..=count).find(|n| !worn.contains(n)).unwrap_or(1);
+        if let Some(c) = self.colouring[side].as_mut() {
+            c.colour = free;
+        }
+    }
+
+    /// The side choosing a colour now: `side` itself, or with one cursor
+    /// (`None`) whichever is.
+    pub fn colouring(&self, side: Option<usize>) -> Option<usize> {
+        (0..2).find(|&s| side.is_none_or(|w| w == s) && self.colouring[s].is_some())
+    }
+
+    /// ◀ ▶ while choosing a colour.
+    pub fn turn_colour(&mut self, side: usize, by: i32) {
+        if let Some(c) = self.colouring[side].as_mut()
+            && let Some(l) = self.looks.get(&c.cell)
+        {
+            let n = i32::from(l.count.max(1));
+            c.colour = ((i32::from(c.colour) - 1 + by).rem_euclid(n) + 1) as u8;
+        }
+    }
+
+    /// CONFIRM while choosing a colour (not before they are read).
+    pub fn take_colour(&mut self, side: usize) {
+        if let Some(c) = self.colouring[side].take_if(|c| c.reading.is_none()) {
+            self.lock(side, c.cell, c.colour);
+        }
+    }
+
+    /// Colours that have been read; `true` when there is news.
+    fn poll_looks(&mut self) -> bool {
+        let mut news = false;
+        for side in 0..2 {
+            let Some(c) = self.colouring[side].as_mut() else {
+                continue;
+            };
+            let looks = match c.reading.as_ref().map(|rx| rx.try_recv()) {
+                None | Some(Err(std::sync::mpsc::TryRecvError::Empty)) => continue,
+                Some(l) => l.unwrap_or(Looks {
+                    dir: PathBuf::new(),
+                    count: 0,
+                }),
+            };
+            c.reading = None;
+            let (cell, count) = (c.cell, looks.count);
+            self.looks.insert(cell, looks);
+            if count < 2 {
+                self.lock(side, cell, 0);
+            } else {
+                self.first_free(side);
+            }
+            news = true;
+        }
+        news
     }
 
     /// Everyone picked: count down, then move on. `Go` when it is time.
     pub fn tick(&mut self) -> Outcome {
+        if self.poll_looks() {
+            return Outcome::Refresh;
+        }
         let Some(left) = self.ready_in.as_mut() else {
             return Outcome::None;
         };
@@ -802,9 +973,11 @@ impl Roster {
             None => None,
         };
         if let Some(s) = target {
-            self.picks[s].push(cell);
-            self.picking = self.next_picking();
-            self.arm_ready();
+            // the same fighter again takes the colour, another starts over
+            match &self.colouring[s] {
+                Some(c) if c.cell == cell => self.take_colour(s),
+                _ => self.choose(s, cell),
+            }
         }
         // online: one pick and back to the matchup
         if self.mode == Mode::Online && !self.picks[0].is_empty() {
@@ -822,6 +995,14 @@ impl Roster {
             },
             "look" => match arg.parse::<usize>() {
                 Ok(i) => {
+                    // a tap on another fighter while choosing a colour
+                    let side = self.dual().then_some(0);
+                    if let Some(s) = self.colouring(side)
+                        && self.slot_of(i)
+                            != Slot::Char(self.colouring[s].as_ref().map_or(0, |c| c.cell))
+                    {
+                        self.colouring[s] = None;
+                    }
                     self.set_hover(0, i);
                     Outcome::Refresh
                 }
@@ -852,8 +1033,18 @@ impl Roster {
                 self.set_query(arg);
                 Outcome::Refresh
             }
+            "colour" => {
+                let mut n = arg.split(':').map(str::parse::<i32>);
+                if let (Some(Ok(side @ 0..=1)), Some(Ok(by))) = (n.next(), n.next()) {
+                    self.turn_colour(side as usize, by);
+                }
+                Outcome::Refresh
+            }
             "confirm" => {
-                if self.all_picked() {
+                if let Some(s) = self.colouring(None) {
+                    self.take_colour(s);
+                    Outcome::Refresh
+                } else if self.all_picked() {
                     self.go()
                 } else if let Some(h) = self.hover {
                     let i = self.order.iter().position(|&c| c == h).unwrap_or(0);
@@ -866,30 +1057,30 @@ impl Roster {
             "random2" => {
                 if self.dual() && !self.done(1) {
                     let r = self.random_shown();
-                    self.picks[1].extend(r);
+                    if let Some(cell) = r {
+                        self.lock(1, cell, 0);
+                    }
                     self.hover2 = r;
-                    self.picking = self.next_picking();
-                    self.arm_ready();
                 }
                 Outcome::Refresh
             }
             "random" if self.dual() => {
                 if !self.done(0) {
                     let r = self.random_shown();
-                    self.picks[0].extend(r);
+                    if let Some(cell) = r {
+                        self.lock(0, cell, 0);
+                    }
                     self.hover = r;
-                    self.picking = self.next_picking();
-                    self.arm_ready();
                 }
                 Outcome::Refresh
             }
             "random" => {
                 if self.picking < 2 {
                     let r = self.random_shown();
-                    self.picks[self.picking].extend(r);
+                    if let Some(cell) = r {
+                        self.lock(self.picking, cell, 0);
+                    }
                     self.hover = r;
-                    self.picking = self.next_picking();
-                    self.arm_ready();
                 }
                 Outcome::Refresh
             }
@@ -999,8 +1190,15 @@ impl Roster {
         };
         let ai = |human: bool, lvl: i32| if human { 0 } else { lvl };
         let tutorial = self.mode == Mode::Tutorial;
+        let mut picked = crate::play::Colours::default();
+        for (to, from) in picked.iter_mut().zip(&self.colours) {
+            to.iter_mut().zip(from).for_each(|(to, &c)| *to = c);
+        }
         let setup = FightSetup {
-            sim: Default::default(),
+            sim: crate::play::SimRules {
+                picked: (picked != crate::play::Colours::default()).then_some(picked),
+                ..Default::default()
+            },
             life: None,
             p1: p1.clone(),
             p2: if tutorial { p1 } else { p2 },
@@ -1051,6 +1249,7 @@ impl Roster {
                     .collect()
             }),
             team: self.team,
+            colours: self.colours.clone(),
         };
         Some(Transition::StageSelect(Box::new(StagePlan {
             mode: self.mode,
@@ -1172,6 +1371,24 @@ impl Roster {
             let on = v[flag] == json!(true);
             v[out] = Value::from(on && !team);
         }
+        // choosing the colour: it takes the place of the facts and the team
+        v["colour"] = Value::from(false);
+        if let Some(c) = &self.colouring[side] {
+            for off in [
+                "facts",
+                "facts_ok",
+                "facts_bad",
+                "facts_picked",
+                "facts_cpu",
+                "team_on",
+            ] {
+                v[off] = Value::from(false);
+            }
+            v["colour"] = Value::from(true);
+            let count = self.looks.get(&c.cell).map(|l| l.count);
+            v["colour_n"] =
+                Value::from(count.map_or("...".into(), |n| format!("{} / {n}", c.colour)));
+        }
         v
     }
 
@@ -1189,7 +1406,11 @@ impl Roster {
         };
         // a side still picking shows what its cursor is on, else its first pick
         let picking = cursor && !self.done(side);
-        let cell = if picking {
+        let colouring = self.colouring[side].as_ref();
+        let picking = picking && colouring.is_none();
+        let cell = if let Some(c) = colouring {
+            Some(c.cell)
+        } else if picking {
             hover
         } else {
             self.picks[side].first().copied()
@@ -1284,7 +1505,16 @@ impl Roster {
         };
         let st = profile.chars.get(&m.id);
         let (plays, wins) = st.map_or((0, 0), |s| (s.plays, s.wins));
-        v["portrait"] = Value::from(portrait);
+        // the fighter itself, in the colour being chosen or the one taken
+        let worn = match colouring {
+            Some(c) => Some(c.colour),
+            None if picking => None,
+            None => self.colours[side].first().copied().filter(|&n| n > 1),
+        };
+        let look = worn
+            .zip(cell.and_then(|i| self.looks.get(&i)))
+            .map(|(n, l)| l.dir.join(format!("{n}.png")).display().to_string());
+        v["portrait"] = Value::from(look.unwrap_or(portrait));
         v["name_up"] = Value::from(m.display_name.to_uppercase());
         // long names drop a size so they stay on the card
         let long = m.display_name.chars().count() > 12;
@@ -1404,6 +1634,8 @@ impl Roster {
         };
         let prompt = if self.mode == Mode::Online {
             t("select.bring_your_fighter").to_string()
+        } else if let (Some(s), false) = (self.colouring(None), self.dual()) {
+            tf("select.pn_choose_the_colour", &[("p", &(s + 1))])
         } else if self.all_picked() && self.ready_in.is_some() {
             t("select.ready").to_string()
         } else if self.all_picked() {
@@ -1504,6 +1736,16 @@ impl Roster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pick a fighter and take the colour offered, once they are read.
+    fn choose(r: &mut Roster, a: &str) {
+        assert!(matches!(r.action(a), Outcome::Refresh));
+        while let Some(s) = r.colouring(None) {
+            r.poll_looks();
+            r.take_colour(s);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
 
     fn copy_dir(src: &std::path::Path, dst: &std::path::Path) {
         std::fs::create_dir_all(dst).unwrap();
@@ -1684,7 +1926,7 @@ mod tests {
         }
         let lib = Library::discover(Some(&root));
         let mut r = Roster::new(Mode::Training, &lib, 4);
-        r.action("pick:0");
+        choose(&mut r, "pick:0");
         assert_eq!(r.picking, 1, "the partner is the next pick");
         for _ in 0..PARTNER_IDLE_TICKS - 1 {
             assert!(matches!(r.partner_idle_tick(false), Outcome::None));
@@ -1734,11 +1976,11 @@ mod tests {
         assert_eq!(d["card1"]["slots"].as_array().unwrap().len(), 2);
         assert_eq!(d["card1"]["slots"][0]["next"], true);
         assert_eq!(d["prompt"], "PICK YOUR TEAMS");
-        assert!(matches!(r.action("pick:0"), Outcome::Refresh));
+        choose(&mut r, "pick:0");
         assert!(!r.done(0));
-        assert!(matches!(r.action("pick2:0"), Outcome::Refresh));
+        choose(&mut r, "pick2:0");
         assert!(r.done(1));
-        assert!(matches!(r.action("pick:0"), Outcome::Refresh));
+        choose(&mut r, "pick:0");
         assert!(r.all_picked());
         let d = r.data(&p, "");
         assert_eq!(d["card1"]["slots"][1]["label"], "2 · KUNG FU MAN");
@@ -1749,8 +1991,8 @@ mod tests {
         assert!(r.set_teams([(TeamMode::Turns, 2), (TeamMode::Single, 1)]));
         assert!(r.cancel(Some(0)));
         assert!(r.picks[0].is_empty());
-        r.action("pick:0");
-        r.action("pick:0");
+        choose(&mut r, "pick:0");
+        choose(&mut r, "pick:0");
         match r.go() {
             Outcome::Go(t) => match *t {
                 Transition::StageSelect(plan) => {
@@ -1781,6 +2023,79 @@ mod tests {
             assert!(!a.teams_ok());
             assert!(!a.set_teams([(TeamMode::Turns, 2); 2]));
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Chosen, a fighter with colours asks for one: ◀ ▶ go round, back
+    /// drops it, the same fighter again takes it, and the fight gets it.
+    #[test]
+    fn colours_are_chosen_after_the_fighter() {
+        let reference =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1");
+        if !reference.join("chars/kfm/kfm.def").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("rugen-colours-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        copy_dir(&reference.join("chars/kfm"), &root.join("chars/kfm"));
+        copy_dir(&reference.join("data"), &root.join("data"));
+        let lib = Library::discover(Some(&root));
+        let mut r = Roster::new(Mode::Watch, &lib, 4);
+        let step = |r: &mut Roster| {
+            r.looks.insert(
+                0,
+                Looks {
+                    dir: PathBuf::from("looks"),
+                    count: 3,
+                },
+            );
+            let side = r.picking;
+            r.colouring[side] = Some(Colouring {
+                cell: 0,
+                colour: 1,
+                reading: None,
+            });
+            r.first_free(side);
+            side
+        };
+        let colour = |r: &Roster, s: usize| r.colouring[s].as_ref().map(|c| c.colour);
+        let at = r.order.iter().position(|&c| c == 0).unwrap();
+        let s = step(&mut r);
+        assert_eq!((s, colour(&r, 0)), (0, Some(1)));
+        r.action("colour:0:-1");
+        assert_eq!(colour(&r, 0), Some(3), "round the end");
+        assert!(r.cancel(None), "back only drops the colour");
+        assert!(r.picks[0].is_empty() && r.colouring(None).is_none());
+        step(&mut r);
+        r.action("colour:0:1");
+        let d = r.data(&Profile::default(), "");
+        assert_eq!(d["card1"]["colour"], true);
+        assert_eq!(d["card1"]["colour_n"], "2 / 3");
+        assert_eq!(d["card1"]["portrait"], "looks/2.png");
+        r.action(&format!("pick:{at}"));
+        assert_eq!((&r.picks[0], &r.colours[0]), (&vec![0], &vec![2]));
+        assert_eq!(
+            r.data(&Profile::default(), "")["card1"]["portrait"],
+            "looks/2.png",
+            "kept on"
+        );
+        // the other side starts on the first colour left
+        assert_eq!(step(&mut r), 1);
+        assert_eq!(colour(&r, 1), Some(1));
+        r.action("confirm");
+        assert!(r.all_picked());
+        let Some(Transition::StageSelect(plan)) = r.setup() else {
+            panic!("no fight");
+        };
+        let (setup, picks) = (plan.setup, plan.picks);
+        assert_eq!(setup.sim.picked, Some([[2, 0, 0, 0], [1, 0, 0, 0]]));
+        assert_eq!(picks.colours, [vec![2], vec![1]]);
+        // back from the stages, a pick taken back takes its colour along
+        let mut r = Roster::new(Mode::Watch, &lib, 4);
+        r.restore(&picks);
+        assert_eq!(r.colours, [vec![2], vec![1]]);
+        r.cancel(None);
+        assert_eq!(r.colours, [vec![2], vec![]]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -240,6 +240,14 @@ Troca de cor no começo da luta (22/12/2026, commit local):
 - Os personagens do BEYOND JUMP abrem no 1º round a própria etapa de cor (estado 5903): esquerda e direita trocam a cor, cima e baixo a forma (quem tem), START confirma, baixo + START sorteia. O Wugen já mostrava as setas, mas ignorava `RemapPal`.
 - `RemapPal` e `remappal =` (explod, helper, projétil) agora funcionam: `PalMap` em `fx.rs`, regras do Ikemen (paleta que não existe não muda nada; sem `ownpal` vale a da raiz). É só desenho: fora do `checksum`, e os sorteios usados na conta da cor são devolvidos, para dar a mesma luta que uma versão sem isso. Só SFF v2 tem paletas com número.
 - P2 começava com `PalNo` 2, fosse quem fosse. Agora cada lutador começa na cor 1 e o repetido na seguinte (`World::first_colours`, `SimRules::colours`, protocolo LAN 7). Replays antigos, servidor oficial e LAN com versão anterior continuam com a 2.
-- Falta: escolher a cor já na tela de seleção (no BEYOND JUMP o menu faz isso e pula o 5903) e o retrato acompanhar a cor.
+- Quem escolhe a cor na seleção (abaixo) começa a etapa do personagem já nela.
+
+Cor na tela de seleção (22/12/2026, commit local):
+
+- Escolhido o lutador, o cartão dele mostra a pose parada em cada cor com ◀ n / N ▶; CONFIRMAR (ou o lutador de novo) fixa, VOLTAR desfaz. Começa na primeira cor que outra cópia do mesmo lutador não usa. Sem a etapa: quem tem uma cor só, SFF v1, sorteado, lutador ainda em preparo ou por baixar, tutorial e servidor oficial.
+- As imagens vêm de `rugen_content::colour_looks` (paletas 1,1 a 1,n seguidas), lidas fora da linha do jogo e guardadas em `cache/colours/`. A etapa é `Colouring` em `roster.rs`; os botões passam por `uiscreen.rs` antes da grade.
+- Na luta: `SimRules::picked` (vai no replay) e `World::set_colours`. Nas escadas o P1 guarda a cor (`Run::p1_colours`). LAN e código: protocolo 8, cada lado diz a sua (`LanRules::colour`, 4ª palavra do `rugen-put1`); com um lado mais antigo nenhuma vale.
+- Retratos da barra de vida e das cenas usam a cor do lutador, quando o retrato usa a paleta do corpo.
+- Corrigido junto: o botão do controle ou teclado sobre um lutador só o mostrava, como o toque. Agora escolhe, também com o 2P.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

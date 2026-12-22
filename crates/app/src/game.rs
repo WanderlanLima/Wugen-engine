@@ -1293,6 +1293,7 @@ impl Shell {
             .map_or(0x9e37_79b9, |d| d.subsec_nanos());
         let mut run =
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
+        run.p1_colours = setup.sim.picked.map_or([0; 4], |c| c[0]);
         if mode == Mode::Survival && self.config.game.survival_rpg {
             run.rpg = Some(Default::default());
         }
@@ -1578,6 +1579,7 @@ impl Shell {
         } else {
             chars[run.next_foe(chars.len())].clone()
         };
+        let sim = run.dressed();
         let p1 = run.p1.clone();
         let mode = run.mode;
         let rules = run.rules();
@@ -1609,7 +1611,7 @@ impl Shell {
         };
         Some(Transition::Versus(
             FightSetup {
-                sim: Default::default(),
+                sim,
                 life: None,
                 p1: p1.clone(),
                 p2: p2.clone(),
@@ -1870,6 +1872,11 @@ impl Shell {
         let (sa, sb) = (self.cup_side(a)?, self.cup_side(b)?);
         let run = self.run.as_ref()?;
         let rules = run.rules();
+        let sim = if a == 0 {
+            run.dressed()
+        } else {
+            Default::default()
+        };
         let team_mode = run.team_mode;
         let stage = stage.or_else(|| {
             let stages = if run.cup_stages.is_empty() {
@@ -1898,7 +1905,7 @@ impl Shell {
         let sides = [side(self, &sa.0, &sa.1), side(self, &sb.0, &sb.1)];
         Some(Transition::Versus(
             FightSetup {
-                sim: Default::default(),
+                sim,
                 life: None,
                 p1: sa.0,
                 p2: sb.0,
@@ -1931,6 +1938,7 @@ impl Shell {
         let (def, id) = self.cup_member(&boss);
         let run = self.run.as_ref()?;
         let rules = run.rules();
+        let sim = run.dressed();
         let team_mode = run.team_mode;
         let stages = if run.cup_stages.is_empty() {
             crate::challenge::fight_stages(&self.lib)
@@ -1952,7 +1960,7 @@ impl Shell {
         };
         let sides = [side(self, &mine.0, &mine.1), side(self, &def, &id)];
         let setup = FightSetup {
-            sim: Default::default(),
+            sim,
             life: None,
             p1: mine.0,
             p2: def,
@@ -2552,7 +2560,8 @@ impl Shell {
                 if plan.mode == Mode::Netplay
                     && self.parked_online.as_ref().is_some_and(|o| o.joins()) =>
             {
-                self.lan_chosen(plan.setup.ids[0].clone(), None);
+                let colour = plan.setup.sim.picked.map_or(0, |c| c[0][0]);
+                self.lan_chosen(plan.setup.ids[0].clone(), colour, None);
             }
             // the LAN pick ends where the fight would start
             Transition::Versus(setup, _)
@@ -2562,7 +2571,8 @@ impl Shell {
                     crate::prepare::pending_of(p).map_or_else(|| manifest_id(p), |(_, id)| id)
                 };
                 let stage = setup.stage.as_deref().map(id).unwrap_or_default();
-                self.lan_chosen(id(&setup.p1), Some(stage));
+                let colour = setup.sim.picked.map_or(0, |c| c[0][0]);
+                self.lan_chosen(id(&setup.p1), colour, Some(stage));
             }
             Transition::OnlineFighter(id) => match self.parked_online.as_ref() {
                 Some(o) if o.hosts_stage() => {
@@ -3156,17 +3166,18 @@ impl Shell {
 
     /// The fighter select for `mode` (the UI screen, else the screenpack's).
     /// Our side of a LAN match is chosen: back to where it is arranged.
-    fn lan_chosen(&mut self, fighter: String, stage: Option<String>) {
+    fn lan_chosen(&mut self, fighter: String, colour: u8, stage: Option<String>) {
         let Some(mut o) = self.parked_online.take() else {
             self.transition(Transition::Online);
             return;
         };
         self.config.net.p1.clone_from(&fighter);
+        self.config.net.colour = colour;
         if let Some(stage) = &stage {
             self.config.net.stage.clone_from(stage);
         }
         self.saved.net.clone_from(&self.config.net);
-        o.lan_picked(fighter, stage);
+        o.lan_picked(fighter, colour, stage);
         self.screen = Screen::Online(o);
         self.play_system_music("title");
     }

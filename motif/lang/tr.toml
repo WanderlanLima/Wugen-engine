@@ -1180,6 +1180,8 @@ wins = "GALİBİYET"
 universe_all = "HEPSİ"
 universe_others = "DİĞERLERİ"
 sort_universe = "EVREN"
+pn_choose_the_colour = "P{p}: RENGİ SEÇ"
+colour = "RENK"
 
 [stages]
 any_installed_stage = "KURULU HERHANGİ BİR SAHNE"

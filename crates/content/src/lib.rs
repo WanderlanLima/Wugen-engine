@@ -1614,14 +1614,62 @@ fn sprite_rgba(
     }
 }
 
-/// The stance sprite (action 0's first frame, else 0,0) cropped to its
-/// opaque pixels, written as `stand.png`.
-fn stand_of(
-    dir: &Path,
+/// Colours looked at per fighter.
+const MAX_COLOURS: u16 = 60;
+
+/// The stance of the fighter `def` in each of its colours (SFF palettes
+/// 1,1 / 1,2 ... in a row), written as `out/1.png`, `2.png` ... (cropped
+/// alike). How many it has; 0 or 1: nothing to choose, nothing written.
+pub fn colour_looks(def: &Path, out: &Path) -> Result<u8> {
+    let parsed = rugen_formats::def::Def::open(def)?;
+    let Some(sff) = open_sff(def, &parsed, false) else {
+        return Ok(0);
+    };
+    let slots: Vec<usize> = (1..=MAX_COLOURS)
+        .map_while(|n| sff.palette_keys.get(&(1, n)).copied())
+        .collect();
+    let n = slots.len() as u8;
+    let Some(s) = stance(def, &parsed, &sff).filter(|_| n > 1) else {
+        return Ok(n.min(1));
+    };
+    let px = s.decoded();
+    let (rugen_formats::sff::Pixels::Indexed(px), w) = (px.as_ref(), s.width as usize) else {
+        return Ok(1);
+    };
+    let solid = || px.iter().enumerate().filter(|(_, i)| **i != 0);
+    let xs = || solid().map(|(k, _)| k % w);
+    let ys = || solid().map(|(k, _)| k / w);
+    let (Some(x0), Some(x1), Some(y0), Some(y1)) = (xs().min(), xs().max(), ys().min(), ys().max())
+    else {
+        return Ok(1);
+    };
+    fs::create_dir_all(out)?;
+    for (k, &slot) in slots.iter().enumerate() {
+        // (a stance in a palette of its own never changes)
+        let slot = match s.palette {
+            Some(own) if own != slots[0] => own,
+            _ => slot,
+        };
+        let pal = &sff.palettes[slot];
+        let mut rgba = Vec::with_capacity((x1 - x0 + 1) * (y1 - y0 + 1) * 4);
+        for y in y0..=y1 {
+            for &i in &px[y * w + x0..=y * w + x1] {
+                let c = pal.get(i as usize).copied().unwrap_or([0; 4]);
+                rgba.extend_from_slice(&if i == 0 { [0; 4] } else { c });
+            }
+        }
+        let (w, h) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+        write_png(&out.join(format!("{}.png", k + 1)), w, h, &rgba)?;
+    }
+    Ok(n)
+}
+
+/// The stance sprite: action 0's first frame, else 0,0.
+fn stance<'a>(
     def_path: &Path,
     parsed: &rugen_formats::def::Def,
-    sff: &rugen_formats::sff::Sff,
-) -> Option<PortraitInfo> {
+    sff: &'a rugen_formats::sff::Sff,
+) -> Option<&'a rugen_formats::sff::Sprite> {
     let def_dir = def_path.parent().unwrap_or(Path::new("."));
     let frame = parsed
         .section("files")
@@ -1638,7 +1686,17 @@ fn stand_of(
         })
         .unwrap_or((0, 0));
     let (g, n) = (u16::try_from(frame.0).ok()?, u16::try_from(frame.1).ok()?);
-    let s = sff.get(g, n).or_else(|| sff.get(0, 0))?;
+    sff.get(g, n).or_else(|| sff.get(0, 0))
+}
+
+/// The stance sprite cropped to its opaque pixels, written as `stand.png`.
+fn stand_of(
+    dir: &Path,
+    def_path: &Path,
+    parsed: &rugen_formats::def::Def,
+    sff: &rugen_formats::sff::Sff,
+) -> Option<PortraitInfo> {
+    let s = stance(def_path, parsed, sff)?;
     let act = pal1_of(def_path, parsed);
     let rgba = sprite_rgba(sff, act.as_ref(), s)?;
     let (w, h) = (s.width as usize, s.height as usize);

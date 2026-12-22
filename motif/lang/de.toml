@@ -1180,6 +1180,8 @@ wins = "SIEGE"
 universe_all = "ALLE"
 universe_others = "ANDERE"
 sort_universe = "UNIVERSUM"
+pn_choose_the_colour = "P{p}: WÄHLE DIE FARBE"
+colour = "FARBE"
 
 [stages]
 any_installed_stage = "JEDE INSTALLIERTE STAGE"

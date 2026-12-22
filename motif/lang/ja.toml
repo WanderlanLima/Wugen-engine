@@ -1183,6 +1183,8 @@ wins = "勝"
 universe_all = "すべて"
 universe_others = "その他"
 sort_universe = "作品"
+pn_choose_the_colour = "P{p}: カラーを選択"
+colour = "カラー"
 
 [stages]
 any_installed_stage = "全ステージから"

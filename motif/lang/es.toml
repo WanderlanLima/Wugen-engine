@@ -1182,6 +1182,8 @@ wins = "VICTORIAS"
 universe_all = "TODOS"
 universe_others = "OTROS"
 sort_universe = "UNIVERSO"
+pn_choose_the_colour = "P{p}: ELIGE EL COLOR"
+colour = "COLOR"
 
 [stages]
 any_installed_stage = "CUALQUIER ESCENARIO INSTALADO"

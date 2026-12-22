@@ -628,6 +628,61 @@ enter_time = 16
   angle = -6
   visible = "card1.facts_picked"
 
+  # the colour, once the fighter is chosen
+  [[node.children]]
+  kind = "text"
+  text = "@select.colour"
+  x = 200
+  y = 26
+  w = 180
+  align = "center"
+  font = 2
+  bank = 9
+  visible = "card1.colour"
+
+  [[node.children]]
+  kind = "button"
+  id = "colour1_prev"
+  x = 200
+  y = 52
+  w = 52
+  h = 48
+  text = "<"
+  image = "ui/key9.webp"
+  nine = [4, 4, 4, 8]
+  font = 1
+  bank = 9
+  scale = 2
+  on_press = "colour:0:-1"
+  visible = "card1.colour"
+
+  [[node.children]]
+  kind = "button"
+  id = "colour1_next"
+  x = 328
+  y = 52
+  w = 52
+  h = 48
+  text = ">"
+  image = "ui/key9.webp"
+  nine = [4, 4, 4, 8]
+  font = 1
+  bank = 9
+  scale = 2
+  on_press = "colour:0:1"
+  visible = "card1.colour"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.colour_n}"
+  x = 252
+  y = 68
+  w = 76
+  align = "center"
+  font = 2
+  bank = 9
+  visible = "card1.colour"
+
   [[node.children]]
   kind = "text"
   text = "{card1.name_up}"
@@ -934,6 +989,61 @@ enter_time = 16
   bank = 10
   angle = 6
   visible = "card2.facts_picked"
+
+  # the colour, once the fighter is chosen
+  [[node.children]]
+  kind = "text"
+  text = "@select.colour"
+  x = 20
+  y = 26
+  w = 180
+  align = "center"
+  font = 2
+  bank = 9
+  visible = "card2.colour"
+
+  [[node.children]]
+  kind = "button"
+  id = "colour2_prev"
+  x = 20
+  y = 52
+  w = 52
+  h = 48
+  text = "<"
+  image = "ui/key9.webp"
+  nine = [4, 4, 4, 8]
+  font = 1
+  bank = 9
+  scale = 2
+  on_press = "colour:1:-1"
+  visible = "card2.colour"
+
+  [[node.children]]
+  kind = "button"
+  id = "colour2_next"
+  x = 148
+  y = 52
+  w = 52
+  h = 48
+  text = ">"
+  image = "ui/key9.webp"
+  nine = [4, 4, 4, 8]
+  font = 1
+  bank = 9
+  scale = 2
+  on_press = "colour:1:1"
+  visible = "card2.colour"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.colour_n}"
+  x = 72
+  y = 68
+  w = 76
+  align = "center"
+  font = 2
+  bank = 9
+  visible = "card2.colour"
 
   [[node.children]]
   kind = "text"

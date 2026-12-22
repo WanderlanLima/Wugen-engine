@@ -2793,6 +2793,35 @@ impl UiScreen {
             nav = Nav::default();
             nav2 = Nav::default();
         }
+        // choosing a colour: that player's buttons turn and take it
+        if !self.ui.leaving()
+            && !self.ui.text_focused()
+            && let Some(r) = self.roster.as_mut()
+        {
+            let mut changed = false;
+            for (k, nav) in [&mut nav, &mut nav2].into_iter().enumerate() {
+                let Some(side) = r.colouring(dual.then_some(k)).filter(|_| dual || k == 0) else {
+                    continue;
+                };
+                let by = i32::from(nav.right) - i32::from(nav.left);
+                if nav.back {
+                    r.cancel(Some(side));
+                    sfx(sys.select.cancel_snd);
+                } else if nav.accept {
+                    r.take_colour(side);
+                    sfx(sys.title.done_snd);
+                } else if by != 0 {
+                    r.turn_colour(side, by);
+                    sfx(sys.title.move_snd);
+                }
+                changed |= nav.back || nav.accept || by != 0;
+                *nav = Nav::default();
+            }
+            if changed {
+                self.refresh_data(sys);
+            }
+        }
+        let accepts = [nav.accept, nav2.accept];
         let events = {
             let mut host = Host {
                 r,
@@ -2826,6 +2855,16 @@ impl UiScreen {
         let hovered_tile =
             self.stages.is_some() && events.iter().any(|e| matches!(e, Event::Moved));
         for e in events {
+            // a tap on a fighter only shows it, the button takes it
+            let e = match e {
+                Event::Action(a) if accepts[0] && a.starts_with("look:") => {
+                    Event::Action(a.replacen("look:", "pick:", 1))
+                }
+                Event::Action2(a) if accepts[1] && a.starts_with("look:") => {
+                    Event::Action2(a.replacen("look:", "pick:", 1))
+                }
+                e => e,
+            };
             match e {
                 Event::Moved if self.stages.is_some() => {}
                 Event::Moved | Event::Moved2 => sfx(sys.title.move_snd),

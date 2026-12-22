@@ -70,6 +70,8 @@ pub struct LanRules {
     /// Every fighter starts in its first colour (LAN protocol 7,
     /// [`SimRules::colours`]); an older host sends nothing.
     pub colours: bool,
+    /// The colour the host chose for its fighter (LAN protocol 8), 0: none.
+    pub colour: u8,
 }
 
 /// `[camera]` as a match rule: `zoom_out`, `zoom_in` in hundredths.
@@ -134,6 +136,9 @@ impl LanRules {
         if self.colours {
             s.push_str(";colours=1");
         }
+        if self.colour > 0 {
+            s.push_str(&format!(";colour={}", self.colour));
+        }
         s
     }
 
@@ -144,6 +149,7 @@ impl LanRules {
         let mut life = None;
         let mut zoom = None;
         let mut colours = false;
+        let mut colour = 0;
         for kv in s.split(';') {
             let (k, v) = kv.split_once('=')?;
             let flag = || match v {
@@ -165,6 +171,7 @@ impl LanRules {
                         .and_then(|(o, i)| Some([limit(o)?, limit(i)?]));
                 }
                 "colours" => colours = flag() == Some(true),
+                "colour" => colour = v.parse().unwrap_or(0),
                 _ => {} // a newer host's extra rule
             }
         }
@@ -179,6 +186,7 @@ impl LanRules {
             life,
             zoom,
             colours,
+            colour,
         })
     }
 }
@@ -310,11 +318,18 @@ pub struct SimRules {
     /// official server's matches, give P2 the second.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub colours: bool,
+    /// The colours chosen on the select, per side and member (0: none; see
+    /// `World::set_colours`), with `colours`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picked: Option<Colours>,
     /// Dizzy, guard break and Just Defend (`rugen_sim::stun`); a recording
     /// without it played with none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combat: Option<CombatRules>,
 }
+
+/// The colour each side chose for each of its fighters, 0: none.
+pub type Colours = [[u8; rugen_sim::team::MAX_MEMBERS]; 2];
 
 /// [`rugen_sim::stun::Combat`] as a replay writes it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -426,6 +441,7 @@ impl SimRules {
             }),
             online: true,
             colours: false,
+            picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
             combat: None,
@@ -1136,6 +1152,7 @@ impl Match {
             Some(NetMode::SyncTest) => true,
             Some(_) => false,
         };
+        let mut picked = setup.sim.picked;
         let net = match &setup.net {
             Some(NetMode::P2P { port, remote, side }) => {
                 // the host's FIGHTER SIZE and movement ride the handshake:
@@ -1149,6 +1166,8 @@ impl Match {
                             life = r.life.unwrap_or(life);
                             camera = r.zoom.unwrap_or(camera);
                         }
+                        let [a, b] = link.colours;
+                        picked = (a | b > 0).then_some([[a, 0, 0, 0], [b, 0, 0, 0]]);
                         (link.socket, link.shake)
                     }
                     // LAN / explicit IP: wait for the peer, measure the round trip
@@ -1162,6 +1181,7 @@ impl Match {
                             life: Some(life),
                             zoom: Some(camera),
                             colours: true,
+                            colour: 0,
                         }
                         .encode();
                         let rules = if *side == 0 {
@@ -1279,8 +1299,9 @@ impl Match {
             }
         }
         .with_context(|| format!("{} vs {}", setup.p1.display(), setup.p2.display()))?;
+        let picked = picked.filter(|_| colours);
         if colours {
-            world.first_colours();
+            world.set_colours(picked.unwrap_or_default());
         }
         // the room's ROUNDS (online; the same on both sides and in the server's re-simulation)
         if let Some(w) = cfg.game.match_wins.filter(|_| setup.net.is_some()) {
@@ -1335,6 +1356,7 @@ impl Match {
             match_wins: online_rules.then_some(world.round.config.match_wins),
             ai_level: teams.is_some().then_some(partner_level),
             colours,
+            picked,
             combat: (combat != CombatRules::default()).then_some(combat),
         };
         // a CHALLENGE run's fight: its rounds and P1's carried life
@@ -2433,9 +2455,10 @@ impl Match {
         let (ink, paper, bank) = lb.card_colors();
         let size = 0.9 + 0.9 * self.text_size.call_out();
         for side in 0..2 {
-            let Some((data, name)) = self.world.side_leader(side).map(|i| {
-                let d = self.world.players[i].data;
-                (d, self.world.data[d].display_name.to_uppercase())
+            let Some((data, name, palmap)) = self.world.side_leader(side).map(|i| {
+                let p = &self.world.players[i];
+                let name = self.world.data[p.data].display_name.to_uppercase();
+                (p.data, name, p.palmap.clone())
             }) else {
                 continue;
             };
@@ -2454,8 +2477,8 @@ impl Match {
             bar(r, x(0.0), mid - half - line, x(1.0), mid + half + line, ink);
             bar(r, x(0.0), mid - half, x(0.985), mid + half, paper);
             let spr = self
-                .sprite_from(r, Some(data), 9000, 1, &Default::default())
-                .or_else(|| self.sprite_from(r, Some(data), 9000, 0, &Default::default()));
+                .sprite_from(r, Some(data), 9000, 1, &palmap)
+                .or_else(|| self.sprite_from(r, Some(data), 9000, 0, &palmap));
             if let Some((tex, pal, _)) = spr {
                 let (tw, th) = r.texture_size(tex);
                 let (tw, th) = (tw.max(1) as f32, th.max(1) as f32);
@@ -2603,6 +2626,7 @@ impl Match {
         else {
             return;
         };
+        let palmap = self.world.drawn_palmap(c.who).clone();
         let k = c.amount.clamp(0.0, 1.0);
         let (mid, half) = (h * 0.45, h * 0.24 * k);
         let red = [0.78, 0.06, 0.1, 0.9 * k];
@@ -2614,8 +2638,7 @@ impl Match {
         let line = h * 0.008;
         r.rect(hud(0.0, mid - half - line), hud(w, mid - half), red);
         r.rect(hud(0.0, mid + half), hud(w, mid + half + line), red);
-        let Some((tex, pal, _)) = self.sprite_from(r, Some(data), 9000, 1, &Default::default())
-        else {
+        let Some((tex, pal, _)) = self.sprite_from(r, Some(data), 9000, 1, &palmap) else {
             return;
         };
         let (tw, th) = r.texture_size(tex);
@@ -3747,7 +3770,9 @@ impl Match {
                     self.world.players[i].helper_index == 0,
                     self.world.players[i].data,
                 );
-                root.then(|| self.sprite_from(r, Some(data), 9000, 0, &Default::default()))
+                // (a portrait in the fighter's palette wears its colour)
+                let palmap = self.world.players[i].palmap.clone();
+                root.then(|| self.sprite_from(r, Some(data), 9000, 0, &palmap))
                     .flatten()
             })
             .collect();
@@ -5683,6 +5708,7 @@ mod tests {
             life: Some(5000),
             zoom: Some([55, 70]),
             colours: true,
+            colour: 7,
         };
         let wire = host.encode();
         assert!(!wire.contains(' '), "the punch format splits at spaces");

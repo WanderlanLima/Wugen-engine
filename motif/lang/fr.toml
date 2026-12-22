@@ -1182,6 +1182,8 @@ wins = "VICTOIRES"
 universe_all = "TOUS"
 universe_others = "AUTRES"
 sort_universe = "UNIVERS"
+pn_choose_the_colour = "P{p} : CHOISIS LA COULEUR"
+colour = "COULEUR"
 
 [stages]
 any_installed_stage = "N'IMPORTE QUEL STAGE INSTALLÉ"

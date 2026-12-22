@@ -590,6 +590,8 @@ pub struct Net {
     pub side: u8,
     /// Characters and stage for the NETPLAY menu entry (ids from chars/ and stages/).
     pub p1: String,
+    /// The colour chosen for `p1` (0: its first).
+    pub colour: u8,
     pub p2: String,
     pub stage: String,
     /// Room code pre-filled by JOIN A ROOM.
@@ -996,6 +998,7 @@ impl Default for Net {
             remote: String::new(),
             side: 1,
             p1: "kfm".into(),
+            colour: 0,
             p2: "kfm".into(),
             stage: String::new(),
             room: String::new(),

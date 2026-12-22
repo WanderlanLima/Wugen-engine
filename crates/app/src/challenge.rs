@@ -110,6 +110,8 @@ pub struct Run {
     pub team_mode: rugen_sim::team::TeamMode,
     /// Tournament by teams: P1's partners (defs or pending paths).
     pub p1_partners: Vec<PathBuf>,
+    /// The colours chosen for P1's fighters (0: none), worn all the run.
+    pub p1_colours: [u8; rugen_sim::team::MAX_MEMBERS],
     /// Tournament: the cup's stages (empty: any).
     pub cup_stages: Vec<PathBuf>,
     /// A cup with a boss after the final: the boss's id.
@@ -125,6 +127,14 @@ pub struct Run {
 }
 
 impl Run {
+    /// A fight's rules with P1 in the colours chosen for the run.
+    pub fn dressed(&self) -> crate::play::SimRules {
+        crate::play::SimRules {
+            picked: (self.p1_colours != [0; 4]).then_some([self.p1_colours, [0; 4]]),
+            ..Default::default()
+        }
+    }
+
     pub fn new(mode: Mode, p1: PathBuf, p1_id: String, p1_name: String, seed: u32) -> Self {
         Self {
             mode,
@@ -151,6 +161,7 @@ impl Run {
             cup_teams: Vec::new(),
             team_mode: rugen_sim::team::TeamMode::Single,
             p1_partners: Vec::new(),
+            p1_colours: Default::default(),
             cup_stages: Vec::new(),
             boss: None,
             boss_fighting: false,
