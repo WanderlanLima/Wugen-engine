@@ -317,6 +317,25 @@ pub struct CameraCfg {
     /// Largest scale when players are close (1 = the stage's own screen,
     /// below 1 = always a wider view).
     pub zoom_in: f32,
+    /// This file knows the phones' wider default (see [`Config::load`]).
+    #[serde(default)]
+    pub phone_view: bool,
+}
+
+/// `zoom_in` default. A phone's long screen shows the stage's width and cuts
+/// its height, so the same scale looks a good deal closer there.
+const DEFAULT_ZOOM_IN: f32 = 0.85;
+const PHONE_ZOOM_IN: f32 = 0.7;
+
+impl CameraCfg {
+    /// A phone's file from before [`PHONE_ZOOM_IN`]: the default it still
+    /// holds becomes the new one, once.
+    fn migrate_phone(&mut self, phone: bool) {
+        if !self.phone_view && phone && self.zoom_in == DEFAULT_ZOOM_IN {
+            self.zoom_in = PHONE_ZOOM_IN;
+        }
+        self.phone_view = true;
+    }
 }
 
 /// `zoom_in` default before v0.3.1; configs still holding it get the new one.
@@ -326,7 +345,12 @@ impl Default for CameraCfg {
     fn default() -> Self {
         Self {
             zoom_out: 0.6,
-            zoom_in: 0.85,
+            zoom_in: if cfg!(target_os = "android") {
+                PHONE_ZOOM_IN
+            } else {
+                DEFAULT_ZOOM_IN
+            },
+            phone_view: true,
         }
     }
 }
@@ -370,6 +394,8 @@ pub struct Video {
     pub fight_text: TextSize,
     /// Closer view, ghosts and portrait on a super.
     pub super_zoom: bool,
+    /// How far the fighters' own `Zoom` may close in.
+    pub fighter_zoom: FighterZoom,
     /// Ink splashes on hits.
     pub ink_sparks: bool,
     /// A black outline around the fighters.
@@ -390,6 +416,30 @@ pub struct Video {
     pub ranks: bool,
     /// The narrator's recorded voice.
     pub narrator_voice: bool,
+}
+
+/// `[video] fighter_zoom`: what a fighter's own `Zoom` (supers, intros,
+/// wins: often twice as close) does to the picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FighterZoom {
+    Off,
+    #[default]
+    Soft,
+    Full,
+}
+
+impl FighterZoom {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Soft, Self::Full];
+
+    /// The closest the picture may get, against the camera's own scale.
+    pub fn limit(self, fighting: bool) -> f32 {
+        match (self, fighting) {
+            (Self::Full, _) => f32::INFINITY,
+            (_, true) => 1.12,
+            (_, false) => 1.3,
+        }
+    }
 }
 
 /// `[video] fight_text`.
@@ -733,6 +783,7 @@ impl Default for Video {
             render_scale: "auto".into(),
             fight_text: TextSize::default(),
             super_zoom: true,
+            fighter_zoom: FighterZoom::default(),
             ink_sparks: true,
             ink_outline: true,
             blood: true,
@@ -987,6 +1038,7 @@ impl Config {
                     if c.camera.zoom_in == OLD_DEFAULT_ZOOM_IN {
                         c.camera.zoom_in = CameraCfg::default().zoom_in;
                     }
+                    c.camera.migrate_phone(cfg!(target_os = "android"));
                     // official server built in: [net] servers = community only
                     if c.net.migrate_servers(crate::official::server()) {
                         log::info!(
@@ -1021,6 +1073,29 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone's old default widens once; a choice, and a later 0.85, stay.
+    #[test]
+    fn a_phones_camera_default_moves_once() {
+        let old: CameraCfg = toml::from_str("zoom_out = 0.6\nzoom_in = 0.85").unwrap();
+        assert!(!old.phone_view);
+        let after = |mut c: CameraCfg, phone| {
+            c.migrate_phone(phone);
+            c.zoom_in
+        };
+        assert_eq!(after(old.clone(), true), PHONE_ZOOM_IN);
+        assert_eq!(after(old.clone(), false), DEFAULT_ZOOM_IN);
+        let chosen = CameraCfg {
+            zoom_in: 1.0,
+            ..old.clone()
+        };
+        assert_eq!(after(chosen, true), 1.0);
+        let again = CameraCfg {
+            phone_view: true,
+            ..old
+        };
+        assert_eq!(after(again, true), DEFAULT_ZOOM_IN);
+    }
 
     #[test]
     fn defaults_round_trip() {

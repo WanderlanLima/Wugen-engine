@@ -224,4 +224,10 @@ Partida por código (22/12/2026, commit local): ONLINE, CÓDIGO / LAN / IP, JOGA
 - Redes que não deixam (NAT simétrico dos dois lados sem IPv6): a tela avisa e sugere Wi-Fi ou ZeroTier. Não há retransmissor.
 - Teste com duas cópias: `RUGEN_HARNESS_INVITE=host:PASTA` e `guest:PASTA`, `--open online`, `--root` e `[net] port` diferentes; `RUGEN_HARNESS_ROUND=2` e `RUGEN_HARNESS_REMATCH=1` para a revanche.
 
+Zoom (22/12/2026, commit local), depois do primeiro teste em rede local entre celulares:
+
+- Na LAN e por código a câmera era fixa em `ONLINE_ZOOM` (até 1,25), sem olhar `[camera]`. Agora vale a do host, enviada nas regras (`LanRules::zoom`, protocolo LAN 5). Com um lado mais antigo, ou em servidor, continua a fixa (o servidor refaz a luta com ela).
+- No Android `zoom_in` passa a 0,7 por padrão (0,85 no computador): a tela comprida mostra a largura do cenário e corta a altura. Quem ainda tem 0,85 no arquivo muda uma vez (`[camera] phone_view`).
+- `[video] fighter_zoom` (off, soft, full; padrão soft): limita o `Zoom` do personagem e o do super a 1,12x a câmera na luta e 1,3x em entradas e vitórias. Só desenho.
+
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

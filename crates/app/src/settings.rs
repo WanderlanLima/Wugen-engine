@@ -446,6 +446,19 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.super_zoom_help"),
             ),
             row(
+                "fighter_zoom",
+                t("options.fighter_zoom"),
+                Widget::Choice(
+                    ["zoom_off", "zoom_soft", "zoom_full"]
+                        .iter()
+                        .map(|k| t(&format!("options.{k}")).to_string())
+                        .collect(),
+                    Some(c.video.fighter_zoom as usize),
+                ),
+                String::new(),
+                t("options.fighter_zoom_help"),
+            ),
+            row(
                 "ink_sparks",
                 t("options.ink_sparks"),
                 on_off(c.video.ink_sparks),
@@ -1170,6 +1183,10 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
             c.video.fight_text = all[cycle(c.video.fight_text as usize, all.len())];
         }
         "super_zoom" => c.video.super_zoom = !c.video.super_zoom,
+        "fighter_zoom" => {
+            let all = crate::config::FighterZoom::ALL;
+            c.video.fighter_zoom = all[cycle(c.video.fighter_zoom as usize, all.len())];
+        }
         "ink_sparks" => c.video.ink_sparks = !c.video.ink_sparks,
         "ink_outline" => c.video.ink_outline = !c.video.ink_outline,
         "blood" => c.video.blood = !c.video.blood,
@@ -1305,6 +1322,10 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
             c.video.fight_text = all[i.min(all.len() - 1)];
         }
         "super_zoom" => c.video.super_zoom = on,
+        "fighter_zoom" => {
+            let all = crate::config::FighterZoom::ALL;
+            c.video.fighter_zoom = all[i.min(all.len() - 1)];
+        }
         "ink_sparks" => c.video.ink_sparks = on,
         "ink_outline" => c.video.ink_outline = on,
         "blood" => c.video.blood = on,

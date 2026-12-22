@@ -930,6 +930,11 @@ narrator_voice = "SUARA NARATOR"
 narrator_voice_help = "Suara rekaman narator bersama teksnya."
 tag_dash = "GANTI DENGAN SUPER DASH"
 tag_dash_help = "Tim Tag offline: petarung yang punya super dash masuk dengannya dan mengejar lawan. Tanpa biaya tenaga."
+fighter_zoom = "ZOOM KARAKTER"
+fighter_zoom_help = "Seberapa dekat kamera karakter saat super, intro, dan menang. RINGAN menjaga kedua petarung dan stage tetap terlihat."
+zoom_off = "MATI"
+zoom_soft = "RINGAN"
+zoom_full = "PENUH"
 
 [pause]
 button_config = "KONFIGURASI TOMBOL"

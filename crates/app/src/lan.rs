@@ -362,6 +362,7 @@ mod tests {
             },
             seed: Some(u64::MAX),
             life: Some(99_999),
+            zoom: Some([100, 160]),
         };
         let picks = [
             pick('a', "Evil Ryu (por alguém) com nome comprido"),

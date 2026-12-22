@@ -64,6 +64,34 @@ pub struct LanRules {
     /// The LIFE setting (LAN protocol 4; <= 0: each fighter's own); an
     /// older host sends none.
     pub life: Option<i32>,
+    /// The host's camera limits, in hundredths (LAN protocol 5): the camera
+    /// is part of the simulation. An older host sends none.
+    pub zoom: Option<[u16; 2]>,
+}
+
+/// `[camera]` as a match rule: `zoom_out`, `zoom_in` in hundredths.
+pub fn camera_rule(c: &crate::config::CameraCfg) -> [u16; 2] {
+    [c.zoom_out, c.zoom_in].map(|z| (z.clamp(0.2, 2.0) * 100.0).round() as u16)
+}
+
+/// The camera limits of a LAN match: the host's when both know the rule,
+/// else the fixed online ones.
+pub(crate) fn lan_zoom(
+    side: usize,
+    peer_protocol: Option<u32>,
+    mine: [u16; 2],
+    agreed: Option<&LanRules>,
+) -> (f32, f32) {
+    let rule = if side == 0 {
+        peer_protocol
+            .is_some_and(|v| v >= rugen_net::LAN_PROTOCOL_ZOOM)
+            .then_some(mine)
+    } else {
+        agreed.and_then(|r| r.zoom)
+    };
+    rule.map_or(rugen_sim::headless::ONLINE_ZOOM, |[o, i]| {
+        (f32::from(o) / 100.0, f32::from(i) / 100.0)
+    })
 }
 
 impl LanRules {
@@ -84,6 +112,9 @@ impl LanRules {
         if let Some(life) = self.life {
             s.push_str(&format!(";life={life}"));
         }
+        if let Some([o, i]) = self.zoom {
+            s.push_str(&format!(";zoom={o}-{i}"));
+        }
         s
     }
 
@@ -92,6 +123,7 @@ impl LanRules {
         let (mut size, mut jumps, mut dash, mut fall) = (None, None, None, None);
         let mut seed = None;
         let mut life = None;
+        let mut zoom = None;
         for kv in s.split(';') {
             let (k, v) = kv.split_once('=')?;
             let flag = || match v {
@@ -106,6 +138,12 @@ impl LanRules {
                 "fast_fall" => fall = flag(),
                 "seed" => seed = v.parse::<u64>().ok(),
                 "life" => life = v.parse::<i32>().ok().map(|l| l.clamp(0, 99_999)),
+                "zoom" => {
+                    let limit = |v: &str| v.parse().ok().filter(|z| (20..=200).contains(z));
+                    zoom = v
+                        .split_once('-')
+                        .and_then(|(o, i)| Some([limit(o)?, limit(i)?]));
+                }
                 _ => {} // a newer host's extra rule
             }
         }
@@ -118,6 +156,7 @@ impl LanRules {
             },
             seed,
             life,
+            zoom,
         })
     }
 }
@@ -205,7 +244,8 @@ pub(crate) fn lan_agreement(
 
 /// Camera limits of a match: the player's own settings offline (and in a
 /// local sync test), [`rugen_sim::headless::ONLINE_ZOOM`] in every online
-/// session (LAN netplay, relay rooms, quick match, ranked, spectating), since
+/// session (relay rooms, quick match, ranked, spectating; LAN netplay plays
+/// the host's, [`lan_zoom`], when both can), since
 /// the camera is part of the simulation and must match the peer's and the
 /// server's re-simulation.
 pub fn match_zoom(net: Option<&NetMode>, cam: &crate::config::CameraCfg) -> (f32, f32) {
@@ -958,6 +998,8 @@ pub struct Match {
     /// Narrator, bubbles, intro cards, confetti (display only).
     show: crate::show::Show,
     text_size: crate::config::TextSize,
+    /// `[video] fighter_zoom`.
+    fighter_zoom: crate::config::FighterZoom,
     stage_visual: Option<crate::stage::StageVisual>,
     lifebar: Option<crate::lifebar::Lifebar>,
     /// Ticks since the match ended.
@@ -1057,6 +1099,9 @@ impl Match {
             }
             Some(NetMode::P2P { .. }) => setup.seed.unwrap_or_else(fresh_seed),
         };
+        // LAN: the host's camera limits, agreed on below
+        let mut camera = camera_rule(&cfg.camera);
+        let mut net_zoom = None;
         let net = match &setup.net {
             Some(NetMode::P2P { port, remote, side }) => {
                 // the host's FIGHTER SIZE and movement ride the handshake:
@@ -1068,6 +1113,7 @@ impl Match {
                             (fighter_size, movement) = (r.fighter_size, r.movement);
                             seed = r.seed.unwrap_or(seed);
                             life = r.life.unwrap_or(life);
+                            camera = r.zoom.unwrap_or(camera);
                         }
                         (link.socket, link.shake)
                     }
@@ -1080,6 +1126,7 @@ impl Match {
                             movement,
                             seed: Some(seed),
                             life: Some(life),
+                            zoom: Some(camera),
                         }
                         .encode();
                         let rules = if *side == 0 {
@@ -1104,6 +1151,12 @@ impl Match {
                     .with_context(|| format!("netplay with {remote}"))?;
                 seed = lan_seed(*side, shake.peer_protocol, seed, agreed.as_ref());
                 life = lan_life(*side, shake.peer_protocol, life, agreed.as_ref());
+                net_zoom = Some(lan_zoom(
+                    *side,
+                    shake.peer_protocol,
+                    camera,
+                    agreed.as_ref(),
+                ));
                 if let Some(r) = agreed {
                     fighter_size = r.fighter_size;
                     movement = r.movement;
@@ -1147,7 +1200,7 @@ impl Match {
         let sim_motif = crate::themes::sim_motif(motif, online_rules);
         // a replay's recorded camera, else the settings (online: fixed)
         let zoom = setup.sim.zoom.map_or_else(
-            || match_zoom(setup.net.as_ref(), &cfg.camera),
+            || net_zoom.unwrap_or_else(|| match_zoom(setup.net.as_ref(), &cfg.camera)),
             |[o, i]| (o, i),
         );
         let spec = rugen_sim::headless::MatchSpec {
@@ -1334,6 +1387,7 @@ impl Match {
             fx: crate::fightfx::FightFx::new(&cfg.video),
             show: crate::show::Show::new(&cfg.video),
             text_size: cfg.video.fight_text,
+            fighter_zoom: cfg.video.fighter_zoom,
             stage_visual: visual,
             lifebar,
             over_ticks: 0,
@@ -3608,6 +3662,9 @@ impl Match {
             self.world.view()
         };
         let mut view = view;
+        if self.fighter_zoom == crate::config::FighterZoom::Off && !arena {
+            (view.x, view.y, view.zoom) = (self.world.cam_x, self.world.cam_y, self.world.cam_zoom);
+        }
         let close = self.fx.close().filter(|_| !arena && !self.hud_hidden);
         if close.is_some() {
             // (one that already moves the view itself is left alone)
@@ -3615,6 +3672,16 @@ impl Match {
             if !own {
                 (view.x, view.zoom) = self.fx.view(&self.world, view.x, view.zoom, stage_w);
             }
+        }
+        if !arena {
+            let fighting = self.world.round.round_state() == 2;
+            let limit = self.fighter_zoom.limit(fighting);
+            let cam = rugen_sim::view::View {
+                x: self.world.cam_x,
+                y: self.world.cam_y,
+                zoom: self.world.cam_zoom,
+            };
+            view = no_closer(view, cam, limit);
         }
         let cam_x = view.x;
         let shake = self.world.envshake.offset;
@@ -4792,6 +4859,27 @@ pub fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()>
     Ok(())
 }
 
+/// `view` at most `limit` times as close as the camera itself, on the way
+/// between the two (so it never leaves the stage where neither does).
+fn no_closer(
+    view: rugen_sim::view::View,
+    cam: rugen_sim::view::View,
+    limit: f32,
+) -> rugen_sim::view::View {
+    let zoom = cam.zoom * limit;
+    if view.zoom <= zoom {
+        return view;
+    }
+    // the edges move with the visible width: 1 / zoom
+    let t = (1.0 / cam.zoom - 1.0 / zoom) / (1.0 / cam.zoom - 1.0 / view.zoom);
+    let (from, to) = (cam.y * cam.zoom, view.y * view.zoom);
+    rugen_sim::view::View {
+        x: cam.x + (view.x - cam.x) * t,
+        y: (from + (to - from) * t) / zoom,
+        zoom,
+    }
+}
+
 /// Join a relay session (UDP fast path, WebSocket fallback), wait for the
 /// other slots, bring up the fastest player ↔ player path (direct peer to
 /// peer unless either player opted out, else TURN, else the relay itself),
@@ -4934,6 +5022,22 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_fighters_zoom_stops_at_the_limit() {
+        use rugen_sim::view::View;
+        let at = |x, y, zoom| View { x, y, zoom };
+        let (cam, near) = (at(0.0, 0.0, 0.8), at(90.0, -20.0, 1.6));
+        let v = no_closer(near, cam, 1.12);
+        assert!((v.zoom - 0.896).abs() < 1e-5);
+        // the right edge stays between both views' own
+        let edge = |v: View| v.x + 160.0 / v.zoom;
+        assert!(v.x > 0.0 && v.x < 90.0);
+        assert!(edge(v) <= edge(cam).max(edge(near)) + 1e-3);
+        assert_eq!(no_closer(near, cam, f32::INFINITY), near);
+        let far = at(5.0, 0.0, 0.7);
+        assert_eq!(no_closer(far, cam, 1.12), far);
+    }
+
     /// Online camera determinism: the camera is part of the simulation, so
     /// two players with different zoom settings (and the server's
     /// re-simulation, which uses `ONLINE_ZOOM`) must simulate the same
@@ -4944,10 +5048,12 @@ mod tests {
         let wide = CameraCfg {
             zoom_out: 0.3,
             zoom_in: 0.7,
+            ..Default::default()
         };
         let close = CameraCfg {
             zoom_out: 0.95,
             zoom_in: 1.6,
+            ..Default::default()
         };
         let p2p = NetMode::P2P {
             port: 7000,
@@ -5450,7 +5556,8 @@ mod tests {
             let o = rec.online.clone().unwrap();
             assert_eq!((o.server.as_str(), o.side as usize), ("lan", side));
             assert!(rec.sim.online);
-            assert_eq!(rec.sim.zoom, Some([0.6, 1.25]));
+            // the host's camera (its limits cut to what the rule carries)
+            assert_eq!(rec.sim.zoom, Some([0.3, 2.0]));
             assert_eq!(
                 rec.sim.movement,
                 Some(MovementRules {
@@ -5523,6 +5630,7 @@ mod tests {
             },
             seed: Some(77),
             life: Some(5000),
+            zoom: Some([55, 70]),
         };
         let wire = host.encode();
         assert!(!wire.contains(' '), "the punch format splits at spaces");
@@ -5566,6 +5674,16 @@ mod tests {
         assert!(!no_life.contains("life"));
         let from_p3 = lan_agreement(1, p3, Some(&no_life)).unwrap();
         assert_eq!(lan_life(1, p3, 5000, from_p3.as_ref()), 0);
+        // the camera (protocol 5): the host's on both sides, the fixed
+        // online one with an older peer
+        assert_eq!(lan_zoom(0, v, [55, 70], None), (0.55, 0.7));
+        assert_eq!(lan_zoom(1, v, [60, 85], guest.as_ref()), (0.55, 0.7));
+        let p4 = Some(rugen_net::LAN_PROTOCOL_LIFE);
+        let fixed = rugen_sim::headless::ONLINE_ZOOM;
+        assert_eq!(lan_zoom(0, p4, [55, 70], None), fixed);
+        let no_zoom = LanRules { zoom: None, ..host }.encode();
+        let from_p4 = lan_agreement(1, p4, Some(&no_zoom)).unwrap();
+        assert_eq!(lan_zoom(1, p4, [55, 70], from_p4.as_ref()), fixed);
 
         // and the worlds really agree (bundled KFM, skipped when absent)
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

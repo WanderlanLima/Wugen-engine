@@ -930,6 +930,11 @@ narrator_voice = "ERZÄHLERSTIMME"
 narrator_voice_help = "Die aufgenommene Stimme des Erzählers zu den Untertiteln."
 tag_dash = "WECHSEL MIT SUPER DASH"
 tag_dash_help = "Offline-Tag-Teams: Wer einen Super Dash hat, kommt damit herein und verfolgt den Gegner. Kostet keine Kraft."
+fighter_zoom = "KÄMPFER-ZOOM"
+fighter_zoom_help = "Wie nah die eigene Kamera eines Kämpfers bei Supers, Intros und Siegen kommt. SANFT hält beide Kämpfer und die Stage im Bild."
+zoom_off = "AUS"
+zoom_soft = "SANFT"
+zoom_full = "VOLL"
 
 [pause]
 button_config = "TASTENBELEGUNG"

@@ -932,6 +932,11 @@ narrator_voice = "VOCE DEL NARRATORE"
 narrator_voice_help = "La voce registrata del narratore con le didascalie."
 tag_dash = "CAMBIO CON SUPER DASH"
 tag_dash_help = "Squadre Tag offline: chi ha un super dash entra con quello e insegue il rivale. Non costa potere."
+fighter_zoom = "ZOOM DEI PERSONAGGI"
+fighter_zoom_help = "Quanto si avvicina la camera del personaggio in super, entrate e vittorie. LEGGERO tiene in vista i due lottatori e lo scenario."
+zoom_off = "NO"
+zoom_soft = "LEGGERO"
+zoom_full = "COMPLETO"
 
 [pause]
 button_config = "CONFIG. PULSANTI"

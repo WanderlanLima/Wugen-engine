@@ -5405,6 +5405,7 @@ impl OnlineScreen {
             },
             seed: Some(crate::play::fresh_seed()),
             life: Some(g.life),
+            zoom: Some(crate::play::camera_rule(&self.config.camera)),
         };
         let lib = self.lib.clone();
         // a fighter still being converted takes a while: not on this thread

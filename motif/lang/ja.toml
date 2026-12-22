@@ -933,6 +933,11 @@ narrator_voice = "ナレーター音声"
 narrator_voice_help = "字幕に合わせてナレーターの声が流れる。"
 tag_dash = "スーパーダッシュ交代"
 tag_dash_help = "オフラインのタッグ: スーパーダッシュを持つファイターは相手を追って入場する。パワーは減らない。"
+fighter_zoom = "キャラのズーム"
+fighter_zoom_help = "超必殺技・登場・勝利でキャラ自身のカメラが寄る度合い。「弱」なら両者とステージが見えたままです。"
+zoom_off = "なし"
+zoom_soft = "弱"
+zoom_full = "最大"
 
 [pause]
 button_config = "ボタン設定"

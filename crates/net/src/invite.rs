@@ -826,7 +826,8 @@ mod tests {
         until("both seats", || a.view().begin && b.view().begin);
         a.begun();
         b.begun();
-        assert!(!a.view().peer_left);
+        // (its new offer may still be on the way)
+        until("both in it", || !a.view().peer_left);
         b.seat(false);
         until("one left", || a.view().peer_left);
         a.seat(false);

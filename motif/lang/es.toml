@@ -932,6 +932,11 @@ narrator_voice = "VOZ DEL NARRADOR"
 narrator_voice_help = "La voz grabada del narrador con los subtítulos."
 tag_dash = "CAMBIO CON SUPER DASH"
 tag_dash_help = "Equipos Tag sin conexión: quien tiene super dash entra con él y persigue al rival. No gasta poder."
+fighter_zoom = "ZOOM DE PERSONAJES"
+fighter_zoom_help = "Cuánto se acerca la cámara del propio personaje en súper, entradas y victorias. SUAVE mantiene a la vista a los dos y el escenario."
+zoom_off = "NO"
+zoom_soft = "SUAVE"
+zoom_full = "COMPLETO"
 
 [pause]
 button_config = "CONFIG. DE BOTONES"

@@ -934,6 +934,11 @@ narrator_voice = "NARRATOR VOICE"
 narrator_voice_help = "The narrator's recorded voice with the captions."
 tag_dash = "SUPER DASH SWITCH"
 tag_dash_help = "Offline Tag teams: a fighter with a super dash comes in with it, homing in on the rival. It costs no power."
+fighter_zoom = "FIGHTER ZOOM"
+fighter_zoom_help = "How close a fighter's own camera gets on supers, intros and wins. SOFT keeps both fighters and the stage in view."
+zoom_off = "OFF"
+zoom_soft = "SOFT"
+zoom_full = "FULL"
 
 [pause]
 button_config = "BUTTON CONFIG"
