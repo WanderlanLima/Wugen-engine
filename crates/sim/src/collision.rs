@@ -402,7 +402,7 @@ pub fn push_detection(w: &mut World) {
 
 // ------------------------------------------------------------------ hits
 
-fn attr_check(w: &World, getter: usize, attacker: usize, hd: &HitDef) -> bool {
+pub(crate) fn attr_check(w: &World, getter: usize, attacker: usize, hd: &HitDef) -> bool {
     let g = &w.players[getter];
     if g.unhittable_time > 0 || g.standby || hd.attr == 0 {
         return false;
@@ -491,6 +491,33 @@ fn clsn_contact(w: &World, attacker: usize, getter: usize) -> bool {
     .is_some()
 }
 
+/// Where the attacks (Clsn1) of `a` and `b` meet, in stage units.
+pub(crate) fn attacks_meet(w: &World, a: usize, b: usize) -> Option<[f32; 2]> {
+    let boxes = |i: usize| -> Vec<[f32; 4]> {
+        let (at, f) = (stage_pos(w, i), w.players[i].facing);
+        clsn_world(w, i, 1)
+            .into_iter()
+            .map(|r| {
+                let (x1, x2) = (r[0] * f + at[0], r[2] * f + at[0]);
+                [
+                    x1.min(x2),
+                    r[1].min(r[3]) + at[1],
+                    x1.max(x2),
+                    r[1].max(r[3]) + at[1],
+                ]
+            })
+            .collect()
+    };
+    let bb = boxes(b);
+    boxes(a).into_iter().find_map(|p| {
+        bb.iter().find_map(|q| {
+            let (l, r) = (p[0].max(q[0]), p[2].min(q[2]));
+            let (t, d) = (p[1].max(q[1]), p[3].min(q[3]));
+            (l < r && t < d).then_some([(l + r) / 2.0, (t + d) / 2.0])
+        })
+    })
+}
+
 fn compute_damage(
     w: &World,
     getter: usize,
@@ -528,6 +555,7 @@ pub fn hit_detection(w: &mut World) {
         p.hover_idx = -1;
     }
     reversal_detection(w);
+    w.arts_collide();
     // attackers with a HitDef first, by id
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by_key(|&i| {
@@ -1048,6 +1076,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         if result == 1 {
             let kill = w.players[g].ghv.kill;
             let d = compute_damage(w, g, c, hd.damage, kill, true);
+            let d = d + w.critical_roll(c, g, hd.attr, d);
             w.players[g].ghv.damage += d;
         } else if !(jd && result == 2) {
             let kill = w.players[g].ghv.kill;

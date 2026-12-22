@@ -39,12 +39,28 @@ pub struct Combat {
     /// engine that older recordings and the online server play with
     /// ignores them.
     pub more_ctrls: bool,
+    /// Combo breaker and Mega Burst, with the dash gauge ([`crate::arts`]).
+    pub burst: bool,
+    pub clash: bool,
+    /// Wall hits and wall break KOs.
+    pub wall_hit: bool,
+    pub critical: bool,
 }
 
 impl Combat {
     /// A rule that needs the points and timers of [`Stun`].
     pub fn any(&self) -> bool {
         self.dizzy || self.guard_break || self.just_defend
+    }
+
+    /// A rule of [`crate::arts`].
+    pub fn arts(&self) -> bool {
+        self.burst || self.clash || self.wall_hit || self.critical
+    }
+
+    /// A rule that spends the dash gauge.
+    pub fn gauge(&self) -> bool {
+        self.burst
     }
 }
 
@@ -67,6 +83,17 @@ pub enum Announce {
     JustDefend,
     /// A Tag partner was called in for an assist.
     Assist,
+    /// Combo breaker.
+    Breaker,
+    MegaReady,
+    MegaBurst,
+    Clash,
+    WallHit,
+    WallBreak,
+    Critical,
+    /// The dash gauge ran out / is full again.
+    Burnout,
+    GaugeReady,
 }
 
 /// A fighter's points and timers.
@@ -93,6 +120,14 @@ pub struct Stun {
     time: i32,
     /// Just Defend: blocks before this frame count (0: not holding back).
     jd_until: u32,
+}
+
+impl Stun {
+    /// The points stay where they are (the dash gauge is burnt out).
+    pub(crate) fn freeze_recovery(&mut self) {
+        self.dizzy_cool = k::COOLDOWN;
+        self.guard_cool = k::COOLDOWN;
+    }
 }
 
 /// Ikemen `common.const` and the .zss numbers.
@@ -367,7 +402,7 @@ impl World {
     }
 
     /// The first of `anims` the fighter has (0 when none).
-    fn stun_anim(&self, i: usize, anims: &[i32]) -> i32 {
+    pub(crate) fn stun_anim(&self, i: usize, anims: &[i32]) -> i32 {
         let d = &self.data[self.players[i].data];
         anims
             .iter()

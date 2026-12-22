@@ -1207,6 +1207,60 @@ impl Lifebar {
         }
     }
 
+    /// The dash gauge (`rugen_sim::arts`): a thin bar over the power bar,
+    /// marked where a combo breaker can be paid; red while burnt out.
+    fn draw_gauge(
+        &self,
+        r: &mut Renderer,
+        w: &World,
+        i: usize,
+        side: usize,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+    ) {
+        let art = w.arts.get(i);
+        let dir = if side == 0 { 1.0 } else { -1.0 };
+        let k = self.localcoord[1] / 720.0;
+        let b = &self.power[side];
+        // from the stamp's end to the last power cell
+        let (x, y) = (b.pos[0] + dir * 64.0 * k, b.pos[1] - 4.0 * k);
+        let (len, h) = (250.0 * k, 9.0 * k);
+        let rect = |r: &mut Renderer, x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]| {
+            r.rect(hud(x0.min(x1), y0), hud(x0.max(x1), y1), c);
+        };
+        let e = 2.0 * k;
+        rect(
+            r,
+            x - dir * e,
+            y - e,
+            x + dir * (len + e),
+            y + h + e,
+            [0.05, 0.05, 0.05, 0.9],
+        );
+        let part = (art.gauge / rugen_sim::arts::GAUGE_MAX).clamp(0.0, 1.0);
+        let c = if art.burnout {
+            [0.75, 0.16, 0.12, 1.0]
+        } else if part >= 0.6 {
+            [0.16, 0.78, 0.42, 1.0]
+        } else {
+            [0.93, 0.72, 0.18, 1.0]
+        };
+        rect(r, x, y, x + dir * len * part, y + h, c);
+        let m = x + dir * len * 0.6;
+        rect(r, m, y - e, m + dir * e, y + h + e, [1.0, 1.0, 1.0, 0.9]);
+        // the Mega Burst in store
+        if art.mega {
+            let g = x + dir * (len + 8.0 * k);
+            rect(
+                r,
+                g,
+                y - e,
+                g + dir * 13.0 * k,
+                y + h + e,
+                [0.35, 0.65, 1.0, 1.0],
+            );
+        }
+    }
+
     /// Tag: `TAG <key>` on a plate by the side's power bar
     /// (`[TeamHUD] pN.tag.pos`, else just inside the power bar's end).
     fn draw_tag_key(
@@ -1457,6 +1511,30 @@ impl Lifebar {
                     rect(r, a, top + 90.0, a + 40.0 * part, top + 98.0, st.power_on);
                 }
             }
+            // the dash gauge under the pips
+            if w.combat.gauge() {
+                let art = w.arts.get(pi);
+                let part = (art.gauge / rugen_sim::arts::GAUGE_MAX).clamp(0.0, 1.0);
+                let c = if art.burnout {
+                    [0.75, 0.16, 0.12, 1.0]
+                } else if part >= 0.6 {
+                    [0.16, 0.78, 0.42, 1.0]
+                } else {
+                    [0.93, 0.72, 0.18, 1.0]
+                };
+                rect(r, px0, top + 102.0, px0 + 132.0, top + 107.0, st.power_off);
+                rect(r, px0, top + 102.0, px0 + 132.0 * part, top + 107.0, c);
+                if art.mega {
+                    rect(
+                        r,
+                        px0 + 136.0,
+                        top + 101.0,
+                        px0 + 144.0,
+                        top + 108.0,
+                        st.power_on,
+                    );
+                }
+            }
         }
         // the clock: a small black box with a red shadow, top centre
         if let Some(line) = arena_clock(w.round.time_left) {
@@ -1702,6 +1780,9 @@ impl Lifebar {
                 self.draw_segments(r, &bar, power * bar.segments as f32, hud, u);
             } else {
                 self.draw_bar(r, &bar, power, power, false, hud, u);
+            }
+            if w.combat.gauge() {
+                self.draw_gauge(r, w, pi, side, hud);
             }
             let base = hud(bar.pos[0], bar.pos[1]);
             let stamp = if level >= 1 && bar.stamp_lit.present() {

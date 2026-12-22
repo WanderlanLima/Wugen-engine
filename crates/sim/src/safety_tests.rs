@@ -273,6 +273,10 @@ fn fuzzed_controllers_never_panic() {
         w.add_player(d.clone(), 0, 1);
         w.add_player(d, 1, 2);
         w.combat.more_ctrls = true;
+        w.combat.burst = true;
+        w.combat.clash = true;
+        w.combat.wall_hit = true;
+        w.combat.critical = true;
         w.start_round();
         for t in 0..600u32 {
             let a = Buttons::from_bits((rng.next_u64() & 0x7ff) as u16);

@@ -505,6 +505,9 @@ pub struct World {
     /// Dizzy, guard break and Just Defend (`crate::stun`): off unless the
     /// game turns them on.
     pub combat: crate::stun::Combat,
+    /// Gauges and holds of the extra mechanics (not in any checksum: they
+    /// are off wherever checksums are compared with another engine).
+    pub arts: crate::arts::Arts,
     /// Arena AI plugin for computer fighters on `[Arena]` stages (a match
     /// rule, see [`crate::arena_ai`]).
     pub arena_ai: bool,
@@ -562,6 +565,7 @@ impl World {
             bgpalfx: PalFx::default(),
             movement: Movement::default(),
             combat: Default::default(),
+            arts: Default::default(),
             arena_ai: false,
             teams: Default::default(),
             items: crate::items::Items::new(seed),
@@ -1210,6 +1214,8 @@ impl World {
         }
         // dizzy, guard break, Just Defend (stun.rs)
         self.stun_step();
+        // dash gauge, bursts, wall hits (arts.rs)
+        self.arts_step();
 
         // stage hazards: platforms move or drop, the wind blows
         self.step_hazards();
@@ -1223,7 +1229,7 @@ impl World {
                 if self.players[i].tag == crate::team::TagPhase::None {
                     if self.players[i].stun.phase != crate::stun::StunPhase::None {
                         self.stun_phase_step(i);
-                    } else if !self.ledge_step(i) {
+                    } else if !self.arts_hold_step(i) && !self.ledge_step(i) {
                         self.run(i);
                     }
                 } else {
@@ -1979,6 +1985,7 @@ impl World {
             if self.players[i].stun.phase != crate::stun::StunPhase::None {
                 self.stun_hit(i);
             }
+            self.arts_hit(i);
             let p = &mut self.players[i];
             p.ledge = None;
             p.move_type = MoveType::H;
@@ -5420,6 +5427,214 @@ mod tests {
             );
         }
         assert!(seen, "P2 never entered the HitOverride state");
+    }
+
+    fn all_arts(w: &mut World) {
+        w.combat.burst = true;
+        w.combat.clash = true;
+        w.combat.wall_hit = true;
+        w.combat.critical = true;
+    }
+
+    /// P2 is five hits into a combo with P1 attacking next to it.
+    fn mid_combo(w: &mut World) {
+        w.combat.burst = true;
+        walk_until_close(w);
+        let (id, data) = (w.players[0].id, w.players[1].data);
+        assert_eq!(w.players[1].state_owner, data);
+        w.change_state(0, 200, None, Some(false));
+        w.step(&[]);
+        w.players[0].move_type = MoveType::A;
+        w.change_state(1, 5000, None, Some(false));
+        let p = &mut w.players[1];
+        p.move_type = MoveType::H;
+        p.received_hits = 5;
+        p.ghv.playerid = id;
+        p.ghv.hittime = 30;
+        p.ghv.hitshaketime = 10;
+    }
+
+    #[test]
+    fn a_button_five_hits_into_a_combo_breaks_it() {
+        use crate::arts::Hold;
+        use crate::stun::Announce;
+        for (gauge, works) in [(1000.0, true), (500.0, false)] {
+            let Some(mut w) = world() else { return };
+            mid_combo(&mut w);
+            assert!(w.arts.get(1).gauge >= 999.0);
+            assert!(w.art_spend(1, 1000.0 - gauge));
+            let press = Buttons {
+                x: true,
+                ..Default::default()
+            };
+            w.step(&[Buttons::default(), press]);
+            assert_eq!(w.arts.get(1).hold == Hold::Breaker, works);
+            if !works {
+                continue;
+            }
+            assert!(w.events.iter().any(|e| matches!(
+                e,
+                Event::Announce {
+                    side: 1,
+                    kind: Announce::Breaker
+                }
+            )));
+            assert!((w.arts.get(1).gauge - 400.0).abs() < 1.0);
+            let life = [w.players[0].life, w.players[1].life];
+            let mut thrown = false;
+            for _ in 0..60 {
+                w.step(&[]);
+                thrown |= w.players[0].move_type == MoveType::H;
+            }
+            assert!(thrown, "the attacker is blown away");
+            assert_eq!(life, [w.players[0].life, w.players[1].life]);
+            assert_eq!(w.arts.get(1).hold, Hold::None);
+            assert!(w.players[1].ctrl, "in {}", w.players[1].state_no);
+        }
+    }
+
+    #[test]
+    fn mega_burst_comes_once_at_half_life() {
+        let Some(mut w) = world() else { return };
+        w.combat.burst = true;
+        walk_until_close(&mut w);
+        let tag = Buttons {
+            t: true,
+            ..Default::default()
+        };
+        w.step(&[tag]);
+        assert_eq!(w.arts.get(0).hold, crate::arts::Hold::None);
+        w.step(&[]);
+        w.players[0].life = w.players[0].life_max / 2;
+        w.players[0].power = 0;
+        w.step(&[]);
+        assert!(w.arts.get(0).mega);
+        w.step(&[tag]);
+        assert_eq!(w.arts.get(0).hold, crate::arts::Hold::MegaBurst);
+        assert_eq!(w.players[0].power, w.players[0].power_max);
+        let mut thrown = false;
+        for _ in 0..120 {
+            w.step(&[]);
+            thrown |= w.players[1].move_type == MoveType::H;
+        }
+        assert!(thrown);
+        assert!(w.players[0].ctrl && !w.arts.get(0).mega);
+        assert_eq!(w.arts.get(0).gauge, 1000.0, "it hit: a full gauge");
+    }
+
+    #[test]
+    fn attacks_that_meet_cancel_out() {
+        for on in [true, false] {
+            let Some(mut w) = world() else { return };
+            w.combat.clash = on;
+            walk_until_close(&mut w);
+            let mut d = (*w.data[0]).clone();
+            if let Some(a) = d.air.actions.get_mut(&200) {
+                for f in &mut a.frames {
+                    f.clsn1 = vec![[-10, -80, 60, 0]];
+                }
+            }
+            let d = Arc::new(d);
+            w.data[0] = d.clone();
+            w.data[1] = d;
+            let life = [w.players[0].life, w.players[1].life];
+            let punch = Buttons {
+                x: true,
+                ..Default::default()
+            };
+            let mut met = false;
+            for k in 0..120 {
+                let b = if k < 2 { punch } else { Buttons::default() };
+                w.step(&[b, b]);
+                met |= w.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        Event::Announce {
+                            kind: crate::stun::Announce::Clash,
+                            ..
+                        }
+                    )
+                });
+            }
+            assert_eq!(met, on);
+            let same = life == [w.players[0].life, w.players[1].life];
+            assert_eq!(same, on, "no damage in a clash");
+            assert!(w.players[0].ctrl && w.players[1].ctrl);
+        }
+    }
+
+    #[test]
+    fn thrown_into_the_end_of_the_stage_a_fighter_slams_and_recovers() {
+        use crate::arts::Hold;
+        for (y, first) in [(0.0, Hold::Wall), (-60.0, Hold::WallAir)] {
+            for hits in [1, 6] {
+                let Some(mut w) = world() else { return };
+                w.combat.wall_hit = true;
+                run(&mut w, 1, Buttons::default());
+                let x = w.stage.bound_right + 1000.0;
+                w.players[0].pos[0] = x - 1060.0;
+                w.players[1].pos[0] = x;
+                for _ in 0..240 {
+                    let b = Buttons {
+                        r: true,
+                        ..Default::default()
+                    };
+                    w.step(&[b, b]);
+                }
+                w.change_state(1, if y < 0.0 { 5030 } else { 5000 }, None, Some(false));
+                let p = &mut w.players[1];
+                p.move_type = MoveType::H;
+                p.pos[1] = y;
+                p.facing = -1.0;
+                p.vel = [-6.0, 0.0];
+                p.received_hits = hits;
+                p.ghv.hitshaketime = 0;
+                p.ghv.hittime = 40;
+                p.ghv.xvel = -6.0;
+                if y < 0.0 {
+                    p.state_type = StateType::A;
+                }
+                w.step(&[]);
+                assert_eq!(w.arts.get(1).hold, first, "y {y} hits {hits}");
+                let mut back = false;
+                for _ in 0..400 {
+                    w.step(&[]);
+                    back |= w.arts.get(1).hold == Hold::None && w.players[1].ctrl;
+                }
+                assert!(back, "y {y} hits {hits}: in {}", w.players[1].state_no);
+            }
+        }
+    }
+
+    #[test]
+    fn criticals_hurt_more_but_never_finish() {
+        let Some(mut w) = world() else { return };
+        w.combat.critical = true;
+        let extra: Vec<i32> = (0..400)
+            .map(|_| w.critical_roll(0, 1, crate::hit::attr::AT_NA, 100))
+            .collect();
+        let n = extra.iter().filter(|&&e| e > 0).count();
+        assert!((25..80).contains(&n), "{n} of 400");
+        assert!(extra.iter().all(|&e| e == 0 || e == 50));
+        w.players[1].life = 110;
+        assert!((0..200).all(|_| w.critical_roll(0, 1, crate::hit::attr::AT_NA, 100) <= 9));
+    }
+
+    #[test]
+    fn matches_with_every_mechanic_stay_deterministic() {
+        let Some(mut a) = world() else { return };
+        let mut b = world().expect("same");
+        for w in [&mut a, &mut b] {
+            all_arts(w);
+            w.players[0].ai_level = 8;
+            w.players[1].ai_level = 8;
+        }
+        for _ in 0..3000 {
+            a.step(&[]);
+            b.step(&[]);
+        }
+        assert_eq!(a.checksum(), b.checksum());
+        assert_eq!(a.arts, b.arts);
     }
 
     /// BindToTarget carries the attacker with its target (only where the

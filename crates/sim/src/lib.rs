@@ -13,6 +13,7 @@
 
 pub mod anim;
 pub mod arena_ai;
+pub mod arts;
 pub mod chardata;
 pub mod collision;
 pub mod command;

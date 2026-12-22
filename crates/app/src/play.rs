@@ -261,6 +261,15 @@ pub struct CombatRules {
     /// `BindToTarget` / `AttackDist` (a recording made before them: no).
     #[serde(default)]
     pub more_ctrls: bool,
+    /// The BEYOND JUMP mechanics (`rugen_sim::arts`); older recordings: none.
+    #[serde(default)]
+    pub burst: bool,
+    #[serde(default)]
+    pub clash: bool,
+    #[serde(default)]
+    pub wall_hit: bool,
+    #[serde(default)]
+    pub critical: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -271,6 +280,10 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             just_defend: c.just_defend,
             assist: c.assist,
             more_ctrls: c.more_ctrls,
+            burst: c.burst,
+            clash: c.clash,
+            wall_hit: c.wall_hit,
+            critical: c.critical,
         }
     }
 }
@@ -1135,6 +1148,10 @@ impl Match {
                 just_defend: cfg.game.just_defend,
                 assist: cfg.game.assist,
                 more_ctrls: true,
+                burst: cfg.game.burst,
+                clash: cfg.game.clash,
+                wall_hit: cfg.game.wall_hit,
+                critical: cfg.game.critical,
             }
         };
         world.combat = combat.into();
@@ -2743,6 +2760,15 @@ impl Match {
                         Announce::GuardBreak => "fight.guard_break",
                         Announce::JustDefend => "fight.just_defend",
                         Announce::Assist => "fight.assist",
+                        Announce::Breaker => "fight.combo_breaker",
+                        Announce::MegaReady => "fight.mega_ready",
+                        Announce::MegaBurst => "fight.mega_burst",
+                        Announce::Clash => "fight.clash",
+                        Announce::WallHit => "fight.wall_hit",
+                        Announce::WallBreak => "fight.wall_break",
+                        Announce::Critical => "fight.critical",
+                        Announce::Burnout => "fight.burnout",
+                        Announce::GaugeReady => "fight.gauge_ready",
                     };
                     self.call_out(side, t(key));
                 }

@@ -14,11 +14,16 @@ use crate::input::{Device, PadKind};
 use crate::lang::{t, tf};
 
 /// `(id, tab label key, subtitle key)`; `controls` opens its own page.
-pub const TABS: [(&str, &str, &str); 7] = [
+pub const TABS: [(&str, &str, &str); 8] = [
     (
         "gameplay",
         "options.tab_gameplay",
         "options.tab_gameplay_sub",
+    ),
+    (
+        "mechanics",
+        "options.tab_mechanics",
+        "options.tab_mechanics_sub",
     ),
     ("video", "options.tab_video", "options.tab_video_sub"),
     ("audio", "options.tab_audio", "options.tab_audio_sub"),
@@ -32,9 +37,9 @@ pub const TABS: [(&str, &str, &str); 7] = [
     ("update", "options.tab_update", "options.tab_update_sub"),
 ];
 
-pub const CONTROLS_TAB: usize = 3;
-pub const INTERFACE_TAB: usize = 5;
-pub const UPDATE_TAB: usize = 6;
+pub const CONTROLS_TAB: usize = 4;
+pub const INTERFACE_TAB: usize = 6;
+pub const UPDATE_TAB: usize = 7;
 
 const ROUND_TIMES: [i32; 4] = [30, 60, 99, 0];
 const RESOLUTIONS: [(u32, u32); 4] = [(1280, 720), (1280, 800), (1600, 900), (1920, 1080)];
@@ -144,41 +149,6 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.fast_fall_help"),
             ),
             row(
-                "dizzy",
-                t("options.dizzy"),
-                on_off(c.game.dizzy),
-                String::new(),
-                t("options.dizzy_help"),
-            ),
-            row(
-                "guard_break",
-                t("options.guard_break"),
-                on_off(c.game.guard_break),
-                String::new(),
-                t("options.guard_break_help"),
-            ),
-            row(
-                "just_defend",
-                t("options.just_defend"),
-                on_off(c.game.just_defend),
-                String::new(),
-                t("options.just_defend_help"),
-            ),
-            row(
-                "assist",
-                t("options.assist"),
-                on_off(c.game.assist),
-                String::new(),
-                t("options.assist_help"),
-            ),
-            row(
-                "fight_messages",
-                t("options.fight_messages"),
-                on_off(c.game.fight_messages),
-                String::new(),
-                t("options.fight_messages_help"),
-            ),
-            row(
                 "arena_ai",
                 t("options.arena_ai"),
                 on_off(c.game.arena_ai),
@@ -217,6 +187,71 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 on_off(c.content.ask_keep),
                 String::new(),
                 t("options.ask_keep_help"),
+            ),
+        ],
+        "mechanics" => vec![
+            row(
+                "dizzy",
+                t("options.dizzy"),
+                on_off(c.game.dizzy),
+                String::new(),
+                t("options.dizzy_help"),
+            ),
+            row(
+                "guard_break",
+                t("options.guard_break"),
+                on_off(c.game.guard_break),
+                String::new(),
+                t("options.guard_break_help"),
+            ),
+            row(
+                "just_defend",
+                t("options.just_defend"),
+                on_off(c.game.just_defend),
+                String::new(),
+                t("options.just_defend_help"),
+            ),
+            row(
+                "assist",
+                t("options.assist"),
+                on_off(c.game.assist),
+                String::new(),
+                t("options.assist_help"),
+            ),
+            row(
+                "burst",
+                t("options.burst"),
+                on_off(c.game.burst),
+                String::new(),
+                t("options.burst_help"),
+            ),
+            row(
+                "clash",
+                t("options.clash"),
+                on_off(c.game.clash),
+                String::new(),
+                t("options.clash_help"),
+            ),
+            row(
+                "wall_hit",
+                t("options.wall_hit"),
+                on_off(c.game.wall_hit),
+                String::new(),
+                t("options.wall_hit_help"),
+            ),
+            row(
+                "critical",
+                t("options.critical"),
+                on_off(c.game.critical),
+                String::new(),
+                t("options.critical_help"),
+            ),
+            row(
+                "fight_messages",
+                t("options.fight_messages"),
+                on_off(c.game.fight_messages),
+                String::new(),
+                t("options.fight_messages_help"),
             ),
         ],
         "video" => vec![
@@ -824,6 +859,7 @@ pub fn options_data(
         // what the tab holds (its subtitle already says what it is for)
         let inside = match TABS[tab].0 {
             "gameplay" => t("options.tab_gameplay_help"),
+            "mechanics" => t("options.tab_mechanics_help"),
             "video" => t("options.tab_video_help"),
             "audio" => t("options.tab_audio_help"),
             "online" => t("options.tab_online_help"),
@@ -896,6 +932,10 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "guard_break" => c.game.guard_break = !c.game.guard_break,
         "just_defend" => c.game.just_defend = !c.game.just_defend,
         "assist" => c.game.assist = !c.game.assist,
+        "burst" => c.game.burst = !c.game.burst,
+        "clash" => c.game.clash = !c.game.clash,
+        "wall_hit" => c.game.wall_hit = !c.game.wall_hit,
+        "critical" => c.game.critical = !c.game.critical,
         "fight_messages" => c.game.fight_messages = !c.game.fight_messages,
         "arena_ai" => c.game.arena_ai = !c.game.arena_ai,
         "mouse" => c.input.mouse = !c.input.mouse,
@@ -995,6 +1035,10 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "guard_break" => c.game.guard_break = on,
         "just_defend" => c.game.just_defend = on,
         "assist" => c.game.assist = on,
+        "burst" => c.game.burst = on,
+        "clash" => c.game.clash = on,
+        "wall_hit" => c.game.wall_hit = on,
+        "critical" => c.game.critical = on,
         "fight_messages" => c.game.fight_messages = on,
         "arena_ai" => c.game.arena_ai = on,
         "mouse" => c.input.mouse = on,
@@ -1525,14 +1569,14 @@ mod tests {
         assert_eq!(c.game.round_time, 0, "clamped at the end");
         adjust(&mut c, "round_time", 1, true);
         assert_eq!(c.game.round_time, 30, "enter wraps");
-        let d = options_data(0, &c, &[], Some("rows[12].row"));
+        let d = options_data(0, &c, &[], Some("rows[7].row"));
         assert!(
             d["help"]
                 .as_str()
                 .unwrap()
                 .starts_with("Normal: fighters already")
         );
-        let d = options_data(0, &c, &[], Some("rows[13].row"));
+        let d = options_data(0, &c, &[], Some("rows[8].row"));
         assert_eq!(d["rows"][1]["sel"], 0);
         assert!(
             d["help"]

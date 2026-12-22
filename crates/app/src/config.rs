@@ -188,6 +188,15 @@ pub struct GameCfg {
     pub just_defend: bool,
     /// DOWN + TAG calls a Tag partner in for one move (offline fights).
     pub assist: bool,
+    /// The BEYOND JUMP mechanics in offline fights (`rugen_sim::arts`):
+    /// combo breaker, Mega Burst and their dash gauge.
+    pub burst: bool,
+    /// Attacks that meet cancel each other.
+    pub clash: bool,
+    /// Slams against the end of the stage.
+    pub wall_hit: bool,
+    /// 12 % of hits do half as much more damage.
+    pub critical: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
     pub fight_messages: bool,
     /// Arena AI: computer fighters on arena stages avoid the pit, recover
@@ -233,6 +242,10 @@ impl Default for GameCfg {
             guard_break: true,
             just_defend: true,
             assist: true,
+            burst: true,
+            clash: true,
+            wall_hit: true,
+            critical: true,
             fight_messages: true,
             arena_ai: true,
             round_time: 99,
