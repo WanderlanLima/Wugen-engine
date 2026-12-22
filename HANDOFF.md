@@ -95,7 +95,7 @@ Ordem sugerida, com o que falta em cada item:
 6. **Pódio.** 1º, 2º, 3º e 4º.
 7. **Modos de equipe (TAG/TURNS).** Seleção de times de 2 a 4 e troca de quem entra. Feito (ver abaixo).
 8. **Configuração de cups e chefes.** Equivalente a `tournaments.json`, com chefes (`bosses`) e lista de estágios por cup. Feito (ver abaixo).
-9. **Online.** Unificar `online.rs` (chave 8/16) com a nova lógica. Opcional.
+9. **Online.** Unificar `online.rs` (chave 8/16) com a nova lógica. Opcional. Feito só no jogo (ver abaixo).
 
 Estado (21/12/2026): itens 1 a 6 feitos (commit local, ainda não publicado na main).
 
@@ -139,5 +139,14 @@ Item 8, cups e chefes (22/12/2026, commit local):
 - Final contra o chefe: vencer a chave abre ENFRENTAR O CHEFE (o seu time contra o chefe sozinho). Se perder, o chefe fica em 1º e você em 2º (escolha do usuário). Vencendo, o pódio mostra CAMPEÃO! O chefe caiu!
 - Lutadores listados vêm primeiro (os que não estiverem baixados vêm do catálogo); com `onlyListed`, ninguém mais entra.
 - Não verificado no aparelho.
+
+Item 9, online (22/12/2026, commit local):
+
+- O servidor (`play.rugen.dev`, do rugen original, fora deste repositório) sorteia e conduz a chave. Por escolha do usuário, nada mudou nas regras: 8 ou 16 jogadores, rounds da sala, sem 3º lugar, sem equipes, sem cups.
+- `Bracket::from_parts` monta a chave do torneio a partir do `TournamentView` da sala (o jogador primeiro, se estiver nela; colocações pelas derrotas; bye mostrado como tal). `online.rs::cup_view` passa isso ao `CupPage` (`p1 = false` para quem só assiste) e `online_data` devolve colunas, zoom e pódio.
+- `online.toml` (ink e dojo): as caixas posicionadas, os cabeçalhos e o card do campeão deram lugar às colunas e ao pódio do `cup.toml` (gerados por `genonline.py`, a partir do gerador do cup). Botões: ASSISTIR (luta ao vivo, `bk:watch`), ZOOM (`bk:zoom`) e, no fim, PÓDIO/CHAVE (`bk:podium`). Sem retratos: o servidor não diz o lutador de cada jogador antes da luta.
+- Sem disputa de 3º lugar, os dois perdedores da semifinal aparecem como 3º no pódio (offline também).
+- 7 chaves de idioma das caixas antigas foram removidas.
+- Não verificado no aparelho nem contra o servidor.
 
 Referências no BEYOND JUMP: `external/mods/Tournament/Tournament.lua` (setup, `TM.bracketScreen`, `TM.podiumScreen`, `simulate`), `tournaments.json` e `save/mods/Tournament.json`.

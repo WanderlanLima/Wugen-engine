@@ -646,6 +646,10 @@ pub struct OnlineScreen {
     /// REPLAYS: the last thing that happened (saved, copied, an error).
     rp_note: String,
     room: Option<RoomInfo>,
+    /// A drawn bracket: the zoom on (else the whole bracket).
+    bk_zoom: bool,
+    /// A finished bracket: the bracket on screen instead of the podium.
+    bk_tree: bool,
     /// Ticket already used for a fight (so a stale poll does not restart it).
     used_ticket: Option<u32>,
     typed: String,
@@ -999,6 +1003,8 @@ impl OnlineScreen {
             rp_shared: None,
             rp_note: String::new(),
             room: None,
+            bk_zoom: true,
+            bk_tree: false,
             used_ticket: None,
             typed: String::new(),
             password: String::new(),
@@ -3618,106 +3624,8 @@ impl OnlineScreen {
                 id == me,
             ))
         };
-        let n = t.rounds.len();
-        let cols = n + 1;
-        let (x0, y0, w_all, h_all) = (48.0f32, 140.0f32, 1184.0f32, 500.0f32);
-        let gap = 20.0;
-        let colw = (w_all - gap * (cols as f32 - 1.0)) / cols as f32;
-        let bw = colw.min(260.0) - 4.0;
-        let short = |round: usize| match n.saturating_sub(round) {
-            1 => "F",
-            2 => "SF",
-            3 => "QF",
-            _ => "R16-",
-        };
-        let max_chars = ((bw - 50.0) / 10.0) as usize;
-        let mut boxes = Vec::new();
-        for (ri, round) in t.rounds.iter().enumerate() {
-            let slot = h_all / round.len() as f32;
-            for (i, m) in round.iter().enumerate() {
-                let line = match m.state.as_str() {
-                    "live" => crate::lang::t("tournament.live_enter_to_watch"),
-                    "called" => crate::lang::t("tournament.called_picking"),
-                    "next" => crate::lang::t("tournament.next"),
-                    _ => "",
-                };
-                let has_line = !line.is_empty() && slot >= 84.0;
-                let bh = if has_line { 78.0 } else { 58.0 };
-                let side = |k: usize| -> Value {
-                    let id = if k == 0 { m.p1 } else { m.p2 };
-                    let done = m.winner.is_some();
-                    match name_of(id) {
-                        Some((name, seed, you)) => {
-                            let win = done && m.winner == id;
-                            let score = if m.state == "done" && m.score != [0, 0] {
-                                m.score[k].to_string()
-                            } else if win && m.state != "bye" {
-                                "W".into()
-                            } else if m.state == "bye" {
-                                String::new()
-                            } else if done {
-                                "-".into()
-                            } else {
-                                String::new()
-                            };
-                            let you = if you {
-                                crate::lang::t("tournament.dot_you")
-                            } else {
-                                ""
-                            };
-                            json!({
-                                "text": format!("{seed} {}{you}", fit(&name, max_chars.saturating_sub(you.len() + 2))),
-                                "score": score,
-                                "win": win,
-                                "plain": !win,
-                                "tbd": false,
-                                "named": true,
-                            })
-                        }
-                        None => {
-                            let text = if m.state == "bye" {
-                                crate::lang::t("tournament.bye").to_string()
-                            } else if ri == 0 {
-                                "-".to_string()
-                            } else {
-                                tf(
-                                    "tournament.winner_of",
-                                    &[("match", &format!("{}{}", short(ri - 1), 2 * i + k + 1))],
-                                )
-                            };
-                            json!({ "text": text, "score": "", "win": false, "plain": false, "tbd": true, "named": false })
-                        }
-                    }
-                };
-                let x = x0 + ri as f32 * (colw + gap);
-                let y = y0 + slot * (i as f32 + 0.5) - bh / 2.0;
-                let live = matches!(m.state.as_str(), "live" | "called");
-                boxes.push(json!({
-                    "x": x, "y": y, "w": bw, "h": bh,
-                    // the live box: a thick red frame and a hard shadow
-                    "ox": x - 2.0, "oy": y - 2.0, "ow": bw + 4.0, "oh": bh + 4.0,
-                    "sx": x + 6.0, "sy": y + 6.0,
-                    "a": side(0), "b": side(1),
-                    "line": line, "has_line": has_line,
-                    "live": live, "calm": !live && m.state != "wait",
-                    "wait": m.state == "wait",
-                    "match_id": m.match_id,
-                    "action": "bk:watch",
-                }));
-            }
-        }
         let champ = name_of(t.champion);
-        let cx = x0 + n as f32 * (colw + gap);
-        let heads: Vec<Value> = (0..cols)
-            .map(|c| {
-                let label = if c == n {
-                    crate::lang::t("online.champion")
-                } else {
-                    rugen_proto::TournamentView::round_name(n, c)
-                };
-                json!({ "label": label, "x": x0 + c as f32 * (colw + gap), "w": bw })
-            })
-            .collect();
+        let n = t.rounds.len();
         let live_name = t.live.map(|[ri, _]| match n.saturating_sub(ri as usize) {
             1 => crate::lang::t("tournament.final"),
             2 => crate::lang::t("tournament.semi_final"),
@@ -3759,20 +3667,15 @@ impl OnlineScreen {
             })
             .collect();
         let open = t.state == "open";
-        json!({
+        let cup = self.cup_view(t, r.rules.rounds);
+        let done = t.state == "done";
+        let podium = done && !self.bk_tree;
+        let mut out = json!({
             "status": status,
             "live": live_state.as_deref() == Some("live"),
             "calm": live_state.as_deref() != Some("live"),
             "open": open,
             "drawn": !open,
-            "heads": heads,
-            "boxes": boxes,
-            "champ": {
-                "x": cx, "y": y0 + h_all / 2.0 - 80.0, "w": bw, "h": 160.0,
-                "has": champ.is_some(),
-                "none": champ.is_none(),
-                "name": champ.as_ref().map_or(String::new(), |c| fit(&c.0, max_chars)),
-            },
             "entrants": entrants,
             "count": format!("{} / {}", t.entrants.len(), t.size),
             "hosted": hosted,
@@ -3793,7 +3696,91 @@ impl OnlineScreen {
                     ("rounds", &tn(r.rules.rounds as usize, "online.round", "online.rounds")),
                 ],
             ),
-        })
+        });
+        // the cup's look (cupscreen): columns, zoom, podium
+        if let (Value::Object(o), Value::Object(c)) = (&mut out, cup) {
+            o.extend(c);
+            let tree = !open && !podium;
+            o.insert("zoom".into(), json!(tree && self.bk_zoom));
+            o.insert("full".into(), json!(tree && !self.bk_zoom));
+            o.insert("tree".into(), json!(tree));
+            o.insert("podium".into(), json!(podium));
+            o.insert("done".into(), json!(done));
+            o.insert(
+                "podium_label".into(),
+                json!(crate::lang::t(if podium {
+                    "online.bracket"
+                } else {
+                    "cup.podium"
+                })),
+            );
+            o.insert(
+                "watch_live".into(),
+                json!(live_state.as_deref() == Some("live")),
+            );
+        }
+        out
+    }
+
+    /// The room's bracket as a cup bracket (`crate::tournament`), the
+    /// player first when in it, for the cup page's columns and podium.
+    fn cup_view(&self, t: &rugen_proto::TournamentView, rounds: u8) -> Value {
+        use crate::tournament::{Bracket, Entrant, Match};
+        if t.rounds.is_empty() {
+            return json!({});
+        }
+        let me = self.my_id();
+        let mut ids: Vec<u64> = t.entrants.iter().map(|e| e.id).collect();
+        let p1 = ids.iter().position(|&i| i == me);
+        if let Some(i) = p1 {
+            let id = ids.remove(i);
+            ids.insert(0, id);
+        }
+        let idx = |id: Option<u64>| id.and_then(|id| ids.iter().position(|&i| i == id));
+        let matches: Vec<Vec<Match>> = t
+            .rounds
+            .iter()
+            .map(|r| {
+                r.iter()
+                    .map(|m| Match {
+                        a: idx(m.p1),
+                        b: idx(m.p2),
+                        winner: idx(m.winner),
+                        a_wins: m.score[0] as u32,
+                        b_wins: m.score[1] as u32,
+                    })
+                    .collect()
+            })
+            .collect();
+        let entrants = ids
+            .iter()
+            .map(|id| Entrant {
+                id: id.to_string(),
+                place: None,
+                power: 0.0,
+            })
+            .collect();
+        let fighters = ids
+            .iter()
+            .map(|id| crate::cupscreen::Fighter {
+                name: t
+                    .entrants
+                    .iter()
+                    .find(|e| e.id == *id)
+                    .map_or("?".to_string(), |e| e.name.clone()),
+                face: String::new(),
+            })
+            .collect();
+        let bracket = Bracket::from_parts(entrants, matches, rounds.into());
+        let mut page = crate::cupscreen::CupPage::new(
+            crate::cupscreen::View::Bracket,
+            Default::default(),
+            Some(bracket),
+            fighters,
+        );
+        page.zoom = self.bk_zoom;
+        page.p1 = p1.is_some();
+        page.online_data()
     }
 
     fn room_json(&self) -> Value {
@@ -5175,6 +5162,8 @@ impl OnlineScreen {
                     ),
                 }
             }
+            ("bk", "zoom") => self.bk_zoom = !self.bk_zoom,
+            ("bk", "podium") => self.bk_tree = !self.bk_tree,
             ("bk", _) => {}
             ("rpcode", v) => {
                 let code: String = v

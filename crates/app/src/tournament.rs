@@ -467,6 +467,47 @@ impl Bracket {
             .collect()
     }
 
+    /// A bracket run somewhere else (an online room's, by the server) as it
+    /// stands: its entrants (P1 first when P1 is in it), the matches with
+    /// their winners, no third-place match. The round is the first one with
+    /// a match still open; places follow from the losses (the final's loser
+    /// 2nd, a semi-final loser 4th like a cup without third place).
+    pub fn from_parts(entrants: Vec<Entrant>, rounds: Vec<Vec<Match>>, to_win: u32) -> Self {
+        let mut b = Self {
+            entrants,
+            round: rounds
+                .iter()
+                .position(|r| r.iter().any(|m| m.winner.is_none()))
+                .unwrap_or(rounds.len()),
+            rounds,
+            third: None,
+            wins: 0,
+            to_win: to_win.max(1),
+            defer: false,
+            seed: 1,
+        };
+        let n = b.rounds.len();
+        let field = 1u32 << n.min(31);
+        for e in &mut b.entrants {
+            e.place = None;
+        }
+        for (r, round) in b.rounds.iter().enumerate() {
+            for m in round {
+                let Some(w) = m.winner else { continue };
+                let loser = if m.a == Some(w) { m.b } else { m.a };
+                if let Some(l) = loser.and_then(|l| b.entrants.get_mut(l)) {
+                    l.place = Some(if r + 1 == n { 2 } else { (field >> r).max(1) });
+                }
+                if r + 1 == n
+                    && let Some(e) = b.entrants.get_mut(w)
+                {
+                    e.place = Some(1);
+                }
+            }
+        }
+        b
+    }
+
     /// The entrants placed 1st to 4th, in order (`None` where nobody took
     /// that place, e.g. the third-place match of a cup without one).
     pub fn podium(&self) -> [Option<usize>; 4] {
@@ -495,6 +536,40 @@ impl Bracket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bracket_from_parts_places_the_losers() {
+        let m = |a: usize, b: Option<usize>, w: Option<usize>| Match {
+            a: Some(a),
+            b,
+            winner: w,
+            a_wins: 0,
+            b_wins: 0,
+        };
+        let entrants = (0..4)
+            .map(|i| Entrant {
+                id: i.to_string(),
+                place: None,
+                power: 0.0,
+            })
+            .collect();
+        // 3 got a bye; 0 beat 1; the final 0 v 3 is still open
+        let rounds = vec![
+            vec![m(0, Some(1), Some(0)), m(3, None, Some(3))],
+            vec![m(0, Some(3), None)],
+        ];
+        let b = Bracket::from_parts(entrants, rounds.clone(), 2);
+        assert_eq!(b.round, 1);
+        assert_eq!(b.player_opponent(), Some(3));
+        assert_eq!(b.entrants[1].place, Some(4));
+        assert!(!b.finished());
+        let mut done = rounds;
+        done[1][0].winner = Some(3);
+        let b = Bracket::from_parts(b.entrants.clone(), done, 2);
+        assert!(b.finished());
+        assert_eq!(b.champion(), Some(3));
+        assert_eq!(b.entrants[0].place, Some(2));
+    }
 
     fn ids(n: usize) -> Vec<String> {
         (0..n).map(|i| format!("f{i}")).collect()

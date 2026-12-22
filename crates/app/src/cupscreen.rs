@@ -66,6 +66,9 @@ pub struct CupPage {
     pub boss_next: bool,
     /// The boss fight's end (`Some(false)`: the boss took the title).
     pub boss_done: Option<bool>,
+    /// Entrant 0 is the player (an online bracket watched from outside has
+    /// no player in it).
+    pub p1: bool,
 }
 
 impl CupPage {
@@ -88,6 +91,7 @@ impl CupPage {
             boss: None,
             boss_next: false,
             boss_done: None,
+            p1: true,
         }
     }
 
@@ -192,6 +196,19 @@ impl CupPage {
         d
     }
 
+    /// An online room's bracket in the cup's look: the columns, the zoom and,
+    /// once it is over, the podium (keys of the BRACKET and PODIUM views).
+    pub fn online_data(&self) -> Value {
+        let Some(b) = self.bracket.as_ref() else {
+            return json!({});
+        };
+        let mut d = self.bracket_json(b);
+        if let (Value::Object(d), Value::Object(e)) = (&mut d, self.podium_json(b)) {
+            d.extend(e);
+        }
+        d
+    }
+
     /// The cup picked on SETUP.
     fn cup(&self) -> Option<crate::cups::Cup> {
         crate::cups::find(&self.cups, &self.cfg.cup)
@@ -275,10 +292,19 @@ impl CupPage {
         let decided = m.winner.is_some();
         let won = |e: Option<usize>| decided && e.is_some() && m.winner == e;
         let lost = |e: Option<usize>| decided && e.is_some() && m.winner != e;
-        let mine = m.a == Some(0) || m.b == Some(0);
+        let me = |e: Option<usize>| self.p1 && e == Some(0);
+        let mine = me(m.a) || me(m.b);
         let open = !decided && m.a.is_some() && m.b.is_some();
         let fa = self.face(m.a);
         let fb = self.face(m.b);
+        // a decided match with an empty side: a bye (online brackets)
+        let side = |e: Option<usize>| {
+            if decided && e.is_none() {
+                t("tournament.bye").to_string()
+            } else {
+                self.name(e)
+            }
+        };
         let score = if b.to_win > 1 && m.a_wins + m.b_wins > 0 {
             format!("{} - {}", m.a_wins, m.b_wins)
         } else {
@@ -287,8 +313,8 @@ impl CupPage {
         json!({
             "mid": if score.is_empty() { "VS".to_string() } else { score.clone() },
             "card": true,
-            "a": self.name(m.a),
-            "b": self.name(m.b),
+            "a": side(m.a),
+            "b": side(m.b),
             "a_face": fa,
             "b_face": fb,
             "a_has_face": !fa.is_empty(),
@@ -299,8 +325,8 @@ impl CupPage {
             "b_lost": lost(m.b),
             "a_plain": !decided,
             "b_plain": !decided,
-            "a_me": m.a == Some(0),
-            "b_me": m.b == Some(0),
+            "a_me": me(m.a),
+            "b_me": me(m.b),
             "mine": mine,
             "now": mine && open && b.alive(),
             "other": !mine,
@@ -433,7 +459,7 @@ impl CupPage {
     /// last rounds once P1 is out), at most four matches a column.
     fn zoom_columns(&self, b: &Bracket) -> Vec<Value> {
         let total = b.total_rounds();
-        let (from, focus) = if b.alive() && !b.finished() {
+        let (from, focus) = if self.p1 && b.alive() && !b.finished() {
             let r = b.round.min(total - 1);
             let k = b.rounds[r]
                 .iter()
@@ -450,27 +476,56 @@ impl CupPage {
     }
 
     fn podium_json(&self, b: &Bracket) -> Value {
-        // (name, face, P1)
-        let mut podium: Vec<(String, String, bool)> = b
+        // (name, face, P1, place)
+        let mut podium: Vec<(String, String, bool, u32)> = b
             .podium()
             .iter()
-            .filter_map(|e| {
+            .zip(1..)
+            .filter_map(|(e, place)| {
                 let e = (*e)?;
-                Some((self.name(Some(e)), self.face(Some(e)), e == 0))
+                Some((
+                    self.name(Some(e)),
+                    self.face(Some(e)),
+                    self.p1 && e == 0,
+                    place,
+                ))
             })
             .collect();
+        // no third-place match: both semi-final losers share 3rd
+        if b.third.is_none() && b.total_rounds() >= 2 {
+            podium.retain(|p| p.3 <= 2);
+            let semi = b.total_rounds() - 2;
+            for m in &b.rounds[semi] {
+                let loser = match m.winner {
+                    Some(w) if m.a == Some(w) => m.b,
+                    Some(_) => m.a,
+                    None => None,
+                };
+                if let Some(e) = loser {
+                    podium.push((self.name(Some(e)), self.face(Some(e)), self.p1 && e == 0, 3));
+                }
+            }
+        }
         // the boss took the title: first, everyone else one place down
         let boss_won = self.boss_done == Some(false);
         if boss_won && let Some(boss) = &self.boss {
-            podium.insert(0, (boss.name.to_uppercase(), boss.face.clone(), false));
-            podium.truncate(4);
+            for p in &mut podium {
+                p.3 += 1;
+            }
+            podium.insert(0, (boss.name.to_uppercase(), boss.face.clone(), false, 1));
+            podium.retain(|p| p.3 <= 4);
         }
+        // P1's place as the podium shows it (a shared 3rd), else the bracket's
+        let me = podium.iter().find(|p| p.2).map(|p| p.3).or_else(|| {
+            let p = self.p1.then(|| b.entrants[0].place).flatten()?;
+            Some(if boss_won { p + 1 } else { p })
+        });
         let places: Vec<Value> = podium
             .into_iter()
             .enumerate()
-            .map(|(i, (name, face, me))| {
+            .map(|(i, (name, face, me, place))| {
                 json!({
-                    "place": tf("cup.place_n", &[("n", &(i + 1))]),
+                    "place": tf("cup.place_n", &[("n", &place)]),
                     "name": name,
                     "has_face": !face.is_empty(),
                     "face": face,
@@ -480,9 +535,6 @@ impl CupPage {
                 })
             })
             .collect();
-        let me = b.entrants[0]
-            .place
-            .map(|p| if boss_won { p + 1 } else { p });
         json!({
             "subtitle": t("cup.podium"),
             "places": places,
@@ -632,6 +684,40 @@ mod tests {
             p.action("continue"),
             Some(Transition::CupContinue)
         ));
+    }
+
+    #[test]
+    fn without_third_place_both_semi_losers_are_third() {
+        let mut p = page(View::Podium, 8);
+        p.cfg.third_place = false;
+        let ids: Vec<String> = (0..8).map(|i| format!("f{i}")).collect();
+        let mut b = Bracket::new(&ids, 8, false, 7).unwrap();
+        while !b.finished() {
+            if b.player_opponent().is_some() {
+                b.report(true);
+            } else {
+                b.settle_quick();
+            }
+        }
+        p.bracket = Some(b);
+        let d = p.data();
+        let places: Vec<String> = d["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["place"].as_str().unwrap().to_string())
+            .collect();
+        let third = tf("cup.place_n", &[("n", &3)]);
+        assert_eq!(places.len(), 4);
+        assert_eq!(places[2], third);
+        assert_eq!(places[3], third);
+        // watched from outside: nobody is marked as the player
+        p.p1 = false;
+        p.view = View::Bracket;
+        let d = p.online_data();
+        assert!(d["cols"].to_string().contains("\"mine\":false"));
+        assert!(!d["cols"].to_string().contains("\"mine\":true"));
+        assert!(!d["places"].to_string().contains("\"me\":true"));
     }
 
     #[test]
@@ -834,6 +920,44 @@ mod tests {
         let mut kp = crate::keepscreen::KeepPage::new(&dir, crate::keepscreen::Reason::Quit, temps);
         kp.action("tog:2");
         let mut views: Vec<(&str, ScreenDef, Value)> = vec![("keep", keep_def, kp.data())];
+        // the online room's bracket in the cup's look (online.toml)
+        let online = ScreenDef::parse(include_str!("inkscreens/online.toml")).unwrap();
+        for (name, finished) in [("online", false), ("online-podium", true)] {
+            let mut p = page(View::Bracket, 8);
+            {
+                let b = p.bracket.as_mut().unwrap();
+                b.report(true);
+                b.settle_quick();
+                while finished && !b.finished() {
+                    if b.player_opponent().is_some() {
+                        b.report(true);
+                    } else {
+                        b.settle_quick();
+                    }
+                }
+            }
+            let mut bk = p.online_data();
+            for (k, v) in [
+                ("drawn", json!(true)),
+                ("calm", json!(true)),
+                ("status", json!("SEMI-FINAL LIVE")),
+                ("note", json!("ROOM ABCD · 2 ROUNDS")),
+                ("zoom", json!(!finished)),
+                ("full", json!(false)),
+                ("tree", json!(!finished)),
+                ("podium", json!(finished)),
+                ("done", json!(finished)),
+                ("watch_live", json!(!finished)),
+                ("podium_label", json!("BRACKET")),
+            ] {
+                bk[k] = v;
+            }
+            views.push((
+                name,
+                online.clone(),
+                json!({ "is_bracket": true, "bk": bk }),
+            ));
+        }
         views.extend(shots.into_iter().map(|(n, p)| (n, def.clone(), p.data())));
         for (name, def, data) in views {
             let mut ui = Ui::new(def, data);
