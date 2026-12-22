@@ -305,6 +305,8 @@ mod tests {
         let mut files = Vec::new();
         walk(&repo().join("crates/app/src"), "rs", &mut files);
         walk(&repo().join("crates/app/src"), "toml", &mut files);
+        // the game's cups (cups.json): "@cup.star_cup"
+        walk(&repo().join("crates/app/src"), "json", &mut files);
         walk(&repo().join("motif/themes"), "toml", &mut files);
         let mut text = String::new();
         for f in files {

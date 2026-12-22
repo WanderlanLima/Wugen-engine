@@ -1,0 +1,47 @@
+{
+    "tournaments": [
+        {
+            "id": "starcup",
+            "name": "@cup.star_cup",
+            "desc": ["@cup.star_cup_desc1", "@cup.star_cup_desc2"],
+            "sizes": [4, 8, 16, 32],
+            "size": 8,
+            "sim": "tier",
+            "thirdPlace": true,
+            "teams": ["single", "tag", "turns"],
+            "entrants": "random",
+            "bosses": false,
+            "stages": "random",
+            "final": {"type": "bracket"}
+        },
+        {
+            "id": "flashcup",
+            "name": "@cup.flash_cup",
+            "desc": ["@cup.flash_cup_desc1", "@cup.flash_cup_desc2"],
+            "sizes": [4, 8],
+            "size": 4,
+            "sim": "random",
+            "thirdPlace": false,
+            "teams": ["single"],
+            "wins": 1,
+            "entrants": "random",
+            "bosses": false,
+            "stages": "random",
+            "final": {"type": "bracket"}
+        },
+        {
+            "id": "bosscup",
+            "name": "@cup.boss_cup",
+            "desc": ["@cup.boss_cup_desc1", "@cup.boss_cup_desc2"],
+            "sizes": [8, 16],
+            "size": 8,
+            "sim": "tier",
+            "thirdPlace": true,
+            "teams": ["single", "tag", "turns"],
+            "entrants": "random",
+            "bosses": true,
+            "stages": "random",
+            "final": {"type": "boss"}
+        }
+    ]
+}

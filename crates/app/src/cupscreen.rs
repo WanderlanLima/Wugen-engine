@@ -58,6 +58,14 @@ pub struct CupPage {
     pub have: Option<usize>,
     /// Fighters the catalogue brought to fill this cup.
     pub fillers: usize,
+    /// The cups SETUP offers (the game's, then the player's `cups.json`).
+    pub cups: Vec<crate::cups::Cup>,
+    /// A boss cup: the boss after the final.
+    pub boss: Option<Fighter>,
+    /// P1 won the bracket: the boss fight is next.
+    pub boss_next: bool,
+    /// The boss fight's end (`Some(false)`: the boss took the title).
+    pub boss_done: Option<bool>,
 }
 
 impl CupPage {
@@ -76,6 +84,10 @@ impl CupPage {
             zoom: true,
             have: None,
             fillers: 0,
+            cups: crate::cups::built_in(),
+            boss: None,
+            boss_next: false,
+            boss_done: None,
         }
     }
 
@@ -85,10 +97,32 @@ impl CupPage {
         let (what, arg) = a.split_once(':').unwrap_or((a, ""));
         let step: i32 = arg.parse().unwrap_or(1);
         match (self.view, what) {
+            (View::Setup, "cup") => {
+                let n = self.cups.len().max(1) as i32;
+                let at = self
+                    .cups
+                    .iter()
+                    .position(|c| c.id == self.cfg.cup)
+                    .unwrap_or(0) as i32;
+                if let Some(c) = self.cups.get((at + step).rem_euclid(n) as usize).cloned() {
+                    self.cfg.cup = c.id.clone();
+                    // the cup's own rules
+                    self.cfg.size = c.size;
+                    self.cfg.third_place = c.third_place;
+                    if let Some(w) = c.wins {
+                        self.cfg.wins = w;
+                    }
+                    if !c.teams.contains(&self.cfg.team) {
+                        self.cfg.team = c.teams[0].clone();
+                    }
+                }
+                None
+            }
             (View::Setup, "size") => {
-                let at = SIZES.iter().position(|&n| n == self.cfg.size).unwrap_or(1) as i32;
-                let at = (at + step).clamp(0, SIZES.len() as i32 - 1) as usize;
-                self.cfg.size = SIZES[at];
+                let sizes = self.cup().map_or(SIZES.to_vec(), |c| c.sizes);
+                let at = sizes.iter().position(|&n| n == self.cfg.size).unwrap_or(0) as i32;
+                let at = (at + step).clamp(0, sizes.len() as i32 - 1) as usize;
+                self.cfg.size = sizes[at];
                 None
             }
             (View::Setup, "wins") => {
@@ -104,12 +138,14 @@ impl CupPage {
                 None
             }
             (View::Setup, "team") => {
-                let n = crate::config::CUP_TEAMS.len() as i32;
-                let at = crate::config::CUP_TEAMS
-                    .iter()
-                    .position(|t| *t == self.cfg.team)
-                    .unwrap_or(0) as i32;
-                self.cfg.team = crate::config::CUP_TEAMS[(at + step).rem_euclid(n) as usize].into();
+                // the team modes the cup allows
+                let teams = self.cup().map_or_else(
+                    || crate::config::CUP_TEAMS.map(String::from).to_vec(),
+                    |c| c.teams,
+                );
+                let n = teams.len() as i32;
+                let at = teams.iter().position(|t| *t == self.cfg.team).unwrap_or(0) as i32;
+                self.cfg.team = teams[(at + step).rem_euclid(n) as usize].clone();
                 None
             }
             (View::Setup, "tsize") => {
@@ -156,8 +192,14 @@ impl CupPage {
         d
     }
 
+    /// The cup picked on SETUP.
+    fn cup(&self) -> Option<crate::cups::Cup> {
+        crate::cups::find(&self.cups, &self.cfg.cup)
+    }
+
     fn setup_json(&self) -> Value {
         let c = &self.cfg;
+        let cup = self.cup();
         let on_off = |b: bool| t(if b { "common.on" } else { "common.off" }).to_string();
         let (team_mode, per) = c.team_of();
         let opts = [
@@ -197,6 +239,11 @@ impl CupPage {
         // a cup bigger than the fighters here: the catalogue fills it
         let need = self.have.map_or(0, |h| (c.size * per).saturating_sub(h));
         json!({
+            "cup_name": cup.as_ref().map_or(String::new(), |c| c.name.clone()),
+            "cup_desc1": cup.as_ref().map_or(String::new(), |c| c.desc[0].clone()),
+            "cup_desc2": cup.as_ref().map_or(String::new(), |c| c.desc[1].clone()),
+            "cup_boss": cup.as_ref().is_some_and(|c| c.final_ != crate::cups::Final::Bracket),
+            "cup_boss_line": t("cup.boss_final_note"),
             "subtitle": t("cup.setup"),
             "need": need > 0,
             "need_line": tf("cup.fill_setup", &[("have", &self.have.unwrap_or(0)), ("n", &need)]),
@@ -308,7 +355,9 @@ impl CupPage {
         let now = b.round.min(b.total_rounds().saturating_sub(1));
         let opp = b.player_opponent();
         json!({
-            "subtitle": if b.in_third_place() {
+            "subtitle": if self.boss_next {
+                t("cup.boss_final").to_string()
+            } else if b.in_third_place() {
                 t("cup.stage_third").to_string()
             } else {
                 stage_name(b, now, false)
@@ -321,10 +370,13 @@ impl CupPage {
             "zoom_label": t(if self.zoom { "cup.zoom" } else { "cup.zoom_out" }),
             "fill": self.fillers > 0,
             "fill_line": tf("cup.fill_note", &[("n", &self.fillers)]),
-            "can_fight": opp.is_some(),
-            "fight_label": opp.map_or(String::new(), |o| {
-                tf("cup.fight_vs", &[("name", &self.name(Some(o)))])
-            }),
+            "can_fight": opp.is_some() || self.boss_next,
+            "fight_label": match (&self.boss, self.boss_next) {
+                (Some(boss), true) => tf("cup.fight_boss", &[("name", &boss.name.to_uppercase())]),
+                _ => opp.map_or(String::new(), |o| {
+                    tf("cup.fight_vs", &[("name", &self.name(Some(o)))])
+                }),
+            },
         })
     }
 
@@ -398,29 +450,44 @@ impl CupPage {
     }
 
     fn podium_json(&self, b: &Bracket) -> Value {
-        let places: Vec<Value> = b
+        // (name, face, P1)
+        let mut podium: Vec<(String, String, bool)> = b
             .podium()
             .iter()
-            .enumerate()
-            .filter_map(|(i, e)| {
+            .filter_map(|e| {
                 let e = (*e)?;
-                let face = self.face(Some(e));
-                Some(json!({
-                    "place": tf("cup.place_n", &[("n", &(i + 1))]),
-                    "name": self.name(Some(e)),
-                    "face": face,
-                    "has_face": !face.is_empty(),
-                    "first": i == 0,
-                    "rest": i != 0,
-                    "me": e == 0,
-                }))
+                Some((self.name(Some(e)), self.face(Some(e)), e == 0))
             })
             .collect();
-        let me = b.entrants[0].place;
+        // the boss took the title: first, everyone else one place down
+        let boss_won = self.boss_done == Some(false);
+        if boss_won && let Some(boss) = &self.boss {
+            podium.insert(0, (boss.name.to_uppercase(), boss.face.clone(), false));
+            podium.truncate(4);
+        }
+        let places: Vec<Value> = podium
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, face, me))| {
+                json!({
+                    "place": tf("cup.place_n", &[("n", &(i + 1))]),
+                    "name": name,
+                    "has_face": !face.is_empty(),
+                    "face": face,
+                    "first": i == 0,
+                    "rest": i != 0,
+                    "me": me,
+                })
+            })
+            .collect();
+        let me = b.entrants[0]
+            .place
+            .map(|p| if boss_won { p + 1 } else { p });
         json!({
             "subtitle": t("cup.podium"),
             "places": places,
             "line": match me {
+                Some(1) if self.boss_done == Some(true) => t("cup.champion_boss").to_string(),
                 Some(1) => t("cup.champion").to_string(),
                 Some(p) => tf("cup.your_place", &[("place", &tf("cup.place_n", &[("n", &p)]))]),
                 None => String::new(),
@@ -565,6 +632,42 @@ mod tests {
             p.action("continue"),
             Some(Transition::CupContinue)
         ));
+    }
+
+    #[test]
+    fn a_boss_that_wins_takes_the_title() {
+        let mut p = page(View::Podium, 8);
+        let b = p.bracket.as_mut().unwrap();
+        while !b.finished() {
+            if b.player_opponent().is_some() {
+                b.report(true);
+            } else {
+                b.settle_quick();
+            }
+        }
+        p.boss = Some(Fighter {
+            name: "Big Boss".into(),
+            face: String::new(),
+        });
+        p.boss_done = Some(false);
+        let d = p.data();
+        let places = d["places"].as_array().unwrap();
+        assert_eq!(places.len(), 4);
+        assert_eq!(places[0]["name"], json!("BIG BOSS"));
+        assert_eq!(places[1]["me"], json!(true), "P1 is second");
+        // the setup steps through the game's cups and their sizes
+        let mut s = page(View::Setup, 8);
+        s.action("cup:1");
+        assert_eq!(s.cfg.cup, "flashcup");
+        assert_eq!(s.cfg.size, 4);
+        s.action("size:1");
+        s.action("size:1");
+        assert_eq!(s.cfg.size, 8, "the flash cup stops at 8");
+        s.action("team:1");
+        assert_eq!(
+            s.cfg.team, "single",
+            "the flash cup is single fighters only"
+        );
     }
 
     #[test]

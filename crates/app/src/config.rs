@@ -76,6 +76,8 @@ pub struct TournamentCfg {
     pub team: String,
     /// Fighters a team, 2..4.
     pub team_size: usize,
+    /// The cup (an id of `cups.rs`).
+    pub cup: String,
 }
 
 /// The team modes a tournament offers.
@@ -90,6 +92,7 @@ impl Default for TournamentCfg {
             watch_others: true,
             team: "single".into(),
             team_size: 2,
+            cup: "starcup".into(),
         }
     }
 }
@@ -114,6 +117,7 @@ impl TournamentCfg {
                 .unwrap_or(&"single")
                 .to_string(),
             team_size: self.team_size.clamp(2, rugen_sim::team::MAX_MEMBERS),
+            cup: self.cup.trim().to_lowercase(),
         }
     }
 

@@ -94,7 +94,7 @@ Ordem sugerida, com o que falta em cada item:
 5. **Tela da chave.** Chave completa com zoom e posição atual.
 6. **Pódio.** 1º, 2º, 3º e 4º.
 7. **Modos de equipe (TAG/TURNS).** Seleção de times de 2 a 4 e troca de quem entra. Feito (ver abaixo).
-8. **Configuração de cups e chefes.** Equivalente a `tournaments.json`, com chefes (`bosses`) e lista de estágios por cup.
+8. **Configuração de cups e chefes.** Equivalente a `tournaments.json`, com chefes (`bosses`) e lista de estágios por cup. Feito (ver abaixo).
 9. **Online.** Unificar `online.rs` (chave 8/16) com a nova lógica. Opcional.
 
 Estado (21/12/2026): itens 1 a 6 feitos (commit local, ainda não publicado na main).
@@ -128,6 +128,16 @@ Item 7, equipes no torneio (22/12/2026, commit local):
 - Com equipe, START abre a seleção com a etapa de times (`SelectTeams`; `teams_ok` agora vale também para o torneio). P1 escolhe o time inteiro.
 - `start_run` sorteia os outros lutadores em times do mesmo tamanho (`Run::cup_teams`, líder primeiro; a chave usa o id do líder). O que faltar vem do catálogo como temporário, igual ao individual. A força de um time é a soma dos lutadores.
 - As lutas (suas e assistidas) saem de `cup_versus`, com `TeamSetup` nos dois lados. A chave e o pódio mostram os nomes do time juntos e o retrato do líder.
+- Não verificado no aparelho.
+
+Item 8, cups e chefes (22/12/2026, commit local):
+
+- `crates/app/src/cups.rs` lê o formato do `tournaments.json` do BEYOND JUMP: `id`, `name`, `desc`, `sizes`, `size`, `sim` (`tier`/`random`), `thirdPlace`, `teams`, `wins`, `entrants` (lista ou `"random"`), `onlyListed`, `bosses`, `stages` (ids), `final` (`{"type":"bracket"}` ou `{"type":"boss","boss":"id"}`). Um texto que começa com `@` é chave de idioma.
+- Os cups do jogo ficam em `crates/app/src/cups.json`: STAR CUP, COPA RELÂMPAGO (4 ou 8 lutadores, 1 round, só individual, CPU no sorteio) e COPA DOS CHEFES (chefes podem entrar e há chefe depois da final). O jogador pode pôr um `cups.json` na pasta do jogo: um id novo é somado, um id igual substitui o do jogo.
+- No SETUP, uma faixa no topo troca o cup (`[tournament] cup`) e aplica os valores dele (tamanho, 3º lugar, rounds, tipos de equipe permitidos).
+- Chefes: sem `bosses`, os chefes marcados no select.def ficam fora da chave. O chefe da final é o indicado ou o mais forte da linha do Boss Rush; se estiver só no catálogo, é baixado como temporário.
+- Final contra o chefe: vencer a chave abre ENFRENTAR O CHEFE (o seu time contra o chefe sozinho). Se perder, o chefe fica em 1º e você em 2º (escolha do usuário). Vencendo, o pódio mostra CAMPEÃO! O chefe caiu!
+- Lutadores listados vêm primeiro (os que não estiverem baixados vêm do catálogo); com `onlyListed`, ninguém mais entra.
 - Não verificado no aparelho.
 
 Referências no BEYOND JUMP: `external/mods/Tournament/Tournament.lua` (setup, `TM.bracketScreen`, `TM.podiumScreen`, `simulate`), `tournaments.json` e `save/mods/Tournament.json`.

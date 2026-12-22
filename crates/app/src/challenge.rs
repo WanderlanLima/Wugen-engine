@@ -108,6 +108,14 @@ pub struct Run {
     pub team_mode: rugen_sim::team::TeamMode,
     /// Tournament by teams: P1's partners (defs or pending paths).
     pub p1_partners: Vec<PathBuf>,
+    /// Tournament: the cup's stages (empty: any).
+    pub cup_stages: Vec<PathBuf>,
+    /// A cup with a boss after the final: the boss's id.
+    pub boss: Option<String>,
+    /// The boss fight is on now.
+    pub boss_fighting: bool,
+    /// The boss was beaten (`Some(false)`: the boss took the title).
+    pub boss_done: Option<bool>,
     /// Tournament: the round of P1's last fight (the cup screen reveals it).
     pub reveal_round: usize,
     /// Tournament: the stage picked on the select, for the first fight.
@@ -140,6 +148,10 @@ impl Run {
             cup_teams: Vec::new(),
             team_mode: rugen_sim::team::TeamMode::Single,
             p1_partners: Vec::new(),
+            cup_stages: Vec::new(),
+            boss: None,
+            boss_fighting: false,
+            boss_done: None,
             reveal_round: 0,
             first_stage: None,
         }
@@ -150,8 +162,26 @@ impl Run {
         if let Some(b) = self.bracket.as_ref()
             && b.finished()
         {
-            self.over = Some(b.champion() == Some(0));
+            let champion = b.champion() == Some(0);
+            // a boss cup: the title waits for the boss fight
+            if champion && self.boss.is_some() {
+                if let Some(won) = self.boss_done {
+                    self.over = Some(won);
+                }
+                return;
+            }
+            self.over = Some(champion);
         }
+    }
+
+    /// P1 won the bracket of a boss cup: the boss is next.
+    pub fn boss_next(&self) -> bool {
+        self.boss.is_some()
+            && self.boss_done.is_none()
+            && self
+                .bracket
+                .as_ref()
+                .is_some_and(|b| b.finished() && b.champion() == Some(0))
     }
 
     /// Tournament SKIP: the dice settle the CPU matches left (see
@@ -178,14 +208,22 @@ impl Run {
             .map(|(a, c, w)| format!("{} × {} → {}", name(a), name(c), name(w)))
             .collect::<Vec<_>>()
             .join("  ·  ");
-        self.podium_text = b
+        let mut podium: Vec<String> = b
             .podium()
             .iter()
+            .filter_map(|e| Some(name(&b.entrants[(*e)?].id)))
+            .collect();
+        // the boss took the title: first, the others one place down
+        if self.boss_done == Some(false)
+            && let Some(boss) = &self.boss
+        {
+            podium.insert(0, name(boss));
+            podium.truncate(4);
+        }
+        self.podium_text = podium
+            .iter()
             .enumerate()
-            .filter_map(|(i, e)| {
-                let e = e.as_ref()?;
-                Some(format!("{}º {}", i + 1, name(&b.entrants[*e].id)))
-            })
+            .map(|(i, n)| format!("{}º {n}", i + 1))
             .collect::<Vec<_>>()
             .join("  ·  ");
     }
@@ -281,6 +319,16 @@ impl Run {
                 return false;
             };
             let round = b.round;
+            // the boss fight: it decides the title
+            if std::mem::take(&mut self.boss_fighting) {
+                self.watched = false;
+                self.boss_done = Some(won);
+                if won {
+                    self.wins += 1;
+                }
+                self.cup_update();
+                return false;
+            }
             // a watched CPU match: its side 0 won or lost, P1 is not in it
             self.watched = self.watching.is_some();
             self.reveal_round = round;
@@ -409,7 +457,16 @@ impl Run {
 
     /// P1's place in the cup, once it is settled.
     fn place_text(&self) -> String {
-        match self.bracket.as_ref().and_then(|b| b.entrants[0].place) {
+        let place = self.bracket.as_ref().and_then(|b| b.entrants[0].place);
+        // the boss took the title: P1 is second
+        let place = place.map(|p| {
+            if self.boss_done == Some(false) {
+                p + 1
+            } else {
+                p
+            }
+        });
+        match place {
             Some(1) => t("cup.champion").into(),
             Some(n) => tf("cup.place_n", &[("n", &n)]),
             None => "-".into(),
