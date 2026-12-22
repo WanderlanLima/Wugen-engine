@@ -49,6 +49,15 @@ pub struct Combat {
     pub dash_cancel: bool,
     pub roman_cancel: bool,
     pub heat_drive: bool,
+    /// Blood Rage, Critical Art and the comeback's full power.
+    pub fury: bool,
+    /// Slow motion when both, nearly out of life, attack at once.
+    pub dramatic_zoom: bool,
+    /// START in the last round's intro.
+    pub duel: bool,
+    /// The parry stance (B + Z).
+    pub parry: bool,
+    pub throw_escape: bool,
 }
 
 impl Combat {
@@ -59,12 +68,20 @@ impl Combat {
 
     /// A rule of [`crate::arts`].
     pub fn arts(&self) -> bool {
-        self.gauge() || self.clash || self.wall_hit || self.critical || self.heat_drive
+        self.gauge()
+            || self.clash
+            || self.wall_hit
+            || self.critical
+            || self.heat_drive
+            || self.fury
+            || self.dramatic_zoom
+            || self.duel
+            || self.throw_escape
     }
 
     /// A rule that spends the dash gauge.
     pub fn gauge(&self) -> bool {
-        self.burst || self.dash_cancel || self.roman_cancel
+        self.burst || self.dash_cancel || self.roman_cancel || self.parry
     }
 }
 
@@ -102,6 +119,14 @@ pub enum Announce {
     RomanCancel,
     HeatDrive,
     HeatOver,
+    BloodRage,
+    CriticalArt,
+    Comeback,
+    DuelAccepted,
+    SuddenDeath,
+    Parry,
+    PerfectParry,
+    ThrowEscape,
 }
 
 /// A fighter's points and timers.

@@ -518,7 +518,7 @@ pub(crate) fn attacks_meet(w: &World, a: usize, b: usize) -> Option<[f32; 2]> {
     })
 }
 
-fn compute_damage(
+pub(crate) fn compute_damage(
     w: &World,
     getter: usize,
     attacker: usize,
@@ -749,6 +749,12 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         if gp.gethit && gp.ghv.attr & attr::AT_AT != 0 {
             return 0;
         }
+    }
+    // a parry or armour takes it (arts.rs)
+    if w.combat.arts()
+        && let Some(r) = w.arts_absorb(c, g, &hd, !is_proj)
+    {
+        return r;
     }
     let getter_in_combo =
         (w.players[g].move_type == MoveType::H || w.players[g].gethit) && !w.players[g].ghv.guarded;

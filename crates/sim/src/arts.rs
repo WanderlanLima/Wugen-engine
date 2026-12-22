@@ -22,6 +22,18 @@
 //! - **Heat Drive** (`VP_HeatDrive`): hold back and START with a quarter of
 //!   the life or more. Quicker, and stronger below half life, but the life
 //!   burns away until a hit under a quarter ends it.
+//! - **Fury** (`VP_ComeBack`): 30 hits taken without catching a breath
+//!   bring a Blood Rage (10 % more damage for 7 seconds); a hyper that
+//!   lands with a quarter of the life left is a Critical Art; and a round
+//!   won from under a quarter against more than half starts the next one
+//!   with full power.
+//! - **Dramatic zoom** (`VP_Dramatic`): both under a quarter of life and
+//!   attacking each other: the fight slows down until one lands.
+//! - **Duel** (`VP_Duel`): START in the deciding round's intro. One side:
+//!   full power and 5 hits of armour for both. Both sides: sudden death.
+//! - **Parry** (`VP_Parry`): hold B + Z. Hits do nothing; one right at the
+//!   start is perfect and freezes the attacker; the third in a row blows
+//!   it away. **Throw escape**: B + Z as the throw starts.
 //!
 //! Match rules like the ones in [`crate::stun`]: off in a plain [`World`],
 //! never on online. The state lives in [`Arts`], outside the players, so a
@@ -74,6 +86,25 @@ mod k {
     pub const AI_ROMAN_WAIT: i32 = 900;
     /// Ticks back + START are held for the Heat Drive.
     pub const HEAT_HOLD: i32 = 12;
+    pub const RAGE_HITS: i32 = 30;
+    pub const RAGE_TIME: i32 = 420;
+    pub const RAGE_WAIT: i32 = 600;
+    pub const ART_PAUSE: i32 = 60;
+    /// Slow motion: ticks held between two of the fight, how many of these
+    /// at most (ours: the module has no end) and the wait for the next.
+    pub const SLOW: i32 = 8;
+    pub const SLOW_MAX: i32 = 15;
+    pub const SLOW_WAIT: i32 = 90;
+    pub const ARMOR: i32 = 5;
+    pub const PARRY_COST: f32 = 100.0;
+    /// Ticks into the stance a parry is still perfect.
+    pub const PERFECT: i32 = 3;
+    pub const PARRY_KEEP: i32 = 120;
+    pub const PARRY_PAUSE: i32 = 30;
+    pub const THROW_KEYS: i32 = 5;
+    pub const THROW_OUT: i32 = 26;
+    pub const STATE_PARRY: i32 = 740_740;
+    pub const STATE_THROW_OUT: i32 = 820_895;
     pub const CRIT_CHANCE: u32 = 12;
     pub const CRIT_STUN: i32 = 5;
     /// Engine state numbers (the modules').
@@ -96,6 +127,11 @@ pub enum Hold {
     WallAir,
     /// Bouncing off it.
     WallBounce,
+    /// The parry stance, and just after a hit it took.
+    Parry,
+    Parried,
+    /// Stepping back from an escaped throw.
+    ThrowOut,
 }
 
 /// One fighter's gauge and holds (by player index; helpers' go unused).
@@ -128,6 +164,22 @@ pub struct Art {
     cancelled: bool,
     /// Damage taken in the running combo.
     taken: i32,
+    /// Hits it takes without flinching.
+    pub armor: i32,
+    rage_hits: i32,
+    /// Ticks of Blood Rage left.
+    pub rage: i32,
+    rage_wait: i32,
+    crit_art: bool,
+    comeback: bool,
+    /// Won the round from behind.
+    came_back: bool,
+    /// Ticks B + Z have been held.
+    parry_keys: i32,
+    parries: i32,
+    parry_keep: i32,
+    ai_parry: i32,
+    perfect: bool,
 }
 
 impl Default for Art {
@@ -152,6 +204,18 @@ impl Default for Art {
             ai_roman: 0,
             cancelled: false,
             taken: 0,
+            armor: 0,
+            rage_hits: 0,
+            rage: 0,
+            rage_wait: 0,
+            crit_art: false,
+            comeback: false,
+            came_back: false,
+            parry_keys: 0,
+            parries: 0,
+            parry_keep: 0,
+            ai_parry: 0,
+            perfect: false,
         }
     }
 }
@@ -162,6 +226,11 @@ pub struct Arts {
     list: Vec<Art>,
     /// Bursts that land in this tick's collision step: (who, whom, mega).
     blows: Vec<(usize, usize, bool)>,
+    /// Which side asked for a duel, and whether it was settled.
+    duel: [bool; 2],
+    duel_done: bool,
+    /// Slow motion: ticks shown (above 0) or the wait for the next.
+    slow: i32,
 }
 
 impl Arts {
@@ -253,10 +322,20 @@ impl World {
             return;
         }
         let rs = self.round.round_state();
+        if c.duel {
+            self.duel_step();
+        }
+        if c.dramatic_zoom {
+            self.slow_step();
+        }
         for i in 0..self.players.len() {
             let p = &self.players[i];
             if p.removed || p.helper_index != 0 || p.team > 1 {
                 continue;
+            }
+            if c.fury && rs >= 3 && p.alive() && self.round.win_team == i32::from(p.team) {
+                let a = self.arts.at(i);
+                a.came_back |= a.comeback;
             }
             if c.wall_hit && rs >= 2 && !p.pause_bool {
                 self.wall_step(i);
@@ -283,6 +362,15 @@ impl World {
             }
             if c.heat_drive {
                 self.heat_step(i);
+            }
+            if c.fury {
+                self.fury_step(i);
+            }
+            if c.throw_escape {
+                self.throw_escape_step(i);
+            }
+            if c.parry {
+                self.parry_step(i);
             }
             if c.burst {
                 self.breaker_step(i);
@@ -365,7 +453,8 @@ impl World {
         }
         let p = &self.players[i];
         let wants = if p.ai_level > 0 {
-            p.ghv.frame && self.ai_roll(i, 150)
+            // (`gethit`: the tick of a hit; `ghv.frame` stays on until it recovers)
+            p.gethit && self.ai_roll(i, 150)
         } else {
             let b = &p.input;
             [b.ab, b.btb, b.cb, b.xb, b.yb, b.zb].contains(&1)
@@ -408,7 +497,7 @@ impl World {
         let low = p.life * 3 <= p.life_max;
         let wants = if p.ai_level > 0 {
             if hurt {
-                p.ghv.frame
+                p.gethit
                     && self.near_enemy(i).is_some()
                     && self.ai_roll(i, if low { 450 } else { 150 })
             } else {
@@ -562,6 +651,8 @@ impl World {
             Hold::Wall => self.wall_ground_hold(i, t),
             Hold::WallAir => self.wall_air_hold(i, t),
             Hold::WallBounce => self.wall_bounce_hold(i),
+            Hold::Parry | Hold::Parried => self.parry_hold(i, t, hold == Hold::Parried),
+            Hold::ThrowOut => self.throw_out_hold(i, t),
         }
         true
     }
@@ -1086,6 +1177,500 @@ impl World {
         }
     }
 
+    /// A new round: gauges full again, what was won from behind paid out.
+    pub(crate) fn arts_new_round(&mut self) {
+        let old = std::mem::take(&mut self.arts);
+        for (i, a) in old.list.iter().enumerate() {
+            if a.came_back
+                && self.combat.fury
+                && let Some(p) = self.players.get_mut(i)
+            {
+                p.power = p.power_max;
+            }
+        }
+    }
+
+    fn fury_step(&mut self, i: usize) {
+        let p = &self.players[i];
+        if !p.alive() || p.standby {
+            return;
+        }
+        let (hit, hurt, idle) = (
+            p.gethit && p.move_type == MoveType::H && !p.ghv.guarded,
+            p.move_type == MoveType::H,
+            p.move_type == MoveType::I,
+        );
+        let low = p.life * 4 <= p.life_max;
+        let second = self.frame % 60 == 0;
+        // Blood Rage
+        let a = self.arts.at(i);
+        if a.rage > 0 {
+            a.rage -= i32::from(idle);
+            if a.rage == 0 {
+                a.rage_wait = k::RAGE_WAIT;
+            }
+        } else if a.rage_wait > 0 {
+            a.rage_wait -= 1;
+        } else if hit {
+            a.rage_hits += 1;
+        } else if second && !hurt && a.rage_hits > 0 {
+            a.rage_hits -= 1;
+        }
+        if a.rage_hits >= k::RAGE_HITS {
+            (a.rage_hits, a.rage) = (0, k::RAGE_TIME);
+            self.art_say(i, Announce::BloodRage);
+            self.set_pause_time(i, 10, 0);
+            self.bgpalfx = crate::fx::PalFx {
+                time: 10,
+                add: [0, -155, -155],
+                ..Default::default()
+            };
+        }
+        if self.arts.get(i).rage > 0 && self.players[i].palfx.time <= 0 {
+            self.players[i].palfx = crate::fx::PalFx {
+                time: 1,
+                add: [100, 0, 0],
+                ..Default::default()
+            };
+        }
+        // the comeback
+        let Some(e) = self.nearest_enemy(i) else {
+            return;
+        };
+        let o = &self.players[e];
+        if low && !self.arts.get(i).comeback && o.life * 2 >= o.life_max {
+            self.arts.at(i).comeback = true;
+            self.art_say(i, Announce::Comeback);
+        }
+        let o = &self.players[e];
+        // Critical Art: a hyper lands
+        let art = low
+            && o.move_type == MoveType::H
+            && !o.ghv.guarded
+            && o.ghv.attr & attr::AT_AH != 0
+            && !matches!(o.state_no, 5110 | 5150);
+        if !art {
+            self.arts.at(i).crit_art = false;
+            return;
+        }
+        self.bgpalfx = crate::fx::PalFx {
+            time: 2,
+            add: [-100, -100, -100],
+            ..Default::default()
+        };
+        let x = o.pos[0] * self.local_scale(e);
+        self.art_zoom(x, 1.25, 2, 0.92);
+        if !self.arts.get(i).crit_art {
+            self.arts.at(i).crit_art = true;
+            self.art_say(i, Announce::CriticalArt);
+            self.art_shake(20, 90.0, 4.0);
+            self.set_pause_time(i, k::ART_PAUSE, 0);
+        }
+    }
+
+    /// Attacks thrown at each other with both nearly out of life.
+    fn slow_step(&mut self) {
+        if self.pausetime > 0 || self.supertime > 0 {
+            return;
+        }
+        let pair = self.side_leader(0).zip(self.side_leader(1));
+        let on = pair.filter(|&(a, b)| {
+            let ready = |i: usize| {
+                let p = &self.players[i];
+                self.art_free(i)
+                    && p.move_type == MoveType::A
+                    && p.mctype == MoveContact::None
+                    && p.life * 4 <= p.life_max
+                    && self.arts.get(i).hold == Hold::None
+            };
+            let s = self.local_scale(a) / self.s240();
+            let d = self.rel_pos(a, b);
+            self.round.round_state() == 2
+                && ready(a)
+                && ready(b)
+                && d[0].abs() * s <= 110.0
+                && d[1].abs() * s <= 80.0
+        });
+        let slow = &mut self.arts.slow;
+        match on {
+            Some((a, b)) if (0..k::SLOW_MAX).contains(slow) => {
+                *slow += 1;
+                let first = *slow == 1;
+                self.set_pause_time(a, k::SLOW, 0);
+                let mid = |i: usize| self.players[i].pos[0] * self.local_scale(i);
+                let x = (mid(a) + mid(b)) / 2.0;
+                self.art_zoom(x, 1.33, k::SLOW + 4, 0.75);
+                self.bgpalfx = crate::fx::PalFx {
+                    time: if first { 15 } else { 2 },
+                    add: if first { [128; 3] } else { [64; 3] },
+                    ..Default::default()
+                };
+            }
+            _ if *slow > 0 => *slow = -k::SLOW_WAIT,
+            _ if *slow < 0 => *slow += 1,
+            _ => {}
+        }
+    }
+
+    fn duel_step(&mut self) {
+        let single = (0..2).all(|s| self.team_mode(s) == TeamMode::Single);
+        let need = self.round.config.match_wins;
+        // (from the second round on: START also picks things in the intros
+        // of the first)
+        let last = need > 1
+            && self
+                .round
+                .wins
+                .iter()
+                .all(|w| i32::from(*w) + 1 == i32::from(need));
+        if !single || !last || self.arts.duel_done {
+            return;
+        }
+        let leaders = [0, 1].map(|s| self.side_leader(s));
+        let [Some(a), Some(b)] = leaders else { return };
+        match self.round.round_state() {
+            1 => {
+                for (s, i) in [a, b].into_iter().enumerate() {
+                    let ask = if self.players[i].ai_level > 0 {
+                        self.rng.below(2000) == 0
+                    } else {
+                        self.players[i].input.sb == 1
+                    };
+                    self.arts.duel[s] |= ask;
+                }
+            }
+            2 => {
+                self.arts.duel_done = true;
+                let asked = self.arts.duel;
+                if asked == [false, false] {
+                    return;
+                }
+                let sudden = asked == [true, true];
+                for i in [a, b] {
+                    let p = &mut self.players[i];
+                    if sudden {
+                        p.life = (p.life_max / 100).max(1);
+                        // no Mega Burst out of it
+                        self.arts.at(i).mega_given = true;
+                    } else {
+                        p.power = p.power_max;
+                        self.arts.at(i).armor = k::ARMOR;
+                    }
+                    self.art_say(
+                        i,
+                        if sudden {
+                            Announce::SuddenDeath
+                        } else {
+                            Announce::DuelAccepted
+                        },
+                    );
+                }
+                self.set_pause_time(a, if sudden { 60 } else { 30 }, 0);
+                self.bgpalfx = crate::fx::PalFx {
+                    time: 30,
+                    add: [-128, -128, -128],
+                    ..Default::default()
+                };
+            }
+            _ => {}
+        }
+    }
+
+    /// B + Z in the first ticks of a throw: both step back.
+    fn throw_escape_step(&mut self, i: usize) {
+        let p = &self.players[i];
+        if !p.alive()
+            || p.standby
+            || p.move_type != MoveType::H
+            || p.ghv.attr & attr::AT_NT == 0
+            || p.state_owner == p.data
+            || p.pos[1] < p.ground
+            || p.state_type == StateType::L
+            || (5100..=5199).contains(&p.anim.action)
+            || self.arts.get(i).hold != Hold::None
+        {
+            return;
+        }
+        let by = p.ghv.playerid;
+        let Some(e) = self.players.iter().position(|o| o.id == by) else {
+            return;
+        };
+        let o = &self.players[e];
+        if o.helper_index != 0 || !o.alive() || o.state_time >= k::THROW_KEYS {
+            return;
+        }
+        let wants = if p.ai_level > 0 {
+            self.ai_roll(i, 60)
+        } else {
+            let keys = 1..=k::THROW_KEYS;
+            keys.contains(&p.input.zb) && keys.contains(&p.input.btb)
+        };
+        if !wants {
+            return;
+        }
+        let side = self.rel_pos(i, e)[0];
+        for (me, look, anims) in [(i, side, [5940, 130, 0]), (e, -side, [5950, 130, 0])] {
+            let anim = self.stun_anim(me, &anims);
+            let a = self.arts.at(me);
+            (a.hold, a.time) = (Hold::ThrowOut, 0);
+            let p = &mut self.players[me];
+            p.state_owner = p.data;
+            p.pending_state = None;
+            p.bind = None;
+            p.hitdef = None;
+            p.targets.clear();
+            p.state_no = k::STATE_THROW_OUT;
+            p.state_time = 0;
+            p.state_type = StateType::S;
+            p.move_type = MoveType::I;
+            p.vel = [0.0, 0.0];
+            p.pos[1] = p.ground;
+            p.hit_pause_time = 0;
+            p.ghv.hitshaketime = 0;
+            p.ghv.hittime = 0;
+            p.ghv.fallflag = false;
+            if look != 0.0 {
+                p.facing = look.signum();
+            }
+            self.change_anim(me, anim, None);
+        }
+        self.art_say(i, Announce::ThrowEscape);
+        self.bgpalfx = crate::fx::PalFx {
+            time: 30,
+            add: [-64, -64, -64],
+            ..Default::default()
+        };
+    }
+
+    fn throw_out_hold(&mut self, i: usize, t: i32) {
+        let u = self.k320(i);
+        let p = &mut self.players[i];
+        p.unhittable_time = p.unhittable_time.max(2);
+        p.pos[0] -= 1.281 * u * p.facing;
+        if t >= k::THROW_OUT {
+            self.release(i, 0, true);
+        }
+    }
+
+    fn parry_step(&mut self, i: usize) {
+        let p = &self.players[i];
+        let held = p.input.zb > 0 && p.input.btb > 0;
+        let (ai, hurt) = (p.ai_level > 0, p.move_type == MoveType::H);
+        let a = self.arts.at(i);
+        a.ai_parry -= i32::from(a.ai_parry > 0);
+        if a.parry_keep > 0 && a.hold != Hold::Parried {
+            a.parry_keep -= 1;
+        }
+        if a.parry_keep == 0 || (hurt && a.hold == Hold::None) {
+            a.parries = 0;
+        }
+        if !ai {
+            a.parry_keys = if held { a.parry_keys + 1 } else { 0 };
+        }
+        let a = self.arts.get(i);
+        if a.hold != Hold::None || a.burnout || a.gauge <= 0.0 || !self.art_free(i) {
+            return;
+        }
+        let p = &self.players[i];
+        if hurt || p.state_type == StateType::L || p.state_no >= 999 || p.state_no == 52 {
+            return;
+        }
+        if ai {
+            let threat = p.move_type == MoveType::I
+                && a.ai_parry == 0
+                && self
+                    .near_enemy(i)
+                    .is_some_and(|e| self.players[e].move_type == MoveType::A);
+            if !(threat && self.ai_roll(i, 30)) {
+                return;
+            }
+            let a = self.arts.at(i);
+            (a.ai_parry, a.parry_keys) = (120, 1);
+        } else if a.parry_keys == 0 {
+            return;
+        }
+        let kind = self.players[i].state_type;
+        let anim = match kind {
+            StateType::C => self.stun_anim(i, &[131, 130, 11, 0]),
+            StateType::A => self.stun_anim(i, &[132, 130, 41, 0]),
+            _ => self.stun_anim(i, &[130, 0]),
+        };
+        let a = self.arts.at(i);
+        (a.hold, a.time) = (Hold::Parry, 0);
+        a.gauge = (a.gauge - k::PARRY_COST).max(0.0);
+        a.cool = k::COOLDOWN;
+        let p = &mut self.players[i];
+        p.state_no = k::STATE_PARRY;
+        p.state_time = 0;
+        p.pending_state = None;
+        p.move_type = MoveType::I;
+        p.ctrl = false;
+        p.hitdef = None;
+        if kind != StateType::A {
+            p.vel = [0.0, 0.0];
+        }
+        self.change_anim(i, anim, None);
+    }
+
+    fn parry_hold(&mut self, i: usize, t: i32, parried: bool) {
+        let (ai, kind) = (self.players[i].ai_level > 0, self.players[i].state_type);
+        let a = self.arts.at(i);
+        a.cool = k::COOLDOWN;
+        let done = if parried {
+            t >= if a.perfect { 10 } else { 5 }
+        } else {
+            a.gauge = (a.gauge - 1.0).max(0.0);
+            if ai {
+                a.parry_keys = if t < 24 { a.parry_keys + 1 } else { 0 };
+            }
+            a.parry_keys == 0 || a.gauge <= 0.0
+        };
+        let third = parried && done && a.parries >= 3;
+        if third {
+            (a.parries, a.parry_keep) = (0, 0);
+        }
+        let grav = self.data[self.players[i].data]
+            .konst("movement.yaccel")
+            .unwrap_or(0.44);
+        let p = &mut self.players[i];
+        if parried {
+            // (a throw is the answer to a parry)
+            p.palfx.add = [0, 0, 192];
+        } else if kind == StateType::A {
+            p.pos[0] += p.vel[0] * p.facing;
+            p.pos[1] += p.vel[1];
+            p.vel[1] += grav;
+            if p.vel[1] > 0.0 && p.pos[1] >= p.ground {
+                p.pos[1] = p.ground;
+                p.vel = [0.0, 0.0];
+                self.release(i, 52, false);
+                return;
+            }
+        }
+        if !done {
+            return;
+        }
+        if third && let Some(e) = self.near_enemy(i) {
+            self.begin_burst(i, e, false);
+            return;
+        }
+        let back = match kind {
+            StateType::A => 50,
+            StateType::C => 11,
+            _ => 0,
+        };
+        self.release(i, back, true);
+    }
+
+    /// A hit about to land on `g`: taken by a parry or by armour. `Some`:
+    /// what the attacker is told (see `collision::hit_result`).
+    pub(crate) fn arts_absorb(
+        &mut self,
+        c: usize,
+        g: usize,
+        hd: &crate::hit::HitDef,
+        body: bool,
+    ) -> Option<i32> {
+        if self.players[g].helper_index != 0 || !self.players[g].alive() {
+            return None;
+        }
+        let a = self.arts.get(g);
+        let throw = hd.attr & attr::AT_AT != 0;
+        let stance = matches!(a.hold, Hold::Parry | Hold::Parried);
+        if stance && !throw {
+            if a.hold == Hold::Parry {
+                self.parried(c, g);
+            }
+        } else if a.armor > 0 && !stance && self.players[g].move_type != MoveType::H {
+            if throw || (body && hd.p2stateno >= 0) {
+                return Some(0);
+            }
+            let d = collision::compute_damage(self, g, c, hd.damage, hd.kill, true);
+            if d >= self.players[g].life {
+                return None;
+            }
+            self.arts.at(g).armor -= 1;
+            let p = &mut self.players[g];
+            p.life -= d;
+            p.palfx = crate::fx::PalFx {
+                time: 10,
+                add: [160, 120, 0],
+                ..Default::default()
+            };
+            self.art_shake(8, 90.0, 2.0);
+        } else {
+            return None;
+        }
+        if body {
+            let id = self.players[g].id;
+            self.players[c].hitdef_targets.push(id);
+        }
+        let s = self.local_scale(g);
+        let mid = self.data[self.players[g].data]
+            .konst("size.mid.pos.y")
+            .unwrap_or(-60.0);
+        let p = &self.players[g];
+        let (at, f) = ([p.pos[0] * s, (p.pos[1] + mid) * s], p.facing);
+        self.spawn_spark(g, false, 40, at, f);
+        self.art_sound(g, 6, 0);
+        Some(1)
+    }
+
+    fn parried(&mut self, c: usize, g: usize) {
+        let kind = self.players[g].state_type;
+        let anim = match kind {
+            StateType::C => self.stun_anim(g, &[151, 150, 11, 0]),
+            StateType::A => self.stun_anim(g, &[152, 150, 41, 0]),
+            _ => self.stun_anim(g, &[150, 0]),
+        };
+        let a = self.arts.at(g);
+        a.perfect = a.parry_keys <= k::PERFECT;
+        (a.hold, a.time) = (Hold::Parried, 0);
+        a.parries += 1;
+        a.parry_keep = k::PARRY_KEEP;
+        let perfect = a.perfect;
+        if perfect {
+            a.gauge = (a.gauge + k::PARRY_COST).min(GAUGE_MAX);
+        }
+        let p = &mut self.players[g];
+        p.state_time = 0;
+        p.vel = [0.0, 0.0];
+        p.palfx = crate::fx::PalFx {
+            time: 30,
+            add: [0, 0, 192],
+            ..Default::default()
+        };
+        self.change_anim(g, anim, None);
+        if perfect {
+            self.set_pause_time(g, k::PARRY_PAUSE, k::PARRY_PAUSE);
+            self.bgpalfx = crate::fx::PalFx {
+                time: 30,
+                add: [-128, -128, -128],
+                ..Default::default()
+            };
+            let x = self.players[c].pos[0] * self.local_scale(c);
+            self.art_zoom(x, 1.1, k::PARRY_PAUSE, 0.8);
+        }
+        self.art_say(
+            g,
+            if perfect {
+                Announce::PerfectParry
+            } else {
+                Announce::Parry
+            },
+        );
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fury_check(&mut self, i: usize) {
+        self.fury_step(i);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn arts_armor(&mut self, i: usize, hits: i32) {
+        self.arts.at(i).armor = hits;
+    }
+
     #[cfg(test)]
     pub(crate) fn heat_check(&mut self, i: usize) {
         self.heat_step(i);
@@ -1111,6 +1696,9 @@ impl World {
         let p = &self.players[root];
         if self.arts.get(root).heat && p.life * 2 <= p.life_max {
             d *= 1.25;
+        }
+        if self.arts.get(root).rage > 0 {
+            d *= 1.1;
         }
         // rounded, and a hit that did not finish still does not
         let mut d = (libm::roundf(d) as i32).max(1);

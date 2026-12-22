@@ -276,6 +276,16 @@ pub struct CombatRules {
     pub roman_cancel: bool,
     #[serde(default)]
     pub heat_drive: bool,
+    #[serde(default)]
+    pub fury: bool,
+    #[serde(default)]
+    pub dramatic_zoom: bool,
+    #[serde(default)]
+    pub duel: bool,
+    #[serde(default)]
+    pub parry: bool,
+    #[serde(default)]
+    pub throw_escape: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -293,6 +303,11 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             dash_cancel: c.dash_cancel,
             roman_cancel: c.roman_cancel,
             heat_drive: c.heat_drive,
+            fury: c.fury,
+            dramatic_zoom: c.dramatic_zoom,
+            duel: c.duel,
+            parry: c.parry,
+            throw_escape: c.throw_escape,
         }
     }
 }
@@ -1164,6 +1179,11 @@ impl Match {
                 dash_cancel: cfg.game.dash_cancel,
                 roman_cancel: cfg.game.roman_cancel,
                 heat_drive: cfg.game.heat_drive,
+                fury: cfg.game.fury,
+                dramatic_zoom: cfg.game.dramatic_zoom,
+                duel: cfg.game.duel,
+                parry: cfg.game.parry,
+                throw_escape: cfg.game.throw_escape,
             }
         };
         world.combat = combat.into();
@@ -2785,6 +2805,14 @@ impl Match {
                         Announce::RomanCancel => "fight.roman_cancel",
                         Announce::HeatDrive => "fight.heat_drive",
                         Announce::HeatOver => "fight.heat_over",
+                        Announce::BloodRage => "fight.blood_rage",
+                        Announce::CriticalArt => "fight.critical_art",
+                        Announce::Comeback => "fight.comeback",
+                        Announce::DuelAccepted => "fight.duel_accepted",
+                        Announce::SuddenDeath => "fight.sudden_death",
+                        Announce::Parry => "fight.parry",
+                        Announce::PerfectParry => "fight.perfect_parry",
+                        Announce::ThrowEscape => "fight.throw_escape",
                     };
                     self.call_out(side, t(key));
                 }

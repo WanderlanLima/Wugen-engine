@@ -5437,6 +5437,11 @@ mod tests {
         w.combat.dash_cancel = true;
         w.combat.roman_cancel = true;
         w.combat.heat_drive = true;
+        w.combat.fury = true;
+        w.combat.dramatic_zoom = true;
+        w.combat.duel = true;
+        w.combat.parry = true;
+        w.combat.throw_escape = true;
     }
 
     /// P2 is five hits into a combo with P1 attacking next to it.
@@ -5701,6 +5706,184 @@ mod tests {
         w.players[0].ghv.guarded = false;
         w.heat_check(0);
         assert!(!w.arts.get(0).heat);
+    }
+
+    #[test]
+    fn a_parry_takes_the_hit() {
+        use crate::arts::Hold;
+        use crate::stun::Announce;
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        let bz = Buttons {
+            b: true,
+            z: true,
+            ..Default::default()
+        };
+        for on in [true, false] {
+            let Some(mut w) = world() else { return };
+            w.combat.parry = on;
+            walk_until_close(&mut w);
+            let life = w.players[1].life;
+            let mut said = Vec::new();
+            for k in 0..60 {
+                let p1 = if k == 6 { punch } else { Buttons::default() };
+                // (without the stance B and Z are attacks, which beat the punch)
+                let p2 = if on && k < 40 { bz } else { Buttons::default() };
+                w.step(&[p1, p2]);
+                for e in &w.events {
+                    if let Event::Announce { kind, .. } = e {
+                        said.push(*kind);
+                    }
+                }
+            }
+            assert_eq!(w.players[1].life == life, on);
+            assert_eq!(said.contains(&Announce::Parry), on, "{said:?}");
+            run(&mut w, 60, Buttons::default());
+            assert_eq!(w.arts.get(1).hold, Hold::None);
+            assert!(w.players[1].ctrl && w.players[0].ctrl);
+        }
+    }
+
+    #[test]
+    fn a_duel_is_asked_for_in_the_last_intro() {
+        for both in [false, true] {
+            let Some(mut w) = world() else { return };
+            w.combat.duel = true;
+            w.round.config.match_wins = 2;
+            w.round.wins = [1, 1];
+            w.start_round();
+            let start = Buttons {
+                s: true,
+                ..Default::default()
+            };
+            let p2 = if both { start } else { Buttons::default() };
+            for _ in 0..2000 {
+                if w.round.round_state() == 1 {
+                    w.step(&[start, p2]);
+                } else {
+                    w.step(&[]);
+                }
+                if w.round.round_state() == 2 {
+                    break;
+                }
+            }
+            w.step(&[]);
+            w.step(&[]);
+            for p in 0..2 {
+                let f = &w.players[p];
+                assert_eq!(f.life == f.life_max / 100, both);
+                assert_eq!(f.power == f.power_max, !both);
+                assert_eq!(w.arts.get(p).armor, if both { 0 } else { 5 });
+            }
+        }
+    }
+
+    #[test]
+    fn armor_takes_the_damage_but_not_the_stagger() {
+        let Some(mut w) = world() else { return };
+        w.combat.duel = true;
+        w.arts_armor(1, 1);
+        walk_until_close(&mut w);
+        let life = w.players[1].life;
+        let punch = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        for hit in [false, true] {
+            let mut hurt = false;
+            for k in 0..60 {
+                w.step(&[if k == 0 { punch } else { Buttons::default() }]);
+                hurt |= w.players[1].move_type == MoveType::H;
+            }
+            assert_eq!(hurt, hit);
+            assert!(w.players[1].life < life);
+        }
+    }
+
+    #[test]
+    fn slow_motion_when_both_are_nearly_out() {
+        let Some(mut w) = world() else { return };
+        w.combat.dramatic_zoom = true;
+        walk_until_close(&mut w);
+        for low in [false, true] {
+            for i in 0..2 {
+                w.change_state(i, 200, None, Some(false));
+                w.players[i].move_type = MoveType::A;
+                if low {
+                    w.players[i].life = w.players[i].life_max / 5;
+                }
+            }
+            let mut held = 0;
+            for _ in 0..400 {
+                w.step(&[]);
+                held += i32::from(w.pausetime > 0);
+            }
+            assert_eq!(held > 0, low);
+            assert!(held <= 15 * 9, "{held}");
+            assert!(w.players[0].ctrl);
+        }
+    }
+
+    #[test]
+    fn thirty_hits_bring_a_rage() {
+        let Some(mut w) = world() else { return };
+        w.combat.fury = true;
+        walk_until_close(&mut w);
+        assert_eq!(w.arts_damage(1, 0, 100), 100);
+        for _ in 0..30 {
+            w.players[1].move_type = MoveType::H;
+            w.players[1].gethit = true;
+            w.players[1].ghv.guarded = false;
+            w.fury_check(1);
+        }
+        assert!(w.arts.get(1).rage > 0);
+        assert_eq!(w.arts_damage(1, 0, 100), 110);
+    }
+
+    #[test]
+    fn a_throw_is_escaped_with_b_and_z() {
+        let text = "[Statedef 920]\ntype = S\nmovetype = A\nphysics = S\nanim = 200\nctrl = 0\n\n\
+                    [State 920, h]\ntype = HitDef\ntrigger1 = time = 0\nattr = S, NT\nhitflag = MAF\nguardflag =\n\
+                    p1stateno = 921\np2stateno = 922\ndamage = 0\nsparkno = -1\nmaxdist = 200, 200\n\n\
+                    [Statedef 921]\ntype = S\nmovetype = A\nphysics = N\nanim = 200\nctrl = 0\n\n\
+                    [State 921, e]\ntype = ChangeState\ntrigger1 = time = 60\nvalue = 0\nctrl = 1\n\n\
+                    [Statedef 922]\ntype = S\nmovetype = H\nphysics = N\nanim = 0\nctrl = 0\n\n\
+                    [State 922, e]\ntype = SelfState\ntrigger1 = time = 60\nvalue = 0\nctrl = 1\n";
+        for on in [true, false] {
+            let Some(mut w) = world() else { return };
+            w.combat.throw_escape = on;
+            walk_until_close(&mut w);
+            let d = w.data[0].with_states("test", text).expect("compiles");
+            let mut d = (*d).clone();
+            if let Some(a) = d.air.actions.get_mut(&200) {
+                for f in &mut a.frames {
+                    f.clsn1 = vec![[-10, -80, 60, 0]];
+                }
+            }
+            w.data[0] = Arc::new(d);
+            w.change_state(0, 920, None, Some(false));
+            let bz = Buttons {
+                b: true,
+                z: true,
+                ..Default::default()
+            };
+            let (mut out, mut thrown) = (false, false);
+            for _ in 0..20 {
+                let now = w.players[1].state_no == 922;
+                thrown |= now;
+                w.step(&[
+                    Buttons::default(),
+                    if now { bz } else { Buttons::default() },
+                ]);
+                out |= w.arts.get(1).hold == crate::arts::Hold::ThrowOut;
+            }
+            assert!(thrown, "in {}", w.players[1].state_no);
+            assert_eq!(out, on);
+            run(&mut w, 80, Buttons::default());
+            assert!(w.players[0].ctrl && w.players[1].ctrl);
+        }
     }
 
     #[test]

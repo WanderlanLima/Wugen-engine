@@ -188,11 +188,14 @@ Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commi
 - Motor em `crates/sim/src/arts.rs`; regras em `stun::Combat` (só offline, gravadas no replay por `CombatRules`); estado em `World::arts`, fora dos checksums. Opções na aba MECÂNICAS. Barra de dash em `lifebar.rs::draw_gauge`.
 - Lote 1 feito: quebra de combo, Mega Burst (TAG, Single e Turns), choque de golpes, batida na parede e parede quebrada, golpe crítico.
 - Lote 2 feito: dash cancel (frente, frente), Roman Cancel (frente + START), Heat Drive (segurar trás + START).
+- Lote 3 feito: fúria (Blood Rage, Critical Art e poder cheio depois da virada), zoom dramático, duelo (START na introdução do round decisivo; os dois = morte súbita), parry (segurar B + Z) e fuga de agarrão (B + Z no começo do agarrão).
+- `ghv.frame` fica ligado até o lutador se recuperar; para contar golpes ou sortear uma vez por golpe, usar `gethit`.
+- Escolhas nossas no lote 3: a câmera lenta do zoom dramático tem limite; o duelo não vale no primeiro round; o terceiro parry seguido solta o golpe da quebra de combo.
 - Escolhas nossas: no máximo 2 batidas na parede por combo; a quebra de combo pede um toque novo de botão; a CPU usa dados mais raros onde o módulo sorteia a cada tick.
-- Partes desses módulos que não foram feitas: Counter Breaker e Psychic Breaker, Critical Blow, Baroque, Flow Grid, Excel Drive, Rush Chain, Rush Impact, retratos e efeitos próprios (faíscas e sons usam os do jogo).
+- Partes desses módulos que não foram feitas: Counter Breaker e Psychic Breaker, Critical Blow, Baroque, Flow Grid, Excel Drive, Rush Chain, Rush Impact, Dramatic Dodge e Counter (Y + C), Dramatic Impact, Declaration of Victory, Dramatic Finish, retratos e efeitos próprios (faíscas e sons usam os do jogo).
 - Golpe dado por fora da colisão: só vale dentro de `arts_collide` (o motor zera `gethit` no começo da detecção) e com o alvo fora da pausa.
 - Fotos sem tela: `Xvfb :97` + `rugen play ... --shot`; lutadores JUS pedem botões na introdução (`--script`).
 
-Ainda faltam, na ordem sugerida: fúria e Critical Art, zoom dramático, duelo, parry com postura e fuga de agarrão; zoom de super, sangue, tinta, narrador, balões, vitória e ranks, resultados, introduções; dano em membros, sombra, itens, Meta World, estações, RPG no Survival. Depois, a troca com o super dash do Stardust Tag.
+Ainda faltam, na ordem sugerida: zoom de super, sangue, tinta, narrador, balões, vitória e ranks, resultados, introduções; dano em membros, sombra, itens, Meta World, estações, RPG no Survival. Depois, a troca com o super dash do Stardust Tag.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

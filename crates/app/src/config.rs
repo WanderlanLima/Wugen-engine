@@ -203,6 +203,16 @@ pub struct GameCfg {
     pub roman_cancel: bool,
     /// Hold back + START: quicker and stronger while the life burns.
     pub heat_drive: bool,
+    /// Blood Rage, Critical Art, full power after a comeback.
+    pub fury: bool,
+    /// Slow motion when both nearly fall and attack at once.
+    pub dramatic_zoom: bool,
+    /// START in the deciding round's intro.
+    pub duel: bool,
+    /// Hold B + Z to parry.
+    pub parry: bool,
+    /// B + Z as a throw starts.
+    pub throw_escape: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
     pub fight_messages: bool,
     /// Arena AI: computer fighters on arena stages avoid the pit, recover
@@ -255,6 +265,11 @@ impl Default for GameCfg {
             dash_cancel: true,
             roman_cancel: true,
             heat_drive: true,
+            fury: true,
+            dramatic_zoom: true,
+            duel: true,
+            parry: true,
+            throw_escape: true,
             fight_messages: true,
             arena_ai: true,
             round_time: 99,

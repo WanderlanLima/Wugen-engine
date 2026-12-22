@@ -213,7 +213,7 @@ impl World {
         self.superbrightness = 1.0;
         self.view_zoom = Default::default();
         self.envcolor = Default::default();
-        self.arts = Default::default();
+        self.arts_new_round();
         // helpers go away between rounds
         for p in &mut self.players {
             if p.helper_index > 0 {
