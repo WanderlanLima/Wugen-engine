@@ -65,14 +65,21 @@ impl Default for TouchCfg {
 pub struct TournamentCfg {
     /// Fighters in the cup: 4, 8, 16 or 32 (other values round down).
     pub size: usize,
-    /// Fights a match takes to win, 1..5.
+    /// Rounds a fight takes to win, 1..5 (one fight a match).
     pub wins: u32,
     /// A third-place match after the semi-finals.
     pub third_place: bool,
     /// The CPU matches of a round: watched as fights (the cup screen offers
     /// WATCH / SKIP) instead of settled by the dice at once.
     pub watch_others: bool,
+    /// `single`, `tag` or `turns`: the entrants are teams of `team_size`.
+    pub team: String,
+    /// Fighters a team, 2..4.
+    pub team_size: usize,
 }
+
+/// The team modes a tournament offers.
+pub const CUP_TEAMS: [&str; 3] = ["single", "tag", "turns"];
 
 impl Default for TournamentCfg {
     fn default() -> Self {
@@ -81,6 +88,8 @@ impl Default for TournamentCfg {
             wins: 2,
             third_place: true,
             watch_others: true,
+            team: "single".into(),
+            team_size: 2,
         }
     }
 }
@@ -99,6 +108,21 @@ impl TournamentCfg {
             wins: self.wins.clamp(1, 5),
             third_place: self.third_place,
             watch_others: self.watch_others,
+            team: CUP_TEAMS
+                .iter()
+                .find(|t| t.eq_ignore_ascii_case(self.team.trim()))
+                .unwrap_or(&"single")
+                .to_string(),
+            team_size: self.team_size.clamp(2, rugen_sim::team::MAX_MEMBERS),
+        }
+    }
+
+    /// The entrants' team: mode and fighters (Single, 1 for single fighters).
+    pub fn team_of(&self) -> (rugen_sim::team::TeamMode, usize) {
+        let c = self.clamped();
+        match rugen_sim::team::TeamMode::parse(&c.team) {
+            Some(m) if m != rugen_sim::team::TeamMode::Single => (m, c.team_size),
+            _ => (rugen_sim::team::TeamMode::Single, 1),
         }
     }
 }

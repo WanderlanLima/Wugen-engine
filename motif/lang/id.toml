@@ -1160,6 +1160,9 @@ this_match_is_full = "MATCH INI PENUH: TERLALU BANYAK PENONTON. COBA YANG LAIN."
 this_match_is_played_with_other_version = "MATCH INI DIMAINKAN DENGAN {theirs}, KAMU MEMAKAI {mine}: KEDUANYA BUTUH VERSI YANG SAMA UNTUK MENONTON."
 
 [cup]
+team = "TIM"
+team_size = "PETARUNG PER TIM"
+setup_note_team = "{n} tim berisi {per} · {wins} ronde memenangi laga"
 fill_note = "{n} petarung sedang diunduh dari katalog · di akhir kamu pilih mana yang disimpan"
 fill_setup = "{have} petarung di sini · {n} akan datang dari katalog (sementara)"
 setup = "ATUR TURNAMEN"

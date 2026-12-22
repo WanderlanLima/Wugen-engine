@@ -1290,15 +1290,26 @@ impl Shell {
         let mut run =
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
         if mode == Mode::Tournament {
-            // the cup's field: P1 and the ready fighters the dice pick from
+            // the cup's field: P1 (and P1's team) and the ready fighters the
+            // dice pick from, in teams of P1's size
+            use rugen_sim::team::TeamMode;
             let cup = self.config.tournament.clamped();
-            let mut ids = vec![setup.ids[0].clone()];
+            let team_mode = setup.teams.as_ref().map_or(TeamMode::Single, |t| t.mode[0]);
+            let (p1_partners, p1_partner_ids) = match (&setup.teams, team_mode) {
+                (Some(t), m) if m != TeamMode::Single => (t.partners[0].clone(), t.ids[0].clone()),
+                _ => (Vec::new(), Vec::new()),
+            };
+            let per = 1 + p1_partner_ids.len();
+            let mut p1_team = vec![setup.ids[0].clone()];
+            p1_team.extend(p1_partner_ids);
+            let mine = |id: &str| p1_team.iter().any(|m| m.eq_ignore_ascii_case(id));
+            let want = (cup.size - 1) * per;
             let mut others: Vec<String> = self
                 .lib
                 .chars()
                 .into_iter()
                 .filter(|e| {
-                    !e.id.eq_ignore_ascii_case(&setup.ids[0])
+                    !mine(&e.id)
                         && crate::prepare::get().is_none_or(|p| {
                             p.state(false, &e.id)
                                 .is_none_or(|s| matches!(s, crate::prepare::State::Ready(_)))
@@ -1306,10 +1317,21 @@ impl Shell {
                 })
                 .map(|e| e.id.clone())
                 .collect();
-            others.truncate(cup.size - 1);
+            // the dice draw who is in (and the teams)
+            let shuffle = |v: &mut Vec<String>, salt: u32| {
+                let mut r = (seed ^ salt) | 1;
+                for i in (1..v.len()).rev() {
+                    r ^= r << 13;
+                    r ^= r >> 17;
+                    r ^= r << 5;
+                    v.swap(i, r as usize % (i + 1));
+                }
+            };
+            shuffle(&mut others, 0x5bd1_e995);
+            others.truncate(want);
             // too few here: the catalogue's fighters fill the cup, drawn at
             // random and downloaded as temporary ones (asked about at the end)
-            let short = (cup.size - 1).saturating_sub(others.len());
+            let short = want.saturating_sub(others.len());
             if short > 0
                 && let Some(p) = crate::prepare::get()
             {
@@ -1319,17 +1341,11 @@ impl Shell {
                     .filter(|(e, st, item)| {
                         item.is_some()
                             && matches!(st, crate::prepare::State::Remote)
-                            && !e.id.eq_ignore_ascii_case(&setup.ids[0])
+                            && !mine(&e.id)
                     })
                     .map(|(e, ..)| e.id)
                     .collect();
-                let mut r = seed | 1;
-                for i in (1..remote.len()).rev() {
-                    r ^= r << 13;
-                    r ^= r >> 17;
-                    r ^= r << 5;
-                    remote.swap(i, r as usize % (i + 1));
-                }
+                shuffle(&mut remote, 0x2545_f491);
                 remote.truncate(short);
                 for id in &remote {
                     p.prioritize_for(false, id, crate::temp::Origin::Cup);
@@ -1338,20 +1354,36 @@ impl Shell {
                 run.fillers = remote.len();
                 others.extend(remote);
             }
-            ids.extend(others);
-            // each fighter's balance strength: the CPU matches follow it
+            // entrants: P1's team, then the others in teams of `per`
+            let mut teams: Vec<Vec<String>> = vec![p1_team.clone()];
+            teams.extend(
+                others
+                    .chunks(per)
+                    .filter(|c| c.len() == per)
+                    .map(<[String]>::to_vec),
+            );
+            let ids: Vec<String> = teams.iter().map(|t| t[0].clone()).collect();
+            // each team's balance strength (the sum of its fighters'): the
+            // CPU matches follow it
             let lib = &self.lib;
-            let powers: Vec<f32> = ids
+            let chars = lib.chars();
+            let power = |id: &str| {
+                chars
+                    .iter()
+                    .find(|e| e.id.eq_ignore_ascii_case(id))
+                    .and_then(|e| crate::prepare::ready_char(lib, e))
+                    .and_then(|(_, m)| m.profile.as_ref().map(|p| p.power_score))
+                    .unwrap_or(0.0)
+            };
+            let powers: Vec<f32> = teams
                 .iter()
-                .map(|id| {
-                    lib.chars()
-                        .into_iter()
-                        .find(|e| e.id.eq_ignore_ascii_case(id))
-                        .and_then(|e| crate::prepare::ready_char(lib, &e))
-                        .and_then(|(_, m)| m.profile.as_ref().map(|p| p.power_score))
-                        .unwrap_or(0.0)
-                })
+                .map(|t| t.iter().map(|id| power(id)).sum())
                 .collect();
+            run.team_mode = team_mode;
+            run.p1_partners = p1_partners;
+            if team_mode != TeamMode::Single {
+                run.cup_teams = teams;
+            }
             // the cup screen reveals the CPU matches: they wait for it
             let page = UiScreen::available(&self.motif_dir, UiKind::Cup);
             run.bracket = crate::tournament::Bracket::new(&ids, cup.size, cup.third_place, seed)
@@ -1452,13 +1484,9 @@ impl Shell {
                 .find(|e| e.id.eq_ignore_ascii_case(id))?
                 .clone()
         } else if run.mode == Mode::Tournament {
-            let b = run.bracket.as_ref()?;
-            let id = b.entrants[b.player_opponent()?].id.clone();
-            match chars.iter().find(|e| e.id.eq_ignore_ascii_case(&id)) {
-                Some(e) => e.clone(),
-                // a filler still downloading: the versus screen waits for it
-                None => return self.pending_cup_fight(&id),
-            }
+            // the cup builds its fights (teams, fighters still downloading)
+            let opp = run.bracket.as_ref()?.player_opponent()?;
+            return self.cup_versus(0, opp, false, stage);
         } else {
             chars[run.next_foe(chars.len())].clone()
         };
@@ -1562,45 +1590,63 @@ impl Shell {
         }
     }
 
-    /// The cup's fighters for the TOURNAMENT page: names and portraits.
+    /// One fighter's name and portrait for the TOURNAMENT page (the
+    /// catalogue's while it is not here yet).
+    fn cup_card(&self, chars: &[rugen_content::Entry], id: &str) -> (String, String) {
+        let found = chars
+            .iter()
+            .find(|c| c.id.eq_ignore_ascii_case(id))
+            .and_then(|c| crate::prepare::ready_char(&self.lib, c));
+        if let Some((dir, m)) = found {
+            let face = m
+                .portrait_small
+                .as_ref()
+                .or(m.portrait_big.as_ref())
+                .map(|p| dir.join(&p.file).display().to_string())
+                .unwrap_or_default();
+            return (m.display_name, face);
+        }
+        let item = crate::catalog::get().and_then(|c| {
+            let i = c.char_item(id)?;
+            Some((i.name.clone(), c.face_path(&i)))
+        });
+        (
+            item.as_ref()
+                .map_or_else(|| id.replace('_', " "), |(n, _)| n.clone()),
+            item.and_then(|(_, f)| f)
+                .map(|f| f.display().to_string())
+                .unwrap_or_default(),
+        )
+    }
+
+    /// The cup's entrants for the TOURNAMENT page: names (a team's joined)
+    /// and the (leader's) portrait.
     fn cup_fighters(&self) -> Vec<crate::cupscreen::Fighter> {
-        let Some(b) = self.run.as_ref().and_then(|r| r.bracket.as_ref()) else {
+        let Some(run) = self.run.as_ref() else {
+            return Vec::new();
+        };
+        let Some(b) = run.bracket.as_ref() else {
             return Vec::new();
         };
         let chars = self.lib.chars();
         b.entrants
             .iter()
-            .map(|e| {
-                let found = chars
-                    .iter()
-                    .find(|c| c.id.eq_ignore_ascii_case(&e.id))
-                    .and_then(|c| crate::prepare::ready_char(&self.lib, c));
-                match found {
-                    Some((dir, m)) => crate::cupscreen::Fighter {
-                        face: m
-                            .portrait_small
-                            .as_ref()
-                            .or(m.portrait_big.as_ref())
-                            .map(|p| dir.join(&p.file).display().to_string())
-                            .unwrap_or_default(),
-                        name: m.display_name,
-                    },
-                    // not here yet (downloading): the catalogue's
-                    None => {
-                        let item = crate::catalog::get().and_then(|c| {
-                            let i = c.char_item(&e.id)?;
-                            Some((i.name.clone(), c.face_path(&i)))
-                        });
-                        crate::cupscreen::Fighter {
-                            name: item
-                                .as_ref()
-                                .map_or_else(|| e.id.replace('_', " "), |(n, _)| n.clone()),
-                            face: item
-                                .and_then(|(_, f)| f)
-                                .map(|f| f.display().to_string())
-                                .unwrap_or_default(),
-                        }
-                    }
+            .enumerate()
+            .map(|(i, e)| {
+                let members = run
+                    .cup_teams
+                    .get(i)
+                    .cloned()
+                    .unwrap_or_else(|| vec![e.id.clone()]);
+                let cards: Vec<(String, String)> =
+                    members.iter().map(|id| self.cup_card(&chars, id)).collect();
+                crate::cupscreen::Fighter {
+                    name: cards
+                        .iter()
+                        .map(|c| c.0.clone())
+                        .collect::<Vec<_>>()
+                        .join(" · "),
+                    face: cards.first().map(|c| c.1.clone()).unwrap_or_default(),
                 }
             })
             .collect()
@@ -1669,44 +1715,110 @@ impl Shell {
         };
     }
 
-    /// P1's cup fight against `id`, still downloading or being prepared: a
-    /// pending path the versus screen waits for.
-    fn pending_cup_fight(&mut self, id: &str) -> Option<Transition> {
-        if let Some(p) = crate::prepare::get() {
-            p.prioritize_for(false, id, crate::temp::Origin::Cup);
-        }
-        let stages = crate::challenge::fight_stages(&self.lib);
+    /// A cup fighter: its def, or a pending path the versus screen waits for
+    /// (a filler still downloading or being prepared), and its id.
+    fn cup_member(&self, id: &str) -> (PathBuf, String) {
+        self.lib
+            .chars()
+            .iter()
+            .find(|e| e.id.eq_ignore_ascii_case(id))
+            .and_then(|e| crate::prepare::ready_char(&self.lib, e))
+            .map(|(dir, m)| (m.def_path(&dir), m.id.clone()))
+            .unwrap_or_else(|| {
+                if let Some(p) = crate::prepare::get() {
+                    p.prioritize_for(false, id, crate::temp::Origin::Cup);
+                }
+                (crate::prepare::pending_path(false, id), id.to_string())
+            })
+    }
+
+    /// Entrant `e`'s side of a cup fight: leader def and id, partners' defs
+    /// and ids (none for single fighters).
+    fn cup_side(&self, e: usize) -> Option<(PathBuf, String, Vec<PathBuf>, Vec<String>)> {
         let run = self.run.as_ref()?;
-        let p1 = run.p1.clone();
+        let b = run.bracket.as_ref()?;
+        let members: Vec<String> = match run.cup_teams.get(e) {
+            Some(t) => t.clone(),
+            None => vec![b.entrants.get(e)?.id.clone()],
+        };
+        if e == 0 {
+            // P1: the select's fighters (their defs, maybe still pending)
+            let id = members
+                .first()
+                .cloned()
+                .unwrap_or_else(|| manifest_id(&run.p1));
+            return Some((
+                run.p1.clone(),
+                id,
+                run.p1_partners.clone(),
+                members.iter().skip(1).cloned().collect(),
+            ));
+        }
+        let mut sides = members.iter().map(|id| self.cup_member(id));
+        let (lead, lead_id) = sides.next()?;
+        let (paths, ids) = sides.unzip();
+        Some((lead, lead_id, paths, ids))
+    }
+
+    /// A cup fight between entrants `a` (side 0) and `b`: P1's (`watch`
+    /// false: `a` is P1) or a watched CPU match.
+    fn cup_versus(
+        &mut self,
+        a: usize,
+        b: usize,
+        watch: bool,
+        stage: Option<PathBuf>,
+    ) -> Option<Transition> {
+        use rugen_sim::team::TeamMode;
+        let (sa, sb) = (self.cup_side(a)?, self.cup_side(b)?);
+        let run = self.run.as_ref()?;
         let rules = run.rules();
-        let stage = stages
-            .get(run.next_stage(stages.len()))
-            .cloned()
-            .or_else(|| self.lib.default_stage());
-        let p2 = crate::prepare::pending_path(false, id);
-        let (name, img) = char_card(&p1);
-        let left = Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])));
-        let right = Portrait::new(self.cup_name(id), None);
+        let team_mode = run.team_mode;
+        let stage = stage.or_else(|| {
+            let stages = crate::challenge::fight_stages(&self.lib);
+            stages
+                .get(run.next_stage(stages.len()))
+                .cloned()
+                .or_else(|| self.lib.default_stage())
+        });
+        let teams = (team_mode != TeamMode::Single).then(|| crate::play::TeamSetup {
+            mode: [team_mode; 2],
+            partners: [sa.2.clone(), sb.2.clone()],
+            ids: [sa.3.clone(), sb.3.clone()],
+        });
+        let side = |me: &Self, def: &PathBuf, id: &str| {
+            if crate::prepare::pending_of(def).is_some() {
+                return Portrait::new(me.cup_name(id), None);
+            }
+            let (name, img) = char_card(def);
+            Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
+        };
+        let level = self.config.game.ai_level.max(1);
+        let sides = [side(self, &sa.0, &sa.1), side(self, &sb.0, &sb.1)];
         Some(Transition::Versus(
             FightSetup {
                 sim: Default::default(),
                 life: None,
-                p1: p1.clone(),
-                p2,
+                p1: sa.0,
+                p2: sb.0,
                 stage,
-                ai: [0, self.config.game.ai_level],
+                ai: if watch {
+                    [level, level]
+                } else {
+                    [0, self.config.game.ai_level]
+                },
                 net: None,
                 tutorial: false,
-                ids: [manifest_id(&p1), id.to_string()],
+                ids: [sa.1, sb.1],
                 mode: Some(Mode::Tournament),
                 fighter_size: None,
                 arena_ai: None,
                 round_time: None,
-                teams: None,
+                teams,
                 run: rules,
                 seed: None,
             },
-            [left, right],
+            sides,
         ))
     }
 
@@ -1724,62 +1836,10 @@ impl Shell {
 
     /// WATCH: the round's next CPU match, both sides on the CPU.
     fn cup_watch(&mut self) -> Option<Transition> {
-        let run = self.run.as_mut()?;
-        let (third, k, a, b) = run.bracket.as_ref()?.cpu_next()?;
-        let ids = {
-            let br = run.bracket.as_ref()?;
-            [br.entrants[a].id.clone(), br.entrants[b].id.clone()]
-        };
-        let chars = self.lib.chars();
-        // a fighter still on its way: a pending path the versus screen waits for
-        let def = |id: &str| -> (PathBuf, String) {
-            chars
-                .iter()
-                .find(|e| e.id.eq_ignore_ascii_case(id))
-                .and_then(|e| crate::prepare::ready_char(&self.lib, e))
-                .map(|(dir, m)| (m.def_path(&dir), m.id.clone()))
-                .unwrap_or_else(|| {
-                    if let Some(p) = crate::prepare::get() {
-                        p.prioritize_for(false, id, crate::temp::Origin::Cup);
-                    }
-                    (crate::prepare::pending_path(false, id), id.to_string())
-                })
-        };
-        let ((p1, id1), (p2, id2)) = (def(&ids[0]), def(&ids[1]));
-        let stages = crate::challenge::fight_stages(&self.lib);
-        let stage = stages
-            .get(run.next_stage(stages.len()))
-            .cloned()
-            .or_else(|| self.lib.default_stage());
-        run.watching = Some((third, k));
-        let side = |def: &PathBuf| {
-            let (name, img) = char_card(def);
-            Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
-        };
-        let level = self.config.game.ai_level.max(1);
-        let rules = run.rules();
-        let sides = [side(&p1), side(&p2)];
-        Some(Transition::Versus(
-            FightSetup {
-                sim: Default::default(),
-                life: None,
-                p1,
-                p2,
-                stage,
-                ai: [level, level],
-                net: None,
-                tutorial: false,
-                ids: [id1, id2],
-                mode: Some(Mode::Tournament),
-                fighter_size: None,
-                arena_ai: None,
-                round_time: None,
-                teams: None,
-                run: rules,
-                seed: None,
-            },
-            sides,
-        ))
+        let (third, k, a, b) = self.run.as_ref()?.bracket.as_ref()?.cpu_next()?;
+        let t = self.cup_versus(a, b, true, None)?;
+        self.run.as_mut()?.watching = Some((third, k));
+        Some(t)
     }
 
     /// The result screen's CONTINUE in a cup with the TOURNAMENT page: the
@@ -2143,9 +2203,19 @@ impl Shell {
             Transition::Cup(view) => self.open_cup(view),
             Transition::CupStart(cfg) => {
                 self.config.tournament = cfg.clone();
-                self.saved.tournament = cfg;
+                self.saved.tournament = cfg.clone();
                 self.save_config();
-                self.transition(Transition::Select(Mode::Tournament));
+                // by teams: P1 picks a team of the setup's size
+                let team = cfg.team_of();
+                if team.1 > 1 {
+                    self.transition(Transition::SelectTeams(
+                        Mode::Tournament,
+                        [team, (rugen_sim::team::TeamMode::Single, 1)],
+                        [false, true],
+                    ));
+                } else {
+                    self.transition(Transition::Select(Mode::Tournament));
+                }
             }
             Transition::CupWatch => {
                 let t = self.cup_watch().unwrap_or(Transition::CupSkip);

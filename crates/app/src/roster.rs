@@ -296,7 +296,8 @@ impl Roster {
             chooses,
             picks: [Vec::new(), Vec::new()],
             team: [(TeamMode::Single, 1); 2],
-            teams_ok: matches!(mode, Mode::Versus | Mode::Watch),
+            // a tournament's team comes from its setup
+            teams_ok: matches!(mode, Mode::Versus | Mode::Watch | Mode::Tournament),
             picking: if chooses[0] { 0 } else { 1 },
             query: String::new(),
             sort: Sort::Name,

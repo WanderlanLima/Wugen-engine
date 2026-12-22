@@ -1162,6 +1162,9 @@ this_match_is_full = "ESTA PARTIDA ESTÁ LLENA: DEMASIADA GENTE LA ESTÁ VIENDO.
 this_match_is_played_with_other_version = "ESTA PARTIDA SE JUEGA CON {theirs}, TÚ USAS {mine}: AMBOS NECESITAN LA MISMA VERSIÓN PARA VER."
 
 [cup]
+team = "EQUIPOS"
+team_size = "LUCHADORES POR EQUIPO"
+setup_note_team = "{n} equipos de {per} · {wins} rounds ganan la pelea"
 fill_note = "{n} luchadores vienen del catálogo · al final eliges cuáles conservar"
 fill_setup = "{have} luchadores aquí · {n} vendrán del catálogo (temporales)"
 setup = "CONFIGURAR TORNEO"

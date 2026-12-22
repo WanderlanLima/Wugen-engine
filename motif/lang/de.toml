@@ -1160,6 +1160,9 @@ this_match_is_full = "DIESER KAMPF IST VOLL: ZU VIELE SEHEN ZU. VERSUCH EINEN AN
 this_match_is_played_with_other_version = "DIESER KAMPF LÄUFT MIT {theirs}, DU SPIELST {mine}: ZUM ZUSEHEN BRAUCHEN BEIDE DIESELBE VERSION."
 
 [cup]
+team = "TEAMS"
+team_size = "KÄMPFER PRO TEAM"
+setup_note_team = "{n} Teams zu {per} · {wins} Runden gewinnen den Kampf"
 fill_note = "{n} Kämpfer kommen aus dem Katalog · am Ende wählst du, welche bleiben"
 fill_setup = "{have} Kämpfer hier · {n} kommen aus dem Katalog (temporär)"
 setup = "TURNIER EINRICHTEN"

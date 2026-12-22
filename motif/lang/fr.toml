@@ -1162,6 +1162,9 @@ this_match_is_full = "CE MATCH EST COMPLET : TROP DE SPECTATEURS LE REGARDENT. E
 this_match_is_played_with_other_version = "CE MATCH SE JOUE EN {theirs}, VOUS UTILISEZ {mine} : LA MÊME VERSION EST NÉCESSAIRE POUR REGARDER."
 
 [cup]
+team = "ÉQUIPES"
+team_size = "COMBATTANTS PAR ÉQUIPE"
+setup_note_team = "{n} équipes de {per} · {wins} rounds gagnent le combat"
 fill_note = "{n} combattants arrivent du catalogue · à la fin vous choisissez lesquels garder"
 fill_setup = "{have} combattants ici · {n} viendront du catalogue (temporaires)"
 setup = "RÉGLAGES DU TOURNOI"

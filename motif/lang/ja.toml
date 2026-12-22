@@ -1163,6 +1163,9 @@ this_match_is_full = "この試合は満員です: 観戦者が多すぎます�
 this_match_is_played_with_other_version = "この試合は {theirs} で行われ、あなたは {mine} です: 観戦には同じバージョンが必要です。"
 
 [cup]
+team = "チーム"
+team_size = "チームの人数"
+setup_note_team = "{per}人チーム×{n} · {wins}ラウンド先取で勝利"
 fill_note = "{n}人をカタログから取得中 · 最後に残すキャラを選べます"
 fill_setup = "ここに{have}人 · {n}人はカタログから(一時的)"
 setup = "トーナメント設定"

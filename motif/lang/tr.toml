@@ -1160,6 +1160,9 @@ this_match_is_full = "BU MAÇ DOLU: ÇOK FAZLA KİŞİ İZLİYOR. BAŞKA BİRİN
 this_match_is_played_with_other_version = "BU MAÇ {theirs} İLE OYNANIYOR, SEN {mine} ÇALIŞTIRIYORSUN: İZLEMEK İÇİN İKİSİ DE AYNI SÜRÜMDE OLMALI."
 
 [cup]
+team = "TAKIMLAR"
+team_size = "TAKIM BAŞINA DÖVÜŞÇÜ"
+setup_note_team = "{per} kişilik {n} takım · {wins} raunt dövüşü kazanır"
 fill_note = "{n} dövüşçü katalogdan geliyor · sonunda hangilerini tutacağını seçersin"
 fill_setup = "Burada {have} dövüşçü · {n} katalogdan gelecek (geçici)"
 setup = "TURNUVA AYARI"

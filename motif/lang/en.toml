@@ -1164,6 +1164,9 @@ this_match_is_full = "THIS MATCH IS FULL: TOO MANY PEOPLE ARE WATCHING IT. TRY A
 this_match_is_played_with_other_version = "THIS MATCH IS PLAYED WITH {theirs}, YOU RUN {mine}: BOTH NEED THE SAME VERSION TO WATCH."
 
 [cup]
+team = "TEAMS"
+team_size = "FIGHTERS A TEAM"
+setup_note_team = "{n} teams of {per} · {wins} rounds win a fight"
 fill_note = "{n} fighters are coming from the catalogue · at the end you choose which to keep"
 fill_setup = "{have} fighters here · {n} will come from the catalogue (temporary)"
 setup = "CUP SETUP"

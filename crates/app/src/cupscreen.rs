@@ -103,6 +103,21 @@ impl CupPage {
                 self.cfg.watch_others = !self.cfg.watch_others;
                 None
             }
+            (View::Setup, "team") => {
+                let n = crate::config::CUP_TEAMS.len() as i32;
+                let at = crate::config::CUP_TEAMS
+                    .iter()
+                    .position(|t| *t == self.cfg.team)
+                    .unwrap_or(0) as i32;
+                self.cfg.team = crate::config::CUP_TEAMS[(at + step).rem_euclid(n) as usize].into();
+                None
+            }
+            (View::Setup, "tsize") => {
+                self.cfg.team_size = (self.cfg.team_size as i32 + step)
+                    .clamp(2, rugen_sim::team::MAX_MEMBERS as i32)
+                    as usize;
+                None
+            }
             (View::Setup, "start") => Some(Transition::CupStart(self.cfg.clone())),
             (View::Setup, "back") => Some(Transition::Title),
             (View::Round(_), "watch") => Some(Transition::CupWatch),
@@ -144,8 +159,21 @@ impl CupPage {
     fn setup_json(&self) -> Value {
         let c = &self.cfg;
         let on_off = |b: bool| t(if b { "common.on" } else { "common.off" }).to_string();
+        let (team_mode, per) = c.team_of();
         let opts = [
             ("cup.size", c.size.to_string(), "cup:size:-1", "cup:size:1"),
+            (
+                "cup.team",
+                team_mode.as_str().to_uppercase(),
+                "cup:team:-1",
+                "cup:team:1",
+            ),
+            (
+                "cup.team_size",
+                if per > 1 { per.to_string() } else { "-".into() },
+                "cup:tsize:-1",
+                "cup:tsize:1",
+            ),
             ("cup.wins", c.wins.to_string(), "cup:wins:-1", "cup:wins:1"),
             ("cup.third", on_off(c.third_place), "cup:third", "cup:third"),
             (
@@ -167,18 +195,20 @@ impl CupPage {
             })
             .collect();
         // a cup bigger than the fighters here: the catalogue fills it
-        let need = self
-            .have
-            .map_or(0, |h| (c.size - 1).saturating_sub(h.saturating_sub(1)));
+        let need = self.have.map_or(0, |h| (c.size * per).saturating_sub(h));
         json!({
             "subtitle": t("cup.setup"),
             "need": need > 0,
             "need_line": tf("cup.fill_setup", &[("have", &self.have.unwrap_or(0)), ("n", &need)]),
             "opts": opts,
-            "note": tf(
-                "cup.setup_note",
-                &[("n", &c.size), ("wins", &c.wins)],
-            ),
+            "note": if per > 1 {
+                tf(
+                    "cup.setup_note_team",
+                    &[("n", &c.size), ("per", &per), ("wins", &c.wins)],
+                )
+            } else {
+                tf("cup.setup_note", &[("n", &c.size), ("wins", &c.wins)])
+            },
         })
     }
 
@@ -457,7 +487,11 @@ mod tests {
             Some(Transition::CupStart(c)) => assert_eq!((c.size, c.wins), (32, 1)),
             other => panic!("START gives the setup: {other:?}"),
         }
-        assert_eq!(p.data()["opts"].as_array().unwrap().len(), 4);
+        assert_eq!(p.data()["opts"].as_array().unwrap().len(), 6);
+        p.action("team:1");
+        p.action("tsize:1");
+        p.action("tsize:1");
+        assert_eq!(p.cfg.team_of(), (rugen_sim::team::TeamMode::Tag, 4));
     }
 
     #[test]

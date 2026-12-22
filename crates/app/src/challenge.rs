@@ -101,6 +101,13 @@ pub struct Run {
     pub cup_wins: u8,
     /// Tournament: fighters the catalogue brought to fill the cup.
     pub fillers: usize,
+    /// Tournament by teams: each entrant's fighters (ids, leader first; the
+    /// bracket's entrant ids are the leaders). Empty for single fighters.
+    pub cup_teams: Vec<Vec<String>>,
+    /// Tournament: TAG / TURNS teams, or single fighters.
+    pub team_mode: rugen_sim::team::TeamMode,
+    /// Tournament by teams: P1's partners (defs or pending paths).
+    pub p1_partners: Vec<PathBuf>,
     /// Tournament: the round of P1's last fight (the cup screen reveals it).
     pub reveal_round: usize,
     /// Tournament: the stage picked on the select, for the first fight.
@@ -130,6 +137,9 @@ impl Run {
             watched: false,
             cup_wins: 2,
             fillers: 0,
+            cup_teams: Vec::new(),
+            team_mode: rugen_sim::team::TeamMode::Single,
+            p1_partners: Vec::new(),
             reveal_round: 0,
             first_stage: None,
         }

@@ -1160,6 +1160,9 @@ this_match_is_full = "TEN MECZ JEST PEŁNY: OGLĄDA GO ZA DUŻO OSÓB. SPRÓBUJ 
 this_match_is_played_with_other_version = "TEN MECZ JEST GRANY NA {theirs}, TY MASZ {mine}: OBIE STRONY POTRZEBUJĄ TEJ SAMEJ WERSJI, ABY OGLĄDAĆ."
 
 [cup]
+team = "DRUŻYNY"
+team_size = "ZAWODNIKÓW W DRUŻYNIE"
+setup_note_team = "{n} drużyn po {per} · {wins} rundy wygrywają walkę"
 fill_note = "{n} zawodników pobiera się z katalogu · na końcu wybierzesz, których zostawić"
 fill_setup = "{have} zawodników tutaj · {n} przyjdzie z katalogu (tymczasowo)"
 setup = "USTAWIENIA TURNIEJU"

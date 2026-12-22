@@ -1162,6 +1162,9 @@ this_match_is_full = "QUESTA PARTITA È PIENA: TROPPE PERSONE LA STANNO GUARDAND
 this_match_is_played_with_other_version = "QUESTA PARTITA SI GIOCA CON {theirs}, TU USI {mine}: SERVE LA STESSA VERSIONE PER GUARDARE."
 
 [cup]
+team = "SQUADRE"
+team_size = "LOTTATORI PER SQUADRA"
+setup_note_team = "{n} squadre da {per} · {wins} round vincono l'incontro"
 fill_note = "{n} lottatori stanno arrivando dal catalogo · alla fine scegli quali tenere"
 fill_setup = "{have} lottatori qui · {n} arriveranno dal catalogo (temporanei)"
 setup = "IMPOSTA TORNEO"
