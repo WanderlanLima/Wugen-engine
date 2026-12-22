@@ -339,6 +339,50 @@ pub struct Video {
     /// fight is drawn at that fraction of the window and scaled up (low-spec
     /// mode); `auto` is 0.75 on a downlevel or GL-only integrated GPU, else 1.
     pub render_scale: String,
+    /// Names, call-outs and combo counters over the fight.
+    pub fight_text: TextSize,
+    /// Closer view, ghosts and portrait on a super.
+    pub super_zoom: bool,
+    /// Ink splashes on hits.
+    pub ink_sparks: bool,
+    /// A black outline around the fighters.
+    pub ink_outline: bool,
+    /// Blood on a fighter under half its life.
+    pub blood: bool,
+}
+
+/// `[video] fight_text`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextSize {
+    Small,
+    Medium,
+    Large,
+}
+
+impl TextSize {
+    pub const ALL: [Self; 3] = [Self::Small, Self::Medium, Self::Large];
+
+    /// Of the names, the combo counter and "... WINS", against the theme's own size.
+    pub fn hud(self) -> f32 {
+        [0.7, 0.85, 1.0][self as usize]
+    }
+
+    /// Of the call-outs, in 320ths of the screen's width.
+    pub fn call_out(self) -> f32 {
+        [0.45, 0.65, 1.0][self as usize]
+    }
+}
+
+impl Default for TextSize {
+    /// A phone's screen is small, but it is held close.
+    fn default() -> Self {
+        if cfg!(target_os = "android") {
+            Self::Small
+        } else {
+            Self::Medium
+        }
+    }
 }
 
 /// `[video] render_scale` choices, as written in rugen.toml.
@@ -646,6 +690,11 @@ impl Default for Video {
             low_latency: true,
             profile: "auto".into(),
             render_scale: "auto".into(),
+            fight_text: TextSize::default(),
+            super_zoom: true,
+            ink_sparks: true,
+            ink_outline: true,
+            blood: true,
         }
     }
 }

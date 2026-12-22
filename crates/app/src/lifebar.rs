@@ -492,6 +492,8 @@ pub struct Lifebar {
     power: [Bar; 2],
     power_counter: [(Option<Fnt>, Option<Fnt>, [f32; 2]); 2],
     faces: [Face; 2],
+    /// Names and combo counters against the fight.def's size (an option).
+    pub text_scale: f32,
     names: [NameTag; 2],
     time_pos: [f32; 2],
     time_counter: ([f32; 2], Option<Fnt>),
@@ -666,6 +668,7 @@ impl Lifebar {
                 ),
             ],
             faces: [face("p1"), face("p2")],
+            text_scale: 1.0,
             names: [name("p1", [14.0, 10.0]), name("p2", [305.0, 10.0])],
             round_tag: RoundTag {
                 offset: pos2(tm, "round.offset", [0.0, 0.0]),
@@ -1448,7 +1451,7 @@ impl Lifebar {
                     at(tx, top + 58.0),
                     st.name_bank,
                     1,
-                    scale * us,
+                    scale * us * self.text_scale,
                 );
             }
             // life in percent, big, at the right
@@ -1695,8 +1698,9 @@ impl Lifebar {
         let Some(f) = self.fonts.get_mut(&1) else {
             return;
         };
-        let (pad, bh) = (10.0, 28.0);
-        let bw = f.width(text, 1.5) + 2.0 * pad;
+        let ts = self.text_scale;
+        let (pad, bh) = (10.0 * ts, 28.0 * ts);
+        let bw = f.width(text, 1.5 * ts) + 2.0 * pad;
         let by = 150.0;
         let bx = if side == 0 {
             40.0
@@ -1714,10 +1718,10 @@ impl Lifebar {
         f.draw(
             r,
             text,
-            at(bx + bw / 2.0, by + bh / 2.0 + 7.0),
+            at(bx + bw / 2.0, by + bh / 2.0 + 7.0 * ts),
             st.clock_bank,
             0,
-            1.5 * u * k,
+            1.5 * u * k * ts,
         );
     }
 
@@ -1836,12 +1840,20 @@ impl Lifebar {
                 _ => (tag.pos[0] - tw, tag.pos[0]),
             };
             let (px0, px1) = (tx0 - tag.pad, tx1 + tag.pad);
+            // smaller about the plate's middle, at its inner end
+            let ts = self.text_scale;
+            let grow = [
+                if align < 0 { px1 } else { px0 },
+                tag.pos[1] - 6.0 * tag.font.map_or(1.0, |f| f.scale) / 2.0,
+            ];
+            let plate =
+                |x: f32, y: f32| hud(grow[0] + (x - grow[0]) * ts, grow[1] + (y - grow[1]) * ts);
             if tag.bg.present() {
                 let y = tag.pos[1] + tag.bg.offset[1];
-                self.draw_sliced(r, &tag.bg, tag.slice, px0, px1, y, hud, u);
+                self.draw_sliced(r, &tag.bg, tag.slice, px0, px1, y, &plate, u * ts);
             }
-            self.text(r, tag.font, &name, hud(tag.pos[0], tag.pos[1]), u);
-            let tag_end = if align < 0 { px0 } else { px1 };
+            self.text(r, tag.font, &name, plate(tag.pos[0], tag.pos[1]), u * ts);
+            let tag_end = grow[0] + (if align < 0 { px0 } else { px1 } - grow[0]) * ts;
             // win icons
             let wins = w.round.wins[p.team as usize] as usize;
             let kinds: Vec<String> = w
@@ -1969,14 +1981,27 @@ impl Lifebar {
             let (shown_hits, _) = *st;
             let pivot = hud(c.pos[0], c.pos[1]);
             let label = c.text.replace("%i", &shown_hits.to_string());
-            let tpos = hud(c.pos[0] + c.text_offset[0], c.pos[1] + c.text_offset[1]);
+            let ts = self.text_scale;
+            let tpos = hud(
+                c.pos[0] + c.text_offset[0] * ts,
+                c.pos[1] + c.text_offset[1] * ts,
+            );
             for (f, line, pos) in [
                 (c.counter_font, shown_hits.to_string(), pivot),
                 (c.text_font, label, tpos),
             ] {
                 let Some(Fnt { f, scale }) = f else { continue };
                 if let Some(font) = self.fonts.get_mut(&f.index) {
-                    font.draw_rotated(r, &line, pos, f.bank, f.align, u * scale, c.angle, pivot);
+                    font.draw_rotated(
+                        r,
+                        &line,
+                        pos,
+                        f.bank,
+                        f.align,
+                        u * scale * ts,
+                        c.angle,
+                        pivot,
+                    );
                 }
             }
         }
@@ -1986,7 +2011,7 @@ impl Lifebar {
             match s {
                 Shown::Text { text, line } => {
                     let base = hud(text.offset[0], text.offset[1]);
-                    self.text(r, text.font, line, base, u);
+                    self.text(r, text.font, line, base, u * self.text_scale);
                 }
                 Shown::Anim { elem, pos } => {
                     let base = hud(pos[0], pos[1]);

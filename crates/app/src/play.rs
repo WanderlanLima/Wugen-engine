@@ -918,6 +918,9 @@ pub struct Match {
     announce: [Vec<(String, i32)>; 2],
     /// Follows the fight for them (`None`: the option is off).
     fight_msgs: Option<crate::fightmsg::FightMsgs>,
+    /// Ink, blood and the super zoom (display only).
+    fx: crate::fightfx::FightFx,
+    text_size: crate::config::TextSize,
     stage_visual: Option<crate::stage::StageVisual>,
     lifebar: Option<crate::lifebar::Lifebar>,
     /// Ticks since the match ended.
@@ -1249,7 +1252,10 @@ impl Match {
             })
             .unwrap_or((None, 1.0));
         let lifebar = match crate::lifebar::Lifebar::load(motif, data_dir) {
-            Ok(lb) => Some(lb),
+            Ok(mut lb) => {
+                lb.text_scale = cfg.video.fight_text.hud();
+                Some(lb)
+            }
             Err(e) => {
                 log::warn!("fight.def HUD not loaded: {e:#}");
                 None
@@ -1279,6 +1285,8 @@ impl Match {
             banner: None,
             announce: Default::default(),
             fight_msgs: cfg.game.fight_messages.then(Default::default),
+            fx: crate::fightfx::FightFx::new(&cfg.video),
+            text_size: cfg.video.fight_text,
             stage_visual: visual,
             lifebar,
             over_ticks: 0,
@@ -1896,6 +1904,7 @@ impl Match {
                 *t > 0
             });
         }
+        self.fx.observe(&self.world);
         if let Some(f) = self.fight_msgs.as_mut() {
             for (side, key) in f.observe(&self.world) {
                 self.call_out(side, t(key));
@@ -2262,6 +2271,57 @@ impl Match {
         a.push((text.to_string(), ANNOUNCE_TICKS));
     }
 
+    /// Behind the fighters while a super starts: a dark band with its owner's
+    /// big portrait sliding in from its side.
+    fn draw_super_card(
+        &mut self,
+        r: &mut Renderer,
+        c: crate::fightfx::Close,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        [w, h]: [f32; 2],
+    ) {
+        let Some((side, data)) = self
+            .world
+            .players
+            .get(c.who)
+            .map(|p| (p.team as usize, p.data))
+        else {
+            return;
+        };
+        let k = c.amount.clamp(0.0, 1.0);
+        let (mid, half) = (h * 0.45, h * 0.24 * k);
+        let red = [0.78, 0.06, 0.1, 0.9 * k];
+        r.rect(
+            hud(0.0, mid - half),
+            hud(w, mid + half),
+            [0.05, 0.05, 0.06, 0.6 * k],
+        );
+        let line = h * 0.008;
+        r.rect(hud(0.0, mid - half - line), hud(w, mid - half), red);
+        r.rect(hud(0.0, mid + half), hud(w, mid + half + line), red);
+        let Some((tex, pal, _)) = self.sprite_from(r, Some(data), 9000, 1) else {
+            return;
+        };
+        let (tw, th) = r.texture_size(tex);
+        if tw < 40 || th < 40 || k < 0.05 {
+            return;
+        }
+        let (tw, th) = (tw as f32, th as f32);
+        // the whole portrait's width fits a third of the screen; the band
+        // cuts its height
+        let s = (w / 3.0 / tw).max(half * 2.0 / th);
+        let seen = (half * 2.0 / s).min(th).max(1.0);
+        let x = w * if side == 0 { 0.2 } else { 0.8 }
+            + (1.0 - k) * w * if side == 0 { -0.4 } else { 0.4 };
+        let mut d = Draw::new(tex, pal, hud(x, mid), [tw / 2.0, seen / 2.0]);
+        d.src = Some([0, ((th - seen) * 0.2) as u32, tw as u32, seen as u32]);
+        d.scale = [s * u, s * u];
+        d.hflip = side == 1;
+        d.color[3] = 0.9 * k;
+        r.draw(d);
+    }
+
     /// The call-outs (DIZZY!, FIRST ATTACK, DANGER ...) under each side's
     /// life bar: red plates in the HUD's small font that slide in and fade
     /// out, one below the other.
@@ -2283,8 +2343,21 @@ impl Match {
             let slide = (1.0 - shown as f32 / 8.0).max(0.0);
             let alpha = (*left as f32 / 12.0).min(1.0);
             let dir = if side == 0 { -1.0 } else { 1.0 };
-            let cx = screen_w * if side == 0 { 0.22 } else { 0.78 } + dir * slide * 40.0;
-            let y = 58.0 + 14.0 * n as f32;
+            // in 320ths of the screen, whatever the stage's own units
+            let (size, s) = (self.text_size.call_out(), screen_w / 320.0);
+            let top = if self.world.teams.active() {
+                58.0
+            } else {
+                46.0
+            };
+            let (px, py) = (
+                screen_w * if side == 0 { 0.22 } else { 0.78 } + dir * slide * 40.0 * s,
+                (top + 14.0 * size * n as f32) * s,
+            );
+            let (cx, y) = (0.0, 0.0);
+            let screen = hud;
+            let hud = |x: f32, y: f32| screen(px + x * size * s, py + y * size * s);
+            let u = u * size * s;
             let raw = lifebar
                 .as_deref_mut()
                 .and_then(|lb| lb.text_size(1, text))
@@ -3278,6 +3351,15 @@ impl Match {
         } else {
             self.world.view()
         };
+        let mut view = view;
+        let close = self.fx.close().filter(|_| !arena && !self.hud_hidden);
+        if close.is_some() {
+            // (one that already moves the view itself is left alone)
+            let own = (view.zoom - self.world.cam_zoom).abs() > 0.01;
+            if !own {
+                (view.x, view.zoom) = self.fx.view(&self.world, view.x, view.zoom, stage_w);
+            }
+        }
         let cam_x = view.x;
         let shake = self.world.envshake.offset;
         let cam_x = cam_x + shake[0];
@@ -3385,6 +3467,14 @@ impl Match {
                 [0.35, 0.35, 0.35, 1.0],
             ),
         }
+        if let Some(c) = close.filter(|_| !no_bg) {
+            self.draw_super_card(r, c, &hud, u, [screen_w, screen_h]);
+        }
+        let floor = ground - cam_y;
+        let fx_unit = stage_w / 320.0;
+        if !no_bg {
+            self.fx.draw_floor(r, floor, fx_unit);
+        }
         // screen space (Ikemen draws it with camera scale 1 and no shake):
         // into world units around the unshaken view, `u` world units per
         // screen unit
@@ -3429,6 +3519,32 @@ impl Match {
                     let (sn, cs) = (libm::sinf(rad), libm::cosf(rad));
                     d.pos = [origin[0] + dx * cs + dy * sn, origin[1] - dx * sn + dy * cs];
                 }
+                let body = it.who.0 == 'P'
+                    && it.blend == Blend::Alpha
+                    && self.world.players[it.who.1].helper_index == 0;
+                if body
+                    && close.is_some()
+                    && let Some((away, a)) = self.fx.ghosts(it.who.1, fx_unit)
+                {
+                    for dir in [-1.0, 1.0] {
+                        let mut g = d;
+                        g.pos[0] += dir * away;
+                        g.color[3] *= a;
+                        r.draw(g);
+                    }
+                }
+                if body && self.fx.outline {
+                    let o = 0.9 * fx_unit;
+                    for (dx, dy) in [(-o, 0.0), (o, 0.0), (0.0, -o), (0.0, o)] {
+                        let mut g = d;
+                        g.pos = [d.pos[0] + dx, d.pos[1] + dy];
+                        g.tint = Tint {
+                            mul: [0.0; 3],
+                            ..Default::default()
+                        };
+                        r.draw(g);
+                    }
+                }
                 r.draw(d);
             }
             if show_boxes && let Some(boxes) = it.boxes.and_then(|b| self.boxes_frame(b)) {
@@ -3463,6 +3579,7 @@ impl Match {
                 }
             }
         }
+        self.fx.draw(r, floor, fx_unit);
         self.draw_debug_marker(r, u);
         self.draw_hazards(r, ground, cam_y, cam_x, screen_w * u);
         self.draw_arena_items(r, ground, cam_y);

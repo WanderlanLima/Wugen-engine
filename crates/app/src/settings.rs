@@ -363,6 +363,47 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.render_scale_help"),
             ),
             row(
+                "fight_text",
+                t("options.fight_text"),
+                Widget::Choice(
+                    ["size_small", "size_medium", "size_large"]
+                        .iter()
+                        .map(|k| t(&format!("options.{k}")).to_string())
+                        .collect(),
+                    Some(c.video.fight_text as usize),
+                ),
+                String::new(),
+                t("options.fight_text_help"),
+            ),
+            row(
+                "super_zoom",
+                t("options.super_zoom"),
+                on_off(c.video.super_zoom),
+                String::new(),
+                t("options.super_zoom_help"),
+            ),
+            row(
+                "ink_sparks",
+                t("options.ink_sparks"),
+                on_off(c.video.ink_sparks),
+                String::new(),
+                t("options.ink_sparks_help"),
+            ),
+            row(
+                "ink_outline",
+                t("options.ink_outline"),
+                on_off(c.video.ink_outline),
+                String::new(),
+                t("options.ink_outline_help"),
+            ),
+            row(
+                "blood",
+                t("options.blood"),
+                on_off(c.video.blood),
+                String::new(),
+                t("options.blood_help"),
+            ),
+            row(
                 "mouse",
                 t("options.mouse_in_menus"),
                 on_off(c.input.mouse),
@@ -1003,6 +1044,14 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "fight_messages" => c.game.fight_messages = !c.game.fight_messages,
         "arena_ai" => c.game.arena_ai = !c.game.arena_ai,
         "mouse" => c.input.mouse = !c.input.mouse,
+        "fight_text" => {
+            let all = crate::config::TextSize::ALL;
+            c.video.fight_text = all[cycle(c.video.fight_text as usize, all.len())];
+        }
+        "super_zoom" => c.video.super_zoom = !c.video.super_zoom,
+        "ink_sparks" => c.video.ink_sparks = !c.video.ink_sparks,
+        "ink_outline" => c.video.ink_outline = !c.video.ink_outline,
+        "blood" => c.video.blood = !c.video.blood,
         "ai" => {
             c.game.ai_level = if wrap && c.game.ai_level + dir > 8 {
                 1
@@ -1114,6 +1163,14 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "fight_messages" => c.game.fight_messages = on,
         "arena_ai" => c.game.arena_ai = on,
         "mouse" => c.input.mouse = on,
+        "fight_text" => {
+            let all = crate::config::TextSize::ALL;
+            c.video.fight_text = all[i.min(all.len() - 1)];
+        }
+        "super_zoom" => c.video.super_zoom = on,
+        "ink_sparks" => c.video.ink_sparks = on,
+        "ink_outline" => c.video.ink_outline = on,
+        "blood" => c.video.blood = on,
         "good_conn" => c.net.good_connections_only = on,
         "direct" => c.net.direct = on,
         "update_auto" => c.update.check = on,
