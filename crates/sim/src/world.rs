@@ -492,6 +492,9 @@ pub struct World {
     pub super_player: i32,
     /// 0..1 screen brightness during super pause.
     pub superbrightness: f32,
+    /// `Zoom` and `EnvColor`: the picture only (see [`crate::view`]).
+    pub view_zoom: crate::view::Zoom,
+    pub envcolor: crate::view::EnvColor,
     pub envshake: EnvShake,
     /// AllPalFX: applied on top of every player's own PalFX.
     pub allpalfx: PalFx,
@@ -552,6 +555,8 @@ impl World {
             pause_player: -1,
             super_player: -1,
             superbrightness: 1.0,
+            view_zoom: Default::default(),
+            envcolor: Default::default(),
             envshake: EnvShake::default(),
             allpalfx: PalFx::default(),
             bgpalfx: PalFx::default(),
@@ -1098,6 +1103,8 @@ impl World {
         if self.supertime <= 0 && self.pausetime <= 0 {
             self.superbrightness = 1.0;
         }
+        self.view_zoom.begin();
+        self.envcolor.time = (self.envcolor.time - 1).max(0);
         for i in 0..n {
             let pb = self.compute_pause_bool(i);
             self.players[i].pause_bool = pb;
@@ -1262,6 +1269,7 @@ impl World {
         self.tick_projectiles();
         self.update_explods();
         self.envshake.update();
+        self.view_zoom.ease(self.cam_zoom);
         if self.pausetime <= 0 && self.supertime <= 0 {
             self.allpalfx.step();
             self.bgpalfx.step();
@@ -2635,6 +2643,91 @@ impl World {
                     });
                     self.apply_bind(tg);
                 }
+            }
+            Sctrl::BindToTarget { time, pos, at, id } => {
+                if !self.combat.more_ctrls {
+                    return false;
+                }
+                let t = time.as_ref().map_or(1, |c| self.eval(i, c).to_i());
+                let mut xy = [0.0f32; 2];
+                for (v, c) in xy.iter_mut().zip(pos.iter().flatten()) {
+                    *v = self.eval(i, c).to_f();
+                }
+                let tid = id.as_ref().map_or(-1, |c| self.eval(i, c).to_i());
+                let Some(&tg) = self.target_indices(i, tid).first() else {
+                    return false;
+                };
+                let point = match at {
+                    crate::sctrl::BindAt::Foot => None,
+                    crate::sctrl::BindAt::Mid => Some("mid"),
+                    crate::sctrl::BindAt::Head => Some("head"),
+                };
+                if let Some(w) = point {
+                    let d = &self.data[self.players[tg].data];
+                    for (v, axis) in xy.iter_mut().zip(["x", "y"]) {
+                        *v += d.konst(&format!("size.{w}.pos.{axis}")).unwrap_or(0.0);
+                    }
+                }
+                self.players[i].bind = (t != 0).then_some(Bind {
+                    to: self.players[tg].id,
+                    time: t,
+                    pos: xy,
+                    facing: 0.0,
+                });
+                self.apply_bind(i);
+            }
+            Sctrl::AttackDist { value } => {
+                if self.combat.more_ctrls {
+                    let v = self.eval(i, value).to_f();
+                    if let Some(h) = self.players[i].hitdef.as_mut() {
+                        h.guard_dist = v;
+                    }
+                }
+            }
+            Sctrl::Zoom {
+                pos,
+                scale,
+                lag,
+                time,
+                camera_bound,
+                stage_bound,
+            } => {
+                // the picture only: `Random` in it must not move the match
+                let rng = self.rng.clone();
+                let s = self.local_scale(i);
+                let mut z = self.view_zoom;
+                z.pos = [0.0, 0.0];
+                for (v, c) in z.pos.iter_mut().zip(pos.iter().flatten()) {
+                    *v = self.eval(i, c).to_f() * s;
+                }
+                if let Some(c) = scale {
+                    z.scale = self.eval(i, c).to_f();
+                }
+                if let Some(c) = lag {
+                    z.lag = self.eval(i, c).to_f();
+                }
+                if let Some(c) = camera_bound {
+                    z.camera_bound = self.eval(i, c).to_b();
+                }
+                if let Some(c) = stage_bound {
+                    z.stage_bound = self.eval(i, c).to_b();
+                }
+                z.time = time.as_ref().map_or(1, |c| self.eval(i, c).to_i());
+                self.view_zoom = z;
+                self.rng = rng;
+            }
+            Sctrl::EnvColor { value, time, under } => {
+                let rng = self.rng.clone();
+                let mut e = crate::view::EnvColor {
+                    time: time.as_ref().map_or(1, |c| self.eval(i, c).to_i()),
+                    rgb: [255; 3],
+                    under: under.as_ref().is_some_and(|c| self.eval(i, c).to_b()),
+                };
+                for (v, c) in e.rgb.iter_mut().zip(value.iter().flatten()) {
+                    *v = self.eval(i, c).to_i().clamp(0, 255) as u8;
+                }
+                self.envcolor = e;
+                self.rng = rng;
             }
             Sctrl::TargetDrop { excludeid, keepone } => {
                 let ex = excludeid.as_ref().map_or(-1, |c| self.eval(i, c).to_i());
@@ -5327,6 +5420,76 @@ mod tests {
             );
         }
         assert!(seen, "P2 never entered the HitOverride state");
+    }
+
+    /// BindToTarget carries the attacker with its target (only where the
+    /// rule is on); AttackDist 0 hides an attack from guarding.
+    #[test]
+    fn bindtotarget_follows_the_target() {
+        let text = "[Statedef 910]\ntype = S\nmovetype = A\nphysics = N\nanim = 200\nctrl = 0\n\n\
+                    [State 910, b]\ntype = BindToTarget\ntrigger1 = 1\ntime = 1\npos = -20, -30, mid\n\n\
+                    [State 910, d]\ntype = AttackDist\ntrigger1 = 1\nvalue = 0\n\n\
+                    [State 910, p]\ntype = PlayerPush\ntrigger1 = 1\nvalue = 0\n";
+        for on in [false, true] {
+            let Some(mut w) = world() else { return };
+            w.combat.more_ctrls = on;
+            walk_until_close(&mut w);
+            let d = w.data[0].with_states("test", text).expect("compiles");
+            w.data[0] = d;
+            let id = w.players[1].id;
+            w.change_state(0, 910, None, Some(false));
+            for k in 0..6 {
+                // (a target that is not being hit is forgotten)
+                w.players[0].targets = vec![id];
+                if k == 1 {
+                    w.players[1].pos[0] += 15.0;
+                }
+                w.step(&[]);
+            }
+            let (p, t) = (&w.players[0], &w.players[1]);
+            let mid = |k: &str| w.data[1].konst(k).unwrap_or(0.0);
+            let want = [
+                t.pos[0] + t.facing * (-20.0 + mid("size.mid.pos.x")),
+                t.pos[1] - 30.0 + mid("size.mid.pos.y"),
+            ];
+            let near = (0..2).all(|k| (p.pos[k] - want[k]).abs() < 1.0);
+            assert_eq!(near, on, "{:?} {want:?}", p.pos);
+        }
+    }
+
+    /// Zoom and EnvColor change the picture and nothing else, not even the
+    /// random numbers they draw.
+    #[test]
+    fn zoom_and_envcolor_never_touch_the_match() {
+        let text = |body: &str| {
+            format!(
+                "[Statedef 911]\ntype = S\nphysics = S\nanim = 0\nctrl = 0\n\n{body}\n\
+                 [State 911, v]\ntype = VarSet\ntrigger1 = 1\nvar(3) = random\n"
+            )
+        };
+        let zoom = "[State 911, z]\ntype = Zoom\ntrigger1 = 1\npos = random % 9, -40\nscale = 1 / camerazoom * 1.75\nlag = .7\n\n\
+                    [State 911, e]\ntype = EnvColor\ntrigger1 = 1\nvalue = 255, random, 0\ntime = 2\nunder = 1\n\n";
+        let Some(mut a) = world() else { return };
+        let mut b = world().expect("same");
+        a.data[0] = a.data[0].with_states("test", &text(zoom)).unwrap();
+        b.data[0] = b.data[0].with_states("test", &text("")).unwrap();
+        for w in [&mut a, &mut b] {
+            w.change_state(0, 911, None, Some(false));
+        }
+        for _ in 0..60 {
+            a.step(&[]);
+            b.step(&[]);
+            assert_eq!(a.checksum(), b.checksum());
+        }
+        assert!(a.view().zoom > a.cam_zoom * 1.6, "{:?}", a.view());
+        assert_eq!(a.envcolor.rgb[0], 255);
+        assert!(a.envcolor.time > 0 && a.envcolor.under);
+        assert_eq!(b.view().zoom, b.cam_zoom);
+        // the state over, the camera is back
+        a.change_state(0, 0, None, Some(true));
+        a.step(&[]);
+        a.step(&[]);
+        assert_eq!(a.view().zoom, a.cam_zoom);
     }
 
     /// A ReversalDef on P2 catches P1's punch: P1 is the one who gets hit.

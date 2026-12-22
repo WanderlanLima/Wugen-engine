@@ -210,10 +210,14 @@ fn fuzzed_controllers_never_panic() {
         "SprPriority",
         "MakeDust",
         "Offset",
+        "Zoom",
+        "EnvColor",
+        "BindToTarget",
+        "AttackDist",
     ];
     let params = [
         "value", "x", "y", "v", "fv", "anim", "stateno", "id", "time", "pos", "damage", "attr",
-        "flags", "elem", "first", "last", "postype", "movetime",
+        "flags", "elem", "first", "last", "postype", "movetime", "scale", "lag", "under",
     ];
     for seed in 1..=4u64 {
         let mut rng = Rng::new(seed * 7919);
@@ -268,6 +272,7 @@ fn fuzzed_controllers_never_panic() {
         let mut w = World::new(Stage::default(), seed);
         w.add_player(d.clone(), 0, 1);
         w.add_player(d, 1, 2);
+        w.combat.more_ctrls = true;
         w.start_round();
         for t in 0..600u32 {
             let a = Buttons::from_bits((rng.next_u64() & 0x7ff) as u16);
@@ -282,6 +287,8 @@ fn fuzzed_controllers_never_panic() {
             }
             w.step(&[a, b]);
             assert!(w.players.len() < 400, "player list exploded");
+            let v = w.view();
+            assert!(v.x.is_finite() && v.y.is_finite() && v.zoom > 0.0, "{v:?}");
         }
         for p in &w.players {
             assert!(p.pos[0].is_finite() && p.pos[1].is_finite(), "seed {seed}");

@@ -211,6 +211,8 @@ impl World {
         self.pausetime_buffer = 0;
         self.supertime_buffer = 0;
         self.superbrightness = 1.0;
+        self.view_zoom = Default::default();
+        self.envcolor = Default::default();
         // helpers go away between rounds
         for p in &mut self.players {
             if p.helper_index > 0 {

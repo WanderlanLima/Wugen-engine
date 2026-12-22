@@ -258,6 +258,9 @@ pub struct CombatRules {
     /// Tag assists (a recording made before them has none).
     #[serde(default)]
     pub assist: bool,
+    /// `BindToTarget` / `AttackDist` (a recording made before them: no).
+    #[serde(default)]
+    pub more_ctrls: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -267,6 +270,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             guard_break: c.guard_break,
             just_defend: c.just_defend,
             assist: c.assist,
+            more_ctrls: c.more_ctrls,
         }
     }
 }
@@ -1130,6 +1134,7 @@ impl Match {
                 guard_break: cfg.game.guard_break,
                 just_defend: cfg.game.just_defend,
                 assist: cfg.game.assist,
+                more_ctrls: true,
             }
         };
         world.combat = combat.into();
@@ -3191,12 +3196,23 @@ impl Match {
         let items = self.collect_items(r);
         let show_boxes = self.show_boxes || self.training.as_ref().is_some_and(|t| t.cfg.hitboxes);
         let brightness = self.world.superbrightness;
-        let cam_x = self.world.cam_x;
-
+        // the fighters' own Zoom (supers, intros, wins); an arena stage keeps
+        // its wide view, where the pit and the platforms matter
+        let arena = self.is_arena();
+        let view = if arena {
+            rugen_sim::view::View {
+                x: self.world.cam_x,
+                y: self.world.cam_y,
+                zoom: self.world.cam_zoom,
+            }
+        } else {
+            self.world.view()
+        };
+        let cam_x = view.x;
         let shake = self.world.envshake.offset;
         let cam_x = cam_x + shake[0];
-        let cam_y = self.world.cam_y + shake[1];
-        let zoom = self.world.cam_zoom * self.zoom;
+        let cam_y = view.y + shake[1];
+        let zoom = view.zoom * self.zoom;
         let bg_tint = tint(self.world.bgpalfx.sample());
         // every root player's 9000,0 (team partners get small faces)
         let portraits: Vec<_> = (0..self.world.players.len())
@@ -3220,7 +3236,6 @@ impl Match {
         // overdrawlow; the ground line stays put on screen at any zoom.
         // HUD coordinates are "screen" units mapped back into the zoomed
         // world so bars never scale with the camera
-        let arena = self.is_arena();
         let (screen_w, screen_h) = if arena {
             // rugen's [Arena] stages have no walls and need the whole
             // height: the window's width at the stage's height
@@ -3272,7 +3287,7 @@ impl Match {
         );
         let bg_view = crate::stage::BgView {
             // Ikemen keeps the camera's y multiplied by its zoom
-            pos: [cam_x, self.world.cam_y * zoom],
+            pos: [cam_x, view.y * zoom],
             zoom,
             screen: [screen_w, screen_h],
             stage: true,
@@ -3282,8 +3297,17 @@ impl Match {
             k: u,
             clip: None,
         };
+        // EnvColor: instead of the stage, and over the fighters too unless
+        // it is `under`
+        let env = Some(self.world.envcolor).filter(|e| e.time > 0);
+        let env_rect = |r: &mut Renderer, e: rugen_sim::view::EnvColor| {
+            let [cr, cg, cb] = e.rgb.map(|v| f32::from(v) / 255.0);
+            r.rect([-8000.0, -8000.0], [8000.0, 8000.0], [cr, cg, cb, 1.0]);
+        };
+        let (no_bg, no_fg) = (no_bg || env.is_some(), no_fg || env.is_some());
         match stage_visual.as_mut().filter(|_| !no_bg) {
             Some(sv) => sv.draw_bg(r, 0, &bg_view, bg_tint),
+            None if env.is_some() => env_rect(r, env.unwrap_or_default()),
             None if no_bg => r.rect([-8000.0, -8000.0], [8000.0, 8000.0], [0.0, 0.0, 0.0, 1.0]),
             None => r.rect(
                 [-4000.0, ground],
@@ -3295,7 +3319,7 @@ impl Match {
         // into world units around the unshaken view, `u` world units per
         // screen unit
         let mut items = items;
-        let screen_left = self.world.cam_x - screen_w * u / 2.0;
+        let screen_left = view.x - screen_w * u / 2.0;
         for it in items.iter_mut() {
             if it.screen.is_some() {
                 it.pos = [
@@ -3374,6 +3398,9 @@ impl Match {
         self.draw_arena_items(r, ground, cam_y);
         if let Some(sv) = stage_visual.as_mut().filter(|_| !no_bg && !no_fg) {
             sv.draw_bg(r, 1, &bg_view, bg_tint);
+        }
+        if let Some(e) = env.filter(|e| !e.under) {
+            env_rect(r, e);
         }
         if self.overlay {
             self.draw_overlay(r, &hud, u, screen_w);

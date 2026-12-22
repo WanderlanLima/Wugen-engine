@@ -35,6 +35,10 @@ pub struct Combat {
     pub just_defend: bool,
     /// Tag: DOWN + TAG calls a partner in for one move (`crate::team`).
     pub assist: bool,
+    /// `BindToTarget` and `AttackDist` work. They change the fight, and the
+    /// engine that older recordings and the online server play with
+    /// ignores them.
+    pub more_ctrls: bool,
 }
 
 impl Combat {

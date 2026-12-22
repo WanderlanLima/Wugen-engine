@@ -482,8 +482,40 @@ pub enum Sctrl {
         recursive: Option<Code>,
         removeexplods: Option<Code>,
     },
+    Zoom {
+        pos: Option<Vec<Code>>,
+        scale: Option<Code>,
+        lag: Option<Code>,
+        time: Option<Code>,
+        camera_bound: Option<Code>,
+        stage_bound: Option<Code>,
+    },
+    EnvColor {
+        value: Option<Vec<Code>>,
+        time: Option<Code>,
+        under: Option<Code>,
+    },
+    BindToTarget {
+        time: Option<Code>,
+        pos: Option<Vec<Code>>,
+        /// `size.mid.pos` / `size.head.pos` of the target added to `pos`.
+        at: BindAt,
+        id: Option<Code>,
+    },
+    AttackDist {
+        value: Code,
+    },
     /// Recognised but not implemented yet; runs as a no-op.
     Unsupported(String),
+}
+
+/// Which point of the target `BindToTarget`'s `pos` counts from.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BindAt {
+    #[default]
+    Foot,
+    Mid,
+    Head,
 }
 
 /// The Helper `size.*` parameters (MUGEN 1.1 Helper doc).
@@ -747,6 +779,41 @@ impl Sctrl {
                 time: one(c, "time")?,
                 pos: c.exprs("pos")?,
                 id: one(c, "id")?,
+            },
+            "bindtotarget" => {
+                // `pos = x, y, foot|mid|head`: the last one is a word
+                let raw = c.param("pos").unwrap_or_default().trim();
+                let (nums, at) = match raw.rsplit_once(',') {
+                    Some((n, w)) => match w.trim().to_ascii_lowercase().as_str() {
+                        "foot" | "f" => (n, BindAt::Foot),
+                        "mid" | "m" => (n, BindAt::Mid),
+                        "head" | "h" => (n, BindAt::Head),
+                        _ => (raw, BindAt::Foot),
+                    },
+                    None => (raw, BindAt::Foot),
+                };
+                Sctrl::BindToTarget {
+                    time: one(c, "time")?,
+                    pos: (!nums.is_empty()).then(|| compile_list(nums)).transpose()?,
+                    at,
+                    id: one(c, "id")?,
+                }
+            }
+            "attackdist" => Sctrl::AttackDist {
+                value: req(c, "value")?,
+            },
+            "zoom" => Sctrl::Zoom {
+                pos: c.exprs("pos")?,
+                scale: one(c, "scale")?,
+                lag: one(c, "lag")?,
+                time: one(c, "time")?,
+                camera_bound: one(c, "camerabound")?,
+                stage_bound: one(c, "stagebound")?,
+            },
+            "envcolor" => Sctrl::EnvColor {
+                value: c.exprs("value")?,
+                time: one(c, "time")?,
+                under: one(c, "under")?,
             },
             "targetdrop" => Sctrl::TargetDrop {
                 excludeid: one(c, "excludeid")?,

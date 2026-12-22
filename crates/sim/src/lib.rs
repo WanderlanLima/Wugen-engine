@@ -32,6 +32,7 @@ pub mod scale;
 pub mod sctrl;
 pub mod stun;
 pub mod team;
+pub mod view;
 pub mod world;
 
 #[cfg(test)]

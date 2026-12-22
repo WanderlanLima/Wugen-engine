@@ -175,6 +175,14 @@ Mensagens de luta e assistência no Tag (commit local):
 - Conferido sem tela com 7 lutadores instalados (Arale, GokuSSB, Kohaku, Labrys, Lily, Shiryu, Yuta). Não verificado no aparelho: posição dos avisos (o terceiro pode encostar no contador de combo) e BAIXO + TAG no toque.
 - `rugen-formats`: dois testes (`all_reference_*_parse`) falham neste aparelho porque falta `reference/ikemen-go-v1.0.0`; sem a pasta de referência (CI) eles se pulam.
 
-Ainda faltam, na ordem sugerida: comandos do Ikemen nos personagens (`MapSet`, `DizzyPoints`, `GuardPoints` etc.); módulos extras do `add004`; troca com o super dash do Stardust Tag.
+Comandos que os personagens usam e o motor ignorava (22/12/2026, commit local):
+
+- Varredura dos 493 personagens do BEYOND JUMP (`.cns`, `.st`, `.cmd`): nenhum usa `Map`, `MapSet`, `RedLife`, `DizzyPoints`, `GuardPoints` etc. (só Goku e GokuSS trazem `.zss`, que não lemos). O que faltava de fato: `Zoom` (493), `EnvColor` (48), `BindToTarget` (45), `AttackDist` (6). Os quatro estão feitos.
+- `crates/sim/src/view.rs`: `Zoom` (fórmula de `system.go` do Ikemen v0.99) e `EnvColor`. Só imagem: fora dos checksums, valem online. `World::view()` dá a câmera a desenhar; `cam_*` continua a da simulação. Desligado em estágios de arena.
+- `BindToTarget` e `AttackDist` mudam a luta: regra `Combat::more_ctrls`, ligada offline, gravada no replay, nunca online.
+- Conferido sem tela com 7 lutadores: aproxima até 2x na introdução, nos especiais e na vitória, com um lutador na tela quase o tempo todo. Não verificado no aparelho.
+- Sobra pouco: `VictoryQuote` (20), `ModifyPlayer` (Ichibei), `SndPan` (GojoShinjuku), `DisplayToClipboard` (só depuração), e linhas com `AnimElem` sem `=`, que são descartadas com aviso (vistas em 5 dos 11 da amostra).
+
+Ainda faltam, na ordem sugerida: módulos extras do `add004`; troca com o super dash do Stardust Tag.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.
