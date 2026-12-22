@@ -2,6 +2,8 @@
 # `{name}` placeholders are filled at run time: keep them all.
 
 [catalog]
+keep_one = "{name} BEHALTEN"
+temporary = "TEMPORÄR"
 catalog = "KATALOG"
 empty = "NOCH NICHTS VERÖFFENTLICHT"
 failed = "FEHLER · TIPPEN ZUM WIEDERHOLEN"
@@ -625,6 +627,8 @@ your_ip = "DEINE-IP"
 your_rating = "DEINE WERTUNG"
 
 [options]
+ask_keep_help = "Auf der Auswahl oder für ein Turnier geladene Kämpfer sind temporär. An: fragen, welche bleiben. Aus: löschen."
+ask_keep = "FRAGEN, OB BEHALTEN"
 active = "AKTIV"
 add_your_own = "EIGENES HINZUFÜGEN"
 add_your_own_in_themes_next = "EIGENE THEMES IN THEMES/ NEBEN CHARS/"
@@ -1156,14 +1160,16 @@ this_match_is_full = "DIESER KAMPF IST VOLL: ZU VIELE SEHEN ZU. VERSUCH EINEN AN
 this_match_is_played_with_other_version = "DIESER KAMPF LÄUFT MIT {theirs}, DU SPIELST {mine}: ZUM ZUSEHEN BRAUCHEN BEIDE DIESELBE VERSION."
 
 [cup]
+fill_note = "{n} Kämpfer kommen aus dem Katalog · am Ende wählst du, welche bleiben"
+fill_setup = "{have} Kämpfer hier · {n} kommen aus dem Katalog (temporär)"
 setup = "TURNIER EINRICHTEN"
 size = "KÄMPFER"
-wins = "SIEGE PRO DUELL"
+wins = "RUNDEN ZUM SIEG"
 third = "SPIEL UM PLATZ 3"
 others_mode = "ANDERE DUELLE"
 watch = "ANSEHEN"
 quick = "SCHNELL"
-setup_note = "{n} Kämpfer · {wins} Siege gewinnen das Duell"
+setup_note = "{n} Kämpfer · {wins} Runden gewinnen den Kampf"
 skip = "ÜBERSPRINGEN"
 leave = "VERLASSEN"
 watch_vs = "ANSEHEN: {a} × {b}"
@@ -1180,7 +1186,16 @@ stage_quarter = "VIERTELFINALE"
 stage_semi = "HALBFINALE"
 stage_final = "FINALE"
 stage_third = "3. PLATZ"
-match = "KAMPF"
 place = "PLATZIERUNG"
 champion = "MEISTER"
 place_n = "#{n}"
+
+[keep]
+dont_ask = "NICHT MEHR FRAGEN"
+keep_none = "KEINEN BEHALTEN"
+keep_marked = "MARKIERTE BEHALTEN ({n})"
+keep_all = "ALLE BEHALTEN"
+line_cup = "Diese Kämpfer wurden geladen, um das Turnier zu füllen. Markiere die, die bleiben; der Rest wird gelöscht."
+line_last = "Diese Kämpfer wurden letztes Mal für Kämpfe geladen. Markiere die, die bleiben; der Rest wird gelöscht."
+line_quit = "Diese Kämpfer wurden in dieser Sitzung für Kämpfe geladen. Markiere die, die bleiben; der Rest wird gelöscht."
+title = "KÄMPFER BEHALTEN?"

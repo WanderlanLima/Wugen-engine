@@ -127,12 +127,16 @@ pub struct ContentCfg {
     /// `chars/originals/` (`stages/originals/`). `false` deletes it instead.
     /// Folders are never moved or deleted.
     pub keep_originals: bool,
+    /// Ask which temporary fighters stay (see `temp.rs`); `false`: they
+    /// are deleted without asking.
+    pub ask_keep: bool,
 }
 
 impl Default for ContentCfg {
     fn default() -> Self {
         Self {
             keep_originals: true,
+            ask_keep: true,
         }
     }
 }

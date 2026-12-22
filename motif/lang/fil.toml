@@ -2,6 +2,8 @@
 # Pinupunan ang `{name}` habang tumatakbo: panatilihin ang lahat.
 
 [catalog]
+keep_one = "ITABI SI {name}"
+temporary = "PANSAMANTALA"
 catalog = "KATALOGO"
 empty = "WALA PANG NAILATHALA"
 failed = "PALYA · I-TAP PARA ULITIN"
@@ -625,6 +627,8 @@ your_ip = "IYONG-IP"
 your_rating = "RATING MO"
 
 [options]
+ask_keep_help = "Pansamantala ang mga manlalabang na-download sa pagpili o para sa torneo. Bukas: itatanong kung alin ang itatabi. Sarado: buburahin."
+ask_keep = "ITANONG KUNG ITATABI"
 active = "ACTIVE"
 add_your_own = "IDAGDAG ANG IYO"
 add_your_own_in_themes_next = "IDAGDAG ANG IYO SA THEMES/ KATABI NG CHARS/"
@@ -1156,14 +1160,16 @@ this_match_is_full = "PUNO ANG MATCH NA ITO: MASYADONG MARAMI ANG NANONOOD. SUBU
 this_match_is_played_with_other_version = "NILALARO ANG MATCH NA ITO SA {theirs}, {mine} ANG GAMIT MO: KAILANGAN NG PAREHONG BERSYON PARA MANOOD."
 
 [cup]
+fill_note = "{n} manlalaban ang dumarating mula sa katalogo · sa dulo pipiliin mo kung alin ang itatabi"
+fill_setup = "{have} manlalaban dito · {n} ang manggagaling sa katalogo (pansamantala)"
 setup = "AYUSIN ANG TORNEO"
 size = "MANLALABAN"
-wins = "PANALO BAWAT LABAN"
+wins = "ROUND PARA MANALO"
 third = "LABAN PARA SA IKA-3"
 others_mode = "IBANG LABAN"
 watch = "PANOORIN"
 quick = "MABILIS"
-setup_note = "{n} manlalaban · {wins} panalo ang kailangan"
+setup_note = "{n} manlalaban · {wins} round para manalo"
 skip = "LAKTAWAN"
 leave = "UMALIS"
 watch_vs = "PANOORIN {a} × {b}"
@@ -1180,7 +1186,16 @@ stage_quarter = "QUARTER-FINAL"
 stage_semi = "SEMI-FINAL"
 stage_final = "FINAL"
 stage_third = "3RD PWESTO"
-match = "LABAN"
 place = "PUWESTO"
 champion = "KAMPEON"
 place_n = "#{n}"
+
+[keep]
+dont_ask = "HUWAG NANG ITANONG"
+keep_none = "WALANG ITATABI"
+keep_marked = "ITABI ANG MINARKAHAN ({n})"
+keep_all = "ITABI LAHAT"
+line_cup = "Na-download ang mga ito para mabuo ang torneo. Markahan ang itatabi; buburahin ang iba."
+line_last = "Na-download ang mga ito para sa laban noong nakaraan. Markahan ang itatabi; buburahin ang iba."
+line_quit = "Na-download ang mga ito para sa laban ngayong session. Markahan ang itatabi; buburahin ang iba."
+title = "ITATABI ANG MANLALABAN?"

@@ -53,6 +53,11 @@ pub struct CupPage {
     /// One per entrant of the bracket, in its order (P1 first).
     pub fighters: Vec<Fighter>,
     pub zoom: bool,
+    /// SETUP: fighters ready on this device besides P1's (the rest of a big
+    /// cup comes from the catalogue).
+    pub have: Option<usize>,
+    /// Fighters the catalogue brought to fill this cup.
+    pub fillers: usize,
 }
 
 impl CupPage {
@@ -69,6 +74,8 @@ impl CupPage {
             fighters,
             // P1's part of the bracket first: ZOOM OUT shows all of it
             zoom: true,
+            have: None,
+            fillers: 0,
         }
     }
 
@@ -159,8 +166,14 @@ impl CupPage {
                 json!({ "label": t(label), "value": value, "dec": dec, "inc": inc })
             })
             .collect();
+        // a cup bigger than the fighters here: the catalogue fills it
+        let need = self
+            .have
+            .map_or(0, |h| (c.size - 1).saturating_sub(h.saturating_sub(1)));
         json!({
             "subtitle": t("cup.setup"),
+            "need": need > 0,
+            "need_line": tf("cup.fill_setup", &[("have", &self.have.unwrap_or(0)), ("n", &need)]),
             "opts": opts,
             "note": tf(
                 "cup.setup_note",
@@ -270,11 +283,14 @@ impl CupPage {
             } else {
                 stage_name(b, now, false)
             },
-            "cols": self.columns(b, 0, b.total_rounds(), 0, b.rounds[0].len(), SLOTS),
+            "cols": self.columns(b, 0, b.total_rounds(), 0, b.rounds[0].len(), SLOTS, 2),
             "zcols": self.zoom_columns(b),
             "zoom": self.zoom,
             "full": !self.zoom,
-            "zoom_label": t(if self.zoom { "cup.zoom_out" } else { "cup.zoom" }),
+            // zoomed: the button shows the whole bracket, and back
+            "zoom_label": t(if self.zoom { "cup.zoom" } else { "cup.zoom_out" }),
+            "fill": self.fillers > 0,
+            "fill_line": tf("cup.fill_note", &[("n", &self.fillers)]),
             "can_fight": opp.is_some(),
             "fight_label": opp.map_or(String::new(), |o| {
                 tf("cup.fight_vs", &[("name", &self.name(Some(o)))])
@@ -285,7 +301,9 @@ impl CupPage {
     /// Rounds `from..to` as columns, the matches `start..start + count` of
     /// round `from` (and the ones they feed in later rounds) spread over
     /// `slots` match slots: a match of round `r` sits centred between the
-    /// two it comes from. Spacing is in half slots (`half` cells).
+    /// two it comes from. Spacing is in half slots (`half` cells); the
+    /// third-place match sits `third_gap` half slots under the final.
+    #[allow(clippy::too_many_arguments)]
     fn columns(
         &self,
         b: &Bracket,
@@ -294,6 +312,7 @@ impl CupPage {
         start: usize,
         count: usize,
         slots: usize,
+        third_gap: usize,
     ) -> Vec<Value> {
         let per = (slots / count.max(1)).max(1);
         let half = || json!({ "half": true });
@@ -315,7 +334,7 @@ impl CupPage {
             if r + 1 == b.total_rounds()
                 && let Some(t3) = &b.third
             {
-                cells.extend((0..2).map(|_| half()));
+                cells.extend((0..third_gap).map(|_| half()));
                 cells.push(json!({ "label": true, "text": t("cup.stage_third") }));
                 cells.push(self.match_json(b, t3));
             }
@@ -344,7 +363,8 @@ impl CupPage {
         };
         let count = b.rounds[from].len().min(ZOOM_SLOTS);
         let start = focus / count * count;
-        self.columns(b, from, from + ZOOM_ROUNDS, start, count, ZOOM_SLOTS)
+        // the big cards: the third-place match right under the final
+        self.columns(b, from, from + ZOOM_ROUNDS, start, count, ZOOM_SLOTS, 0)
     }
 
     fn podium_json(&self, b: &Bracket) -> Value {
@@ -623,7 +643,10 @@ mod tests {
         let dir = std::path::PathBuf::from(dir);
         let def = ScreenDef::parse(include_str!("inkscreens/cup.toml")).unwrap();
         let mut shots: Vec<(&str, CupPage)> = Vec::new();
-        shots.push(("setup", page(View::Setup, 8)));
+        let mut st = page(View::Setup, 32);
+        st.have = Some(9);
+        st.cfg.size = 32;
+        shots.push(("setup", st));
         let mut r = page(View::Round(0), 16);
         r.bracket.as_mut().unwrap().report(true);
         shots.push(("round", r));
@@ -638,7 +661,17 @@ mod tests {
             b.settle_quick();
         }
         f.action("zoom");
+        f.fillers = 23;
         shots.push(("full", f));
+        let mut z8 = page(View::Bracket, 8);
+        {
+            let b = z8.bracket.as_mut().unwrap();
+            b.report(true);
+            b.settle_quick();
+            b.report(true);
+            b.settle_quick();
+        }
+        shots.push(("zoom8", z8));
         let mut po = page(View::Podium, 8);
         {
             let b = po.bracket.as_mut().unwrap();
@@ -651,8 +684,22 @@ mod tests {
             }
         }
         shots.push(("podium", po));
-        for (name, p) in shots {
-            let mut ui = Ui::new(def.clone(), p.data());
+        let keep_def = ScreenDef::parse(include_str!("inkscreens/keep.toml")).unwrap();
+        let temps: Vec<crate::temp::Temp> = (0..9)
+            .map(|i| crate::temp::Temp {
+                id: format!("f{i}"),
+                name: format!("Fighter number {i}"),
+                file: dir.join("x"),
+                origin: crate::temp::Origin::Select,
+                session: 0,
+            })
+            .collect();
+        let mut kp = crate::keepscreen::KeepPage::new(&dir, crate::keepscreen::Reason::Quit, temps);
+        kp.action("tog:2");
+        let mut views: Vec<(&str, ScreenDef, Value)> = vec![("keep", keep_def, kp.data())];
+        views.extend(shots.into_iter().map(|(n, p)| (n, def.clone(), p.data())));
+        for (name, def, data) in views {
+            let mut ui = Ui::new(def, data);
             ui.set_size(1280.0, 720.0);
             let mut r = Raster {
                 px: vec![240; 1280 * 720 * 3],

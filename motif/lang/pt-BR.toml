@@ -2,6 +2,8 @@
 # Os `{name}` são preenchidos em tempo de execução: mantenha todos.
 
 [catalog]
+keep_one = "MANTER {name}"
+temporary = "TEMPORÁRIO"
 catalog = "CATÁLOGO"
 empty = "NADA PUBLICADO AINDA"
 failed = "FALHOU · TOQUE PARA TENTAR"
@@ -625,6 +627,8 @@ your_ip = "SEU-IP"
 your_rating = "SUA NOTA"
 
 [options]
+ask_keep_help = "Personagens baixados na seleção ou para um torneio são temporários. Ligado: pergunta quais manter. Desligado: apaga."
+ask_keep = "PERGUNTAR SE MANTÉM BAIXADOS"
 active = "ATIVO"
 add_your_own = "ADICIONE O SEU"
 add_your_own_in_themes_next = "ADICIONE O SEU EM THEMES/ AO LADO DE CHARS/"
@@ -1156,14 +1160,16 @@ this_match_is_full = "ESTA PARTIDA ESTÁ CHEIA: GENTE DEMAIS ASSISTINDO. TENTE O
 this_match_is_played_with_other_version = "ESTA PARTIDA É JOGADA COM {theirs}, VOCÊ RODA {mine}: OS DOIS PRECISAM DA MESMA VERSÃO PARA ASSISTIR."
 
 [cup]
+fill_note = "{n} lutadores estão vindo do catálogo · no fim você escolhe quais manter"
+fill_setup = "{have} lutadores aqui · {n} virão do catálogo (temporários)"
 setup = "CONFIGURAR TORNEIO"
 size = "LUTADORES"
-wins = "VITÓRIAS POR CONFRONTO"
+wins = "ROUNDS PARA VENCER"
 third = "DISPUTA DE 3º LUGAR"
 others_mode = "OUTRAS PARTIDAS"
 watch = "ASSISTIR"
 quick = "RÁPIDO"
-setup_note = "{n} lutadores · {wins} vitórias vencem o confronto"
+setup_note = "{n} lutadores · {wins} rounds vencem a luta"
 skip = "PULAR"
 leave = "SAIR"
 watch_vs = "ASSISTIR {a} × {b}"
@@ -1180,7 +1186,16 @@ stage_quarter = "QUARTAS DE FINAL"
 stage_semi = "SEMIFINAL"
 stage_final = "FINAL"
 stage_third = "3º LUGAR"
-match = "CONFRONTO"
 place = "COLOCAÇÃO"
 champion = "CAMPEÃO"
 place_n = "{n}º"
+
+[keep]
+dont_ask = "NÃO PERGUNTAR DE NOVO"
+keep_none = "NÃO MANTER NENHUM"
+keep_marked = "MANTER MARCADOS ({n})"
+keep_all = "MANTER TODOS"
+line_cup = "Estes personagens foram baixados para completar o torneio. Marque os que quer manter; os outros serão apagados."
+line_last = "Estes personagens foram baixados para lutas da última vez. Marque os que quer manter; os outros serão apagados."
+line_quit = "Estes personagens foram baixados para lutas nesta sessão. Marque os que quer manter; os outros serão apagados."
+title = "MANTER PERSONAGENS?"

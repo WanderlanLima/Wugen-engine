@@ -2,6 +2,8 @@
 # `{name}` placeholders are filled at run time: keep them all.
 
 [catalog]
+keep_one = "ZOSTAW {name}"
+temporary = "TYMCZASOWY"
 catalog = "KATALOG"
 empty = "JESZCZE NIC NIE OPUBLIKOWANO"
 failed = "BŁĄD · DOTKNIJ, BY PONOWIĆ"
@@ -625,6 +627,8 @@ your_ip = "TWOJE-IP"
 your_rating = "TWOJA OCENA"
 
 [options]
+ask_keep_help = "Zawodnicy pobrani w wyborze lub do turnieju są tymczasowi. Wł.: pyta, których zostawić. Wył.: usuwa."
+ask_keep = "PYTAJ O POBRANYCH"
 active = "AKTYWNY"
 add_your_own = "DODAJ WŁASNY"
 add_your_own_in_themes_next = "DODAJ WŁASNE W THEMES/ OBOK CHARS/"
@@ -1156,14 +1160,16 @@ this_match_is_full = "TEN MECZ JEST PEŁNY: OGLĄDA GO ZA DUŻO OSÓB. SPRÓBUJ 
 this_match_is_played_with_other_version = "TEN MECZ JEST GRANY NA {theirs}, TY MASZ {mine}: OBIE STRONY POTRZEBUJĄ TEJ SAMEJ WERSJI, ABY OGLĄDAĆ."
 
 [cup]
+fill_note = "{n} zawodników pobiera się z katalogu · na końcu wybierzesz, których zostawić"
+fill_setup = "{have} zawodników tutaj · {n} przyjdzie z katalogu (tymczasowo)"
 setup = "USTAWIENIA TURNIEJU"
 size = "ZAWODNICY"
-wins = "WYGRANE NA POJEDYNEK"
+wins = "RUNDY DO WYGRANEJ"
 third = "MECZ O 3. MIEJSCE"
 others_mode = "INNE POJEDYNKI"
 watch = "OGLĄDAJ"
 quick = "SZYBKO"
-setup_note = "{n} zawodników · {wins} wygrane dają pojedynek"
+setup_note = "{n} zawodników · {wins} rundy wygrywają walkę"
 skip = "POMIŃ"
 leave = "WYJDŹ"
 watch_vs = "OGLĄDAJ {a} × {b}"
@@ -1180,7 +1186,16 @@ stage_quarter = "ĆWIERĆFINAŁ"
 stage_semi = "PÓŁFINAŁ"
 stage_final = "FINAŁ"
 stage_third = "MECZ O 3. MIEJSCE"
-match = "POJEDYNEK"
 place = "MIEJSCE"
 champion = "MISTRZ"
 place_n = "{n}. miejsce"
+
+[keep]
+dont_ask = "NIE PYTAJ WIĘCEJ"
+keep_none = "NIE ZOSTAWIAJ"
+keep_marked = "ZOSTAW ZAZNACZONYCH ({n})"
+keep_all = "ZOSTAW WSZYSTKICH"
+line_cup = "Ci zawodnicy zostali pobrani, by uzupełnić turniej. Zaznacz tych do zostawienia; reszta zostanie usunięta."
+line_last = "Ci zawodnicy zostali pobrani do walk ostatnim razem. Zaznacz tych do zostawienia; reszta zostanie usunięta."
+line_quit = "Ci zawodnicy zostali pobrani do walk w tej sesji. Zaznacz tych do zostawienia; reszta zostanie usunięta."
+title = "ZOSTAWIĆ ZAWODNIKÓW?"

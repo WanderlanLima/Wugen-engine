@@ -49,6 +49,8 @@ pub enum UiKind {
     Teams(Mode),
     /// TOURNAMENT: the cup's setup, round reveal, bracket and podium (`ui/cup.toml`).
     Cup,
+    /// Which temporary fighters stay (`ui/keep.toml`).
+    Keep,
     /// The fighter debugger's panel around a running match (`ui/debug.toml`).
     Debug,
 }
@@ -405,6 +407,8 @@ pub struct UiScreen {
     teamstep: Option<crate::teamstep::TeamStep>,
     /// TOURNAMENT page (setup, round, bracket, podium).
     cup: Option<crate::cupscreen::CupPage>,
+    /// KEEP page (temporary fighters).
+    keep: Option<crate::keepscreen::KeepPage>,
     /// The CATALOGUE page.
     catalog: Option<crate::catalogscreen::Page>,
 }
@@ -710,6 +714,7 @@ impl UiScreen {
             UiKind::Catalog => "catalog.toml",
             UiKind::Teams(_) => "teams.toml",
             UiKind::Cup => "cup.toml",
+            UiKind::Keep => "keep.toml",
             UiKind::Debug => "debug.toml",
         }
     }
@@ -796,6 +801,21 @@ impl UiScreen {
     ) -> anyhow::Result<Self> {
         let mut s = Self::load(UiKind::Cup, motif, root, sys, config, lib)?;
         s.cup = Some(page);
+        s.refresh_data(sys);
+        Ok(s)
+    }
+
+    /// The KEEP page with `page`'s fighters.
+    pub fn load_keep(
+        motif: &Path,
+        root: &Path,
+        sys: &SystemData,
+        config: &Config,
+        lib: &rugen_content::Library,
+        page: crate::keepscreen::KeepPage,
+    ) -> anyhow::Result<Self> {
+        let mut s = Self::load(UiKind::Keep, motif, root, sys, config, lib)?;
+        s.keep = Some(page);
         s.refresh_data(sys);
         Ok(s)
     }
@@ -1240,6 +1260,7 @@ impl UiScreen {
             challenge: Value::Null,
             teamstep: None,
             cup: None,
+            keep: None,
             catalog: (kind == UiKind::Catalog).then(crate::catalogscreen::Page::open),
         };
         if kind == UiKind::Title {
@@ -1659,6 +1680,10 @@ impl UiScreen {
                 }
                 d
             }
+            UiKind::Keep => self
+                .keep
+                .as_ref()
+                .map_or(Value::Null, crate::keepscreen::KeepPage::data),
             UiKind::Cup => {
                 let mut d = self
                     .cup
@@ -1989,6 +2014,8 @@ impl UiScreen {
                 None
             }
             UiKind::Controls => self.guard(Transition::Options, sys),
+            // the page waits for one of its answers
+            UiKind::Keep => None,
             // the setup and the podium leave; a cup in progress waits for LEAVE
             UiKind::Cup => {
                 let out = self.cup.as_mut().and_then(|p| p.action("back"));
@@ -2080,6 +2107,8 @@ impl UiScreen {
                 Some(Transition::Resume)
             }
             UiKind::Options | UiKind::Cup => self.escape(sys),
+            // the page waits for an answer
+            UiKind::Keep => None,
             UiKind::Challenge | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
@@ -2232,6 +2261,14 @@ impl UiScreen {
             }
             self.refresh_data(sys);
             return None;
+        }
+        // KEEP page: the ticks and the three answers
+        if let (Some(p), Some(rest)) = (self.keep.as_mut(), a.strip_prefix("keep:")) {
+            let out = p.action(rest);
+            if out.is_none() {
+                self.refresh_data(sys);
+            }
+            return out;
         }
         // TOURNAMENT page: its buttons, and BACK
         if let Some(p) = self.cup.as_mut()

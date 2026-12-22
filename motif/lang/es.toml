@@ -4,6 +4,8 @@
 # capitals in every Latin-script language, whatever the translation's case.
 
 [catalog]
+keep_one = "CONSERVAR {name}"
+temporary = "TEMPORAL"
 catalog = "CATÁLOGO"
 empty = "AÚN NO HAY NADA PUBLICADO"
 failed = "FALLÓ · TOCA PARA REINTENTAR"
@@ -627,6 +629,8 @@ your_ip = "TU-IP"
 your_rating = "TU VALORACIÓN"
 
 [options]
+ask_keep_help = "Los luchadores descargados en la selección o para un torneo son temporales. Activado: pregunta cuáles conservar. Desactivado: se borran."
+ask_keep = "PREGUNTAR SI CONSERVAR"
 active = "ACTIVO"
 add_your_own = "AÑADE LOS TUYOS"
 add_your_own_in_themes_next = "AÑADE LOS TUYOS EN THEMES/ JUNTO A CHARS/"
@@ -1158,14 +1162,16 @@ this_match_is_full = "ESTA PARTIDA ESTÁ LLENA: DEMASIADA GENTE LA ESTÁ VIENDO.
 this_match_is_played_with_other_version = "ESTA PARTIDA SE JUEGA CON {theirs}, TÚ USAS {mine}: AMBOS NECESITAN LA MISMA VERSIÓN PARA VER."
 
 [cup]
+fill_note = "{n} luchadores vienen del catálogo · al final eliges cuáles conservar"
+fill_setup = "{have} luchadores aquí · {n} vendrán del catálogo (temporales)"
 setup = "CONFIGURAR TORNEO"
 size = "LUCHADORES"
-wins = "VICTORIAS POR CRUCE"
+wins = "ROUNDS PARA GANAR"
 third = "PARTIDO POR EL 3.º"
 others_mode = "OTRAS PARTIDAS"
 watch = "VER"
 quick = "RÁPIDO"
-setup_note = "{n} luchadores · {wins} victorias ganan el cruce"
+setup_note = "{n} luchadores · {wins} rounds ganan la pelea"
 skip = "SALTAR"
 leave = "SALIR"
 watch_vs = "VER {a} × {b}"
@@ -1182,7 +1188,16 @@ stage_quarter = "CUARTOS DE FINAL"
 stage_semi = "SEMIFINAL"
 stage_final = "FINAL"
 stage_third = "3ER PUESTO"
-match = "DUELO"
 place = "PUESTO"
 champion = "CAMPEÓN"
 place_n = "#{n}"
+
+[keep]
+dont_ask = "NO PREGUNTAR MÁS"
+keep_none = "NO CONSERVAR NINGUNO"
+keep_marked = "CONSERVAR MARCADOS ({n})"
+keep_all = "CONSERVAR TODOS"
+line_cup = "Estos luchadores se descargaron para completar el torneo. Marca los que quieres conservar; el resto se borrará."
+line_last = "Estos luchadores se descargaron para peleas la última vez. Marca los que quieres conservar; el resto se borrará."
+line_quit = "Estos luchadores se descargaron para peleas en esta sesión. Marca los que quieres conservar; el resto se borrará."
+title = "¿CONSERVAR LUCHADORES?"

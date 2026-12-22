@@ -315,8 +315,13 @@ impl Preparer {
     }
 
     /// Prepare `id` next (a fighter just picked, a stage chosen); one of the
-    /// catalogue is downloaded first.
+    /// catalogue is downloaded first, as a temporary fighter.
     pub fn prioritize(&self, stage: bool, id: &str) {
+        self.prioritize_for(stage, id, crate::temp::Origin::Select);
+    }
+
+    /// [`Preparer::prioritize`] for `origin` (a tournament's fillers).
+    pub fn prioritize_for(&self, stage: bool, id: &str, origin: crate::temp::Origin) {
         let mut s = self.lock();
         let Some(i) = Self::find(&s, stage, id) else {
             return;
@@ -327,7 +332,7 @@ impl Preparer {
             s.items[i].state = State::Fetching(0.0);
             drop(s);
             if let Some(c) = crate::catalog::get() {
-                c.fetch(&item, true);
+                c.fetch(&item, true, origin);
             }
             return;
         }
@@ -424,6 +429,17 @@ pub fn set_catalog(missing: Vec<Arc<crate::catalog::Item>>) {
             .collect();
         for it in &mut s.items {
             let m = new.remove(&key(it.stage, &it.entry.id));
+            // a downloaded fighter deleted since (a temporary one not kept):
+            // the catalogue's again
+            let gone = !it.stage
+                && m.is_some()
+                && it.entry.kind == Kind::Content
+                && !it.entry.source.as_os_str().is_empty()
+                && !it.entry.source.exists();
+            if gone {
+                it.state = State::Remote;
+                it.entry.source = PathBuf::new();
+            }
             if !matches!(it.state, State::Remote) {
                 continue;
             }

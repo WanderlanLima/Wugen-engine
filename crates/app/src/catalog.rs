@@ -194,6 +194,8 @@ struct State {
     installed: HashSet<Key>,
     /// Portraits unpacked so far.
     faces: HashSet<String>,
+    /// Why each download was asked for ([`crate::temp`]).
+    origins: HashMap<Key, crate::temp::Origin>,
 }
 
 pub struct Catalog {
@@ -227,6 +229,7 @@ pub fn start(lib: &Library) {
             queue: VecDeque::new(),
             installed: HashSet::new(),
             faces: HashSet::new(),
+            origins: HashMap::new(),
         }),
         wake: Condvar::new(),
         generation: AtomicU64::new(1),
@@ -404,6 +407,30 @@ impl Catalog {
         self.lock().status
     }
 
+    /// The catalogue's fighter `id` (the portraits of the selects and cups
+    /// before it is here).
+    pub fn char_item(&self, id: &str) -> Option<Arc<Item>> {
+        self.lock()
+            .items
+            .iter()
+            .find(|i| i.kind == Kind::Char && i.id.eq_ignore_ascii_case(id))
+            .cloned()
+    }
+
+    /// The temporary fighters' ids, lowercase ([`crate::temp`]).
+    pub fn temp_ids(&self) -> HashSet<String> {
+        crate::temp::all(&self.lib.root)
+            .into_iter()
+            .map(|t| t.id.to_lowercase())
+            .collect()
+    }
+
+    /// The portrait file of `item`, once unpacked.
+    pub fn face_path(&self, item: &Item) -> Option<PathBuf> {
+        let f = item.face.as_ref()?;
+        self.has_face(&f.file).then(|| self.dir.join(&f.file))
+    }
+
     /// Every file of one kind: installed, and its download if any.
     pub fn list(&self, kind: Kind) -> Vec<(Arc<Item>, bool, Option<Job>)> {
         let s = self.lock();
@@ -417,12 +444,25 @@ impl Catalog {
             .collect()
     }
 
-    /// Download `item`; `first`: before everything waiting.
-    pub fn fetch(&self, item: &Arc<Item>, first: bool) {
+    /// Download `item` for `origin` (a fight's is temporary, see
+    /// [`crate::temp`]); `first`: before everything waiting. From the
+    /// CATALOGUE page an installed temporary fighter becomes the player's.
+    pub fn fetch(&self, item: &Arc<Item>, first: bool, origin: crate::temp::Origin) {
+        use crate::temp::Origin;
         let k = (item.kind, item.id.clone());
         {
             let mut s = self.lock();
+            // the CATALOGUE page's ask wins over a fight's
+            let was = s.origins.get(&k).copied();
+            if origin == Origin::Catalog || was.is_none() {
+                s.origins.insert(k.clone(), origin);
+            }
             if s.installed.contains(&k) {
+                drop(s);
+                if origin == Origin::Catalog {
+                    crate::temp::keep(&self.lib.root, std::slice::from_ref(&item.id));
+                    self.changed();
+                }
                 return;
             }
             match s.jobs.get(&k) {
@@ -502,6 +542,17 @@ impl Catalog {
                 Ok(_) => Job::Done,
                 Err(e) => Job::Failed(format!("{e:#}")),
             };
+            if let Ok(path) = &result
+                && item.kind == Kind::Char
+            {
+                let origin = self
+                    .lock()
+                    .origins
+                    .get(&k)
+                    .copied()
+                    .unwrap_or(crate::temp::Origin::Catalog);
+                crate::temp::landed(&self.lib.root, &item.id, &item.name, path, origin);
+            }
             {
                 let mut s = self.lock();
                 if result.is_ok() {

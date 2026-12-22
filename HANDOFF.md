@@ -109,4 +109,17 @@ Estado (21/12/2026): itens 1 a 6 feitos (commit local, ainda não publicado na m
 - Prévia sem janela: `RUGEN_CUP_PREVIEW=<pasta> cargo test -p rugen --lib cup_preview -- --ignored` grava PNGs simplificados das vistas.
 - Não verificado no aparelho: aparência real (fontes, retratos), toque nos botões, luta assistida.
 
+Correções após o teste no aparelho (22/12/2026):
+
+- "Vitórias por confronto" virou ROUNDS PARA VENCER: cada confronto é uma luta só, com `match_wins` = `[tournament] wins` (`Run::rules`). Antes era melhor de N lutas, e o jogador lutava várias vezes contra o mesmo adversário.
+- Chave de 16/32 com poucos lutadores baixados: os que faltam são sorteados do catálogo e baixados como temporários (`temp::Origin::Cup`). O SETUP e a chave avisam. No fim do torneio a tela KEEP pergunta quais manter.
+- Retratos de quem ainda não foi baixado: vêm do catálogo (`Catalog::char_item`, `face_path`).
+- Zoom: o 3º lugar não cobre mais os botões, e o rótulo do botão estava invertido. Resultado: a linha "CONFRONTO" saiu (mostra só a fase).
+
+Downloads temporários (`temp.rs`, `keepscreen.rs`, `ui/keep.toml`):
+
+- O que é baixado pela seleção (ou para completar um torneio) é temporário e fica listado em `cache/temporary.json`. Só o que vem da página CATÁLOGO, ou é mantido, fica de vez. No catálogo, um temporário aparece como TEMPORÁRIO, com o botão MANTER.
+- Ao SAIR, a tela KEEP lista os temporários com MANTER TODOS, MANTER MARCADOS, NÃO MANTER NENHUM e NÃO PERGUNTAR DE NOVO. Se o jogo foi fechado de outro jeito (Android), a pergunta vem na próxima abertura.
+- NÃO PERGUNTAR DE NOVO grava `[content] ask_keep = false`: os temporários passam a ser apagados sem perguntar. Para voltar: OPÇÕES › JOGO › PERGUNTAR SE MANTÉM BAIXADOS.
+
 Referências no BEYOND JUMP: `external/mods/Tournament/Tournament.lua` (setup, `TM.bracketScreen`, `TM.podiumScreen`, `simulate`), `tournaments.json` e `save/mods/Tournament.json`.

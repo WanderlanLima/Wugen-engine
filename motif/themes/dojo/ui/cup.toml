@@ -147,11 +147,25 @@ bank = 14
 alpha = 0.72
 visible = "setup"
 
+# a cup bigger than the fighters here: the catalogue fills it
+[[node]]
+kind = "text"
+text = "{need_line}"
+x = 140
+y = 526
+w = 1000
+h = 26
+align = "center"
+font = 6
+bank = 16
+visible = "need"
+
+
 [[node]]
 kind = "button"
 id = "start"
 x = 440
-y = 556
+y = 560
 w = 400
 h = 64
 color = [0.706, 0.188, 0.102, 1.0]
@@ -411,6 +425,18 @@ enter_time = 12
   bank = 13
 
 # ---------------------------------------------------------------- BRACKET
+# the catalogue's fillers on their way
+[[node]]
+kind = "text"
+text = "{fill_line}"
+x = 48
+y = 82
+w = 860
+h = 24
+font = 6
+bank = 16
+visible = "fill"
+
 [[node]]
 kind = "hbox"
 x = 48
@@ -479,9 +505,9 @@ visible = "bracket"
 [[node]]
 kind = "hbox"
 x = 48
-y = 96
+y = 112
 w = 1184
-h = 528
+h = 512
 gap = 24
 items = "zcols"
 visible = "zoom"
@@ -714,9 +740,9 @@ enter_time = 14
 [[node]]
 kind = "hbox"
 x = 48
-y = 96
+y = 112
 w = 1184
-h = 528
+h = 512
 gap = 8
 items = "cols"
 visible = "full"

@@ -6,6 +6,8 @@
 # every Latin-script language, whatever the translation's own case.
 
 [catalog]
+keep_one = "KEEP {name}"
+temporary = "TEMPORARY"
 catalog = "CATALOGUE"
 empty = "NOTHING PUBLISHED YET"
 failed = "FAILED · TAP TO RETRY"
@@ -629,6 +631,8 @@ your_ip = "YOUR-IP"
 your_rating = "YOUR RATING"
 
 [options]
+ask_keep_help = "Fighters downloaded on the select or for a tournament are temporary. On: ask which to keep. Off: delete them."
+ask_keep = "ASK TO KEEP DOWNLOADS"
 active = "ACTIVE"
 add_your_own = "ADD YOUR OWN"
 add_your_own_in_themes_next = "ADD YOUR OWN IN THEMES/ NEXT TO CHARS/"
@@ -1160,14 +1164,16 @@ this_match_is_full = "THIS MATCH IS FULL: TOO MANY PEOPLE ARE WATCHING IT. TRY A
 this_match_is_played_with_other_version = "THIS MATCH IS PLAYED WITH {theirs}, YOU RUN {mine}: BOTH NEED THE SAME VERSION TO WATCH."
 
 [cup]
+fill_note = "{n} fighters are coming from the catalogue · at the end you choose which to keep"
+fill_setup = "{have} fighters here · {n} will come from the catalogue (temporary)"
 setup = "CUP SETUP"
 size = "FIGHTERS"
-wins = "WINS PER MATCH"
+wins = "ROUNDS TO WIN"
 third = "3RD PLACE MATCH"
 others_mode = "OTHER MATCHES"
 watch = "WATCH"
 quick = "QUICK"
-setup_note = "{n} fighters · {wins} wins take a match"
+setup_note = "{n} fighters · {wins} rounds win a fight"
 skip = "SKIP"
 leave = "LEAVE"
 watch_vs = "WATCH {a} × {b}"
@@ -1184,7 +1190,16 @@ stage_quarter = "QUARTER-FINAL"
 stage_semi = "SEMI-FINAL"
 stage_final = "FINAL"
 stage_third = "3RD PLACE"
-match = "MATCH"
 place = "PLACE"
 champion = "CHAMPION"
 place_n = "#{n}"
+
+[keep]
+dont_ask = "DON'T ASK AGAIN"
+keep_none = "KEEP NONE"
+keep_marked = "KEEP TICKED ({n})"
+keep_all = "KEEP ALL"
+line_cup = "These fighters were downloaded to fill the tournament. Tick the ones to keep; the rest are deleted."
+line_last = "These fighters were downloaded for fights last time. Tick the ones to keep; the rest are deleted."
+line_quit = "These fighters were downloaded for fights this session. Tick the ones to keep; the rest are deleted."
+title = "KEEP FIGHTERS?"

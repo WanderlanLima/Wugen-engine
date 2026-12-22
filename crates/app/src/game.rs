@@ -158,6 +158,8 @@ pub enum Transition {
     Continue,
     /// TOURNAMENT page on that view (`ui/cup.toml`).
     Cup(crate::cupscreen::View),
+    /// The KEEP page answered: save DO NOT ASK AGAIN, then go on.
+    KeepDone(crate::keepscreen::KeepDone),
     /// The cup's setup is done: keep it, then the fighter select.
     CupStart(crate::config::TournamentCfg),
     /// WATCH: the round's next CPU match as a CPU-vs-CPU fight.
@@ -439,6 +441,8 @@ pub struct Shell {
     replay: Option<crate::replay::Replay>,
     /// Arcade ladder or CHALLENGE run in progress.
     run: Option<crate::challenge::Run>,
+    /// The last session's temporary fighters were looked at (first title).
+    keep_checked: bool,
     fullscreen: bool,
     /// Black overlay alpha for screen fades (1 = black).
     fade: f32,
@@ -625,6 +629,7 @@ impl Shell {
             quit: false,
             replay,
             run: None,
+            keep_checked: false,
             fullscreen: config_fullscreen,
             online_match: None,
             parked_online: None,
@@ -1302,6 +1307,37 @@ impl Shell {
                 .map(|e| e.id.clone())
                 .collect();
             others.truncate(cup.size - 1);
+            // too few here: the catalogue's fighters fill the cup, drawn at
+            // random and downloaded as temporary ones (asked about at the end)
+            let short = (cup.size - 1).saturating_sub(others.len());
+            if short > 0
+                && let Some(p) = crate::prepare::get()
+            {
+                let mut remote: Vec<String> = p
+                    .entries(false)
+                    .into_iter()
+                    .filter(|(e, st, item)| {
+                        item.is_some()
+                            && matches!(st, crate::prepare::State::Remote)
+                            && !e.id.eq_ignore_ascii_case(&setup.ids[0])
+                    })
+                    .map(|(e, ..)| e.id)
+                    .collect();
+                let mut r = seed | 1;
+                for i in (1..remote.len()).rev() {
+                    r ^= r << 13;
+                    r ^= r >> 17;
+                    r ^= r << 5;
+                    remote.swap(i, r as usize % (i + 1));
+                }
+                remote.truncate(short);
+                for id in &remote {
+                    p.prioritize_for(false, id, crate::temp::Origin::Cup);
+                }
+                log::info!("tournament: {} fighters from the catalogue", remote.len());
+                run.fillers = remote.len();
+                others.extend(remote);
+            }
             ids.extend(others);
             // each fighter's balance strength: the CPU matches follow it
             let lib = &self.lib;
@@ -1319,7 +1355,9 @@ impl Shell {
             // the cup screen reveals the CPU matches: they wait for it
             let page = UiScreen::available(&self.motif_dir, UiKind::Cup);
             run.bracket = crate::tournament::Bracket::new(&ids, cup.size, cup.third_place, seed)
-                .map(|b| b.with_wins(cup.wins).with_powers(&powers).with_defer(page));
+                .map(|b| b.with_wins(1).with_powers(&powers).with_defer(page));
+            // `wins` is the rounds a fight takes: one fight a match
+            run.cup_wins = cup.wins.clamp(1, 9) as u8;
             if run.bracket.is_none() {
                 return Transition::Title;
             }
@@ -1416,10 +1454,11 @@ impl Shell {
         } else if run.mode == Mode::Tournament {
             let b = run.bracket.as_ref()?;
             let id = b.entrants[b.player_opponent()?].id.clone();
-            chars
-                .iter()
-                .find(|e| e.id.eq_ignore_ascii_case(&id))?
-                .clone()
+            match chars.iter().find(|e| e.id.eq_ignore_ascii_case(&id)) {
+                Some(e) => e.clone(),
+                // a filler still downloading: the versus screen waits for it
+                None => return self.pending_cup_fight(&id),
+            }
         } else {
             chars[run.next_foe(chars.len())].clone()
         };
@@ -1475,6 +1514,54 @@ impl Shell {
         ))
     }
 
+    /// Ask which of `temps` (temporary fighters) stay: the KEEP page, or
+    /// with `[content] ask_keep = false` delete them. `true` when the page
+    /// opened (it goes on with [`Transition::KeepDone`]).
+    fn ask_keep(
+        &mut self,
+        reason: crate::keepscreen::Reason,
+        temps: Vec<crate::temp::Temp>,
+    ) -> bool {
+        if temps.is_empty() {
+            return false;
+        }
+        if !self.config.content.ask_keep {
+            // the player said DO NOT ASK AGAIN: temporary ones go
+            let ids: Vec<String> = temps.into_iter().map(|t| t.id).collect();
+            crate::temp::discard(&self.lib.root, &ids);
+            if let Some(c) = crate::catalog::get() {
+                c.look_installed();
+            }
+            return false;
+        }
+        // no page (a theme without one): nothing is deleted, the next
+        // launch asks again
+        if !UiScreen::available(&self.motif_dir, UiKind::Keep) {
+            return false;
+        }
+        let Some(sys) = self.system.as_ref() else {
+            return false;
+        };
+        let page = crate::keepscreen::KeepPage::new(&self.lib.root, reason, temps);
+        match UiScreen::load_keep(
+            &self.motif_dir,
+            &self.lib.root,
+            sys,
+            &self.config,
+            &self.lib,
+            page,
+        ) {
+            Ok(u) => {
+                self.screen = Screen::Ui(Box::new(u));
+                true
+            }
+            Err(e) => {
+                log::error!("keep page: {e:#}");
+                false
+            }
+        }
+    }
+
     /// The cup's fighters for the TOURNAMENT page: names and portraits.
     fn cup_fighters(&self) -> Vec<crate::cupscreen::Fighter> {
         let Some(b) = self.run.as_ref().and_then(|r| r.bracket.as_ref()) else {
@@ -1498,10 +1585,22 @@ impl Shell {
                             .unwrap_or_default(),
                         name: m.display_name,
                     },
-                    None => crate::cupscreen::Fighter {
-                        name: e.id.clone(),
-                        face: String::new(),
-                    },
+                    // not here yet (downloading): the catalogue's
+                    None => {
+                        let item = crate::catalog::get().and_then(|c| {
+                            let i = c.char_item(&e.id)?;
+                            Some((i.name.clone(), c.face_path(&i)))
+                        });
+                        crate::cupscreen::Fighter {
+                            name: item
+                                .as_ref()
+                                .map_or_else(|| e.id.replace('_', " "), |(n, _)| n.clone()),
+                            face: item
+                                .and_then(|(_, f)| f)
+                                .map(|f| f.display().to_string())
+                                .unwrap_or_default(),
+                        }
+                    }
                 }
             })
             .collect()
@@ -1523,12 +1622,28 @@ impl Shell {
             self.transition(Transition::Title);
             return;
         }
-        let page = CupPage::new(
+        let mut page = CupPage::new(
             view,
             self.config.tournament.clone(),
             bracket,
             self.cup_fighters(),
         );
+        page.fillers = self.run.as_ref().map_or(0, |r| r.fillers);
+        if view == View::Setup {
+            // the fighters ready here: a bigger cup is filled from the catalogue
+            page.have = Some(
+                self.lib
+                    .chars()
+                    .iter()
+                    .filter(|e| {
+                        crate::prepare::get().is_none_or(|p| {
+                            p.state(false, &e.id)
+                                .is_none_or(|s| matches!(s, crate::prepare::State::Ready(_)))
+                        })
+                    })
+                    .count(),
+            );
+        }
         self.screen = match self.system.as_ref() {
             Some(sys) if UiScreen::available(&self.motif_dir, UiKind::Cup) => {
                 match UiScreen::load_cup(
@@ -1554,6 +1669,59 @@ impl Shell {
         };
     }
 
+    /// P1's cup fight against `id`, still downloading or being prepared: a
+    /// pending path the versus screen waits for.
+    fn pending_cup_fight(&mut self, id: &str) -> Option<Transition> {
+        if let Some(p) = crate::prepare::get() {
+            p.prioritize_for(false, id, crate::temp::Origin::Cup);
+        }
+        let stages = crate::challenge::fight_stages(&self.lib);
+        let run = self.run.as_ref()?;
+        let p1 = run.p1.clone();
+        let rules = run.rules();
+        let stage = stages
+            .get(run.next_stage(stages.len()))
+            .cloned()
+            .or_else(|| self.lib.default_stage());
+        let p2 = crate::prepare::pending_path(false, id);
+        let (name, img) = char_card(&p1);
+        let left = Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])));
+        let right = Portrait::new(self.cup_name(id), None);
+        Some(Transition::Versus(
+            FightSetup {
+                sim: Default::default(),
+                life: None,
+                p1: p1.clone(),
+                p2,
+                stage,
+                ai: [0, self.config.game.ai_level],
+                net: None,
+                tutorial: false,
+                ids: [manifest_id(&p1), id.to_string()],
+                mode: Some(Mode::Tournament),
+                fighter_size: None,
+                arena_ai: None,
+                round_time: None,
+                teams: None,
+                run: rules,
+                seed: None,
+            },
+            [left, right],
+        ))
+    }
+
+    /// A cup fighter's name: its manifest's, else the catalogue's.
+    fn cup_name(&self, id: &str) -> String {
+        self.lib
+            .chars()
+            .into_iter()
+            .find(|e| e.id.eq_ignore_ascii_case(id))
+            .and_then(|e| crate::prepare::ready_char(&self.lib, &e))
+            .map(|(_, m)| m.display_name)
+            .or_else(|| crate::catalog::get()?.char_item(id).map(|i| i.name.clone()))
+            .unwrap_or_else(|| id.replace('_', " "))
+    }
+
     /// WATCH: the round's next CPU match, both sides on the CPU.
     fn cup_watch(&mut self) -> Option<Transition> {
         let run = self.run.as_mut()?;
@@ -1563,12 +1731,21 @@ impl Shell {
             [br.entrants[a].id.clone(), br.entrants[b].id.clone()]
         };
         let chars = self.lib.chars();
-        let def = |id: &str| {
-            let e = chars.iter().find(|e| e.id.eq_ignore_ascii_case(id))?;
-            let (dir, m) = crate::prepare::ready_char(&self.lib, e)?;
-            Some((m.def_path(&dir), m.id.clone()))
+        // a fighter still on its way: a pending path the versus screen waits for
+        let def = |id: &str| -> (PathBuf, String) {
+            chars
+                .iter()
+                .find(|e| e.id.eq_ignore_ascii_case(id))
+                .and_then(|e| crate::prepare::ready_char(&self.lib, e))
+                .map(|(dir, m)| (m.def_path(&dir), m.id.clone()))
+                .unwrap_or_else(|| {
+                    if let Some(p) = crate::prepare::get() {
+                        p.prioritize_for(false, id, crate::temp::Origin::Cup);
+                    }
+                    (crate::prepare::pending_path(false, id), id.to_string())
+                })
         };
-        let ((p1, id1), (p2, id2)) = (def(&ids[0])?, def(&ids[1])?);
+        let ((p1, id1), (p2, id2)) = (def(&ids[0]), def(&ids[1]));
         let stages = crate::challenge::fight_stages(&self.lib);
         let stage = stages
             .get(run.next_stage(stages.len()))
@@ -1580,6 +1757,7 @@ impl Shell {
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
         let level = self.config.game.ai_level.max(1);
+        let rules = run.rules();
         let sides = [side(&p1), side(&p2)];
         Some(Transition::Versus(
             FightSetup {
@@ -1597,7 +1775,7 @@ impl Shell {
                 arena_ai: None,
                 round_time: None,
                 teams: None,
-                run: None,
+                run: rules,
                 seed: None,
             },
             sides,
@@ -1840,7 +2018,26 @@ impl Shell {
         match t {
             Transition::Quit => {
                 log::info!("quit requested");
+                // the temporary fighters first: which stay
+                let temps = crate::temp::all(&self.lib.root);
+                if !self.quick && self.ask_keep(crate::keepscreen::Reason::Quit, temps) {
+                    return;
+                }
                 self.quit = true;
+            }
+            Transition::KeepDone(done) => {
+                if done.dont_ask {
+                    self.config.content.ask_keep = false;
+                    self.saved.content.ask_keep = false;
+                    self.save_config();
+                }
+                if let Some(c) = crate::catalog::get() {
+                    c.look_installed();
+                }
+                match done.reason {
+                    crate::keepscreen::Reason::Quit => self.quit = true,
+                    _ => self.transition(Transition::Title),
+                }
             }
             Transition::Netplay => {
                 let n = self.config.net.clone();
@@ -1994,7 +2191,12 @@ impl Shell {
             }
             Transition::CupQuit | Transition::CupDone => {
                 self.run = None;
-                self.transition(Transition::Title);
+                // the fighters drawn to fill the cup: which stay
+                let temps =
+                    crate::temp::this_session(&self.lib.root, Some(crate::temp::Origin::Cup));
+                if !self.ask_keep(crate::keepscreen::Reason::Cup, temps) {
+                    self.transition(Transition::Title);
+                }
             }
             Transition::Continue => match self.run_next() {
                 Some(t) => self.transition(t),
@@ -2272,6 +2474,14 @@ impl Shell {
                         Transition::Story(p, Box::new(then))
                     });
                 self.transition(t);
+            }
+            Transition::Title if !self.keep_checked && !self.quick => {
+                // the last session's temporary fighters (closed without QUIT)
+                self.keep_checked = true;
+                let temps = crate::temp::left_over(&self.lib.root);
+                if !self.ask_keep(crate::keepscreen::Reason::LastTime, temps) {
+                    self.transition(Transition::Title);
+                }
             }
             Transition::Title => {
                 // leaving the online flow drops a parked matchup (the worker leaves it)

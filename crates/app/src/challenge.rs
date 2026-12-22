@@ -97,6 +97,10 @@ pub struct Run {
     pub watching: Option<(bool, usize)>,
     /// Tournament: the last fight was a watched CPU match (no P1 stats).
     pub watched: bool,
+    /// Tournament: rounds a fight takes.
+    pub cup_wins: u8,
+    /// Tournament: fighters the catalogue brought to fill the cup.
+    pub fillers: usize,
     /// Tournament: the round of P1's last fight (the cup screen reveals it).
     pub reveal_round: usize,
     /// Tournament: the stage picked on the select, for the first fight.
@@ -124,6 +128,8 @@ impl Run {
             podium_text: String::new(),
             watching: None,
             watched: false,
+            cup_wins: 2,
+            fillers: 0,
             reveal_round: 0,
             first_stage: None,
         }
@@ -186,10 +192,18 @@ impl Run {
 
     /// The rules of the next fight.
     pub fn rules(&self) -> Option<RunRules> {
-        (self.mode == Mode::Survival).then_some(RunRules {
-            match_wins: 1,
-            p1_life: self.life,
-        })
+        match self.mode {
+            Mode::Survival => Some(RunRules {
+                match_wins: 1,
+                p1_life: self.life,
+            }),
+            // the cup's rounds to win a fight
+            Mode::Tournament => Some(RunRules {
+                match_wins: self.cup_wins.max(1),
+                p1_life: None,
+            }),
+            _ => None,
+        }
     }
 
     fn rand(&mut self, n: usize) -> usize {
@@ -457,8 +471,9 @@ impl Run {
                 ),
             ],
             (Mode::Tournament, None) => {
+                // the stage alone: label and value do not fit one row
                 let mut v = vec![
-                    (t("cup.match").into(), self.stage_label()),
+                    (self.stage_label(), String::new()),
                     (t("common.wins").into(), self.wins.to_string()),
                 ];
                 if !self.others_text.is_empty() {

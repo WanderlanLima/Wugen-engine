@@ -176,6 +176,13 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 format!("{:.2}", c.camera.zoom_in),
                 t("options.camera_zoom_in_help"),
             ),
+            row(
+                "ask_keep",
+                t("options.ask_keep"),
+                on_off(c.content.ask_keep),
+                String::new(),
+                t("options.ask_keep_help"),
+            ),
         ],
         "video" => vec![
             row(
@@ -848,6 +855,7 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         }
         "fullscreen" => c.video.fullscreen = !c.video.fullscreen,
         "air_dash" => c.game.air_dash = !c.game.air_dash,
+        "ask_keep" => c.content.ask_keep = !c.content.ask_keep,
         "fast_fall" => c.game.fast_fall = !c.game.fast_fall,
         "arena_ai" => c.game.arena_ai = !c.game.arena_ai,
         "mouse" => c.input.mouse = !c.input.mouse,
@@ -941,6 +949,7 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "ai" => c.game.ai_level = (i as i32).clamp(1, 8),
         "fullscreen" => c.video.fullscreen = on,
         "air_dash" => c.game.air_dash = on,
+        "ask_keep" => c.content.ask_keep = on,
         "fast_fall" => c.game.fast_fall = on,
         "arena_ai" => c.game.arena_ai = on,
         "mouse" => c.input.mouse = on,

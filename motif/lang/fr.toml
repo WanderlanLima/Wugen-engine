@@ -4,6 +4,8 @@
 # every Latin-script language, whatever the translation's own case.
 
 [catalog]
+keep_one = "GARDER {name}"
+temporary = "TEMPORAIRE"
 catalog = "CATALOGUE"
 empty = "RIEN DE PUBLIÉ POUR L'INSTANT"
 failed = "ÉCHEC · TOUCHE POUR RÉESSAYER"
@@ -627,6 +629,8 @@ your_ip = "VOTRE-IP"
 your_rating = "VOTRE RATING"
 
 [options]
+ask_keep_help = "Les combattants téléchargés à la sélection ou pour un tournoi sont temporaires. Activé : demande lesquels garder. Désactivé : supprimés."
+ask_keep = "DEMANDER POUR GARDER"
 active = "ACTIF"
 add_your_own = "AJOUTEZ LES VÔTRES"
 add_your_own_in_themes_next = "AJOUTEZ LES VÔTRES DANS THEMES/ À CÔTÉ DE CHARS/"
@@ -1158,14 +1162,16 @@ this_match_is_full = "CE MATCH EST COMPLET : TROP DE SPECTATEURS LE REGARDENT. E
 this_match_is_played_with_other_version = "CE MATCH SE JOUE EN {theirs}, VOUS UTILISEZ {mine} : LA MÊME VERSION EST NÉCESSAIRE POUR REGARDER."
 
 [cup]
+fill_note = "{n} combattants arrivent du catalogue · à la fin vous choisissez lesquels garder"
+fill_setup = "{have} combattants ici · {n} viendront du catalogue (temporaires)"
 setup = "RÉGLAGES DU TOURNOI"
 size = "COMBATTANTS"
-wins = "VICTOIRES PAR MATCH"
+wins = "ROUNDS POUR GAGNER"
 third = "MATCH POUR LA 3E PLACE"
 others_mode = "AUTRES MATCHS"
 watch = "REGARDER"
 quick = "RAPIDE"
-setup_note = "{n} combattants · {wins} victoires gagnent le match"
+setup_note = "{n} combattants · {wins} rounds gagnent le combat"
 skip = "PASSER"
 leave = "QUITTER"
 watch_vs = "REGARDER {a} × {b}"
@@ -1182,7 +1188,16 @@ stage_quarter = "QUART DE FINALE"
 stage_semi = "DEMI-FINALE"
 stage_final = "FINALE"
 stage_third = "3E PLACE"
-match = "MATCH"
 place = "PLACE"
 champion = "CHAMPION"
 place_n = "{n}e"
+
+[keep]
+dont_ask = "NE PLUS DEMANDER"
+keep_none = "NE RIEN GARDER"
+keep_marked = "GARDER COCHÉS ({n})"
+keep_all = "TOUT GARDER"
+line_cup = "Ces combattants ont été téléchargés pour compléter le tournoi. Cochez ceux à garder ; les autres seront supprimés."
+line_last = "Ces combattants ont été téléchargés pour des combats la dernière fois. Cochez ceux à garder ; les autres seront supprimés."
+line_quit = "Ces combattants ont été téléchargés pour des combats pendant cette session. Cochez ceux à garder ; les autres seront supprimés."
+title = "GARDER LES COMBATTANTS ?"

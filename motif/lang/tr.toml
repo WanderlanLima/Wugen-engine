@@ -2,6 +2,8 @@
 # `{name}` placeholders are filled at run time: keep them all.
 
 [catalog]
+keep_one = "{name} TUT"
+temporary = "GEÇİCİ"
 catalog = "KATALOG"
 empty = "HENÜZ BİR ŞEY YAYINLANMADI"
 failed = "HATA · YENİDEN DENEMEK İÇİN DOKUN"
@@ -625,6 +627,8 @@ your_ip = "IP'N"
 your_rating = "DERECEN"
 
 [options]
+ask_keep_help = "Seçimde veya turnuva için indirilen dövüşçüler geçicidir. Açık: hangilerinin kalacağını sorar. Kapalı: siler."
+ask_keep = "İNDİRİLENLERİ SOR"
 active = "ETKİN"
 add_your_own = "KENDİNİNKİNİ EKLE"
 add_your_own_in_themes_next = "KENDİNİNKİNİ CHARS/ YANINDAKİ THEMES/ İÇİNE EKLE"
@@ -1156,14 +1160,16 @@ this_match_is_full = "BU MAÇ DOLU: ÇOK FAZLA KİŞİ İZLİYOR. BAŞKA BİRİN
 this_match_is_played_with_other_version = "BU MAÇ {theirs} İLE OYNANIYOR, SEN {mine} ÇALIŞTIRIYORSUN: İZLEMEK İÇİN İKİSİ DE AYNI SÜRÜMDE OLMALI."
 
 [cup]
+fill_note = "{n} dövüşçü katalogdan geliyor · sonunda hangilerini tutacağını seçersin"
+fill_setup = "Burada {have} dövüşçü · {n} katalogdan gelecek (geçici)"
 setup = "TURNUVA AYARI"
 size = "DÖVÜŞÇÜLER"
-wins = "EŞLEŞME BAŞINA GALİBİYET"
+wins = "KAZANMAK İÇİN RAUNT"
 third = "3.LÜK MAÇI"
 others_mode = "DİĞER MAÇLAR"
 watch = "İZLE"
 quick = "HIZLI"
-setup_note = "{n} dövüşçü · {wins} galibiyet eşleşmeyi kazanır"
+setup_note = "{n} dövüşçü · {wins} raunt dövüşü kazanır"
 skip = "ATLA"
 leave = "AYRIL"
 watch_vs = "İZLE {a} × {b}"
@@ -1180,7 +1186,16 @@ stage_quarter = "ÇEYREK FİNAL"
 stage_semi = "YARI FİNAL"
 stage_final = "FİNAL"
 stage_third = "3.LÜK MAÇI"
-match = "MAÇ"
 place = "DERECE"
 champion = "ŞAMPİYON"
 place_n = "{n}."
+
+[keep]
+dont_ask = "BİR DAHA SORMA"
+keep_none = "HİÇBİRİNİ TUTMA"
+keep_marked = "İŞARETLİLERİ TUT ({n})"
+keep_all = "HEPSİNİ TUT"
+line_cup = "Bu dövüşçüler turnuvayı tamamlamak için indirildi. Tutacaklarını işaretle; diğerleri silinecek."
+line_last = "Bu dövüşçüler geçen sefer dövüşler için indirildi. Tutacaklarını işaretle; diğerleri silinecek."
+line_quit = "Bu dövüşçüler bu oturumda dövüşler için indirildi. Tutacaklarını işaretle; diğerleri silinecek."
+title = "DÖVÜŞÇÜLER KALSIN MI?"

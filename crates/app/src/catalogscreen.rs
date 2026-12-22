@@ -83,13 +83,13 @@ impl Page {
                 };
                 let kind = KINDS[self.tab].0;
                 if let Some((i, ..)) = c.list(kind).into_iter().find(|(i, ..)| i.id == id) {
-                    c.fetch(&i, true);
+                    c.fetch(&i, true, crate::temp::Origin::Catalog);
                 }
             }
             "all" if c.busy() > 0 => c.stop(),
             "all" if sure => {
                 for r in self.rows(c).iter().filter(|r| missing(r)) {
-                    c.fetch(&r.0, false);
+                    c.fetch(&r.0, false, crate::temp::Origin::Catalog);
                 }
             }
             "all" => self.sure = true,
@@ -114,13 +114,20 @@ impl Page {
             })
             .collect();
         let rows = self.rows(c);
-        let cards: Vec<Value> = rows.iter().map(|r| card(c, r)).collect();
+        let temps = c.temp_ids();
+        let temp = |r: &Row| r.1 && temps.contains(&r.0.id.to_lowercase());
+        let cards: Vec<Value> = rows.iter().map(|r| card(c, r, temp(r))).collect();
         // the card picked, if it is on this page's list and not here yet
         let pick = self
             .picked
             .as_ref()
             .and_then(|id| rows.iter().find(|r| &r.0.id == id));
         let pick = match pick {
+            // a temporary fighter (brought for a fight): KEEP makes it the player's
+            Some(r) if temp(r) => json!({
+                "on": true,
+                "label": tf("catalog.keep_one", &[("name", &r.0.name.to_uppercase())]),
+            }),
             Some(r) if missing(r) => json!({
                 "on": true,
                 "label": tf(
@@ -178,7 +185,7 @@ fn cards_paged(n: usize) -> bool {
     n > 12
 }
 
-fn card(c: &Catalog, (i, here, job): &Row) -> Value {
+fn card(c: &Catalog, (i, here, job): &Row, temp: bool) -> Value {
     let face = i
         .face
         .as_ref()
@@ -186,6 +193,7 @@ fn card(c: &Catalog, (i, here, job): &Row) -> Value {
         .map(|f| c.dir().join(&f.file).display().to_string())
         .unwrap_or_default();
     let (state, busy, progress) = match job {
+        _ if *here && temp => (t("catalog.temporary").to_string(), false, 1.0),
         _ if *here => (t("catalog.installed").to_string(), false, 1.0),
         Some(Job::Queued) => (t("catalog.queued").to_string(), true, 0.0),
         Some(Job::Running(n)) => {

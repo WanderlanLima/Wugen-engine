@@ -5,6 +5,8 @@
 # file: common kanji and kana only, half-width digits, no emoji.
 
 [catalog]
+keep_one = "{name}を残す"
+temporary = "一時的"
 catalog = "カタログ"
 empty = "まだなにもありません"
 failed = "しっぱい・タップでもういちど"
@@ -628,6 +630,8 @@ your_ip = "あなたの-IP"
 your_rating = "あなたのレート"
 
 [options]
+ask_keep_help = "選択画面やトーナメントでダウンロードしたキャラは一時的です。オン:残すか聞く。オフ:削除。"
+ask_keep = "ダウンロードを残すか聞く"
 active = "使用中"
 add_your_own = "自作を追加"
 add_your_own_in_themes_next = "CHARS/ の隣の THEMES/ に自作テーマを追加"
@@ -1159,14 +1163,16 @@ this_match_is_full = "この試合は満員です: 観戦者が多すぎます�
 this_match_is_played_with_other_version = "この試合は {theirs} で行われ、あなたは {mine} です: 観戦には同じバージョンが必要です。"
 
 [cup]
+fill_note = "{n}人をカタログから取得中 · 最後に残すキャラを選べます"
+fill_setup = "ここに{have}人 · {n}人はカタログから(一時的)"
 setup = "トーナメント設定"
 size = "参加人数"
-wins = "勝ち抜け勝利数"
+wins = "勝利ラウンド数"
 third = "3位決定戦"
 others_mode = "他の試合"
 watch = "観戦"
 quick = "クイック"
-setup_note = "{n}人 · {wins}勝で勝ち抜け"
+setup_note = "{n}人 · {wins}ラウンド先取で勝利"
 skip = "スキップ"
 leave = "やめる"
 watch_vs = "観戦 {a} × {b}"
@@ -1183,7 +1189,16 @@ stage_quarter = "準々決勝"
 stage_semi = "準決勝"
 stage_final = "決勝"
 stage_third = "3位決定戦"
-match = "対戦"
 place = "順位"
 champion = "優勝"
 place_n = "{n}位"
+
+[keep]
+dont_ask = "今後は聞かない"
+keep_none = "残さない"
+keep_marked = "チェックを残す({n})"
+keep_all = "すべて残す"
+line_cup = "トーナメントを埋めるためにダウンロードしたキャラです。残すものにチェックを。他は削除されます。"
+line_last = "前回の試合のためにダウンロードしたキャラです。残すものにチェックを。他は削除されます。"
+line_quit = "このセッションの試合のためにダウンロードしたキャラです。残すものにチェックを。他は削除されます。"
+title = "キャラを残しますか?"

@@ -4,6 +4,8 @@
 # every Latin-script language, whatever the translation's own case.
 
 [catalog]
+keep_one = "TIENI {name}"
+temporary = "TEMPORANEO"
 catalog = "CATALOGO"
 empty = "ANCORA NIENTE DI PUBBLICATO"
 failed = "ERRORE · TOCCA PER RIPROVARE"
@@ -627,6 +629,8 @@ your_ip = "TUO-IP"
 your_rating = "IL TUO RATING"
 
 [options]
+ask_keep_help = "I lottatori scaricati nella selezione o per un torneo sono temporanei. Attivo: chiede quali tenere. Spento: li elimina."
+ask_keep = "CHIEDI SE TENERE"
 active = "ATTIVO"
 add_your_own = "AGGIUNGI I TUOI"
 add_your_own_in_themes_next = "AGGIUNGI I TUOI IN THEMES/ ACCANTO A CHARS/"
@@ -1158,14 +1162,16 @@ this_match_is_full = "QUESTA PARTITA È PIENA: TROPPE PERSONE LA STANNO GUARDAND
 this_match_is_played_with_other_version = "QUESTA PARTITA SI GIOCA CON {theirs}, TU USI {mine}: SERVE LA STESSA VERSIONE PER GUARDARE."
 
 [cup]
+fill_note = "{n} lottatori stanno arrivando dal catalogo · alla fine scegli quali tenere"
+fill_setup = "{have} lottatori qui · {n} arriveranno dal catalogo (temporanei)"
 setup = "IMPOSTA TORNEO"
 size = "LOTTATORI"
-wins = "VITTORIE PER INCONTRO"
+wins = "ROUND PER VINCERE"
 third = "FINALE 3º POSTO"
 others_mode = "ALTRI INCONTRI"
 watch = "GUARDA"
 quick = "RAPIDO"
-setup_note = "{n} lottatori · {wins} vittorie vincono l'incontro"
+setup_note = "{n} lottatori · {wins} round vincono l'incontro"
 skip = "SALTA"
 leave = "ESCI"
 watch_vs = "GUARDA {a} × {b}"
@@ -1182,7 +1188,16 @@ stage_quarter = "QUARTI DI FINALE"
 stage_semi = "SEMIFINALE"
 stage_final = "FINALE"
 stage_third = "3° POSTO"
-match = "INCONTRO"
 place = "POSIZIONE"
 champion = "CAMPIONE"
 place_n = "{n}°"
+
+[keep]
+dont_ask = "NON CHIEDERE PIÙ"
+keep_none = "NON TENERE NESSUNO"
+keep_marked = "TIENI SPUNTATI ({n})"
+keep_all = "TIENI TUTTI"
+line_cup = "Questi lottatori sono stati scaricati per completare il torneo. Spunta quelli da tenere; gli altri saranno eliminati."
+line_last = "Questi lottatori sono stati scaricati per gli incontri l'ultima volta. Spunta quelli da tenere; gli altri saranno eliminati."
+line_quit = "Questi lottatori sono stati scaricati per gli incontri di questa sessione. Spunta quelli da tenere; gli altri saranno eliminati."
+title = "TENERE I LOTTATORI?"
