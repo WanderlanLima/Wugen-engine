@@ -2547,6 +2547,13 @@ impl Shell {
                 }
                 other => self.screen = other,
             },
+            // who joins a LAN match brings a fighter, not a stage
+            Transition::StageSelect(plan)
+                if plan.mode == Mode::Netplay
+                    && self.parked_online.as_ref().is_some_and(|o| o.joins()) =>
+            {
+                self.lan_chosen(plan.setup.ids[0].clone(), None);
+            }
             // the LAN pick ends where the fight would start
             Transition::Versus(setup, _)
                 if setup.mode == Some(Mode::Netplay) && setup.net.is_none() =>
@@ -2554,23 +2561,8 @@ impl Shell {
                 let id = |p: &std::path::Path| {
                     crate::prepare::pending_of(p).map_or_else(|| manifest_id(p), |(_, id)| id)
                 };
-                let picks = [
-                    id(&setup.p1),
-                    id(&setup.p2),
-                    setup.stage.as_deref().map(id).unwrap_or_default(),
-                ];
-                match self.parked_online.take() {
-                    Some(mut o) => {
-                        self.config.net.p1.clone_from(&picks[0]);
-                        self.config.net.p2.clone_from(&picks[1]);
-                        self.config.net.stage.clone_from(&picks[2]);
-                        self.saved.net.clone_from(&self.config.net);
-                        o.lan_picked(picks);
-                        self.screen = Screen::Online(o);
-                        self.play_system_music("title");
-                    }
-                    None => self.transition(Transition::Online),
-                }
+                let stage = setup.stage.as_deref().map(id).unwrap_or_default();
+                self.lan_chosen(id(&setup.p1), Some(stage));
             }
             Transition::OnlineFighter(id) => match self.parked_online.as_ref() {
                 Some(o) if o.hosts_stage() => {
@@ -3163,6 +3155,22 @@ impl Shell {
     }
 
     /// The fighter select for `mode` (the UI screen, else the screenpack's).
+    /// Our side of a LAN match is chosen: back to where it is arranged.
+    fn lan_chosen(&mut self, fighter: String, stage: Option<String>) {
+        let Some(mut o) = self.parked_online.take() else {
+            self.transition(Transition::Online);
+            return;
+        };
+        self.config.net.p1.clone_from(&fighter);
+        if let Some(stage) = &stage {
+            self.config.net.stage.clone_from(stage);
+        }
+        self.saved.net.clone_from(&self.config.net);
+        o.lan_picked(fighter, stage);
+        self.screen = Screen::Online(o);
+        self.play_system_music("title");
+    }
+
     fn open_select(&mut self, mode: Mode) {
         // a run ends where its fighter select opens again
         self.run = None;

@@ -2864,7 +2864,7 @@ impl UiScreen {
                         if let Some(t) = self.action("random2", sys) {
                             out = Some(t);
                         }
-                    } else if a == "confirm" {
+                    } else if a == "confirm" || a.starts_with("universe:") {
                         // FIGHT!! answers either player
                         sfx(sys.title.done_snd);
                         if let Some(t) = self.action(&a, sys) {

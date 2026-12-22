@@ -6,7 +6,7 @@
 # status ok bad record picked cpu present; facts* / slab_* = those flags
 # while no team mode is on; team_on team_off modes[] sizes[] {label on off}
 # slots[] {label face has_face picked next empty} team_hint},
-# ready, query, sort, keys {a b start}, team_note.
+# universes[] {label count press on off}, ready, query, sort, keys {a b start}, team_note.
 background = [0.95, 0.94, 0.89, 1.0]
 exit_time = 8
 
@@ -95,6 +95,129 @@ enter_time = 12
     text = "@select.sort_sort"
     font = 2
     bank = 11
+
+# universes: a tap shows only the fighters of that world (drag or ▲ ▼: more)
+[[node]]
+kind = "grid"
+id = "universes"
+x = 6
+y = 84
+w = 188
+h = 352
+columns = 1
+cell_w = 188
+cell_h = 44
+gap = 7
+paged = true
+bleed = 6
+items = "universes"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  w = 188
+  h = 44
+  color = [1.0, 0.99, 0.96, 0.92]
+  border = 3
+  border_color = [0.07, 0.07, 0.07, 1.0]
+  border_color_focus = [0.88, 0.13, 0.13, 1.0]
+  border_focus = 5
+  on_press = "{item.press}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 4
+    y = 4
+    w = 180
+    h = 36
+    color = [0.88, 0.13, 0.13, 1.0]
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 12
+    y = 14
+    w = 138
+    ellipsis = true
+    font = 2
+    bank = 9
+    visible = "item.off"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 12
+    y = 14
+    w = 138
+    ellipsis = true
+    font = 2
+    bank = 11
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.count}"
+    x = 146
+    y = 14
+    w = 32
+    align = "right"
+    font = 2
+    bank = 9
+    visible = "item.off"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.count}"
+    x = 146
+    y = 14
+    w = 32
+    align = "right"
+    font = 2
+    bank = 11
+    visible = "item.on"
+
+# page keys of the universes
+[[node]]
+kind = "button"
+id = "uni_prev"
+x = 6
+y = 438
+w = 52
+h = 36
+text = "<"
+image = "ui/key9.webp"
+nine = [4, 4, 4, 8]
+font = 1
+bank = 9
+scale = 2
+on_press = "page:universes:-1"
+
+[[node]]
+kind = "button"
+id = "uni_next"
+x = 142
+y = 438
+w = 52
+h = 36
+text = ">"
+image = "ui/key9.webp"
+nine = [4, 4, 4, 8]
+font = 1
+bank = 9
+scale = 2
+on_press = "page:universes:1"
+
+[[node]]
+kind = "text"
+text = "{pages.universes.page} / {pages.universes.count}"
+x = 58
+y = 446
+w = 84
+align = "center"
+font = 2
+bank = 9
 
 # roster grid: 12 x 5 cells, 64 px with 8 px gaps, paged
 [[node]]

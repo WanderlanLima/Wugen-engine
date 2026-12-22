@@ -59,9 +59,9 @@ const PROTOCOL: &str = " v=";
 /// LAN protocol of this build, sent in every punch. 2: the host's rules
 /// carry the engine movement (air jumps, air dash, fast fall) next to the
 /// fighter size. 3: they carry the match seed too. 4: the LIFE setting.
-/// 5: the camera limits. Builds before 2 (0.6.1
+/// 5: the camera limits. 6: the guest brings a fighter of its own. Builds before 2 (0.6.1
 /// and earlier) send no number.
-pub const LAN_PROTOCOL: u32 = 5;
+pub const LAN_PROTOCOL: u32 = 6;
 
 /// The oldest LAN protocol a peer may run: a protocol 2 peer agrees on
 /// everything but the seed, so both sides play seed 1 with it.
@@ -77,6 +77,9 @@ pub const LAN_PROTOCOL_LIFE: u32 = 4;
 /// First LAN protocol whose host sends its camera limits; with an older
 /// peer both sides keep the fixed online ones.
 pub const LAN_PROTOCOL_ZOOM: u32 = 5;
+
+/// First LAN protocol whose host takes the guest's own fighter.
+pub const LAN_PROTOCOL_OWN: u32 = 6;
 
 pub struct Socket {
     socket: UdpSocket,

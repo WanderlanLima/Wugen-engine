@@ -772,12 +772,14 @@ fn account_for(profile: &Profile, config: &Config, server: &str) -> (u64, String
 }
 
 /// The `[net]` fighters and stage on this machine, prepared.
+fn net_char(lib: &Library, id: &str) -> Option<PathBuf> {
+    let e = lib.find_char(id.trim())?;
+    let (d, m) = lib.prepare_char(&e).ok()?;
+    Some(m.def_path(&d))
+}
+
 fn net_files(lib: &Library, n: &crate::config::Net) -> Option<crate::lan::Files> {
-    let char = |id: &str| -> Option<PathBuf> {
-        let e = lib.find_char(id.trim())?;
-        let (d, m) = lib.prepare_char(&e).ok()?;
-        Some(m.def_path(&d))
-    };
+    let char = |id: &str| net_char(lib, id);
     let stage = lib
         .stages()
         .into_iter()
@@ -4201,10 +4203,13 @@ impl OnlineScreen {
             "side": self.direct_side,
             "mine": format!("{}:{port}", self.local_ip),
             "fighters": tf(
-                "online.direct_fighters_line",
+                if self.direct_side == 0 {
+                    "online.direct_host_line"
+                } else {
+                    "online.direct_guest_line"
+                },
                 &[
-                    ("p1", &chosen(&self.config.net.p1)),
-                    ("p2", &chosen(&self.config.net.p2)),
+                    ("you", &chosen(&self.config.net.p1)),
                     ("stage", &if self.config.net.stage.trim().is_empty() { t("common.auto").to_string() } else { fit(&self.config.net.stage.to_uppercase(), 14) }),
                 ],
             ),
@@ -4216,6 +4221,7 @@ impl OnlineScreen {
             },
             "go": if self.lan.is_some() { t("online.cancel") } else { t("common.start") },
             "idle": self.lan.is_none(),
+            "pick": if self.direct_side == 0 { t("online.lan_choose") } else { t("online.lan_choose_mine") },
             "netplay": self.lan.is_none() && !self.config.net.remote.trim().is_empty(),
         })
     }
@@ -5343,11 +5349,20 @@ impl OnlineScreen {
         self.probe_servers();
     }
 
-    /// Both fighters and the stage (ids) of the next direct match.
-    pub fn lan_picked(&mut self, [p1, p2, stage]: [String; 3]) {
-        self.config.net.p1 = p1;
-        self.config.net.p2 = p2;
-        self.config.net.stage = stage;
+    /// We join the direct match (the host also chooses the stage).
+    pub fn joins(&self) -> bool {
+        match crate::invite::view() {
+            Some((host, _)) if self.state == State::Invite => !host,
+            _ => self.direct_side == 1,
+        }
+    }
+
+    /// Our fighter and, as host, the stage (ids) of the next direct match.
+    pub fn lan_picked(&mut self, fighter: String, stage: Option<String>) {
+        self.config.net.p1 = fighter;
+        if let Some(stage) = stage {
+            self.config.net.stage = stage;
+        }
         self.status.clear();
         self.save_config();
         self.ui.set_focus(Some(if self.state == State::Invite {
@@ -5387,10 +5402,10 @@ impl OnlineScreen {
     /// Wait for the other player at `remote`, with our choice (as host).
     fn meet(&mut self, remote: std::net::SocketAddr) {
         use crate::lan::{Seat, Wait, pick_of};
-        let n = self.config.net.clone();
+        let mut n = self.config.net.clone();
         let host = self.direct_side == 0;
         let known = |id: &str| self.lib.find_char(id.trim()).is_some();
-        if host && !(known(&n.p1) && known(&n.p2)) {
+        if !known(&n.p1) {
             self.status = t("online.lan_choose_first").into();
             self.ui.set_focus(Some("direct_pick"));
             return;
@@ -5410,19 +5425,25 @@ impl OnlineScreen {
         let lib = self.lib.clone();
         // a fighter still being converted takes a while: not on this thread
         let seat = move || {
-            let files = net_files(&lib, &n);
+            let unusable = |f: &Path| {
+                let what = rugen_content::manifest_for(f)
+                    .map(|(_, m)| m.display_name.to_uppercase())
+                    .unwrap_or_default();
+                tf("online.lan_unusable", &[("what", &what)])
+            };
             if !host {
-                return Ok(Seat::Guest(files));
+                let def = net_char(&lib, &n.p1)
+                    .ok_or_else(|| t("online.lan_choose_first").to_string())?;
+                let mine = pick_of(&def).ok_or_else(|| unusable(&def))?;
+                return Ok(Seat::Guest(net_files(&lib, &n), Some((mine, def))));
             }
+            // P2 is the guest's own; one too old to bring it plays ours
+            n.p2.clone_from(&n.p1);
+            let files = net_files(&lib, &n);
             let files = files.ok_or_else(|| t("online.lan_choose_first").to_string())?;
             let mut picks = Vec::new();
             for f in &files {
-                picks.push(pick_of(f).ok_or_else(|| {
-                    let what = rugen_content::manifest_for(f)
-                        .map(|(_, m)| m.display_name.to_uppercase())
-                        .unwrap_or_default();
-                    tf("online.lan_unusable", &[("what", &what)])
-                })?);
+                picks.push(pick_of(f).ok_or_else(|| unusable(f))?);
             }
             let picks = picks.try_into().expect("three files, three picks");
             Ok(Seat::Host(Box::new((picks, files, rules))))
@@ -5430,7 +5451,7 @@ impl OnlineScreen {
         log::info!("online: direct match as side {}", self.direct_side + 1);
         self.status.clear();
         let port = self.config.net.port;
-        self.lan = Some(Wait::start(port, remote, host, seat, self.lib.clone()));
+        self.lan = Some(Wait::start(port, remote, seat, self.lib.clone()));
     }
 
     /// The other player answered (or could not play): fight, or say why not.
@@ -5575,7 +5596,7 @@ impl OnlineScreen {
                     crate::invite::with(|r| r.tunnel.seat(true));
                 }
             }
-            ("two", Some((true, _))) if status == Some(Status::Connected) => {
+            ("two", Some(_)) if status == Some(Status::Connected) => {
                 crate::invite::with(|r| r.tunnel.seat(false));
                 self.want_lan_select = true;
             }
@@ -5664,10 +5685,19 @@ impl OnlineScreen {
         let mut news = false;
         if view.status == Status::Connected {
             let n = &self.config.net;
-            let choice = [n.p1.clone(), n.p2.clone(), n.stage.clone()];
+            let stage = if host { n.stage.clone() } else { String::new() };
+            let choice = [n.p1.clone(), String::new(), stage];
             let files = || {
-                let (lib, n) = (self.lib.clone(), n.clone());
-                move || Some((net_files(&lib, &n)?, lib.data_dir()))
+                let (lib, mut n) = (self.lib.clone(), n.clone());
+                move || {
+                    n.p2.clone_from(&n.p1);
+                    let chosen = if host {
+                        net_files(&lib, &n)?.map(Some)
+                    } else {
+                        [None, Some(net_char(&lib, &n.p1)?), None]
+                    };
+                    Some((chosen, lib.data_dir()))
+                }
             };
             news = crate::invite::with(|r| r.keep_offer(choice, files)) == Some(true);
         }
@@ -5712,10 +5742,14 @@ impl OnlineScreen {
         }
         // READY is new on the screen
         let offered = |v: &rugen_net::invite::View| !v.offer.is_empty();
-        if news
-            || (!host && offered(&view) != self.inv_seen.as_ref().is_some_and(|s| offered(&s.1)))
-        {
-            self.pending_focus_key = Some("inv_one".into());
+        if news || offered(&view) != self.inv_seen.as_ref().is_some_and(|s| offered(&s.1)) {
+            let ready = crate::invite::with(|r| r.offer(&view)).flatten().is_some();
+            let key = if ready || view.status != Status::Connected {
+                "inv_one"
+            } else {
+                "inv_two"
+            };
+            self.pending_focus_key = Some(key.into());
         }
         if news || self.inv_seen.as_ref().map(|(_, v)| v) != Some(&view) {
             self.inv_seen = Some((host, view));
@@ -5769,14 +5803,19 @@ impl OnlineScreen {
                 false,
             ),
             Status::Connected => {
-                let offer = crate::invite::with(|r| r.offer(&v)).flatten();
+                use crate::invite::Table;
+                let table = crate::invite::with(|r| r.table(&v)).unwrap_or(Table::Us);
+                let offer = match &table {
+                    Table::Offer(o) => Some(o.clone()),
+                    _ => None,
+                };
                 let warnings = offer
                     .as_ref()
                     .map(crate::invite::Offer::warnings)
                     .unwrap_or_default();
                 let ping = v.ping_ms.map_or_else(|| "-".to_string(), |p| p.to_string());
-                let text = match &offer {
-                    Some(o) => tf(
+                let text = match &table {
+                    Table::Offer(o) => tf(
                         "online.direct_fighters_line",
                         &[
                             ("p1", &o.names[0]),
@@ -5784,11 +5823,11 @@ impl OnlineScreen {
                             ("stage", &o.names[2]),
                         ],
                     ),
-                    None if crate::invite::with(|r| r.reading()) == Some(true) => {
+                    _ if crate::invite::with(|r| r.reading()) == Some(true) => {
                         t("online.inv_reading").into()
                     }
-                    None if host => t("online.lan_choose_first").into(),
-                    None => t("online.inv_host_picks").into(),
+                    Table::Us => t("online.lan_choose_first").into(),
+                    Table::Them(you) => tf("online.inv_they_pick", &[("you", you)]),
                 };
                 let warn = if warnings.is_empty() {
                     String::new()
@@ -5800,10 +5839,12 @@ impl OnlineScreen {
                     (None, Some(_)) => t("online.inv_ready"),
                     _ => "",
                 };
-                let two = if host && self.lan.is_none() {
-                    t("online.lan_choose")
-                } else {
-                    ""
+                // (an older host chooses for both)
+                let chosen_for = offer.as_ref().is_some_and(|o| !o.own) && !host;
+                let two = match host {
+                    _ if self.lan.is_some() || chosen_for => "",
+                    true => t("online.lan_choose"),
+                    false => t("online.lan_choose_mine"),
                 };
                 let mut j = page(
                     &tf("online.inv_connected", &[("ms", &ping)]),

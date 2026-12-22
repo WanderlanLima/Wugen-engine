@@ -69,6 +69,7 @@ enum Slot {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
+    Universe,
     Name,
     Author,
     Recent,
@@ -149,6 +150,9 @@ pub struct Roster {
     partner_idle: u32,
     /// Online: the opponent's name and their fighter once picked.
     foe: (String, Option<String>),
+    universes: crate::universe::Universes,
+    /// Only the fighters of this universe are shown.
+    universe: Option<usize>,
     /// [`crate::prepare::catalog_generation`] the cells were made at.
     catalog_gen: u64,
 }
@@ -271,19 +275,16 @@ impl Roster {
         };
         // training, arena and watch: the cursor also picks the other side
         let chooses = match mode {
-            // LAN: the host picks both sides
-            Mode::Versus
-            | Mode::Training
-            | Mode::Watch
-            | Mode::Arena
-            | Mode::Debugger
-            | Mode::Netplay => [true, true],
+            Mode::Versus | Mode::Training | Mode::Watch | Mode::Arena | Mode::Debugger => {
+                [true, true]
+            }
             Mode::Arcade
             | Mode::Tutorial
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
             | Mode::TimeAttack
+            | Mode::Netplay
             | Mode::Tournament => [true, false],
             Mode::Options | Mode::Exit => [false, false],
         };
@@ -300,7 +301,7 @@ impl Roster {
             teams_ok: matches!(mode, Mode::Versus | Mode::Watch | Mode::Tournament),
             picking: if chooses[0] { 0 } else { 1 },
             query: String::new(),
-            sort: Sort::Name,
+            sort: Sort::Universe,
             hover: None,
             hover2: None,
             hover_slot: [Slot::Empty; 2],
@@ -308,6 +309,8 @@ impl Roster {
             ready_in: None,
             partner_idle: 0,
             foe: (String::new(), None),
+            universes: crate::universe::Universes::load(&lib.root),
+            universe: None,
             catalog_gen,
             // a fresh CPU opponent / random stage every visit
             seed: std::time::SystemTime::now()
@@ -318,7 +321,7 @@ impl Roster {
         // computer sides pick up front so the plates fill in (online: the
         // opponent brings their own, unknown until the matchup)
         for side in 0..2 {
-            if !r.chooses[side] && mode != Mode::Online {
+            if !r.chooses[side] && !matches!(mode, Mode::Online | Mode::Netplay) {
                 r.picks[side] = r.random_ok().into_iter().collect();
             }
         }
@@ -450,8 +453,20 @@ impl Roster {
         if n == 0 { 0 } else { (self.seed as usize) % n }
     }
 
+    /// A player's RANDOM: among the universe on display.
+    fn random_shown(&mut self) -> Option<usize> {
+        self.random_of(self.universe)
+    }
+
     fn random_ok(&mut self) -> Option<usize> {
+        self.random_of(None)
+    }
+
+    fn random_of(&mut self, universe: Option<usize>) -> Option<usize> {
         let ok: Vec<usize> = (0..self.cells.len())
+            .filter(|&i| {
+                universe.is_none_or(|u| u == self.universes.of(&self.cells[i].manifest.id))
+            })
             .filter(|&i| !is_broken(&self.cells[i].manifest) && self.cells[i].pending.is_none())
             .collect();
         let pool = if ok.is_empty() {
@@ -470,18 +485,32 @@ impl Roster {
         let q = self.query.to_ascii_lowercase();
         let mut order: Vec<usize> = (0..self.cells.len())
             .filter(|&i| {
-                if q.is_empty() {
-                    return true;
-                }
                 let m = &self.cells[i].manifest;
+                let world = self.universes.of(&m.id);
+                if q.is_empty() {
+                    return self.universe.is_none_or(|u| u == world);
+                }
                 m.display_name.to_ascii_lowercase().contains(&q)
                     || m.id.to_ascii_lowercase().contains(&q)
                     || m.author.to_ascii_lowercase().contains(&q)
+                    || self
+                        .universes
+                        .names
+                        .get(world)
+                        .is_some_and(|n| n.to_ascii_lowercase().contains(&q))
             })
             .collect();
         // what is on the device first, the catalogue after it
         let away = |i: usize| self.cells[i].remote.is_some();
         match self.sort {
+            Sort::Universe => order.sort_by_key(|&i| {
+                let m = &self.cells[i].manifest;
+                (
+                    self.universes.of(&m.id),
+                    away(i),
+                    m.display_name.to_ascii_lowercase(),
+                )
+            }),
             Sort::Name => order.sort_by_key(|&i| {
                 (
                     away(i),
@@ -555,7 +584,8 @@ impl Roster {
         if self.mode == Mode::Online {
             return !self.picks[0].is_empty();
         }
-        (0..2).all(|s| self.done(s))
+        // LAN: the other player brings their own
+        (0..2).all(|s| self.done(s) || (s == 1 && self.mode == Mode::Netplay))
     }
 
     fn next_picking(&self) -> usize {
@@ -801,6 +831,16 @@ impl Roster {
                 Ok(i) if self.dual() => self.pick(i, Some(1)),
                 _ => Outcome::None,
             },
+            "universe" => {
+                self.universe = arg.parse().ok();
+                self.query.clear();
+                self.reorder();
+                // CONFIRM takes the fighter on display: one of these
+                self.hover = self.order.first().copied();
+                self.hover2 = self.hover;
+                self.hover_slot = [self.hover.map_or(Slot::Random, Slot::Char); 2];
+                Outcome::Refresh
+            }
             "unpick" => {
                 if self.cancel(None) {
                     Outcome::Refresh
@@ -825,7 +865,7 @@ impl Roster {
             _ if head.starts_with("random") && self.all_picked() => self.go(),
             "random2" => {
                 if self.dual() && !self.done(1) {
-                    let r = self.random_ok();
+                    let r = self.random_shown();
                     self.picks[1].extend(r);
                     self.hover2 = r;
                     self.picking = self.next_picking();
@@ -835,7 +875,7 @@ impl Roster {
             }
             "random" if self.dual() => {
                 if !self.done(0) {
-                    let r = self.random_ok();
+                    let r = self.random_shown();
                     self.picks[0].extend(r);
                     self.hover = r;
                     self.picking = self.next_picking();
@@ -845,7 +885,7 @@ impl Roster {
             }
             "random" => {
                 if self.picking < 2 {
-                    let r = self.random_ok();
+                    let r = self.random_shown();
                     self.picks[self.picking].extend(r);
                     self.hover = r;
                     self.picking = self.next_picking();
@@ -857,9 +897,10 @@ impl Roster {
             "search" | "empty" => Outcome::None,
             "sort" => {
                 self.sort = match self.sort {
+                    Sort::Universe => Sort::Name,
                     Sort::Name => Sort::Author,
                     Sort::Author => Sort::Recent,
-                    Sort::Recent => Sort::Name,
+                    Sort::Recent => Sort::Universe,
                 };
                 self.reorder();
                 Outcome::Refresh
@@ -870,6 +911,32 @@ impl Roster {
             "back" | "title" => Outcome::Go(Box::new(Transition::Title)),
             _ => Outcome::None,
         }
+    }
+
+    /// ALL, then every universe with a fighter here.
+    fn universes_json(&self) -> Vec<Value> {
+        let mut count = vec![0usize; self.universes.others() + 1];
+        for c in &self.cells {
+            count[self.universes.of(&c.manifest.id)] += 1;
+        }
+        let shown = self.universe.filter(|_| self.query.is_empty());
+        let row = |label: &str, n: usize, press: String, on: bool| json!({ "label": label, "count": n, "press": press, "on": on, "off": !on });
+        let mut out = vec![row(
+            t("select.universe_all"),
+            self.cells.len(),
+            "universe:all".into(),
+            shown.is_none(),
+        )];
+        for (i, &n) in count.iter().enumerate().filter(|(_, n)| **n > 0) {
+            let name = self.universes.names.get(i).map(String::as_str);
+            out.push(row(
+                name.unwrap_or(t("select.universe_others")),
+                n,
+                format!("universe:{i}"),
+                shown == Some(i),
+            ));
+        }
+        out
     }
 
     fn portrait(&self, side: usize) -> Portrait {
@@ -904,7 +971,10 @@ impl Roster {
             Some((c.manifest.def_path(&c.dir), c.manifest.id.clone()))
         };
         let (p1, id1) = def(self, 0, 0)?;
-        let (p2, id2) = def(self, 1, 0)?;
+        let (p2, id2) = match def(self, 1, 0) {
+            None if self.mode == Mode::Netplay => (p1.clone(), id1.clone()),
+            p2 => p2?,
+        };
         // a team on either side: the partners after the first picks
         let teams = (self.team.iter().any(|t| t.0 != TeamMode::Single)).then(|| {
             let mut t = crate::play::TeamSetup {
@@ -963,6 +1033,9 @@ impl Roster {
             return Some(Transition::Versus(setup, portraits));
         }
         let name = |me: &Self, s: usize| {
+            if s == 1 && me.mode == Mode::Netplay {
+                return t("select.opponent").to_string();
+            }
             me.picks[s]
                 .first()
                 .and_then(|&i| me.cells.get(i))
@@ -1132,7 +1205,7 @@ impl Roster {
         v["blank"] = Value::from(!blank.is_empty());
         v["blank_text"] = Value::from(blank);
         let Some(c) = cell.and_then(|i| self.cells.get(i)) else {
-            let online_foe = self.mode == Mode::Online && side == 1;
+            let online_foe = matches!(self.mode, Mode::Online | Mode::Netplay) && side == 1;
             v["status"] = Value::from(if self.human[side] {
                 String::new()
             } else if online_foe {
@@ -1158,7 +1231,7 @@ impl Roster {
                 v["bad"] = Value::from(false);
             }
             v["picked"] = Value::from(false);
-            v["cpu"] = Value::from(!self.human[side] && !online_foe && self.mode != Mode::Netplay);
+            v["cpu"] = Value::from(!self.human[side] && !online_foe);
             v["portrait"] = Value::from("");
             return v;
         };
@@ -1415,7 +1488,9 @@ impl Roster {
             "ready": self.all_picked(),
             "dual": self.dual(),
             "query": self.query,
+            "universes": self.universes_json(),
             "sort": crate::lang::t(match self.sort {
+                Sort::Universe => "select.sort_universe",
                 Sort::Name => "select.sort_name",
                 Sort::Author => "select.sort_author",
                 Sort::Recent => "select.sort_recent",
@@ -1473,6 +1548,65 @@ mod tests {
         // back onto the fighter: the card fills in again
         assert!(r.hover_order(0));
         assert_eq!(r.data(&p, "")["card1"]["present"], true);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The universes group the fighters, and a LAN player picks one of them.
+    #[test]
+    fn a_universe_shows_its_own_fighters() {
+        let reference =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1");
+        if !reference.join("chars/kfm/kfm.def").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("rugen-roster-uni-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        copy_dir(&reference.join("data"), &root.join("data"));
+        for id in ["kfm", "Naruto", "Goku", "Sasuke"] {
+            copy_dir(&reference.join("chars/kfm"), &root.join("chars").join(id));
+            let dir = root.join("chars").join(id);
+            if id != "kfm" {
+                std::fs::rename(dir.join("kfm.def"), dir.join(format!("{id}.def"))).unwrap();
+            }
+        }
+        let lib = Library::discover(Some(&root));
+        let mut r = Roster::new(Mode::Netplay, &lib, 4);
+        let p = Profile::default();
+        let ids = |r: &Roster| -> Vec<String> {
+            r.order
+                .iter()
+                .map(|&i| r.cells[i].manifest.id.clone())
+                .collect()
+        };
+        assert_eq!(ids(&r)[0], "Goku");
+        assert_eq!(ids(&r)[3], "kfm", "OTHERS come last");
+        let d = r.data(&p, "");
+        let rows = d["universes"].as_array().unwrap();
+        let labels: Vec<&str> = rows.iter().filter_map(|r| r["label"].as_str()).collect();
+        assert_eq!(labels, ["ALL", "DRAGON BALL", "NARUTO", "OTHERS"]);
+        assert_eq!(rows[2]["count"], 2);
+        let press = rows[2]["press"].as_str().unwrap().to_string();
+        r.action(&press);
+        let mut shown = ids(&r);
+        shown.sort();
+        assert_eq!(shown, ["Naruto", "Sasuke"]);
+        assert_eq!(r.data(&p, "")["universes"][2]["on"], true);
+        // a search looks everywhere, by universe too
+        r.set_query("dragon");
+        assert_eq!(ids(&r), ["Goku"]);
+        r.set_query("");
+        // RANDOM stays inside, one pick is enough, the other side is theirs
+        r.action("random");
+        assert!(r.all_picked() && r.picks[1].is_empty());
+        let picked = r.cells[r.picks[0][0]].manifest.id.clone();
+        assert!(["Naruto", "Sasuke"].contains(&picked.as_str()));
+        match r.go() {
+            Outcome::Go(t) => match *t {
+                Transition::StageSelect(plan) => assert_eq!(plan.setup.ids[0], picked),
+                other => panic!("{other:?}"),
+            },
+            _ => panic!("picked"),
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

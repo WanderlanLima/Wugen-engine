@@ -6531,7 +6531,7 @@ color = [1.0, 1.0, 1.0, 1.0]
   font = 1
   on_press = "direct:pick"
   scale = 2
-  text = "@online.lan_choose"
+  text = "{direct.pick}"
   shadow_focus = [6, 6]
 
   [[node.children]]

@@ -217,7 +217,7 @@ Partida por código (22/12/2026, commit local): ONLINE, CÓDIGO / LAN / IP, JOGA
 - Dois celulares em redes diferentes, sem servidor: o host gera um código (`WUGEN1-`), o convidado devolve outro (`WUGEN2-`) e os jogos se conectam direto. Só o endereço público é perguntado, ao STUN da Cloudflare. O código contém o IP e metade da chave da partida.
 - `crates/net/src/invite.rs`: código e `Tunnel`, que se passa pelo outro jogador em 127.0.0.1. Assim o encontro, o rollback e o envio de arquivos são os da LAN (`lan.rs`, `lanfiles.rs`), sem mudança. `crates/net/src/stream.rs`: envio confiável por UDP para os arquivos. O caminho é o `Direct` de sempre, em modo `patient`.
 - `crates/app/src/invite.rs`: a sala (sobrevive à luta; a tela de título fecha) e o aviso no lugar do bloqueio: os dois veem o que o servidor oficial barraria, e PRONTO aceita. Trocar a escolha desfaz o PRONTO.
-- Quem escolhe os dois lutadores e o cenário é o host, como na LAN. As mecânicas novas continuam desligadas.
+- Cada lado escolhe o seu lutador e o host também o cenário (ver "Cada um com o seu lutador"). As mecânicas novas continuam desligadas.
 - Android: `InviteService` (serviço em primeiro plano, tipo `dataSync`) segura o processo enquanto a pessoa está no mensageiro; `shareText` abre o compartilhar do sistema.
 - Conferido: duas cópias no Linux (códigos, lutador de 47 MB enviado, luta, revanche sem código novo) e, em teste, roteador simulado com 8% de perda e atraso de 20 a 45 ms. Não verificado: dois celulares em internets diferentes, e o Java novo só será compilado de verdade na CI.
 - Teste instável antigo: `direct_path_that_comes_up_mid_match_takes_over` falha por volta de 1 em 4 vezes neste aparelho, igual em `2b63f1f`.
@@ -229,5 +229,10 @@ Zoom (22/12/2026, commit local), depois do primeiro teste em rede local entre ce
 - Na LAN e por código a câmera era fixa em `ONLINE_ZOOM` (até 1,25), sem olhar `[camera]`. Agora vale a do host, enviada nas regras (`LanRules::zoom`, protocolo LAN 5). Com um lado mais antigo, ou em servidor, continua a fixa (o servidor refaz a luta com ela).
 - No Android `zoom_in` passa a 0,7 por padrão (0,85 no computador): a tela comprida mostra a largura do cenário e corta a altura. Quem ainda tem 0,85 no arquivo muda uma vez (`[camera] phone_view`).
 - `[video] fighter_zoom` (off, soft, full; padrão soft): limita o `Zoom` do personagem e o do super a 1,12x a câmera na luta e 1,3x em entradas e vitórias. Só desenho.
+
+Cada um com o seu lutador, e universos (22/12/2026, commit local):
+
+- LAN, IP e código: protocolo LAN 6. O convidado entrega o seu lutador na conexão de arquivos (`rugen-put1`, `lanfiles.rs`), que ele mesmo abre; o host confere a impressão digital e joga com ele como P2. As regras do host levam o lutador do host duas vezes: um convidado mais antigo joga com ele. Na sala por código os dois lados mandam a oferta (`invite.rs`, `table`) e PRONTO só aparece com as duas.
+- Seleção: coluna de universos (`universe.rs`, `universes.json`, lista do `MenuProto.json` do BEYOND JUMP com ajustes). Fora da lista: OUTROS. Um `universes.json` igual na pasta do jogo soma e vence. Ordem padrão: UNIVERSO. RANDOM sorteia dentro do universo aberto; a busca olha todos e aceita o nome do universo.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

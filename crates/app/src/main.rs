@@ -128,6 +128,7 @@ mod tournament;
 mod training;
 mod tutorial;
 mod uiscreen;
+mod universe;
 mod update;
 mod verify;
 mod versus;

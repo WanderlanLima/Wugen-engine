@@ -2,8 +2,9 @@
 //! it lacks, over TCP on the number of the match's UDP port.
 //!
 //! One connection serves the whole visit: `rugen-get1 <fingerprint>\n` is
-//! answered with `<size>\n` and the bytes, or `no\n`. The host gives only its
-//! own choice, only to the player it is meeting. The guest trusts nothing:
+//! answered with `<size>\n` and the bytes, or `no\n`. The guest names the
+//! fighter it brings with `rugen-put1 <fingerprint> <size> <name>\n`: `have\n`,
+//! or `send\n`, the bytes and `ok\n`. The host gives only its own choice, only to the player it is meeting. Neither side trusts the other:
 //! the library recomputes the fingerprint from the content before keeping it,
 //! in the download cache, never in `chars/` or `stages/`.
 
@@ -19,6 +20,7 @@ use rugen_content::Library;
 use crate::lan::Pick;
 
 const GET: &str = "rugen-get1 ";
+const PUT: &str = "rugen-put1 ";
 /// A peer silent for this long is gone.
 const SILENCE: Duration = Duration::from_secs(15);
 
@@ -28,10 +30,12 @@ pub struct Progress {
     name: Mutex<String>,
     done: AtomicU64,
     total: AtomicU64,
+    sending: AtomicBool,
 }
 
 impl Progress {
-    fn begin(&self, name: &str, total: u64) {
+    fn begin(&self, name: &str, total: u64, sending: bool) {
+        self.sending.store(sending, Ordering::Relaxed);
         if let Ok(mut n) = self.name.lock() {
             *n = name.to_uppercase();
         }
@@ -41,6 +45,11 @@ impl Progress {
 
     fn add(&self, n: usize) {
         self.done.fetch_add(n as u64, Ordering::Relaxed);
+    }
+
+    /// It goes to the other player (else it comes from them).
+    pub fn sending(&self) -> bool {
+        self.sending.load(Ordering::Relaxed)
     }
 
     /// The file's name and percentage; `None` before the first one.
@@ -83,6 +92,7 @@ fn copy(
 pub struct Server {
     over: Arc<AtomicBool>,
     visit: Arc<Mutex<Visit>>,
+    brought: Arc<Mutex<Option<PathBuf>>>,
 }
 
 #[derive(Default)]
@@ -103,13 +113,15 @@ impl Server {
         port: u16,
         guest: IpAddr,
         files: Vec<(Pick, PathBuf)>,
+        lib: Library,
         progress: Arc<Progress>,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind(("0.0.0.0", port))?;
         listener.set_nonblocking(true)?;
         let over = Arc::new(AtomicBool::new(false));
         let visit = Arc::new(Mutex::new(Visit::default()));
-        let (stop, seen) = (over.clone(), visit.clone());
+        let brought = Arc::new(Mutex::new(None));
+        let (stop, seen, theirs) = (over.clone(), visit.clone(), brought.clone());
         std::thread::spawn(move || {
             let mark = |open| {
                 if let Ok(mut v) = seen.lock() {
@@ -123,7 +135,7 @@ impl Server {
                 match listener.accept() {
                     Ok((s, from)) if from.ip() == guest => {
                         mark(true);
-                        if let Err(e) = serve(s, &files, &progress, &stop) {
+                        if let Err(e) = serve(s, &files, &lib, &theirs, &progress, &stop) {
                             log::info!("lan: files for {from}: {e}");
                         }
                         mark(false);
@@ -133,7 +145,16 @@ impl Server {
                 }
             }
         });
-        Ok(Self { over, visit })
+        Ok(Self {
+            over,
+            visit,
+            brought,
+        })
+    }
+
+    /// The fighter the guest brought (its def, in our library).
+    pub fn brought(&self) -> Option<PathBuf> {
+        self.brought.lock().ok()?.clone()
     }
 
     /// The guest is fetching files, or stopped less than `grace` ago.
@@ -152,6 +173,8 @@ impl Server {
 fn serve(
     s: TcpStream,
     files: &[(Pick, PathBuf)],
+    lib: &Library,
+    brought: &Mutex<Option<PathBuf>>,
     progress: &Progress,
     stop: &AtomicBool,
 ) -> std::io::Result<()> {
@@ -163,7 +186,7 @@ fn serve(
     let mut lines = BufReader::new(s);
     let mut line = String::new();
     loop {
-        match (&mut lines).take(128).read_line(&mut line) {
+        match (&mut lines).take(160).read_line(&mut line) {
             Ok(0) => return Ok(()),
             Ok(_) if line.ends_with('\n') => {}
             Ok(_) => return Err(std::io::ErrorKind::InvalidData.into()),
@@ -180,6 +203,19 @@ fn serve(
             }
             Err(e) => return Err(e),
         }
+        if let Some(put) = line.strip_prefix(PUT).and_then(parse_put) {
+            line.clear();
+            // (both ends of the connection share the time limit)
+            out.set_read_timeout(Some(SILENCE))?;
+            let (def, answer) = take_theirs(&put, &mut lines, &mut out, lib, progress, stop)?;
+            // noted before the guest hears of it: it may start at once
+            if let Ok(mut b) = brought.lock() {
+                *b = Some(def);
+            }
+            out.write_all(answer)?;
+            out.set_read_timeout(Some(Duration::from_millis(250)))?;
+            continue;
+        }
         let file = line
             .strip_prefix(GET)
             .and_then(|fp| files.iter().find(|(p, _)| p.fingerprint == fp.trim()));
@@ -190,11 +226,62 @@ fn serve(
         };
         let mut f = std::fs::File::open(path)?;
         let size = f.metadata()?.len();
-        progress.begin(&pick.name, size);
+        progress.begin(&pick.name, size, true);
         log::info!("lan: sending {} ({} KB)", pick.name, size >> 10);
         out.write_all(format!("{size}\n").as_bytes())?;
         copy(&mut f, &mut out, size, progress, stop)?;
     }
+}
+
+/// The guest's announcement: its fighter and the size of the package.
+fn parse_put(s: &str) -> Option<(Pick, u64)> {
+    let mut w = s.split_whitespace();
+    let (fp, size, name) = (w.next()?, w.next()?.parse().ok()?, w.next()?);
+    let ok = rugen_proto::is_fingerprint(fp) && (1..=crate::matchup::MAX_UNPACKED).contains(&size);
+    ok.then(|| {
+        let pick = Pick {
+            fingerprint: fp.to_string(),
+            name: crate::lan::plain(name),
+        };
+        (pick, size)
+    })
+}
+
+/// The guest's fighter, from our library or from the guest, and what to
+/// answer once it is noted.
+fn take_theirs(
+    (pick, size): &(Pick, u64),
+    from: &mut impl Read,
+    out: &mut impl Write,
+    lib: &Library,
+    progress: &Progress,
+    stop: &AtomicBool,
+) -> std::io::Result<(PathBuf, &'static [u8])> {
+    if let Some(def) = lib.def_for_fingerprint(&pick.fingerprint) {
+        return Ok((def, b"have\n"));
+    }
+    let part = lib
+        .cache_dir()
+        .join("net/partial")
+        .join(format!("{}.put", pick.fingerprint));
+    if let Some(dir) = part.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    out.write_all(b"send\n")?;
+    progress.begin(&pick.name, *size, false);
+    let got = std::fs::File::create(&part)
+        .and_then(|mut f| copy(from, &mut f, *size, progress, stop))
+        .and_then(|()| {
+            lib.install_package(&part, &pick.fingerprint, crate::matchup::MAX_UNPACKED)
+                .map_err(|e| std::io::Error::other(e.to_string()))
+        });
+    let _ = std::fs::remove_file(&part);
+    got.inspect_err(|e| log::warn!("lan: {} did not come: {e}", pick.name))?;
+    let def = lib
+        .def_for_fingerprint(&pick.fingerprint)
+        .ok_or_else(|| std::io::Error::other("not in the library"))?;
+    log::info!("lan: received {}", pick.name);
+    Ok((def, b"ok\n"))
 }
 
 /// Why a file did not come.
@@ -206,10 +293,45 @@ pub enum Failure {
     Broken(String),
 }
 
-/// The guest's side: bring every one of `picks` into the library. The
+fn give(
+    mut s: &TcpStream,
+    lines: &mut impl BufRead,
+    p: &Pick,
+    package: &std::path::Path,
+    progress: &Progress,
+    stop: &AtomicBool,
+) -> std::io::Result<()> {
+    s.set_write_timeout(Some(SILENCE))?;
+    s.set_read_timeout(Some(SILENCE))?;
+    let mut f = std::fs::File::open(package)?;
+    let size = f.metadata()?.len();
+    s.write_all(format!("{PUT}{} {size} {}\n", p.fingerprint, p.name).as_bytes())?;
+    let mut heard = |what: &str| -> std::io::Result<bool> {
+        let mut line = String::new();
+        lines.take(32).read_line(&mut line)?;
+        match line.trim() {
+            "have" => Ok(false),
+            l if l == what => Ok(true),
+            l => Err(std::io::Error::other(format!("answer {l:?}"))),
+        }
+    };
+    if !heard("send")? {
+        return Ok(());
+    }
+    log::info!("lan: sending {} ({} KB)", p.name, size >> 10);
+    progress.begin(&p.name, size, true);
+    copy(&mut f, &mut s, size, progress, stop)?;
+    // the other side checks what it got: long on a slow phone
+    s.set_read_timeout(Some(SILENCE * 6))?;
+    heard("ok").map(|_| ())
+}
+
+/// The guest's side: hand over the fighter it brings (`mine`: its package),
+/// then bring every one of `picks` into the library. The
 /// connection comes back open: closing it tells the host we are done.
 pub fn fetch(
     host: SocketAddr,
+    mine: Option<(&Pick, &std::path::Path)>,
     picks: &[Pick],
     lib: &Library,
     max_bytes: u64,
@@ -224,6 +346,12 @@ pub fn fetch(
         log::warn!("lan: {e}");
         Failure::NotOffered
     })?;
+    if let Some((p, package)) = mine {
+        give(&s, &mut lines, p, package, progress, stop).map_err(|e| {
+            log::warn!("lan: {} did not get there: {e}", p.name);
+            Failure::Broken(p.name.clone())
+        })?;
+    }
     for p in picks {
         let part = lib
             .cache_dir()
@@ -245,7 +373,7 @@ pub fn fetch(
             if let Some(dir) = part.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            progress.begin(&p.name, size);
+            progress.begin(&p.name, size, false);
             let mut f = std::fs::File::create(&part)?;
             copy(&mut lines, &mut f, size, progress, stop)
         })()
@@ -290,12 +418,19 @@ mod tests {
             .port();
         let host = SocketAddr::from(([127, 0, 0, 1], port));
         let sent = Arc::new(Progress::default());
-        let server = Server::start(port, host.ip(), vec![(pick("a"), fake)], sent.clone()).unwrap();
+        let server = Server::start(
+            port,
+            host.ip(),
+            vec![(pick("a"), fake)],
+            lib.clone(),
+            sent.clone(),
+        )
+        .unwrap();
         assert!(!server.visited());
         let stop = AtomicBool::new(false);
         let get = |c: &str| {
             let p = Progress::default();
-            let r = fetch(host, &[pick(c)], &lib, 1 << 20, &p, &stop);
+            let r = fetch(host, None, &[pick(c)], &lib, 1 << 20, &p, &stop);
             (r.map(|_| ()), p.now())
         };
         let (other, moved) = get("b");
@@ -312,6 +447,66 @@ mod tests {
         drop(server);
         std::thread::sleep(Duration::from_millis(400));
         assert!(matches!(get("a").0, Err(Failure::NotOffered)));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The guest hands over a fighter the host never had; the second time it
+    /// is known, and one that is not what it claims stays out.
+    #[test]
+    fn the_guest_brings_a_fighter() {
+        let from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1");
+        if !from.join("chars/kfm/kfm.def").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("rugen-lanput-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let library = |side: &str| {
+            std::fs::create_dir_all(root.join(side).join("chars")).unwrap();
+            Library::discover(Some(&root.join(side)))
+        };
+        let kfm = root.join("guest/chars/kfm.rgc");
+        let (host, guest) = (library("host"), library("guest"));
+        rugen_content::convert::convert_path(
+            &from.join("chars/kfm"),
+            &kfm,
+            rugen_formats::rgc::Kind::Char,
+            &from.join("data"),
+        )
+        .unwrap();
+        let (_, m) = guest
+            .prepare_char(&guest.find_char("kfm").unwrap())
+            .unwrap();
+        let pick = Pick {
+            fingerprint: m.fingerprint.unwrap(),
+            name: "kfm".into(),
+        };
+        assert!(host.def_for_fingerprint(&pick.fingerprint).is_none());
+        let port = std::net::UdpSocket::bind("0.0.0.0:0")
+            .and_then(|s| s.local_addr())
+            .unwrap()
+            .port();
+        let at = SocketAddr::from(([127, 0, 0, 1], port));
+        let seen = Arc::new(Progress::default());
+        let server = Server::start(port, at.ip(), Vec::new(), host.clone(), seen.clone()).unwrap();
+        let stop = AtomicBool::new(false);
+        let bring = |p: &Pick| {
+            let moved = Progress::default();
+            let r = fetch(at, Some((p, &kfm)), &[], &guest, 1 << 20, &moved, &stop);
+            (r.is_ok(), moved.now())
+        };
+        let lie = Pick {
+            fingerprint: "a".repeat(64),
+            ..pick.clone()
+        };
+        assert!(!bring(&lie).0);
+        assert!(server.brought().is_none());
+        assert_eq!(bring(&pick), (true, Some(("KFM".into(), 100))));
+        assert!(!seen.sending(), "it came to the host");
+        let def = host.def_for_fingerprint(&pick.fingerprint);
+        assert!(def.is_some());
+        assert_eq!(server.brought(), def);
+        assert_eq!(bring(&pick), (true, None), "known: nothing crosses");
+        drop(server);
         let _ = std::fs::remove_dir_all(&root);
     }
 

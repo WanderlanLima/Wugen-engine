@@ -1,8 +1,10 @@
 //! Matches without a server (ONLINE › LAN / DIRECT IP): the wait for the
 //! other player, on a thread of its own so the menus keep running.
 //!
-//! The host chose both fighters and the stage. Their content fingerprints
-//! travel with its match rules, so the guest plays exactly the host's choice
+//! The host chose its fighter and the stage, the guest brings its own fighter
+//! (LAN protocol 6; an older guest plays the host's, twice). The content
+//! fingerprints of the host's choice travel with its match rules, the
+//! guest's fighter over the file connection, so both play exactly the same
 //! (fetching what it lacks from the host, [`crate::lanfiles`]) or says what
 //! is missing, instead of two different matches drifting apart. A rugen peer knows none of this: as a host it sends no choice (the
 //! guest plays its own `[net]` one, as rugen does), as a guest it never
@@ -42,7 +44,7 @@ impl Pick {
     }
 }
 
-fn plain(id: &str) -> String {
+pub(crate) fn plain(id: &str) -> String {
     id.chars()
         .take(20)
         .map(|c| {
@@ -105,12 +107,14 @@ fn find(lib: &Library, picks: &Picks) -> Result<Files, String> {
 }
 
 /// The host's choice on this machine, fetching what is missing from the
-/// host (`Err`: what we still lack), and the connection it came by.
+/// host (`Err`: what we still lack), and the connection it came by. `mine`
+/// is the fighter we bring as P2, and its package for a host without it.
 fn bring(
     socket: &mut Socket,
     host: SocketAddr,
     lib: &Library,
     picks: &Picks,
+    mine: Option<(&Pick, &Path)>,
     progress: &Progress,
     stop: &AtomicBool,
 ) -> (Result<Files, String>, Option<std::net::TcpStream>) {
@@ -120,13 +124,13 @@ fn bring(
             missing.push(p.clone());
         }
     }
-    if missing.is_empty() {
+    if missing.is_empty() && mine.is_none() {
         return (find(lib, picks), None);
     }
     // the host may still be measuring the round trip: keep answering it
     let max = crate::matchup::MAX_UNPACKED;
     let visit = std::thread::scope(|s| {
-        let work = s.spawn(|| fetch(host, &missing, lib, max, progress, stop));
+        let work = s.spawn(|| fetch(host, mine, &missing, lib, max, progress, stop));
         while !work.is_finished() {
             socket.keep_answering(host, Duration::from_millis(20));
         }
@@ -135,6 +139,11 @@ fn bring(
     match visit {
         Ok(Ok(v)) => (find(lib, picks), Some(v)),
         Ok(Err(Failure::Broken(what))) => (Err(what), None),
+        // (a host that did not hear of our fighter would play another)
+        Ok(Err(Failure::NotOffered)) if mine.is_some() => (
+            Err(mine.map(|m| m.0.name.clone()).unwrap_or_default()),
+            None,
+        ),
         Ok(Err(Failure::NotOffered)) | Err(_) => (find(lib, picks), None),
     }
 }
@@ -168,8 +177,9 @@ pub fn take(remote: SocketAddr) -> Option<Link> {
 pub enum Seat {
     /// Our choice and rules.
     Host(Box<(Picks, Files, LanRules)>),
-    /// Our own `[net]` choice, for a host that sends none.
-    Guest(Option<Files>),
+    /// Our own `[net]` choice, for a host that sends none, and the fighter
+    /// we bring.
+    Guest(Option<Files>, Option<(Pick, PathBuf)>),
 }
 
 /// The wait for the other player. Dropping it gives the wait up.
@@ -178,7 +188,6 @@ pub struct Wait {
     done: Receiver<Result<(Link, Files), String>>,
     stop: Arc<AtomicBool>,
     progress: Arc<Progress>,
-    host: bool,
 }
 
 impl Drop for Wait {
@@ -192,7 +201,6 @@ impl Wait {
     pub fn start(
         port: u16,
         remote: SocketAddr,
-        host: bool,
         seat: impl FnOnce() -> Result<Seat, String> + Send + 'static,
         lib: Library,
     ) -> Self {
@@ -210,7 +218,6 @@ impl Wait {
             done,
             stop,
             progress,
-            host,
         }
     }
 
@@ -218,7 +225,7 @@ impl Wait {
     pub fn note(&self) -> String {
         match self.progress.now() {
             Some((what, n)) => {
-                let key = if self.host {
+                let key = if self.progress.sending() {
                     "online.lan_sending"
                 } else {
                     "online.lan_receiving"
@@ -254,16 +261,22 @@ fn meet(
     let log = &mut |s: &str| log::info!("lan: {s}");
     match seat {
         Seat::Host(choice) => {
-            let (picks, files, rules) = *choice;
+            let (picks, mut files, rules) = *choice;
             let sent = format!("{}{}", rules.encode(), encode(&picks));
             let content = picks.iter().zip(&files).filter_map(|(p, def)| {
                 let (dir, m) = rugen_content::manifest_for(def)?;
                 Some((p.clone(), lib.package(&dir, &m).ok()?))
             });
             // without it the match still works when the guest has the files
-            let server = Server::start(port, remote.ip(), content.collect(), progress.clone())
-                .inspect_err(|e| log::warn!("lan: cannot give files: {e}"))
-                .ok();
+            let server = Server::start(
+                port,
+                remote.ip(),
+                content.collect(),
+                lib.clone(),
+                progress.clone(),
+            )
+            .inspect_err(|e| log::warn!("lan: cannot give files: {e}"))
+            .ok();
             let shake = socket
                 .handshake_full(
                     remote,
@@ -297,6 +310,9 @@ fn meet(
                 }
                 _ => {}
             }
+            if let Some(theirs) = server.as_ref().and_then(Server::brought) {
+                files[1] = theirs;
+            }
             let link = Link {
                 socket,
                 shake,
@@ -304,13 +320,27 @@ fn meet(
             };
             Ok((link, files))
         }
-        Seat::Guest(own) => {
+        Seat::Guest(own, mine) => {
             let shake = socket
                 .handshake_full(remote, forever, HandshakeRules::Receive, Some(&hello), log)
                 .map_err(text)?;
             let files = match shake.rules.as_deref().and_then(decode) {
-                Some(picks) => {
-                    let (found, _visit) = bring(&mut socket, remote, lib, &picks, progress, stop);
+                Some(mut picks) => {
+                    let takes = |v| v >= rugen_net::LAN_PROTOCOL_OWN;
+                    let mine = mine
+                        .filter(|_| shake.peer_protocol.is_some_and(takes))
+                        .map(|(p, def)| {
+                            let (dir, m) = rugen_content::manifest_for(&def)?;
+                            Some((p, lib.package(&dir, &m).ok()?, def))
+                        })
+                        .map(|m| m.ok_or_else(|| t("online.lan_choose_first").to_string()))
+                        .transpose()?;
+                    if let Some((p, ..)) = &mine {
+                        picks[1] = p.clone();
+                    }
+                    let ours = mine.as_ref().map(|(p, package, _)| (p, package.as_path()));
+                    let (found, _visit) =
+                        bring(&mut socket, remote, lib, &picks, ours, progress, stop);
                     let answer = found.as_ref().map(|_| ()).map_err(String::as_str);
                     let heard = socket.answer(remote, answer, ANSWER);
                     let files = found.map_err(|what| {
@@ -414,11 +444,10 @@ mod tests {
         let host = Wait::start(
             a,
             at(b),
-            true,
             move || Ok(Seat::Host(Box::new((picks, files, rules())))),
             library("host"),
         );
-        let guest = Wait::start(b, at(a), false, || Ok(Seat::Guest(None)), library("guest"));
+        let guest = Wait::start(b, at(a), || Ok(Seat::Guest(None, None)), library("guest"));
         for side in [finish(&guest), finish(&host)] {
             let e = side.err().expect("no match");
             assert!(e.contains("KFM"), "{e}");
@@ -432,8 +461,7 @@ mod tests {
         let w = Wait::start(
             port,
             SocketAddr::from(([127, 0, 0, 1], free_port())),
-            false,
-            || Ok(Seat::Guest(None)),
+            || Ok(Seat::Guest(None, None)),
             library("alone"),
         );
         std::thread::sleep(Duration::from_millis(150));
