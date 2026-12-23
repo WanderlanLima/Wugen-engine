@@ -1047,7 +1047,18 @@ impl World {
         self.power_add(i, v);
     }
 
+    /// Whose power bar `i` uses ([`crate::stun::Combat::root_power`]).
+    pub(crate) fn power_owner(&self, i: usize) -> usize {
+        let p = &self.players[i];
+        if self.combat.root_power && p.helper_index != 0 {
+            p.root
+        } else {
+            i
+        }
+    }
+
     fn power_add(&mut self, i: usize, v: i32) {
+        let i = self.power_owner(i);
         let p = &mut self.players[i];
         p.power = p.power.saturating_add(v).clamp(0, p.power_max);
     }
@@ -3571,7 +3582,8 @@ impl World {
             }
             Sctrl::PowerSet { value } => {
                 let v = self.eval(i, value).to_i();
-                let p = &mut self.players[i];
+                let owner = self.power_owner(i);
+                let p = &mut self.players[owner];
                 p.power = v.clamp(0, p.power_max);
             }
             Sctrl::LifeAdd { value, kill, .. } => {
@@ -6399,6 +6411,43 @@ mod tests {
         run(&mut w, 15, Buttons::default());
         assert!(w.players[h].removed, "DestroySelf after 10 ticks");
         assert!(w.players.iter().filter(|p| !p.removed).count() == 2);
+    }
+
+    /// A helper's `PowerAdd`, `PowerSet` and `power` are its root's, also
+    /// from a helper of a helper (only where the match plays that rule).
+    #[test]
+    fn a_helper_uses_its_roots_power() {
+        let Some(d) = kfm() else { return };
+        let helper = |from: i32, to: i32| {
+            format!(
+                "[Statedef {from}]\ntype = S\nphysics = N\nanim = 0\n[State {from}, h]\ntype = Helper\ntrigger1 = time = 0\nstateno = {to}\nid = {to}\n"
+            )
+        };
+        let text = helper(1001, 1002)
+            + &helper(1002, 1003)
+            + "[State 1002, pay]\ntype = PowerAdd\ntrigger1 = time = 0\nvalue = -700\n\
+               [Statedef 1003]\ntype = S\nphysics = N\nanim = 0\n\
+               [State 1003, see]\ntype = VarSet\ntrigger1 = time = 3\nvar(5) = power\n\
+               [State 1003, set]\ntype = PowerSet\ntrigger1 = time = 5\nvalue = 100\n";
+        let d = d.with_states("test.cns", &text).unwrap();
+        for on in [false, true] {
+            let mut w = World::new(Stage::default(), 1);
+            w.add_player(d.clone(), 0, 1);
+            w.add_player(d.clone(), 1, 2);
+            w.combat.root_power = on;
+            run(&mut w, 5, Buttons::default());
+            for p in &mut w.players {
+                p.power = 2000;
+            }
+            w.change_state(0, 1001, None, None);
+            run(&mut w, 6, Buttons::default());
+            let last = w.players.iter().find(|p| p.helper_id == 1003);
+            let seen = last.expect("the helper's helper exists").vars[5];
+            assert_eq!(seen, if on { 1300 } else { 0 });
+            run(&mut w, 6, Buttons::default());
+            assert_eq!(w.players[0].power, if on { 100 } else { 2000 });
+            assert_eq!(w.players[1].power, 2000, "never the opponent's");
+        }
     }
 
     /// Helper `size.*` parameters are evaluated in the parent's context and

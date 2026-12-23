@@ -1853,10 +1853,10 @@ mod tests {
         assert_eq!(c.game.fighter_size, FighterSize::None, "enter wraps");
         adjust(&mut c, "fighter_size", 1, false);
         assert_eq!(c.game.fighter_size, FighterSize::Chibi);
-        // LIFE: 1000..10000 in steps of 500, 5000 by default
-        assert_eq!(c.game.life, 5000);
+        // LIFE: 1000..10000 in steps of 500, 1000 by default
+        assert_eq!(c.game.life, 1000);
         adjust(&mut c, "life", 1, false);
-        assert_eq!(c.game.life, 5500);
+        assert_eq!(c.game.life, 1500);
         c.game.life = 10000;
         adjust(&mut c, "life", 1, false);
         assert_eq!(c.game.life, 10000, "clamped");

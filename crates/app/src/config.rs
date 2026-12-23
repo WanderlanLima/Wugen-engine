@@ -244,8 +244,12 @@ pub struct GameCfg {
     pub fighter_size: rugen_sim::scale::FighterSize,
     /// LIFE: every fighter's life (LifeMax) in offline matches, overriding
     /// their own `[Data] life`; 1000..=10000 in steps of [`LIFE_STEP`].
-    /// Online rooms bring theirs (quick match and ranked: [`LIFE_DEFAULT`]).
+    /// Online rooms bring theirs (quick match and ranked: 5000,
+    /// `rugen_proto::LIFE_DEFAULT`).
     pub life: i32,
+    /// This file knows the default of 1000 (see [`Config::load`]).
+    #[serde(default)]
+    pub life_1000: bool,
     /// Rounds to win, from an online room's ROUNDS (never saved): set only
     /// by [`crate::online::match_config`], which also makes `round_time`
     /// the room's.
@@ -253,8 +257,23 @@ pub struct GameCfg {
     pub match_wins: Option<u8>,
 }
 
-/// The LIFE setting's default (and the life of quick match and ranked).
-pub const LIFE_DEFAULT: i32 = 5000;
+/// The LIFE setting's default: what the fighters are made for (BEYOND
+/// JUMP's too). Quick match and ranked keep the server's 5000.
+pub const LIFE_DEFAULT: i32 = 1000;
+/// The default until v0.8.0.
+const OLD_LIFE_DEFAULT: i32 = 5000;
+
+impl GameCfg {
+    /// A file from before the default of 1000: the old one it still holds
+    /// becomes the new one, once.
+    fn migrate_life(&mut self) {
+        if !self.life_1000 && self.life == OLD_LIFE_DEFAULT {
+            self.life = LIFE_DEFAULT;
+        }
+        self.life_1000 = true;
+    }
+}
+
 /// LIFE's range and step.
 pub const LIFE_MIN: i32 = 1000;
 pub const LIFE_MAX: i32 = 10000;
@@ -302,6 +321,7 @@ impl Default for GameCfg {
             round_time: 99,
             fighter_size: rugen_sim::scale::FighterSize::Normal,
             life: LIFE_DEFAULT,
+            life_1000: true,
             match_wins: None,
         }
     }
@@ -1050,6 +1070,7 @@ impl Config {
                         c.camera.zoom_in = CameraCfg::default().zoom_in;
                     }
                     c.camera.migrate_phone(cfg!(target_os = "android"));
+                    c.game.migrate_life();
                     // official server built in: [net] servers = community only
                     if c.net.migrate_servers(crate::official::server()) {
                         log::info!(
@@ -1084,6 +1105,20 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The old LIFE default moves once; a choice, and a later 5000, stay.
+    #[test]
+    fn the_old_life_default_moves_once() {
+        let after = |text: &str| {
+            let mut c: GameCfg = toml::from_str(text).unwrap();
+            c.migrate_life();
+            c.life
+        };
+        assert_eq!(after("life = 5000"), LIFE_DEFAULT);
+        assert_eq!(after("life = 3000"), 3000);
+        assert_eq!(after("life = 5000\nlife_1000 = true"), 5000);
+        assert_eq!(after(""), LIFE_DEFAULT);
+    }
 
     /// A phone's old default widens once; a choice, and a later 0.85, stay.
     #[test]

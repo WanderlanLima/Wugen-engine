@@ -39,6 +39,11 @@ pub struct Combat {
     /// engine that older recordings and the online server play with
     /// ignores them.
     pub more_ctrls: bool,
+    /// A helper spends, wins and reads its root's power, as in Ikemen GO
+    /// (`powerOwner`). The engine of older recordings and of the online
+    /// server gives it an empty bar of its own, so a super whose cost a
+    /// helper charges is free there.
+    pub root_power: bool,
     /// Combo breaker and Mega Burst, with the dash gauge ([`crate::arts`]).
     pub burst: bool,
     /// Counter and Psychic Breaker, with `burst`.

@@ -310,7 +310,7 @@ impl Context for Ctx<'_> {
             }
             T::Pos(Axis::X) => Self::f(p.pos[0] - self.w.cam_x / self.w.local_scale(self.cur)),
             T::Pos(Axis::Y) => Self::f(p.pos[1] - p.ground),
-            T::Power => Self::i(p.power),
+            T::Power => Self::i(self.w.players[self.w.power_owner(self.cur)].power),
             T::PowerMax => Self::i(p.power_max),
             T::PrevStateNo => Self::i(p.prev_state_no),
             T::Random => {

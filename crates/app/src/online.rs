@@ -5478,6 +5478,7 @@ impl OnlineScreen {
             life: Some(g.life),
             zoom: Some(crate::play::camera_rule(&self.config.camera)),
             colours: true,
+            root_power: true,
             colour: n.colour,
         };
         let lib = self.lib.clone();

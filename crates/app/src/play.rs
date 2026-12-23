@@ -70,6 +70,9 @@ pub struct LanRules {
     /// Every fighter starts in its first colour (LAN protocol 7,
     /// [`SimRules::colours`]); an older host sends nothing.
     pub colours: bool,
+    /// Helpers use their root's power (LAN protocol 9,
+    /// [`CombatRules::root_power`]); an older host sends nothing.
+    pub root_power: bool,
     /// The colour the host chose for its fighter (LAN protocol 8), 0: none.
     pub colour: u8,
 }
@@ -112,6 +115,19 @@ pub(crate) fn lan_colours(
     }
 }
 
+/// Does a LAN match play [`CombatRules::root_power`]? When both know the rule.
+pub(crate) fn lan_root_power(
+    side: usize,
+    peer_protocol: Option<u32>,
+    agreed: Option<&LanRules>,
+) -> bool {
+    if side == 0 {
+        peer_protocol.is_some_and(|v| v >= rugen_net::LAN_PROTOCOL_POWER)
+    } else {
+        agreed.is_some_and(|r| r.root_power)
+    }
+}
+
 impl LanRules {
     /// `fighter_size=normal;air_jumps=1;air_dash=0;fast_fall=1;seed=123`
     /// (no spaces). Protocol 2 peers skip the `seed` they do not know.
@@ -136,6 +152,9 @@ impl LanRules {
         if self.colours {
             s.push_str(";colours=1");
         }
+        if self.root_power {
+            s.push_str(";root_power=1");
+        }
         if self.colour > 0 {
             s.push_str(&format!(";colour={}", self.colour));
         }
@@ -149,6 +168,7 @@ impl LanRules {
         let mut life = None;
         let mut zoom = None;
         let mut colours = false;
+        let mut root_power = false;
         let mut colour = 0;
         for kv in s.split(';') {
             let (k, v) = kv.split_once('=')?;
@@ -171,6 +191,7 @@ impl LanRules {
                         .and_then(|(o, i)| Some([limit(o)?, limit(i)?]));
                 }
                 "colours" => colours = flag() == Some(true),
+                "root_power" => root_power = flag() == Some(true),
                 "colour" => colour = v.parse().unwrap_or(0),
                 _ => {} // a newer host's extra rule
             }
@@ -186,6 +207,7 @@ impl LanRules {
             life,
             zoom,
             colours,
+            root_power,
             colour,
         })
     }
@@ -343,6 +365,9 @@ pub struct CombatRules {
     /// `BindToTarget` / `AttackDist` (a recording made before them: no).
     #[serde(default)]
     pub more_ctrls: bool,
+    /// Helpers use their root's power (a recording made before it: no).
+    #[serde(default)]
+    pub root_power: bool,
     /// The BEYOND JUMP mechanics (`rugen_sim::arts`); older recordings: none.
     #[serde(default)]
     pub burst: bool,
@@ -399,6 +424,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             assist: c.assist,
             tag_dash: c.tag_dash,
             more_ctrls: c.more_ctrls,
+            root_power: c.root_power,
             burst: c.burst,
             counter: c.counter,
             clash: c.clash,
@@ -1165,6 +1191,12 @@ impl Match {
             Some(NetMode::SyncTest) => true,
             Some(_) => false,
         };
+        // a net match: when both sides know the rule (the server's: never)
+        let mut root_power = match &setup.net {
+            None => setup.sim.combat.is_some_and(|c| c.root_power),
+            Some(NetMode::SyncTest) => true,
+            Some(_) => false,
+        };
         let mut picked = setup.sim.picked;
         let net = match &setup.net {
             Some(NetMode::P2P { port, remote, side }) => {
@@ -1194,6 +1226,7 @@ impl Match {
                             life: Some(life),
                             zoom: Some(camera),
                             colours: true,
+                            root_power: true,
                             colour: 0,
                         }
                         .encode();
@@ -1220,6 +1253,7 @@ impl Match {
                 seed = lan_seed(*side, shake.peer_protocol, seed, agreed.as_ref());
                 life = lan_life(*side, shake.peer_protocol, life, agreed.as_ref());
                 colours = lan_colours(*side, shake.peer_protocol, agreed.as_ref());
+                root_power = lan_root_power(*side, shake.peer_protocol, agreed.as_ref());
                 net_zoom = Some(lan_zoom(
                     *side,
                     shake.peer_protocol,
@@ -1333,7 +1367,10 @@ impl Match {
         // made before them), offline the options', never online or on LAN
         // (the other side, and the server's re-simulation, play without)
         let combat = if setup.net.is_some() || online_rules {
-            CombatRules::default()
+            CombatRules {
+                root_power,
+                ..Default::default()
+            }
         } else if setup.sim.movement.is_some() {
             setup.sim.combat.unwrap_or_default()
         } else {
@@ -1344,6 +1381,7 @@ impl Match {
                 assist: cfg.game.assist,
                 tag_dash: cfg.game.tag_dash,
                 more_ctrls: true,
+                root_power: true,
                 burst: cfg.game.burst,
                 counter: cfg.game.burst,
                 clash: cfg.game.clash,
@@ -5819,6 +5857,7 @@ mod tests {
             life: Some(5000),
             zoom: Some([55, 70]),
             colours: true,
+            root_power: true,
             colour: 7,
         };
         let wire = host.encode();
@@ -5885,6 +5924,18 @@ mod tests {
         assert!(!plain.contains("colours"));
         let from_p6 = lan_agreement(1, p6, Some(&plain)).unwrap();
         assert!(!lan_colours(1, p6, from_p6.as_ref()));
+        // the helpers' power (protocol 9): both or neither
+        assert!(lan_root_power(0, v, None) && lan_root_power(1, v, guest.as_ref()));
+        let p8 = Some(rugen_net::LAN_PROTOCOL_PICKED);
+        assert!(!lan_root_power(0, p8, None));
+        let own = LanRules {
+            root_power: false,
+            ..host
+        }
+        .encode();
+        assert!(!own.contains("root_power"));
+        let from_p8 = lan_agreement(1, p8, Some(&own)).unwrap();
+        assert!(!lan_root_power(1, p8, from_p8.as_ref()));
 
         // and the worlds really agree (bundled KFM, skipped when absent)
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -417,6 +417,7 @@ mod tests {
             life: Some(99_999),
             zoom: Some([100, 160]),
             colours: true,
+            root_power: true,
             colour: 60,
         };
         let picks = [
