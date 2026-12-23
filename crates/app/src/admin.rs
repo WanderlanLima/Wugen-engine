@@ -319,6 +319,16 @@ fn entries(assets: &[Asset], l: &Listing) -> Vec<Entry> {
     out
 }
 
+/// The activity copies what the file manager does not give a path for into
+/// `wugen-send/<pick>/<n>/`: once sent it goes.
+fn drop_copy(path: &Path, sent: bool) {
+    let home = path.parent().filter(|_| sent);
+    let ours = home.and_then(|p| p.parent()?.parent());
+    if let Some(home) = home.filter(|_| ours.is_some_and(|p| p.ends_with("wugen-send"))) {
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
 fn why(status: u16) -> &'static str {
     match status {
         401 => "O GITHUB NÃO ACEITOU A CHAVE. ELA PODE TER VENCIDO.",
@@ -488,8 +498,13 @@ impl Admin {
                 over,
             } => {
                 let made = path.is_dir();
-                let file = if made { self.pack(&path, &name)? } else { path };
+                let file = if made {
+                    self.pack(&path, &name)?
+                } else {
+                    path.clone()
+                };
                 let done = self.send(&file, &name, over);
+                drop_copy(&path, done.is_ok());
                 if made {
                     let _ = std::fs::remove_file(&file);
                 }

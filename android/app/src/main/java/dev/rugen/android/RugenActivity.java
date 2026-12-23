@@ -10,6 +10,8 @@ import android.database.Cursor;
 import android.hardware.input.InputManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.view.InputDevice;
@@ -46,6 +48,8 @@ public final class RugenActivity extends NativeActivity implements InputManager.
 
     private static final int PICK_FIGHTERS = 1;
     private static final int PICK_STAGES = 2;
+    private static final int SEND_FILES = 11;
+    private static final int SEND_FOLDER = 12;
 
     private static native void nativeTouch(int id, int phase, float x, float y);
 
@@ -61,6 +65,8 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     private static native void nativeText(String text);
 
     private static native void nativeImported();
+
+    private static native void nativePicked(String paths);
 
     private static native void nativeLink(String url);
 
@@ -397,10 +403,21 @@ public final class RugenActivity extends NativeActivity implements InputManager.
             updater.installAllowed();
             return;
         }
+        if (request == SEND_FILES || request == SEND_FOLDER) {
+            List<Uri> chosen = result == RESULT_OK && data != null ? uris(data) : new ArrayList<>();
+            boolean folder = request == SEND_FOLDER;
+            new Thread(() -> nativePicked(toSend(chosen, folder)), "send").start();
+            return;
+        }
         if (result != RESULT_OK || data == null
                 || (request != PICK_FIGHTERS && request != PICK_STAGES)) {
             return;
         }
+        List<Uri> picked = uris(data);
+        new Thread(() -> copyAll(picked, request == PICK_STAGES), "import").start();
+    }
+
+    private static List<Uri> uris(Intent data) {
         List<Uri> picked = new ArrayList<>();
         ClipData many = data.getClipData();
         if (many != null) {
@@ -410,7 +427,125 @@ public final class RugenActivity extends NativeActivity implements InputManager.
         } else if (data.getData() != null) {
             picked.add(data.getData());
         }
-        new Thread(() -> copyAll(picked, request == PICK_STAGES), "import").start();
+        return picked;
+    }
+
+    // ------------------------------------------------- the owner's page: send
+
+    /** Open the phone's file manager on files, or on a folder. */
+    public void pickToSend(boolean folder) {
+        runOnUiThread(() -> {
+            Intent i = folder
+                    ? new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    : new Intent(Intent.ACTION_GET_CONTENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("*/*")
+                            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(i, folder ? SEND_FOLDER : SEND_FILES);
+            } catch (ActivityNotFoundException e) {
+                toast(getString(R.string.no_picker));
+                nativePicked("");
+            }
+        });
+    }
+
+    /** The chosen files as paths, one per line: their own, else of a copy. */
+    private String toSend(List<Uri> chosen, boolean folder) {
+        File home = new File(new File(getCacheDir(), "wugen-send"),
+                Long.toString(System.currentTimeMillis()));
+        StringBuilder paths = new StringBuilder();
+        StringBuilder failed = new StringBuilder();
+        int n = 0;
+        for (Uri uri : chosen) {
+            String name = "";
+            try {
+                String id = folder
+                        ? DocumentsContract.getTreeDocumentId(uri)
+                        : DocumentsContract.isDocumentUri(this, uri)
+                                ? DocumentsContract.getDocumentId(uri) : "";
+                File file = realFile(uri.getAuthority(), id);
+                if (file == null) {
+                    File dir = new File(home, Integer.toString(n++));
+                    name = folder
+                            ? fileName(DocumentsContract.buildDocumentUriUsingTree(uri, id))
+                            : fileName(uri);
+                    file = new File(dir, name.isEmpty() ? "arquivo" : name);
+                    if (folder) {
+                        copyTree(uri, id, file, 0);
+                    } else {
+                        copyTo(uri, file);
+                    }
+                }
+                paths.append(file.getPath()).append('\n');
+            } catch (IOException | RuntimeException e) {
+                failed.append('\n').append(name).append(": ").append(e.getMessage());
+            }
+        }
+        if (failed.length() > 0) {
+            toast(getString(R.string.unreadable) + failed);
+        }
+        return paths.toString();
+    }
+
+    /** Where a document of the phone's own storage is, if the game may read it. */
+    private File realFile(String authority, String id) {
+        if (!Storage.allowed(this)) {
+            return null;
+        }
+        File file = null;
+        int colon = id.indexOf(':');
+        if ("com.android.externalstorage.documents".equals(authority) && colon > 0) {
+            String volume = id.substring(0, colon);
+            File root = "primary".equals(volume)
+                    ? Environment.getExternalStorageDirectory() : new File("/storage", volume);
+            file = new File(root, id.substring(colon + 1));
+        } else if ("com.android.providers.downloads.documents".equals(authority)
+                && id.startsWith("raw:")) {
+            file = new File(id.substring(4));
+        }
+        return file != null && file.canRead() ? file : null;
+    }
+
+    private void copyTo(Uri uri, File to) throws IOException {
+        File dir = to.getParentFile();
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            throw new IOException(dir.getPath());
+        }
+        try (InputStream in = getContentResolver().openInputStream(uri);
+                OutputStream out = new FileOutputStream(to)) {
+            if (in == null) {
+                throw new IOException(getString(R.string.unreadable));
+            }
+            Storage.copy(in, out);
+        } catch (IOException | RuntimeException e) {
+            to.delete();
+            throw e;
+        }
+    }
+
+    private void copyTree(Uri tree, String id, File to, int depth) throws IOException {
+        if (depth > 12 || (!to.isDirectory() && !to.mkdirs())) {
+            throw new IOException(to.getPath());
+        }
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id);
+        try (Cursor c = getContentResolver().query(children, new String[] {
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_MIME_TYPE}, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                String child = c.getString(0);
+                Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, child);
+                String name = fileName(uri);
+                if (name.isEmpty()) {
+                    continue;
+                }
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(1))) {
+                    copyTree(tree, child, new File(to, name), depth + 1);
+                } else {
+                    copyTo(uri, new File(to, name));
+                }
+            }
+        }
     }
 
     private void copyAll(List<Uri> picked, boolean stages) {

@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use rugen_content::Library;
@@ -65,13 +66,17 @@ pub struct Page {
     choosing: Option<For>,
     /// The next file sent takes this one's place.
     over: Option<Asset>,
-    /// The folder on show; `None`: where to look.
+    /// The folder on show; `None`: loose files, or nothing chosen yet.
     folder: Option<PathBuf>,
     /// The one it was entered from: going back stops there.
     top: Option<PathBuf>,
     files: Vec<Local>,
     /// The folder being read, away from the screen.
     reading: Option<Receiver<Vec<Local>>>,
+    /// The device's file manager is open.
+    away: bool,
+    /// What was chosen holds nothing to send.
+    empty: bool,
     seen: u64,
     /// The key being typed in.
     typed: String,
@@ -107,11 +112,13 @@ fn folder_kind(dir: &Path) -> Option<&'static str> {
     (stages == 1).then_some("rgs")
 }
 
-/// What `dir` holds that can be sent or opened: folders, then the newest.
-fn look(dir: &Path) -> Vec<Local> {
+/// Those of `paths` that can be sent or opened: folders, then the newest.
+fn look(paths: impl IntoIterator<Item = PathBuf>) -> Vec<Local> {
     let mut out: Vec<(std::time::SystemTime, Local)> = Vec::new();
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let (path, label) = (e.path(), e.file_name().to_string_lossy().to_string());
+    for path in paths {
+        let Some(label) = path.file_name().map(|n| n.to_string_lossy().to_string()) else {
+            continue;
+        };
         let Ok(m) = std::fs::metadata(&path) else {
             continue;
         };
@@ -147,48 +154,30 @@ fn look(dir: &Path) -> Vec<Local> {
     out.into_iter().map(|x| x.1).collect()
 }
 
-/// Where to look: the downloads, the game's folders, the whole device and
-/// its memory card.
-fn places(lib: &Library) -> Vec<Local> {
-    // `WUGEN_ADMIN_FILES` stands in for the device in tests
-    let test = std::env::var_os("WUGEN_ADMIN_FILES").map(PathBuf::from);
-    let device = Path::new("/storage/emulated/0");
-    let device = if let Some(d) = test {
-        d
-    } else if device.is_dir() {
-        device.to_path_buf()
-    } else {
-        let home = std::env::var_os("HOME").map(PathBuf::from);
-        home.unwrap_or_else(|| lib.root.clone())
-    };
-    let mut dirs = vec![
-        ("DOWNLOAD".to_string(), device.join("Download")),
-        ("TODO O APARELHO".into(), device),
-        ("LUTADORES DO WUGEN".into(), lib.root.join("chars")),
-        ("CENÁRIOS DO WUGEN".into(), lib.root.join("stages")),
-        ("MÚSICAS DO WUGEN".into(), lib.root.join("music")),
-    ];
-    for e in std::fs::read_dir("/storage")
-        .into_iter()
-        .flatten()
-        .flatten()
+fn inside(dir: &Path) -> Vec<PathBuf> {
+    let all = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    all.map(|e| e.path()).collect()
+}
+
+/// What the device's file manager handed over; empty: nothing was chosen.
+static PICKED: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
+
+pub fn picked(paths: Vec<PathBuf>) {
+    *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths);
+}
+
+/// Open the device's file manager on files or on folders ([`picked`]
+/// follows). A computer has none here: `WUGEN_ADMIN_FILES`, or the folder of
+/// fighters, stands in for what would be chosen.
+fn open_manager(_lib: &Library, folder: bool) {
+    #[cfg(target_os = "android")]
+    crate::android::pick(folder);
+    #[cfg(not(target_os = "android"))]
     {
-        let name = e.file_name().to_string_lossy().to_string();
-        if !["emulated", "self"].contains(&name.as_str()) {
-            dirs.push((format!("CARTÃO {name}"), e.path()));
-        }
+        let dir = std::env::var_os("WUGEN_ADMIN_FILES").map(PathBuf::from);
+        let dir = dir.unwrap_or_else(|| _lib.chars_dir());
+        picked(if folder { vec![dir] } else { inside(&dir) });
     }
-    dirs.retain(|d| d.1.is_dir());
-    dirs.into_iter()
-        .map(|(label, path)| Local {
-            path,
-            name: String::new(),
-            label,
-            size: 0,
-            folder: true,
-            fighter: false,
-        })
-        .collect()
 }
 
 impl Page {
@@ -211,6 +200,8 @@ impl Page {
             top: None,
             files: Vec::new(),
             reading: None,
+            away: false,
+            empty: false,
             seen: 0,
             typed: String::new(),
             clear: false,
@@ -218,8 +209,31 @@ impl Page {
     }
 
     pub fn moved(&mut self) -> bool {
+        let new = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(paths) = new.filter(|_| self.tab == SEND) {
+            self.away = false;
+            match paths.as_slice() {
+                [] => self.seen = 0,
+                // a folder that is no fighter itself shows what it holds
+                [d] if d.is_dir() && folder_kind(d).is_none() => {
+                    self.top = Some(d.clone());
+                    self.browse(Some(d.clone()));
+                }
+                _ => {
+                    self.browse(None);
+                    self.read(paths);
+                }
+            }
+        }
         let read = match self.reading.as_ref().map(Receiver::try_recv) {
             Some(Ok(files)) => {
+                // all of it was chosen: ready to go
+                let ready = files.iter().enumerate().filter(|(_, l)| !l.folder);
+                self.ticked = ready.map(|x| x.0).collect();
+                if self.over.is_some() && self.ticked.len() > 1 {
+                    self.ticked.clear();
+                }
+                self.empty = files.is_empty();
                 self.files = files;
                 true
             }
@@ -240,30 +254,41 @@ impl Page {
         self.clear = true;
     }
 
+    /// Look at `paths` away from the screen: a phone takes its time over a
+    /// folder of fighters.
+    fn read(&mut self, paths: Vec<PathBuf>) {
+        let (tx, rx) = channel();
+        self.reading = Some(rx);
+        std::thread::spawn(move || tx.send(look(paths)));
+    }
+
+    /// Show a folder, or the choice of what to send.
     fn browse(&mut self, to: Option<PathBuf>) {
         self.files.clear();
         self.reading = None;
-        match to.clone() {
-            // a phone takes its time over a folder of fighters
-            Some(d) => {
-                let (tx, rx) = channel();
-                self.reading = Some(rx);
-                std::thread::spawn(move || tx.send(look(&d)));
-            }
-            None => {
-                self.files = places(&self.lib);
-                self.top = None;
-            }
+        self.empty = false;
+        self.away = false;
+        if let Some(d) = to.clone() {
+            let (tx, rx) = channel();
+            self.reading = Some(rx);
+            std::thread::spawn(move || tx.send(look(inside(&d))));
+        } else {
+            self.top = None;
         }
         self.folder = to;
         self.turn();
+    }
+
+    /// Nothing was chosen yet.
+    fn asking(&self) -> bool {
+        self.folder.is_none() && self.files.is_empty() && self.reading.is_none()
     }
 
     /// Back inside the page; `false`: there is nowhere to go but out.
     pub fn back(&mut self) -> bool {
         if self.choosing.take().is_some() {
             self.turn();
-        } else if self.tab == SEND && self.folder.is_some() {
+        } else if self.tab == SEND && !self.asking() {
             let up = self.folder.as_ref().and_then(|d| d.parent());
             let up = up.filter(|_| self.folder != self.top);
             let up = up.map(Path::to_path_buf);
@@ -361,6 +386,11 @@ impl Page {
                 self.turn();
             }
             "sel" => self.picked = Some(arg.to_string()),
+            "pick" => {
+                self.empty = false;
+                self.away = true;
+                open_manager(&self.lib, arg == "folder");
+            }
             "filter" => {
                 self.choosing = Some(For::Filter);
                 self.turn();
@@ -466,6 +496,20 @@ impl Page {
             (cards, label, btn("VOLTAR", "back"), off())
         } else if self.tab == SEND {
             let mut cards = Vec::new();
+            if self.asking() {
+                for (what, name, second) in [
+                    (
+                        "files",
+                        "ESCOLHER ARQUIVOS",
+                        "ZIP, RAR, 7Z, RGC, RGS, MP3...",
+                    ),
+                    ("folder", "ESCOLHER PASTA", "DE UM LUTADOR OU DE VÁRIOS"),
+                ] {
+                    let mut card = self.card(what, name, second, "", None, false);
+                    card["action"] = json!(format!("adm:pick:{what}"));
+                    cards.push(card);
+                }
+            }
             for (i, l) in self.files.iter().enumerate().filter(|(_, l)| hit(&l.label)) {
                 let what = if l.folder {
                     "ABRIR PASTA".to_string()
@@ -493,7 +537,7 @@ impl Page {
                 [l] => btn(&format!("ENVIAR {}", l.label), "send"),
                 many => btn(&format!("ENVIAR {} ITENS", many.len()), "send"),
             };
-            let up = self.folder.is_some() || self.over.is_some();
+            let up = !self.asking() || self.over.is_some();
             let b2 = if up { btn("VOLTAR", "back") } else { off() };
             let b3 = match (self.over.is_none(), self.files.iter().any(|l| !l.folder)) {
                 (true, true) if files.is_empty() => btn("MARCAR TODOS", "all"),
@@ -523,6 +567,10 @@ impl Page {
             .collect();
         let line = if !s.line.is_empty() {
             s.line.clone()
+        } else if self.away && self.tab == SEND {
+            "ESPERANDO O GERENCIADOR DE ARQUIVOS...".into()
+        } else if self.empty && self.tab == SEND {
+            "NÃO ACHEI LUTADOR, CENÁRIO NEM MÚSICA NO QUE VOCÊ ESCOLHEU.".into()
         } else if self.reading.is_some() {
             "ABRINDO A PASTA...".into()
         } else if matches!(self.choosing, Some(For::Filter)) {
@@ -535,13 +583,14 @@ impl Page {
                 o.name.to_uppercase()
             )
         } else if let Some(d) = self.folder.as_ref().filter(|_| self.tab == SEND) {
-            if self.files.is_empty() {
-                "NADA PARA ENVIAR AQUI (OU O JOGO NÃO TEM PERMISSÃO PARA LER ESTA PASTA).".into()
-            } else {
-                d.display().to_string()
-            }
+            d.display().to_string()
         } else if self.tab == SEND {
-            "ONDE ESTÃO OS ARQUIVOS? VALEM PASTAS, ZIP, RAR, 7Z, RGC, RGS E MÚSICAS.".into()
+            if self.asking() {
+                "TOQUE EM UM DOS DOIS: ABRE O GERENCIADOR DE ARQUIVOS DO CELULAR."
+            } else {
+                "CONFIRA O QUE ESTÁ MARCADO E TOQUE EM ENVIAR."
+            }
+            .into()
         } else if self.tab == WAITING {
             "ESTES AINDA NÃO ENTRARAM NO JOGO: O GITHUB NÃO CONSEGUIU CONVERTER OU AINDA VAI."
                 .into()
@@ -775,7 +824,7 @@ mod tests {
             "[StageInfo]\n[BGdef]\n[Files]\ncmd=\n",
         )
         .unwrap();
-        let got = look(&dir);
+        let got = look(inside(&dir));
         let find = |n: &str| got.iter().find(|l| l.label == n);
         assert_eq!(got.len(), 5);
         assert!(got[0].folder && got[0].label == "pasta");

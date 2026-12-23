@@ -282,6 +282,12 @@ pub fn import() {
     call_void("showImport", "()V", &[]);
 }
 
+/// Open the device's file manager for the owner's page on files, or on a
+/// folder ([`crate::adminscreen::picked`] follows).
+pub fn pick(folder: bool) {
+    call_void("pickToSend", "(Z)V", &[Arg::Flag(folder)]);
+}
+
 /// Open the text dialog on `text` ([`HostEvent::Text`] follows).
 pub fn edit_text(text: &str, secret: bool) {
     call_void(
@@ -423,6 +429,18 @@ extern "system" fn Java_dev_rugen_android_RugenActivity_nativeImported(
     _class: JClass,
 ) {
     push(HostEvent::Imported);
+}
+
+/// Paths, one per line.
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rugen_android_RugenActivity_nativePicked(
+    mut env: JNIEnv,
+    _class: JClass,
+    paths: JString,
+) {
+    let paths = text(&mut env, &paths);
+    let paths = paths.lines().filter(|l| !l.is_empty());
+    crate::adminscreen::picked(paths.map(Into::into).collect());
 }
 
 #[unsafe(no_mangle)]
