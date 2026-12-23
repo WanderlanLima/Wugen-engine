@@ -559,22 +559,47 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.music_volume_help"),
             ),
         ],
-        "controls" => vec![
-            row(
+        "controls" => {
+            let mut rows = Vec::new();
+            if crate::touch::enabled() {
+                rows.push(row(
+                    "touch_edit",
+                    t("touchpad.buttons"),
+                    Widget::Link,
+                    String::new(),
+                    t("touchpad.buttons_help"),
+                ));
+                rows.push(row(
+                    "touch_pad",
+                    t("touchpad.shown"),
+                    on_off(c.touch.pad),
+                    String::new(),
+                    t("touchpad.shown_help"),
+                ));
+                rows.push(row(
+                    "touch_opacity",
+                    t("touchpad.opacity"),
+                    Widget::Slider((c.touch.opacity - 0.1) / 0.9),
+                    percent(c.touch.opacity),
+                    t("touchpad.opacity_help"),
+                ));
+            }
+            rows.push(row(
                 "keys1",
                 t("options.bindings_1p"),
                 Widget::Link,
                 String::new(),
                 t("options.bindings_1p_help"),
-            ),
-            row(
+            ));
+            rows.push(row(
                 "keys2",
                 t("options.bindings_2p"),
                 Widget::Link,
                 String::new(),
                 t("options.bindings_2p_help"),
-            ),
-        ],
+            ));
+            rows
+        }
         "online" => {
             let show = |s: &str| {
                 if s.trim().is_empty() {
@@ -1052,7 +1077,7 @@ pub fn options_data(
                 "id": id,
                 "label": t(label),
                 "active": i == tab,
-                "ext": i == CONTROLS_TAB,
+                "ext": i == CONTROLS_TAB && !crate::touch::enabled(),
                 "press": format!("tab:{i}"),
             })
         })
@@ -1082,6 +1107,8 @@ pub fn options_data(
             ),
             _ => t("options.use_this_theme_help").to_string(),
         }
+    } else if tab == CONTROLS_TAB && crate::touch::enabled() {
+        t("touchpad.buttons_help").to_string()
     } else if tab == CONTROLS_TAB {
         t("options.controls_page_help").to_string()
     } else {
@@ -1105,7 +1132,7 @@ pub fn options_data(
     let (right, right_glyph) = (String::new(), "right");
     json!({
         "tabs": tabs,
-        "tab": { "id": TABS[tab].0, "title": t(TABS[tab].1), "subtitle": t(TABS[tab].2), "index": tab },
+        "tab": { "id": TABS[tab].0, "title": t(TABS[tab].1), "subtitle": if tab == CONTROLS_TAB && crate::touch::enabled() { "" } else { t(TABS[tab].2) }, "index": tab },
         "rows": rows.iter().map(row_json).collect::<Vec<_>>(),
         "show_rows": !rows.is_empty(),
         // INTERFACE: the LANGUAGE row sits above the theme cards
@@ -1153,6 +1180,8 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
                 next.clamp(lo, hi)
             };
         }
+        "touch_pad" => c.touch.pad = !c.touch.pad,
+        "touch_opacity" => c.touch.opacity = step(c.touch.opacity, 0.1 * d, 0.1, 1.0),
         "fullscreen" => c.video.fullscreen = !c.video.fullscreen,
         "air_dash" => c.game.air_dash = !c.game.air_dash,
         "ask_keep" => c.content.ask_keep = !c.content.ask_keep,
@@ -1293,6 +1322,8 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
             c.game.life = snap(lo, hi, crate::config::LIFE_STEP as f32) as i32;
         }
         "ai" => c.game.ai_level = (i as i32).clamp(1, 8),
+        "touch_pad" => c.touch.pad = on,
+        "touch_opacity" => c.touch.opacity = snap(0.1, 1.0, 0.1),
         "fullscreen" => c.video.fullscreen = on,
         "air_dash" => c.game.air_dash = on,
         "ask_keep" => c.content.ask_keep = on,

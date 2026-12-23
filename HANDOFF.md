@@ -280,3 +280,10 @@ Preparar para o online (22/12/2026, commit local):
 Counter e Psychic Breaker (22/12/2026, commit local): `answer_step` em `arts.rs`, regra `Combat::counter` (ligada junto com `burst`; replays antigos ficam sem). Quem leva a quebra de combo devolve com um ataque por 600 da barra. Isso só tem resposta se a quebra foi feita com a barra cheia, e custa tudo o que sobrou (esgota). No original a segunda resposta pedia o bônus Asura, de chefe.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.
+
+Editor dos botões da tela e macros (23/12/2026):
+
+- `crates/app/src/touchedit.rs`: tela por cima de qualquer outra (`Shell::touch_edit`), só com toque. Abre em OPÇÕES › CONTROLES e, na pausa, em CONFIG. DE BOTÕES (só com toque ligado). Salva apenas `[touch]`.
+- `[touch.places.<nome>]` guarda posição (fração da tela), tamanho e `hidden`; `[[touch.macros]]` guarda os passos (`"forward+s"`). Quem não mexeu fica no lugar padrão. START não se esconde nem entra em macro: ele só pausa. O START das mecânicas é o botão S.
+- `touch.rs::Macros`: 3 ticks por passo; o último fica apertado enquanto o dedo estiver; frente e trás seguem o lado do lutador (`Match::faces_right`). Em partidas de rede, macro de mais de um passo não funciona.
+- Conferido com toques simulados no Linux (arrastar, criar, salvar, usar na luta). Não verificado no aparelho.

@@ -2231,6 +2231,19 @@ impl Match {
         self.net.is_some()
     }
 
+    /// The fighter this device plays looks right (the pad's macros turn
+    /// "forward" into a direction with it).
+    pub fn faces_right(&self) -> bool {
+        let side = self.net.as_ref().map_or(0, |n| n.local_handle()).min(1);
+        let teams = &self.world.teams;
+        let i = if teams.members[side].is_empty() {
+            side
+        } else {
+            teams.leader[side]
+        };
+        self.world.players.get(i).is_none_or(|p| p.facing >= 0.0)
+    }
+
     /// Watching a match from the server's input log.
     pub fn is_watch(&self) -> bool {
         self.stream.is_some()

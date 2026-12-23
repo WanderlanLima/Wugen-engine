@@ -2493,6 +2493,8 @@ impl UiScreen {
                     self.refresh_data(sys);
                     None
                 }
+                // a touch device has no keys to bind: its pad instead
+                "controls" if crate::touch::enabled() => Some(Transition::TouchEdit),
                 "controls" => Some(Transition::Controls(
                     self.pause.as_ref().map_or(0, |p| p.side),
                 )),
@@ -2563,6 +2565,7 @@ impl UiScreen {
             }
             "open" => match arg {
                 "keys1" | "controls" | "controls1" => Some(Transition::Controls(0)),
+                "touch_edit" => Some(Transition::TouchEdit),
                 "keys2" | "controls2" => Some(Transition::Controls(1)),
                 // REGISTER RUGEN:// LINKS: the row's text says DONE / FAILED
                 "links" => {
@@ -2583,7 +2586,8 @@ impl UiScreen {
             "update" if arg == "open" => Some(Transition::OptionsTab(crate::settings::UPDATE_TAB)),
             "tab" => {
                 let i = arg.parse::<usize>().unwrap_or(0);
-                if i == crate::settings::CONTROLS_TAB {
+                // (on a touch device the tab has rows of its own)
+                if i == crate::settings::CONTROLS_TAB && !crate::touch::enabled() {
                     return Some(Transition::Controls(0));
                 }
                 self.settings.tab = i.min(crate::settings::TABS.len() - 1);
@@ -2768,7 +2772,7 @@ impl UiScreen {
                 sfx(sys.title.move_snd);
             } else if nav.right
                 && f.starts_with("tabs[")
-                && self.settings.tab != crate::settings::CONTROLS_TAB
+                && (self.settings.tab != crate::settings::CONTROLS_TAB || crate::touch::enabled())
             {
                 // right from a tab enters it at the top
                 let first = if self.ui.data()["show_rows"] == json!(true) {

@@ -129,6 +129,7 @@ mod themes;
 mod timing;
 mod title;
 mod touch;
+mod touchedit;
 mod tournament;
 mod training;
 mod tutorial;

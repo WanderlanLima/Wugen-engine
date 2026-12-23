@@ -16,7 +16,7 @@
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use rugen_render::{Camera, Draw, Renderer, TextureId};
 
-use crate::config::TouchCfg;
+use crate::config::{TouchCfg, TouchMacro, TouchPlace};
 
 /// The touch controls are part of this run.
 pub fn enabled() -> bool {
@@ -57,7 +57,7 @@ impl Disc {
 }
 
 /// Buttons of the pad: slot (order u d l r a b c x y z s start tag) and label.
-const BUTTONS: [(usize, &str); 9] = [
+pub(crate) const BUTTONS: [(usize, &str); 9] = [
     (4, "A"),
     (5, "B"),
     (6, "C"),
@@ -75,11 +75,183 @@ const REACH: f32 = 1.25;
 /// Stick travel (in radii) before a direction is held.
 const STICK_DEAD: f32 = 0.25;
 
+/// Radius of a macro's button at size 1 (of the pad's unit).
+const MACRO_R: f32 = 0.07;
+/// Macros a pad holds.
+pub const MAX_MACROS: usize = 12;
+/// Steps a macro holds.
+pub const MAX_STEPS: usize = 8;
+
+/// The names of a macro's buttons, by slot. Directions are relative (slot 2
+/// is back, 3 forward); START only pauses, so no macro has it.
+const NAMES: [(usize, &str, &str); 12] = [
+    (0, "up", "\u{2191}"),
+    (1, "down", "\u{2193}"),
+    (2, "back", "\u{2190}"),
+    (3, "forward", "\u{2192}"),
+    (4, "a", "A"),
+    (5, "b", "B"),
+    (6, "c", "C"),
+    (7, "x", "X"),
+    (8, "y", "Y"),
+    (9, "z", "Z"),
+    (10, "s", "S"),
+    (12, "tag", "TAG"),
+];
+
+/// `"forward+s"` as relative button bits; unknown names are skipped.
+pub fn parse_step(s: &str) -> u16 {
+    s.split('+').fold(0, |b, n| {
+        let n = n.trim();
+        b | NAMES
+            .iter()
+            .find(|(_, name, _)| name.eq_ignore_ascii_case(n))
+            .map_or(0, |(slot, _, _)| 1 << slot)
+    })
+}
+
+pub fn step_name(bits: u16) -> String {
+    names(bits, |(_, name, _)| name).join("+")
+}
+
+/// A step as the glass shows it: `\u{2193}\u{2192}A`, `B+Z`.
+pub fn step_label(bits: u16) -> String {
+    let arrows = names(bits & 15, |(_, _, l)| l).concat();
+    arrows + &names(bits & !15, |(_, _, l)| l).join("+")
+}
+
+fn names(
+    bits: u16,
+    f: impl Fn(&(usize, &'static str, &'static str)) -> &'static str,
+) -> Vec<&'static str> {
+    NAMES
+        .iter()
+        .filter(|(slot, _, _)| bits & (1 << slot) != 0)
+        .map(f)
+        .collect()
+}
+
+/// The steps of a macro that press something.
+pub fn macro_steps(m: &TouchMacro) -> Vec<u16> {
+    let steps = m.steps.iter().map(|s| parse_step(s));
+    steps.filter(|b| *b != 0).take(MAX_STEPS).collect()
+}
+
+/// What a macro's button says, over two lines when it is long.
+pub fn macro_label(m: &TouchMacro) -> String {
+    let steps: Vec<String> = macro_steps(m).into_iter().map(step_label).collect();
+    let one = steps.join(" ");
+    if one.chars().count() <= 5 || steps.len() < 2 {
+        return one;
+    }
+    let half = steps.len().div_ceil(2);
+    format!("{}\n{}", steps[..half].join(" "), steps[half..].join(" "))
+}
+
+/// Ticks a step is held, and let go of where the next one presses again
+/// something it holds.
+const STEP_TICKS: usize = 3;
+const GAP_TICKS: usize = 2;
+
+/// A macro tick by tick (relative bits).
+fn timeline(steps: &[u16]) -> Vec<u16> {
+    let mut out = Vec::new();
+    for (i, &s) in steps.iter().enumerate() {
+        out.extend([s; STEP_TICKS]);
+        let Some(&next) = steps.get(i + 1) else {
+            break;
+        };
+        if next == s {
+            out.extend([0; GAP_TICKS]);
+        } else if next & s & !15 != 0 {
+            out.extend([s & !next | s & 15; GAP_TICKS]);
+        }
+    }
+    out
+}
+
+/// Relative bits as the fighter's buttons.
+fn absolute(bits: u16, right: bool) -> u16 {
+    if right {
+        return bits;
+    }
+    bits & !0b1100 | (bits & 0b0100) << 1 | (bits & 0b1000) >> 1
+}
+
+/// A macro being played: it runs to its end after a short tap, and its last
+/// step stays down as long as the finger does.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    at: usize,
+    tick: usize,
+    /// Pressed again meanwhile: once more, after a tick of nothing.
+    again: bool,
+}
+
+/// The macros under the fingers and the ones being played.
+#[derive(Clone, Debug, Default)]
+pub struct Macros {
+    held: u32,
+    runs: Vec<Run>,
+}
+
+impl Macros {
+    /// The fingers hold these macros now (bit per macro).
+    pub fn hold(&mut self, held: u32) {
+        let new = held & !self.held;
+        self.held = held;
+        for at in (0..MAX_MACROS).filter(|i| new & (1 << i) != 0) {
+            match self.runs.iter_mut().find(|r| r.at == at) {
+                Some(r) => r.again = true,
+                None => self.runs.push(Run {
+                    at,
+                    tick: 0,
+                    again: false,
+                }),
+            }
+        }
+    }
+
+    /// The buttons they press this tick. `sequences`: macros of more than
+    /// one step work (not in online matches, for the opponent's sake).
+    pub fn tick(&mut self, macros: &[TouchMacro], right: bool, sequences: bool) -> u16 {
+        let held = self.held;
+        let mut out = 0;
+        self.runs.retain_mut(|r| {
+            let steps = macros.get(r.at).map(macro_steps).unwrap_or_default();
+            if steps.is_empty() || (steps.len() > 1 && !sequences) {
+                return false;
+            }
+            let line = timeline(&steps);
+            if let Some(b) = line.get(r.tick) {
+                out |= absolute(*b, right);
+                r.tick += 1;
+                return true;
+            }
+            if r.again {
+                (r.tick, r.again) = (0, false);
+                return true;
+            }
+            if held & (1 << r.at) != 0 {
+                out |= absolute(steps[steps.len() - 1], right);
+                return true;
+            }
+            false
+        });
+        out
+    }
+}
+
 /// Where the pad's controls sit in a `w x h` window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub stick: Disc,
     pub buttons: [Disc; BUTTONS.len()],
+    pub hidden: [bool; BUTTONS.len()],
+    pub macros: Vec<Disc>,
+    /// The player moved the stick: it answers around itself, not in the
+    /// whole lower left.
+    stick_moved: bool,
     w: f32,
     h: f32,
 }
@@ -123,9 +295,57 @@ impl Layout {
                 },
                 right(0.095, 0.54, 0.058),
             ],
+            hidden: [false; BUTTONS.len()],
+            macros: Vec::new(),
+            stick_moved: false,
             w,
             h,
         }
+    }
+
+    /// The pad as the player arranged it.
+    pub fn of(w: f32, h: f32, cfg: &TouchCfg) -> Self {
+        let mut l = Self::new(w, h, cfg.scale);
+        let put = |x: f32, y: f32, r: f32| {
+            let r = r.min(h * 0.4);
+            Disc {
+                x: (x * w).clamp(r, w - r),
+                y: (y * h).clamp(r, h - r),
+                r,
+            }
+        };
+        let place = |p: &TouchPlace, d: Disc| put(p.x, p.y, d.r * p.size.clamp(0.5, 2.0));
+        if let Some(p) = cfg.places.get("stick") {
+            l.stick = place(p, l.stick);
+            l.stick_moved = true;
+        }
+        for (i, (_, name)) in BUTTONS.iter().enumerate() {
+            if let Some(p) = cfg.places.get(&name.to_lowercase()) {
+                l.buttons[i] = place(p, l.buttons[i]);
+                // START is the way to the pause menu
+                l.hidden[i] = p.hidden && *name != "START";
+            }
+        }
+        let u = h.min(w * 0.5625) * cfg.scale.clamp(0.6, 1.5);
+        l.macros = cfg
+            .macros
+            .iter()
+            .take(MAX_MACROS)
+            .map(|m| put(m.x, m.y, MACRO_R * u * m.size.clamp(0.5, 2.0)))
+            .collect();
+        l
+    }
+
+    /// The macro under a finger. It is pressed alone: a button beside it
+    /// does not join in, as two neighbouring buttons do.
+    fn macro_at(&self, x: f32, y: f32) -> Option<usize> {
+        self.macros
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (i, d.dist(x, y) / d.r))
+            .filter(|(_, k)| *k <= 1.1)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
     }
 
     /// The direction bits (up, down, left, right) of a finger on the stick.
@@ -147,18 +367,28 @@ impl Layout {
     }
 
     fn button_bits(&self, x: f32, y: f32) -> u16 {
+        if self.macro_at(x, y).is_some() {
+            return 0;
+        }
         let mut b = 0;
-        for (d, (slot, _)) in self.buttons.iter().zip(BUTTONS) {
-            if d.dist(x, y) <= d.r * REACH {
+        for (i, (d, (slot, _))) in self.buttons.iter().zip(BUTTONS).enumerate() {
+            if !self.hidden[i] && d.dist(x, y) <= d.r * REACH {
                 b |= 1 << slot;
             }
         }
         b
     }
 
-    /// The lower left of the glass belongs to the stick.
+    /// The lower left of the glass belongs to the stick (what is around it,
+    /// once the player moved it).
     fn stick_area(&self, x: f32, y: f32) -> bool {
-        self.button_bits(x, y) == 0 && x < self.w * 0.42 && y > self.h * 0.3
+        if self.button_bits(x, y) != 0 || self.macro_at(x, y).is_some() {
+            return false;
+        }
+        if self.stick_moved {
+            return self.stick.dist(x, y) <= self.stick.r * 1.8;
+        }
+        x < self.w * 0.42 && y > self.h * 0.3
     }
 }
 
@@ -207,6 +437,15 @@ impl Pad {
                 l.button_bits(h.x, h.y)
             }
         })
+    }
+
+    /// The macros held (bit per macro).
+    pub fn macros(&self, l: &Layout) -> u32 {
+        self.fingers
+            .iter()
+            .filter(|h| !h.stick)
+            .filter_map(|h| l.macro_at(h.x, h.y))
+            .fold(0, |b, i| b | 1 << i)
     }
 
     /// Where the stick's knob is drawn: under the finger, within its rim.
@@ -348,14 +587,32 @@ impl Gesture {
 /// Textures of the controls, made on first use.
 struct Art {
     disc: TextureId,
-    labels: Vec<(&'static str, TextureId, (u32, u32))>,
+    labels: std::collections::HashMap<String, (TextureId, (u32, u32))>,
 }
+
+impl Art {
+    /// The texture of `text` (lines apart by `\n`), made on first use.
+    fn label(&mut self, r: &mut Renderer, text: &str, px: f32) -> (TextureId, (u32, u32)) {
+        // the same words small in the editor and large on a button
+        let key = format!("{px}:{text}");
+        *self.labels.entry(key).or_insert_with(|| {
+            let (w, h, rgba) = label_image(text, px);
+            (r.add_rgba(w, h, &rgba), (w, h))
+        })
+    }
+}
+
+/// Pixels a letter of a control's label, and of the editor's words, is
+/// rasterized at.
+const LABEL_PX: f32 = 160.0;
+const WORD_PX: f32 = 56.0;
 
 /// Everything the shell keeps about the glass.
 #[derive(Default)]
 pub struct Touch {
     pub pad: Pad,
     pub gesture: Gesture,
+    pub macros: Macros,
     art: Option<Art>,
 }
 
@@ -364,29 +621,30 @@ impl Touch {
     pub fn release(&mut self) {
         self.pad = Pad::default();
         self.gesture = Gesture::default();
+        self.macros = Macros::default();
     }
 
-    fn art(&mut self, r: &mut Renderer) -> &Art {
-        self.art.get_or_insert_with(|| {
-            let disc = r.add_rgba(DISC, DISC, &disc_image());
-            let labels = BUTTONS
-                .iter()
-                .map(|(_, l)| *l)
-                .chain(["<", "+"])
-                .map(|l| {
-                    let (w, h, px) = label_image(l);
-                    (l, r.add_rgba(w, h, &px), (w, h))
-                })
-                .collect();
-            Art { disc, labels }
+    fn art(&mut self, r: &mut Renderer) -> &mut Art {
+        self.art.get_or_insert_with(|| Art {
+            disc: r.add_rgba(DISC, DISC, &disc_image()),
+            labels: Default::default(),
         })
     }
 
-    /// Draw the fight pad over the frame queued for `cam`.
-    pub fn draw_pad(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg) {
+    /// Free the words the editor drew (they change with every edit).
+    pub fn drop_words(&mut self, r: &mut Renderer) {
+        if let Some(a) = self.art.as_mut() {
+            r.free_textures(a.labels.drain().map(|(_, (t, _))| t));
+        }
+    }
+
+    /// Draw the fight pad over the frame queued for `cam`. `sequences` as
+    /// in [`Macros::tick`]: the macros that do not work are left out.
+    pub fn draw_pad(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, sequences: bool) {
         let (w, h) = r.size();
-        let l = Layout::new(w as f32, h as f32, cfg.scale);
+        let l = Layout::of(w as f32, h as f32, cfg);
         let mask = self.pad.mask(&l);
+        let held = self.pad.macros(&l);
         let knob = self.pad.knob(&l);
         let a = cfg.opacity.clamp(0.1, 1.0);
         let art = self.art(r);
@@ -398,10 +656,44 @@ impl Touch {
             r: l.stick.r * 0.45,
         };
         disc(r, cam, art, k, a * on, "");
-        for (d, (slot, label)) in l.buttons.iter().zip(BUTTONS) {
+        for (i, (d, (slot, label))) in l.buttons.iter().zip(BUTTONS).enumerate() {
+            if l.hidden[i] {
+                continue;
+            }
             let on = if mask & (1 << slot) != 0 { 1.8 } else { 1.0 };
             disc(r, cam, art, *d, a * on, label);
         }
+        for (i, (d, m)) in l.macros.iter().zip(&cfg.macros).enumerate() {
+            if macro_steps(m).len() > 1 && !sequences {
+                continue;
+            }
+            let on = if held & (1 << i) != 0 { 1.8 } else { 1.0 };
+            disc(r, cam, art, *d, a * on, &macro_label(m));
+        }
+    }
+
+    /// One control in the editor.
+    pub fn draw_disc(&mut self, r: &mut Renderer, cam: &Camera, d: Disc, alpha: f32, label: &str) {
+        let art = self.art(r);
+        disc(r, cam, art, d, alpha, label);
+    }
+
+    /// `text` centred in `[x, y, w, h]` (window pixels), shrunk to fit it.
+    pub fn draw_word(
+        &mut self,
+        r: &mut Renderer,
+        cam: &Camera,
+        text: &str,
+        at: [f32; 4],
+        color: [f32; 4],
+    ) {
+        if text.is_empty() {
+            return;
+        }
+        let (tex, size) = self.art(r).label(r, text, WORD_PX);
+        let k = (at[3] / size.1 as f32).min(at[2] / size.0 as f32);
+        let c = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
+        sprite(r, cam, tex, size, c, k, color);
     }
 
     /// Draw the menus' own button.
@@ -427,27 +719,44 @@ impl Touch {
 
 /// One control: a dark disc with a light rim and its label, placed in window
 /// pixels whatever view `cam` shows.
-fn disc(r: &mut Renderer, cam: &Camera, art: &Art, d: Disc, alpha: f32, label: &str) {
-    let alpha = alpha.min(1.0);
+fn disc(r: &mut Renderer, cam: &Camera, art: &mut Art, d: Disc, alpha: f32, label: &str) {
+    let white = [1.0, 1.0, 1.0, alpha.min(1.0)];
+    let k = d.r * 2.0 / DISC as f32;
+    sprite(r, cam, art.disc, (DISC, DISC), (d.x, d.y), k, white);
+    if !label.is_empty() {
+        let (tex, size) = art.label(r, label, LABEL_PX);
+        // the height of one letter, or whatever fits a word inside the rim
+        let k = (d.r * 1.15 / size.1 as f32).min(d.r * 1.5 / size.0 as f32);
+        sprite(r, cam, tex, size, (d.x, d.y), k, white);
+    }
+}
+
+/// Window pixels as the coordinates of `cam`'s view: the view's corner and
+/// its units per pixel.
+pub fn view(r: &Renderer, cam: &Camera) -> ([f32; 2], [f32; 2]) {
     let (w, h) = r.size();
     let view = [cam.screen[0] / cam.zoom, cam.screen[1] / cam.zoom];
     let px = [view[0] / w as f32, view[1] / h as f32];
-    let pos = [
-        cam.center[0] - view[0] / 2.0 + d.x * px[0],
-        cam.center[1] - view[1] / 2.0 + d.y * px[1],
-    ];
-    let mut put = |tex, (tw, th): (u32, u32), k: f32| {
-        let mut q = Draw::new(tex, None, pos, [tw as f32 / 2.0, th as f32 / 2.0]);
-        q.scale = [k * px[0], k * px[1]];
-        q.color = [1.0, 1.0, 1.0, alpha];
-        r.draw(q);
-    };
-    put(art.disc, (DISC, DISC), d.r * 2.0 / DISC as f32);
-    if let Some((_, tex, size)) = art.labels.iter().find(|(l, _, _)| *l == label) {
-        // the height of one letter, or whatever fits a word inside the rim
-        let k = (d.r * 1.15 / size.1 as f32).min(d.r * 1.5 / size.0 as f32);
-        put(*tex, *size, k);
-    }
+    let corner = [cam.center[0] - view[0] / 2.0, cam.center[1] - view[1] / 2.0];
+    (corner, px)
+}
+
+/// A texture centred on a window pixel, `k` window pixels a texel.
+fn sprite(
+    r: &mut Renderer,
+    cam: &Camera,
+    tex: TextureId,
+    (tw, th): (u32, u32),
+    (x, y): (f32, f32),
+    k: f32,
+    color: [f32; 4],
+) {
+    let (corner, px) = view(r, cam);
+    let pos = [corner[0] + x * px[0], corner[1] + y * px[1]];
+    let mut q = Draw::new(tex, None, pos, [tw as f32 / 2.0, th as f32 / 2.0]);
+    q.scale = [k * px[0], k * px[1]];
+    q.color = color;
+    r.draw(q);
 }
 
 /// Side of the disc texture.
@@ -470,19 +779,30 @@ fn disc_image() -> Vec<u8> {
     px
 }
 
-/// `text` in white on transparent, cropped to its ink.
-fn label_image(text: &str) -> (u32, u32, Vec<u8>) {
-    const FONT: &[u8] = include_bytes!("../../../motif/font/src/PixelifySans-Regular.ttf");
-    let font = FontRef::try_from_slice(FONT).expect("the bundled font parses");
-    let scale = PxScale::from(160.0);
-    let scaled = font.as_scaled(scale);
-    let mut x = 0.0;
+/// `text` in white on transparent, cropped to its ink; its lines centred.
+fn label_image(text: &str, px: f32) -> (u32, u32, Vec<u8>) {
+    const FONT: &[u8] = include_bytes!("../../../motif/font/src/Jersey10-Regular.ttf");
+    // arrows and Japanese
+    const WIDE: &[u8] = include_bytes!("../../../motif/font/src/DotGothic16-Regular.ttf");
+    let fonts = [FONT, WIDE].map(|f| FontRef::try_from_slice(f).expect("the bundled font parses"));
+    let scale = PxScale::from(px);
+    let base = fonts[0].as_scaled(scale).ascent();
     let mut glyphs = Vec::new();
-    for c in text.chars() {
-        let id = font.glyph_id(c);
-        let g = id.with_scale_and_position(scale, ab_glyph::point(x, scaled.ascent()));
-        x += scaled.h_advance(id);
-        glyphs.extend(font.outline_glyph(g));
+    for (n, line) in text.split('\n').enumerate() {
+        let of = |c: char| &fonts[usize::from(fonts[0].glyph_id(c).0 == 0)];
+        let width: f32 = line
+            .chars()
+            .map(|c| of(c).as_scaled(scale).h_advance(of(c).glyph_id(c)))
+            .sum();
+        let mut x = -width / 2.0;
+        for c in line.chars() {
+            let font = of(c);
+            let id = font.glyph_id(c);
+            let y = base + n as f32 * px;
+            let g = id.with_scale_and_position(scale, ab_glyph::point(x, y));
+            x += font.as_scaled(scale).h_advance(id);
+            glyphs.extend(font.outline_glyph(g));
+        }
     }
     let Some(b) = glyphs
         .iter()
@@ -688,10 +1008,114 @@ mod tests {
         );
     }
 
+    fn made(steps: &[&str], x: f32) -> TouchMacro {
+        TouchMacro {
+            steps: steps.iter().map(|s| s.to_string()).collect(),
+            x,
+            y: 0.5,
+            size: 1.0,
+        }
+    }
+
+    /// B+Z holds as long as the finger does, even a tap lasts, and the
+    /// button beside a macro does not join in.
+    #[test]
+    fn a_macro_presses_its_buttons_together() {
+        let mut cfg = TouchCfg {
+            macros: vec![made(&["b+z"], 0.5)],
+            ..TouchCfg::default()
+        };
+        // right against A
+        let a = Layout::of(W, H, &cfg).buttons[0];
+        (cfg.macros[0].x, cfg.macros[0].y) = ((a.x - a.r) / W, a.y / H);
+        let l = Layout::of(W, H, &cfg);
+        let d = l.macros[0];
+        let mut p = Pad::default();
+        p.event(f(1, Phase::Down, d.x, d.y), &l);
+        assert_eq!((p.mask(&l), p.macros(&l)), (0, 1));
+        let bz = 1 << 5 | 1 << 9;
+        let mut m = Macros::default();
+        m.hold(1);
+        for _ in 0..40 {
+            assert_eq!(m.tick(&cfg.macros, true, false), bz);
+        }
+        m.hold(0);
+        assert_eq!(m.tick(&cfg.macros, true, false), 0);
+        // down and up between two ticks
+        m.hold(1);
+        m.hold(0);
+        let got: Vec<u16> = (0..5).map(|_| m.tick(&cfg.macros, true, false)).collect();
+        assert_eq!(got, [bz, bz, bz, 0, 0]);
+        // twice in a row: let go in between, or it would be one press
+        m.hold(1);
+        m.hold(0);
+        m.hold(1);
+        m.hold(0);
+        let got: Vec<u16> = (0..8).map(|_| m.tick(&cfg.macros, true, false)).collect();
+        assert_eq!(got, [bz, bz, bz, 0, bz, bz, bz, 0]);
+    }
+
+    /// Forward follows the fighter, a repeated button is let go of, a
+    /// direction rolled through is not, and online only one step works.
+    #[test]
+    fn a_macro_plays_its_steps() {
+        let play = |steps: &[&str], right, sequences| {
+            let macros = [made(steps, 0.5)];
+            let mut m = Macros::default();
+            m.hold(1);
+            m.hold(0);
+            let mut out: Vec<u16> = (0..40).map(|_| m.tick(&macros, right, sequences)).collect();
+            out.dedup();
+            out
+        };
+        let (d, l, r, a) = (2, 4, 8, 1 << 4);
+        let qcf = ["down", "down+forward", "forward+a"];
+        assert_eq!(play(&qcf, true, true), [d, d | r, r | a, 0]);
+        assert_eq!(play(&qcf, false, true), [d, d | l, l | a, 0]);
+        assert_eq!(play(&qcf, true, false), [0]);
+        assert_eq!(play(&["back+s"], false, false), [r | 1 << 10, 0]);
+        assert_eq!(play(&["forward", "forward"], true, true), [r, 0, r, 0]);
+        assert_eq!(play(&["a", "down+a"], true, true), [a, 0, d | a, 0]);
+        assert_eq!(parse_step(" Forward + S + junk+start"), r | 1 << 10);
+        assert_eq!(
+            parse_step(&step_name(0b1_0111_1111_1111)),
+            0b1_0111_1111_1111
+        );
+        assert_eq!(
+            macro_label(&made(&qcf, 0.5)),
+            "\u{2193} \u{2193}\u{2192}\n\u{2192}A"
+        );
+        assert_eq!(macro_label(&made(&["b+z"], 0.5)), "B+Z");
+    }
+
+    /// `[touch]` survives rugen.toml, and a file without the new keys loads.
+    #[test]
+    fn the_arrangement_survives_the_file() {
+        let mut c = crate::config::Config::default();
+        c.touch.places.insert(
+            "a".into(),
+            TouchPlace {
+                x: 0.25,
+                hidden: true,
+                ..Default::default()
+            },
+        );
+        c.touch.macros = vec![made(&["down", "forward+a"], 0.75)];
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert_eq!(toml::from_str::<crate::config::Config>(&text).unwrap(), c);
+        let old: crate::config::Config = toml::from_str("[touch]\nscale = 1.2\n").unwrap();
+        assert!(old.touch.places.is_empty() && old.touch.macros.is_empty());
+        assert_eq!(
+            Layout::of(W, H, &old.touch),
+            Layout::new(W, H, 1.2),
+            "nothing moved"
+        );
+    }
+
     #[test]
     fn labels_have_ink_and_scripts_parse() {
         for (_, l) in BUTTONS {
-            let (w, h, px) = label_image(l);
+            let (w, h, px) = label_image(l, LABEL_PX);
             assert_eq!(px.len(), (w * h * 4) as usize);
             assert!(px.chunks_exact(4).any(|p| p[3] > 200), "{l}");
         }

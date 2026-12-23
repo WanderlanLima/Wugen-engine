@@ -195,6 +195,8 @@ pub enum Transition {
     /// Training pause menu (or F12): open / close the fighter debugger on
     /// the current match.
     Debugger,
+    /// The editor of the on-screen pad, over the screen that asked.
+    TouchEdit,
     Quit,
 }
 
@@ -471,6 +473,8 @@ pub struct Shell {
     touch: crate::touch::Touch,
     /// The on-screen pad is what fingers drive right now.
     touch_pad: bool,
+    /// The pad's editor, over everything else while it is open.
+    touch_edit: Option<crate::touchedit::Editor>,
     /// The text box Android's dialog was opened for.
     #[cfg(target_os = "android")]
     text_dialog: Option<String>,
@@ -652,6 +656,7 @@ impl Shell {
             mouse_releases: Vec::new(),
             touch: crate::touch::Touch::default(),
             touch_pad: false,
+            touch_edit: None,
             #[cfg(target_os = "android")]
             text_dialog: None,
             #[cfg(target_os = "android")]
@@ -788,13 +793,19 @@ impl Shell {
             return;
         };
         let (w, h) = (w as f32, h as f32);
+        if let Some(e) = self.touch_edit.as_mut() {
+            let done = e.event(f, w, h);
+            self.close_touch_edit(done);
+            return;
+        }
         self.sync_touch();
         if self.touch_pad {
             if !self.config.touch.pad {
                 return;
             }
-            let l = Layout::new(w, h, self.config.touch.scale);
+            let l = Layout::of(w, h, &self.config.touch);
             self.touch.pad.event(f, &l);
+            self.touch.macros.hold(self.touch.pad.macros(&l));
             self.input.set_touch(self.touch.pad.mask(&l));
             return;
         }
@@ -818,6 +829,47 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Open the pad's editor over the current screen.
+    fn open_touch_edit(&mut self) {
+        self.touch.release();
+        self.input.release_all();
+        self.touch_edit = Some(crate::touchedit::Editor::new(self.config.touch.clone()));
+    }
+
+    /// The editor is done: SAVE writes `[touch]` alone (other settings being
+    /// tried out in the options stay unsaved).
+    fn close_touch_edit(&mut self, done: crate::touchedit::Outcome) {
+        use crate::touchedit::Outcome;
+        if done == Outcome::Stay {
+            return;
+        }
+        let Some(e) = self.touch_edit.take() else {
+            return;
+        };
+        self.touch.release();
+        if let Some(g) = self.gpu.as_mut() {
+            self.touch.drop_words(&mut g.renderer);
+        }
+        if done == Outcome::Cancel {
+            return;
+        }
+        self.config.touch = e.cfg;
+        self.saved.touch = self.config.touch.clone();
+        if let Screen::Ui(u) = &mut self.screen {
+            u.config.touch = self.config.touch.clone();
+        }
+        match self.saved.save(&self.lib.root) {
+            Ok(()) => log::info!("touch controls saved to rugen.toml"),
+            Err(e) => log::warn!("touch controls not saved: {e}"),
+        }
+    }
+
+    /// Macros of several steps are for local play: online they would throw
+    /// a special at one touch.
+    fn macro_sequences(&self) -> bool {
+        !matches!(&self.screen, Screen::Match(m) if m.is_net())
     }
 
     /// Switching between pad and menu forgets the fingers: the one that
@@ -2241,6 +2293,7 @@ impl Shell {
             t => t,
         };
         match t {
+            Transition::TouchEdit => self.open_touch_edit(),
             Transition::Quit => {
                 log::info!("quit requested");
                 // the temporary fighters first: which stay
@@ -3433,7 +3486,18 @@ impl Shell {
         if self.mouse.tick(u64::from(t)) {
             self.mouse_to_screen(MouseEvent::Left);
         }
-        let raw = self.input.raw();
+        let (right, sequences) = (
+            !matches!(&self.screen, Screen::Match(m) if !m.faces_right()),
+            self.macro_sequences(),
+        );
+        let macros = &self.config.touch.macros;
+        let mask = self.touch.macros.tick(macros, right, sequences);
+        self.input.set_touch_macro(mask);
+        let mut raw = self.input.raw();
+        // the pad's editor covers the screen: nothing reaches it
+        if self.touch_edit.is_some() {
+            raw = [0; 2];
+        }
         let mut now = raw.map(Buttons::from_bits);
         // START: pause / menus, never a fighter input (see `input::START_BIT`)
         let mut start_now = raw.map(|b| b & crate::input::START_BIT != 0);
@@ -3508,6 +3572,7 @@ impl Shell {
         let mut next: Option<Transition> = None;
         let mut advanced = true;
         let mut open_pause: Option<usize> = None;
+        let mut edit_touch = false;
         let mut run_end: Option<(bool, i32, i32)> = None;
         let mut result: Option<ResultCard> = None;
         match &mut self.screen {
@@ -3549,6 +3614,10 @@ impl Shell {
                     });
                 }
                 // play the leave animation before switching screens
+                if matches!(next, Some(Transition::TouchEdit)) {
+                    next = None;
+                    edit_touch = true;
+                }
                 if let Some(t) = next.take() {
                     if u.leaving() {
                         next = Some(t);
@@ -3656,6 +3725,7 @@ impl Shell {
                         self.drop_pause();
                         next = Some(t);
                     }
+                    Some(Transition::TouchEdit) => edit_touch = true,
                     other => next = other,
                 }
             }
@@ -3817,6 +3887,9 @@ impl Shell {
                 }
             }
         }
+        if edit_touch {
+            self.open_touch_edit();
+        }
         if let Some(side) = open_pause {
             self.open_pause(side);
         }
@@ -3936,6 +4009,7 @@ impl Shell {
             m.refresh_gpu(&mut g.renderer);
         }
         let menu = self.touch_menu();
+        let sequences = self.macro_sequences();
         // a real gamepad in player 1's hands clears the glass until it is touched
         let show_pad = matches!(
             self.input.devices()[0],
@@ -4008,12 +4082,14 @@ impl Shell {
                 [0.0, 0.0, 0.0, self.fade.min(1.0)],
             );
         }
-        if crate::touch::enabled() {
+        if let Some(e) = &self.touch_edit {
+            e.draw(r, &cam, &mut self.touch);
+        } else if crate::touch::enabled() {
             let cfg = &self.config.touch;
             if !self.touch_pad {
                 self.touch.draw_corner(r, &cam, menu);
             } else if cfg.pad && show_pad {
-                self.touch.draw_pad(r, &cam, cfg);
+                self.touch.draw_pad(r, &cam, cfg, sequences);
             }
         }
         let profiling = crate::framestats::enabled();
@@ -4244,6 +4320,11 @@ impl Shell {
 
     /// Esc: back / cancel on every screen, the pause menu in a fight.
     fn escape(&mut self) {
+        if let Some(e) = self.touch_edit.as_mut() {
+            let done = e.back();
+            self.close_touch_edit(done);
+            return;
+        }
         match self.screen {
             Screen::Title(_) | Screen::Blank => self.quit = true,
             // the first Esc on the title only moves to EXIT
@@ -4343,6 +4424,9 @@ impl ApplicationHandler for Shell {
         }
         self.input.release_all();
         self.touch.release();
+        if let Some(e) = self.touch_edit.as_mut() {
+            e.release();
+        }
         self.pause_on_focus_loss();
     }
 

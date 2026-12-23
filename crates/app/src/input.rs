@@ -255,6 +255,8 @@ pub struct InputState {
     /// Raw mask held on the on-screen pad (player 1), and its taps.
     touch: u16,
     touch_taps: u16,
+    /// What the pad's macros press this tick.
+    touch_macro: u16,
 }
 
 impl InputState {
@@ -283,6 +285,7 @@ impl InputState {
             deck: false,
             touch: 0,
             touch_taps: 0,
+            touch_macro: 0,
         };
         if crate::touch::enabled() {
             s.device[0] = Device::Pad(PadKind::Touch);
@@ -335,6 +338,15 @@ impl InputState {
         self.taps = [0; 2];
         self.touch = 0;
         self.touch_taps = 0;
+        self.touch_macro = 0;
+    }
+
+    /// What the macros of the on-screen pad press this tick.
+    pub fn set_touch_macro(&mut self, mask: u16) {
+        self.touch_macro = mask;
+        if mask != 0 {
+            self.device[0] = Device::Pad(PadKind::Touch);
+        }
     }
 
     /// The on-screen pad holds `mask` now (player 1's).
@@ -568,7 +580,12 @@ impl InputState {
     /// [`START_BIT`]), including keys tapped and released since the last tick.
     pub fn raw(&self) -> [u16; 2] {
         let mut out = [0, 1].map(|p| self.keyboard[p] | self.taps[p]);
-        out[0] |= self.touch | self.touch_taps;
+        let mut touch = self.touch | self.touch_taps;
+        // a macro's directions replace the stick's, or the two would cancel
+        if self.touch_macro & 15 != 0 {
+            touch &= !15;
+        }
+        out[0] |= touch | self.touch_macro;
         for (p, o) in out.iter_mut().enumerate() {
             let slot = self.pad_slot[p];
             if slot < 0 {

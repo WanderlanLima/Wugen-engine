@@ -47,6 +47,56 @@ pub struct TouchCfg {
     pub scale: f32,
     /// How solid the controls are drawn, 0.1..1.
     pub opacity: f32,
+    /// Controls the player moved, resized or hid, by name (`stick`, `a`,
+    /// ... `start`, `tag`); the others keep their default place.
+    pub places: std::collections::BTreeMap<String, TouchPlace>,
+    /// The player's own buttons: several buttons at once, or a sequence.
+    pub macros: Vec<TouchMacro>,
+}
+
+/// Where a control sits: its centre as shares of the window, its size next
+/// to the default one (0.5..2).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TouchPlace {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub hidden: bool,
+}
+
+impl Default for TouchPlace {
+    fn default() -> Self {
+        Self {
+            x: 0.5,
+            y: 0.5,
+            size: 1.0,
+            hidden: false,
+        }
+    }
+}
+
+/// One `[[touch.macros]]`: `steps` are pressed one after the other, each a
+/// list of buttons held together (`"forward+s"`, `"b+z"`; `forward` and
+/// `back` follow the way the fighter faces).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TouchMacro {
+    pub steps: Vec<String>,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+}
+
+impl Default for TouchMacro {
+    fn default() -> Self {
+        Self {
+            steps: Vec::new(),
+            x: 0.5,
+            y: 0.5,
+            size: 1.0,
+        }
+    }
 }
 
 impl Default for TouchCfg {
@@ -55,6 +105,8 @@ impl Default for TouchCfg {
             pad: true,
             scale: 1.0,
             opacity: 0.5,
+            places: Default::default(),
+            macros: Vec::new(),
         }
     }
 }
