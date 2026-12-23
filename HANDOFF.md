@@ -54,6 +54,8 @@ Pedido: "Quero criar um port para Android do meu fork" (WanderlanLima/Wugen-engi
 
 - O conteúdo fica no repositório `Wugen-conteudo`, para uma denúncia não derrubar o jogo. O dono anexa arquivos ao release `conteudo` (ou `conteudo-2`...) de lá. `scripts/catalog.py` (daqui), no workflow Catálogo (de lá), converte com `rugen catalog-item` e publica no release `catalogo`: `.rgc`/`.rgs`, pacotes de retratos (`art-*.zip`) e `catalog.json`. Músicas são baixadas direto do `conteudo`.
 - No jogo: `catalog.rs` (lista, downloads, SHA-256), `catalogscreen.rs` (a página), `prepare.rs` (estados `Remote` e `Fetching`; escolher um item dispara o download e a luta espera).
+- Universos (23/12/2026): `universos.txt` no release `conteudo` (`NOME: a, b`) vira `universes` no `catalog.json` (`catalog.py`, `apply_groups`). Ordem de força: lista de fábrica, catálogo, `universes.json` do jogador. Versões antigas do jogo ignoram o campo. O workflow usa o script da main daqui, sem mudança lá.
+- Um lutador trocado no release não atualiza quem já o baixou: o jogo compara só o id (`look_installed`).
 - `WUGEN_CATALOG=<url>` troca o endereço; `catalog.py local` monta um catálogo de uma pasta para testar.
 - Medido no Linux: download pela página e pela escolha até a luta, nos dois temas; desistência no meio; queda do servidor; sem conexão; 1.100 itens a 60 quadros por segundo. Publicação testada com um `gh` simulado.
 - Falta: um envio real ao release `conteudo` e o download em um aparelho.

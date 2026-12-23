@@ -7,6 +7,10 @@ brings the release `catalogo` in line with them: every new file is converted
 and tried by the engine (`rugen catalog-item`), its content files, portraits
 and `catalog.json` go up, and what was taken off `conteudo` disappears.
 
+`universos.txt` on the same release sorts fighters into the groups of the
+character select, one a line: `SMASH LEAGUE: Kaito, Ryo`. A fighter goes by its
+file's name, its id or its shown name; a line starting with # is a note.
+
     catalog.py check                    exit 0: something to do, 3: nothing
     catalog.py sync  --rugen BIN --data DIR
     catalog.py local --rugen BIN --data DIR --files DIR --out DIR --base URL
@@ -31,6 +35,7 @@ SOURCE = "conteudo"
 OUTPUT = "catalogo"
 VERSION = 1
 ARCHIVES = {".zip", ".rar", ".7z", ".rgc", ".rgs"}
+GROUPS = {"universos.txt", "universes.txt"}
 MUSIC = {".mp3", ".ogg", ".wav", ".flac"}
 # a run ends by itself before the job's limit; the next one goes on
 BUDGET = 4.5 * 3600
@@ -42,6 +47,9 @@ NOTES = """Anexe aqui os personagens, cenários e músicas que o jogo oferece pa
 
 Aceita `.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`, `.mp3`, `.ogg`, `.wav` e `.flac`. Toque em **Edit**, \
 arraste os arquivos e salve com **Update release**. O catálogo é refeito em seguida.
+
+Para separar os personagens por universo, anexe um `universos.txt` com uma linha para cada: \
+`SMASH LEAGUE: Kaito, Ryo`.
 
 Um release aceita até 1000 arquivos de até 2 GB. Para mais, crie outro com a tag `conteudo-2`.
 """
@@ -83,6 +91,59 @@ def todo(catalog, assets):
     return [a for a in assets if wanted(a) and key(a) not in catalog["sources"]], [
         k for k in catalog["sources"] if k not in now
     ]
+
+
+def group_lists(assets):
+    return [a for a in assets if a["name"].lower() in GROUPS]
+
+
+def lists_moved(catalog, assets):
+    return sorted(map(key, group_lists(assets))) != catalog.get("lists", [])
+
+
+def plain(name):
+    """"Zero (MMZ)" and "zero_mmz" are the same fighter, as in the game."""
+    return "".join(c for c in name if c.isalnum()).lower()
+
+
+def read_groups(text):
+    """([{name, chars}], [lines not understood])"""
+    out, bad = {}, []
+    for line in text.lstrip("\ufeff").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, colon, chars = line.partition(":")
+        name = " ".join(name.split()).upper()[:40]
+        chars = [c.strip() for c in re.split("[,;]", chars) if c.strip()]
+        if not colon or not name or not chars:
+            bad.append(line[:80])
+            continue
+        out.setdefault(name, []).extend(chars)
+    return [{"name": n, "chars": c} for n, c in out.items()], bad
+
+
+def apply_groups(catalog, texts, keys):
+    """Put the lists in the catalogue, every fighter by the id the game knows."""
+    ids = {}
+    for i in catalog["items"]:
+        if i["kind"] == "char":
+            source = pathlib.Path(catalog["sources"].get(i["source"], "")).stem
+            for n in {plain(i["id"]), plain(i["name"]), plain(source)} - {""}:
+                ids.setdefault(n, []).append(i["id"])
+    groups, notes = [], []
+    for text in texts:
+        got, bad = read_groups(text)
+        groups += got
+        notes += [f"linha não entendida: {b}" for b in bad]
+    for g in groups:
+        found = []
+        for c in g["chars"]:
+            if plain(c) not in ids:
+                notes.append(f"{g['name']}: {c} não está no catálogo")
+            found += ids.get(plain(c), [c])
+        g["chars"] = sorted(set(found), key=found.index)
+    catalog["universes"], catalog["lists"], catalog["notes"] = groups, sorted(keys), notes
 
 
 def convert(asset, path, work, rugen, data):
@@ -260,6 +321,12 @@ def summary(catalog):
     if catalog["failed"]:
         lines += ["", "### Não entraram", "", "| Arquivo | Motivo |", "|---|---|"]
         lines += [f"| {f['file']} | {f['error'].replace('|', '/')} |" for f in catalog["failed"]]
+    if catalog.get("universes"):
+        lines += ["", "### Universos", ""]
+        lines += [f"- {g['name']}: {len(g['chars'])}" for g in catalog["universes"]]
+    if catalog.get("notes"):
+        lines += ["", "### Para conferir no universos.txt", ""]
+        lines += [f"- {n}" for n in catalog["notes"]]
     text = "\n".join(lines) + "\n"
     print(text)
     if p := os.environ.get("GITHUB_STEP_SUMMARY"):
@@ -271,7 +338,13 @@ def sync(a):
     catalog = published()
     if a.retry:
         forget_failures(catalog)
-    new, gone = todo(catalog, source_assets())
+    assets = source_assets()
+    new, gone = todo(catalog, assets)
+    lists, texts = group_lists(assets), []
+    for asset in lists:
+        with tempfile.TemporaryDirectory() as d:
+            gh("release", "download", asset["tag"], "-p", asset["name"], "-D", d)
+            texts.append(pathlib.Path(d, asset["name"]).read_text(errors="replace"))
     base = f"https://github.com/{os.environ['GH_REPO']}/releases/download/{OUTPUT}/"
     start, tmp = time.time(), pathlib.Path(tempfile.mkdtemp())
     stale = drop(catalog, gone)
@@ -307,6 +380,7 @@ def sync(a):
         files = sorted(str(p) for p in out.iterdir())
         if files:
             gh("release", "upload", OUTPUT, "--clobber", *files)
+        apply_groups(catalog, texts, map(key, lists))
         # after its files: it must never name one that is not there yet
         (tmp / "catalog.json").write_text(finish(catalog))
         gh("release", "upload", OUTPUT, "--clobber", str(tmp / "catalog.json"))
@@ -355,6 +429,9 @@ def local(a):
     keep = {i["file"] for i in catalog["items"]} | {p["file"] for p in catalog["packs"]}
     for name in set(stale) - keep:
         (out / name).unlink(missing_ok=True)
+    lists = group_lists(assets)
+    texts = [(files / a["name"]).read_text(errors="replace") for a in lists]
+    apply_groups(catalog, texts, map(key, lists))
     was.write_text(finish(catalog))
     summary(catalog)
 
@@ -362,9 +439,11 @@ def local(a):
 def check(_):
     if release(SOURCE) is None or release(OUTPUT) is None:
         return
-    new, gone = todo(published(), source_assets())
-    print(f"{len(new)} novos, {len(gone)} removidos")
-    if not new and not gone:
+    catalog, assets = published(), source_assets()
+    new, gone = todo(catalog, assets)
+    moved = lists_moved(catalog, assets)
+    print(f"{len(new)} novos, {len(gone)} removidos, universos {'mudaram' if moved else 'iguais'}")
+    if not new and not gone and not moved:
         sys.exit(3)
 
 

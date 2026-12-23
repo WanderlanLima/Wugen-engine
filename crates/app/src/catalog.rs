@@ -17,6 +17,8 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use rugen_content::{Library, PortraitInfo};
 use serde::Deserialize;
 
+use crate::universe::Group;
+
 /// Where the catalogue is, unless `WUGEN_CATALOG` says otherwise.
 const URL: &str =
     "https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/catalog.json";
@@ -73,6 +75,9 @@ struct Listing {
     items: Vec<Item>,
     #[serde(default)]
     packs: Vec<Pack>,
+    /// `universos.txt`: the groups of the character select.
+    #[serde(default)]
+    universes: Vec<Group>,
 }
 
 /// A name that is one plain file of its folder.
@@ -188,6 +193,7 @@ type Key = (Kind, String);
 
 struct State {
     items: Vec<Arc<Item>>,
+    universes: Vec<Group>,
     status: Status,
     jobs: HashMap<Key, Job>,
     queue: VecDeque<Arc<Item>>,
@@ -224,6 +230,7 @@ pub fn start(lib: &Library) {
     let c = Arc::new(Catalog {
         state: Mutex::new(State {
             items: Vec::new(),
+            universes: Vec::new(),
             status: Status::Loading,
             jobs: HashMap::new(),
             queue: VecDeque::new(),
@@ -290,7 +297,7 @@ impl Catalog {
             .map_err(anyhow::Error::from)
             .and_then(|t| parse(&t))
         {
-            self.show(l.items);
+            self.show(l.items, l.universes);
         }
         let status = match self.download_list(&kept) {
             Ok(()) => Status::Ready,
@@ -327,7 +334,7 @@ impl Catalog {
         std::fs::write(&tmp, &text)?;
         std::fs::rename(&tmp, kept)?;
         log::info!("catalogue: {} files", l.items.len());
-        self.show(l.items);
+        self.show(l.items, l.universes);
         // the portraits: packs already unpacked left their mark
         for p in &l.packs {
             let mark = self.dir.join(format!("{}.ok", p.file));
@@ -358,13 +365,17 @@ impl Catalog {
         got
     }
 
-    fn show(&self, items: Vec<Item>) {
+    fn show(&self, items: Vec<Item>, universes: Vec<Group>) {
         let items: Vec<Arc<Item>> = items.into_iter().map(Arc::new).collect();
-        {
+        let regrouped = {
             let mut s = self.lock();
             s.items = items;
-        }
+            std::mem::replace(&mut s.universes, universes.clone()) != universes
+        };
         self.look_installed();
+        if regrouped {
+            crate::prepare::catalog_moved();
+        }
         self.changed();
     }
 
@@ -401,6 +412,10 @@ impl Catalog {
             s.installed = installed;
         }
         crate::prepare::set_catalog(missing);
+    }
+
+    pub fn universes(&self) -> Vec<Group> {
+        self.lock().universes.clone()
     }
 
     pub fn status(&self) -> Status {

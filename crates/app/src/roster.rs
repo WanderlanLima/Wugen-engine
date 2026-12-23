@@ -30,6 +30,11 @@ pub struct RosterCell {
     pub remote: Option<u64>,
 }
 
+fn load_universes(lib: &Library) -> crate::universe::Universes {
+    let own = crate::catalog::get().map_or_else(Vec::new, |c| c.universes());
+    crate::universe::Universes::load(&lib.root, own)
+}
+
 /// A fighter of the catalogue, with the portrait the catalogue brought.
 fn remote_cell(item: &crate::catalog::Item, state: &crate::prepare::State) -> RosterCell {
     let entry = rugen_content::Entry {
@@ -351,7 +356,7 @@ impl Roster {
             ready_in: None,
             partner_idle: 0,
             foe: (String::new(), None),
-            universes: crate::universe::Universes::load(&lib.root),
+            universes: load_universes(lib),
             universe: None,
             catalog_gen,
             // a fresh CPU opponent / random stage every visit
@@ -457,6 +462,14 @@ impl Roster {
         if std::mem::replace(&mut self.catalog_gen, now) == now {
             return false;
         }
+        // the open group stays open under its name
+        let open = self.universe.map(|u| self.universes.names.get(u).cloned());
+        let was = std::mem::replace(&mut self.universes, load_universes(&self.lib));
+        self.universe = open.map(|name| {
+            let names = &self.universes.names;
+            name.and_then(|n| names.iter().position(|x| *x == n))
+                .unwrap_or(names.len())
+        });
         let had = self.cells.len();
         let at: std::collections::HashMap<String, usize> = self
             .cells
@@ -475,7 +488,7 @@ impl Roster {
             }
         }
         // a finished download stays where the player sees it
-        if self.cells.len() != had {
+        if self.cells.len() != had || self.universes != was {
             self.reorder();
         }
         true

@@ -90,7 +90,18 @@ luta começa quando chegar.
 `conteudo`, toque em editar, anexe os arquivos (`.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`,
 `.mp3`, `.ogg`, `.wav` ou `.flac`) e salve. O workflow **Catálogo** converte,
 testa e publica a lista. O resumo da execução mostra o que não entrou e por quê.
-Para tirar algo do jogo, apague o arquivo do mesmo release.
+Para tirar algo do jogo, apague o arquivo do mesmo release. Para trocar, apague
+o antigo e anexe o novo com o mesmo nome.
+
+**Universos da tela de escolha:** anexe ao mesmo release um `universos.txt`, uma
+linha por universo. Vale o nome do arquivo, o id ou o nome que aparece no jogo.
+Um universo novo é criado na hora; um que já existe recebe os lutadores.
+
+```
+# linhas com # são anotações
+SMASH LEAGUE: Kaito, Ryo
+DRAGON BALL: GokuNovo
+```
 
 ## Jogar com outra pessoa
 

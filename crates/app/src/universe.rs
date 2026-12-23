@@ -1,18 +1,19 @@
 //! The worlds the fighters come from (NARUTO, DRAGON BALL...): the groups of
 //! the character select. The list is built in (`universes.json`, the groups
-//! of BEYOND JUMP); a `universes.json` of the same form in the game's folder
-//! adds to it and wins over it. A fighter in neither is under OTHERS.
+//! of BEYOND JUMP). The catalogue's own list ([`crate::catalog`]) adds to it and
+//! wins over it, and a `universes.json` of the same form in the game's folder
+//! over both. A fighter in neither is under OTHERS.
 
 use std::collections::HashMap;
 use std::path::Path;
 
-#[derive(serde::Deserialize)]
-struct Group {
-    name: String,
-    chars: Vec<String>,
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Group {
+    pub name: String,
+    pub chars: Vec<String>,
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 pub struct Universes {
     pub names: Vec<String>,
     of: HashMap<String, usize>,
@@ -27,9 +28,10 @@ fn key(id: &str) -> String {
 }
 
 impl Universes {
-    pub fn load(root: &Path) -> Self {
+    pub fn load(root: &Path, catalog: Vec<Group>) -> Self {
         let mut u = Self::default();
         u.add(include_str!("universes.json"));
+        u.add_groups(catalog);
         let own = root.join("universes.json");
         if let Ok(text) = std::fs::read_to_string(&own)
             && !u.add(text.trim_start_matches('\u{feff}'))
@@ -43,8 +45,16 @@ impl Universes {
         let Ok(groups) = serde_json::from_str::<Vec<Group>>(text) else {
             return false;
         };
+        self.add_groups(groups);
+        true
+    }
+
+    fn add_groups(&mut self, groups: Vec<Group>) {
         for g in groups {
             let name = g.name.trim().to_uppercase();
+            if name.is_empty() {
+                continue;
+            }
             let at = self
                 .names
                 .iter()
@@ -57,7 +67,6 @@ impl Universes {
                 self.of.insert(key(&c), at);
             }
         }
-        true
     }
 
     /// The index of a fighter's group; [`Self::others`] for none.
@@ -78,7 +87,7 @@ mod tests {
 
     #[test]
     fn fighters_know_their_world() {
-        let mut u = Universes::load(Path::new("/nowhere"));
+        let mut u = Universes::load(Path::new("/nowhere"), Vec::new());
         let name = |u: &Universes, id: &str| u.names.get(u.of(id)).cloned();
         assert_eq!(name(&u, "SasukePTS").as_deref(), Some("NARUTO"));
         assert_eq!(name(&u, "gokussb").as_deref(), Some("DRAGON BALL"));
@@ -89,5 +98,13 @@ mod tests {
         assert_eq!(name(&u, "kfm").as_deref(), Some("MUGEN"));
         assert_eq!(name(&u, "SasukePTS").as_deref(), Some("MUGEN"));
         assert!(!u.add("{}"));
+        // so does the catalogue's
+        let league = Group {
+            name: "Smash League".into(),
+            chars: vec!["Kaito".into(), "Ichigo".into()],
+        };
+        let u = Universes::load(Path::new("/nowhere"), vec![league]);
+        assert_eq!(name(&u, "kaito").as_deref(), Some("SMASH LEAGUE"));
+        assert_eq!(name(&u, "Ichigo").as_deref(), Some("SMASH LEAGUE"));
     }
 }
