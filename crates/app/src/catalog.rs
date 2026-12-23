@@ -22,6 +22,10 @@ use crate::universe::Group;
 /// Where the catalogue is, unless `WUGEN_CATALOG` says otherwise.
 const URL: &str =
     "https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/catalog.json";
+/// Where the catalogue is.
+pub fn url() -> String {
+    std::env::var("WUGEN_CATALOG").unwrap_or_else(|_| URL.into())
+}
 const VERSION: u32 = 1;
 /// Downloads at once: more only share the same connection.
 const WORKERS: usize = 2;
@@ -222,7 +226,7 @@ pub fn get() -> Option<&'static Arc<Catalog>> {
 
 /// Read the kept catalogue, then the current one, in the background.
 pub fn start(lib: &Library) {
-    let url = std::env::var("WUGEN_CATALOG").unwrap_or_else(|_| URL.into());
+    let url = url();
     if url.is_empty() || CATALOG.get().is_some() {
         return;
     }

@@ -101,3 +101,87 @@ pub fn download(
     }
     result
 }
+
+/// An answer of GitHub's API.
+pub struct Reply {
+    pub status: u16,
+    pub text: String,
+}
+
+/// One call of GitHub's API with the owner's key. `accept`: what to ask for
+/// (an asset's bytes: `application/octet-stream`; the key does not follow
+/// the redirect to the storage host).
+pub fn api(
+    method: &str,
+    url: &str,
+    key: &str,
+    accept: &str,
+    body: Option<&str>,
+) -> anyhow::Result<Reply> {
+    let req = ureq::http::Request::builder()
+        .method(method)
+        .uri(url)
+        .header("Accept", accept)
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header("Authorization", format!("Bearer {key}"));
+    let agent = agent(Duration::from_secs(60));
+    let resp = match body {
+        Some(b) => agent.run(
+            req.header("Content-Type", "application/json")
+                .body(b.to_string())?,
+        ),
+        None => agent.run(req.body(())?),
+    };
+    reply(resp.with_context(|| format!("{method} {url}"))?)
+}
+
+fn reply(mut resp: ureq::http::Response<ureq::Body>) -> anyhow::Result<Reply> {
+    Ok(Reply {
+        status: resp.status().as_u16(),
+        text: resp
+            .body_mut()
+            .with_config()
+            .limit(32 << 20)
+            .read_to_string()?,
+    })
+}
+
+struct Counted<'a> {
+    file: std::fs::File,
+    sent: u64,
+    progress: &'a mut dyn FnMut(u64),
+}
+
+impl Read for Counted<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read(buf)?;
+        self.sent += n as u64;
+        (self.progress)(self.sent);
+        Ok(n)
+    }
+}
+
+/// `POST` a whole file (a release asset), telling `progress` the bytes sent.
+pub fn upload(
+    url: &str,
+    key: &str,
+    path: &Path,
+    progress: &mut dyn FnMut(u64),
+) -> anyhow::Result<Reply> {
+    let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+    let size = file.metadata()?.len();
+    let mut body = Counted {
+        file,
+        sent: 0,
+        progress,
+    };
+    let resp = agent(Duration::from_secs(3 * 3600))
+        .post(url)
+        .header("Accept", "application/vnd.github+json")
+        .header("Authorization", format!("Bearer {key}"))
+        .header("Content-Type", "application/octet-stream")
+        .header("Content-Length", size.to_string())
+        .send(ureq::SendBody::from_reader(&mut body))
+        .with_context(|| format!("POST {url}"))?;
+    reply(resp)
+}

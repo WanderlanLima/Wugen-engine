@@ -20,7 +20,7 @@ pub struct Universes {
 }
 
 /// "Zero (MMZ)" and "zero_mmz" are the same fighter.
-fn key(id: &str) -> String {
+pub fn key(id: &str) -> String {
     id.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)

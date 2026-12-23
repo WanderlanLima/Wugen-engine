@@ -45,6 +45,8 @@ pub enum UiKind {
     Practice,
     /// What the project's releases offer to download (`ui/catalog.toml`).
     Catalog,
+    /// The owner's page (`ui/admin.toml`).
+    Admin,
     /// TEAM MODE step before the fighter grid of VS MODE / WATCH (`ui/teams.toml`).
     Teams(Mode),
     /// TOURNAMENT: the cup's setup, round reveal, bracket and podium (`ui/cup.toml`).
@@ -445,6 +447,7 @@ pub struct UiScreen {
     keep: Option<crate::keepscreen::KeepPage>,
     /// The CATALOGUE page.
     catalog: Option<crate::catalogscreen::Page>,
+    admin: Option<crate::adminscreen::Page>,
 }
 
 /// What the pause menu shows.
@@ -746,6 +749,7 @@ impl UiScreen {
             UiKind::Challenge => "challenge.toml",
             UiKind::Practice => "practice.toml",
             UiKind::Catalog => "catalog.toml",
+            UiKind::Admin => "admin.toml",
             UiKind::Teams(_) => "teams.toml",
             UiKind::Cup => "cup.toml",
             UiKind::Keep => "keep.toml",
@@ -1296,6 +1300,7 @@ impl UiScreen {
             cup: None,
             keep: None,
             catalog: (kind == UiKind::Catalog).then(crate::catalogscreen::Page::open),
+            admin: (kind == UiKind::Admin).then(|| crate::adminscreen::Page::open(lib)),
         };
         if kind == UiKind::Title {
             s.load_title_facts(lib);
@@ -1733,6 +1738,16 @@ impl UiScreen {
                 }
                 d
             }
+            UiKind::Admin => {
+                let mut d = self
+                    .admin
+                    .as_ref()
+                    .map_or(Value::Null, crate::adminscreen::Page::data);
+                if let Value::Object(m) = &mut d {
+                    m.insert("keys".into(), self.keys_json());
+                }
+                d
+            }
             UiKind::Catalog => {
                 let mut d = self
                     .catalog
@@ -2147,6 +2162,16 @@ impl UiScreen {
             UiKind::Options | UiKind::Cup => self.escape(sys),
             // the page waits for an answer
             UiKind::Keep => None,
+            UiKind::Admin if self.admin.as_mut().is_some_and(|p| p.back()) => {
+                sfx(sys.title.cancel_snd);
+                self.ui.set_input("search", "");
+                self.refresh_data(sys);
+                None
+            }
+            UiKind::Admin => {
+                sfx(sys.title.cancel_snd);
+                Some(Transition::Catalog)
+            }
             UiKind::Challenge | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
@@ -2291,7 +2316,20 @@ impl UiScreen {
             self.debug_actions.push(rest.to_string());
             return None;
         }
+        if let (Some(p), Some(rest)) = (self.admin.as_mut(), a.strip_prefix("adm:")) {
+            p.action(rest);
+            if std::mem::take(&mut p.clear) {
+                self.ui.set_input("search", "");
+            }
+            self.refresh_data(sys);
+            return None;
+        }
         if let (Some(p), Some(rest)) = (self.catalog.as_mut(), a.strip_prefix("cat:")) {
+            if rest.strip_prefix("query:").is_some_and(crate::admin::opens)
+                && Self::available(&self.motif, UiKind::Admin)
+            {
+                return Some(Transition::Admin);
+            }
             if rest == "search" {
                 self.ui.edit("search");
             } else {
@@ -2622,6 +2660,12 @@ impl UiScreen {
         self.watch_preparation(sys);
         if self.ticks % 6 == 0
             && let Some(p) = self.catalog.as_mut()
+            && p.moved()
+        {
+            self.refresh_data(sys);
+        }
+        if self.ticks % 6 == 0
+            && let Some(p) = self.admin.as_mut()
             && p.moved()
         {
             self.refresh_data(sys);

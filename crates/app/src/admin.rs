@@ -1,0 +1,784 @@
+//! What the project's owner does to the catalogue from inside the game: send,
+//! replace and delete files of the `conteudo` releases of Wugen-conteudo and
+//! sort fighters into universes (`universos.txt`). The page is
+//! [`crate::adminscreen`].
+//!
+//! Hiding the page protects nothing: every change needs the owner's GitHub
+//! key. It is typed in once, kept in the game's private folder (never in the
+//! Wugen folder, the logs or the repository) and sent to GitHub alone.
+//!
+//! One worker thread does the calls in order. A file goes up under a name
+//! ending in [`PART`], which the converter ignores, and takes its real name
+//! last: what is there already is deleted only once the new file is complete.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use anyhow::Context;
+use rugen_content::Library;
+use rugen_update::net;
+use serde::Deserialize;
+
+use crate::universe::{Group, key as plain};
+
+const REPO: &str = "WanderlanLima/Wugen-conteudo";
+const SOURCE: &str = "conteudo";
+const PART: &str = ".part";
+const LISTS: [&str; 2] = ["universos.txt", "universes.txt"];
+const JSON: &str = "application/vnd.github+json";
+/// GitHub's own limit for one file.
+const MAX_FILE: u64 = 2 << 30;
+/// SHA-256 of the words that open the page, as [`plain`] writes them.
+const WORDS: &str = "6631658c063ea7bec9f98ec63fd83dc17a67671aeaadb4221ac3d5a5a234a291";
+
+/// Is this what opens the page?
+pub fn opens(text: &str) -> bool {
+    let hash = rugen_formats::rgc::sha256(plain(text).as_bytes());
+    hash.iter().map(|b| format!("{b:02x}")).collect::<String>() == WORDS
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Asset {
+    pub id: u64,
+    pub name: String,
+    pub size: u64,
+    #[serde(default)]
+    pub state: String,
+    /// The release it is on.
+    #[serde(skip)]
+    pub release: u64,
+}
+
+impl Asset {
+    /// As `catalog.json` names its sources.
+    fn source(&self) -> String {
+        format!("{}:{}", self.id, self.size)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Made {
+    kind: crate::catalog::Kind,
+    id: String,
+    name: String,
+    #[serde(default)]
+    source: String,
+    #[serde(default)]
+    face: Option<crate::catalog::Face>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Failed {
+    error: String,
+    source: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct Listing {
+    #[serde(default)]
+    items: Vec<Made>,
+    #[serde(default)]
+    failed: Vec<Failed>,
+}
+
+/// Something the game offers, or a file still waiting to be converted.
+#[derive(Clone, Debug)]
+pub struct Entry {
+    /// `None`: not converted yet, or it failed (`error`).
+    pub kind: Option<crate::catalog::Kind>,
+    pub id: String,
+    pub name: String,
+    pub face: Option<String>,
+    pub asset: Asset,
+    pub error: Option<String>,
+    /// How many entries its file made (deleting it takes them all).
+    pub shared: usize,
+}
+
+#[derive(Clone, Debug)]
+pub enum Cmd {
+    Key(String),
+    Refresh,
+    /// A file, or a fighter's folder; `over`: the asset it replaces.
+    Send {
+        path: PathBuf,
+        name: String,
+        universe: Option<String>,
+        over: Option<Asset>,
+    },
+    Delete(Asset),
+    Assign {
+        entry: Box<Entry>,
+        universe: String,
+    },
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct State {
+    pub key: String,
+    pub entries: Vec<Entry>,
+    pub groups: Vec<Group>,
+    /// What is going on, or how the last thing ended.
+    pub line: String,
+    pub bad: bool,
+    pub busy: bool,
+    pub loaded: bool,
+    /// The converter on GitHub is at work.
+    pub converting: bool,
+    assets: Vec<Asset>,
+    notes: Vec<String>,
+    release: u64,
+    body: String,
+}
+
+pub struct Admin {
+    state: Mutex<State>,
+    generation: AtomicU64,
+    queue: Mutex<Sender<Cmd>>,
+    lib: Library,
+}
+
+static ADMIN: OnceLock<Arc<Admin>> = OnceLock::new();
+
+/// The one running, started on first use.
+pub fn get(lib: &Library) -> &'static Arc<Admin> {
+    ADMIN.get_or_init(|| {
+        let (tx, rx) = channel();
+        let a = Arc::new(Admin {
+            state: Mutex::new(State {
+                key: read_key(lib),
+                ..Default::default()
+            }),
+            generation: AtomicU64::new(1),
+            queue: Mutex::new(tx),
+            lib: lib.clone(),
+        });
+        let b = a.clone();
+        let _ = std::thread::Builder::new()
+            .name("admin".into())
+            .spawn(move || b.work(&rx));
+        a
+    })
+}
+
+fn key_file(lib: &Library) -> PathBuf {
+    #[cfg(target_os = "android")]
+    if let Some(d) = crate::android::app().internal_data_path() {
+        return d.join("admin.key");
+    }
+    lib.root.join("admin.key")
+}
+
+fn read_key(lib: &Library) -> String {
+    std::fs::read_to_string(key_file(lib))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
+fn write_key(lib: &Library, key: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(key_file(lib))?.write_all(key.as_bytes())
+}
+
+/// GitHub's address; `WUGEN_ADMIN_API` stands in for it in tests.
+fn hosts() -> (String, String) {
+    match std::env::var("WUGEN_ADMIN_API") {
+        Ok(u) => (u.clone(), u),
+        Err(_) => (
+            "https://api.github.com".into(),
+            "https://uploads.github.com".into(),
+        ),
+    }
+}
+
+/// A file name as GitHub keeps it: it would turn odd letters into dots.
+pub fn asset_name(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    s.trim_matches(['.', '_']).to_string()
+}
+
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map_or(name, |(s, _)| s)
+}
+
+/// A universe's name as `universos.txt` can hold it.
+pub fn group_name(name: &str) -> String {
+    let s = name.replace([':', ',', ';', '#', '\n', '\r'], " ");
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    s.to_uppercase().chars().take(40).collect()
+}
+
+/// `universos.txt` as `scripts/catalog.py` reads it: the groups and the
+/// lines that are notes.
+fn read_groups(text: &str) -> (Vec<Group>, Vec<String>) {
+    let (mut out, mut notes) = (Vec::<Group>::new(), Vec::new());
+    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if line.starts_with('#') {
+            notes.push(line.to_string());
+        }
+        let Some((name, chars)) = line.split_once(':').filter(|_| !line.starts_with('#')) else {
+            continue;
+        };
+        let name = group_name(name);
+        let chars = chars.split([',', ';']).map(str::trim);
+        let chars = chars.filter(|c| !c.is_empty()).map(str::to_string);
+        if name.is_empty() {
+            continue;
+        }
+        match out.iter_mut().find(|g| g.name == name) {
+            Some(g) => g.chars.extend(chars),
+            None => out.push(Group {
+                name,
+                chars: chars.collect(),
+            }),
+        }
+    }
+    (out, notes)
+}
+
+fn write_groups(groups: &[Group], notes: &[String]) -> String {
+    let mut out: Vec<String> = notes.to_vec();
+    for g in groups.iter().filter(|g| !g.chars.is_empty()) {
+        out.push(format!("{}: {}", g.name, g.chars.join(", ")));
+    }
+    out.join("\n") + "\n"
+}
+
+/// Move a fighter (known by any of `names`) to `universe`, as `id`.
+fn assign(groups: &mut Vec<Group>, names: &[&str], id: &str, universe: &str) {
+    let keys: Vec<String> = names.iter().map(|n| plain(n)).collect();
+    for g in groups.iter_mut() {
+        g.chars.retain(|c| !keys.contains(&plain(c)));
+    }
+    match groups.iter_mut().find(|g| g.name == universe) {
+        Some(g) => g.chars.push(id.to_string()),
+        None => groups.push(Group {
+            name: universe.to_string(),
+            chars: vec![id.to_string()],
+        }),
+    }
+    groups.retain(|g| !g.chars.is_empty());
+}
+
+/// The fighters and files to show, from the release and the catalogue.
+fn entries(assets: &[Asset], l: &Listing) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for a in assets {
+        let ext = a.name.rsplit_once('.').map_or("", |x| x.1).to_lowercase();
+        if ext == "part" || LISTS.contains(&a.name.to_lowercase().as_str()) {
+            continue;
+        }
+        let source = a.source();
+        let made: Vec<&Made> = l.items.iter().filter(|m| m.source == source).collect();
+        for m in &made {
+            out.push(Entry {
+                kind: Some(m.kind),
+                id: m.id.clone(),
+                name: m.name.clone(),
+                face: m.face.as_ref().map(|f| f.file.clone()),
+                asset: a.clone(),
+                error: None,
+                shared: made.len(),
+            });
+        }
+        if made.is_empty() {
+            out.push(Entry {
+                kind: None,
+                id: stem(&a.name).to_string(),
+                name: a.name.clone(),
+                face: None,
+                asset: a.clone(),
+                error: l
+                    .failed
+                    .iter()
+                    .find(|f| f.source == source)
+                    .map(|f| f.error.clone()),
+                shared: 1,
+            });
+        }
+    }
+    // what needs a look first
+    out.sort_by_key(|e| (e.kind.is_some(), e.name.to_lowercase()));
+    out
+}
+
+fn why(status: u16) -> &'static str {
+    match status {
+        401 => "O GITHUB NÃO ACEITOU A CHAVE. ELA PODE TER VENCIDO.",
+        403 | 404 => {
+            "A CHAVE NÃO PODE MUDAR O WUGEN-CONTEUDO (PRECISA DE CONTENTS: READ AND WRITE)."
+        }
+        422 => "O GITHUB RECUSOU: JÁ EXISTE UM ARQUIVO COM ESSE NOME.",
+        _ => "O GITHUB NÃO RESPONDEU DIREITO. TENTE DE NOVO.",
+    }
+}
+
+impl Admin {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn state(&self) -> State {
+        self.lock().clone()
+    }
+
+    /// Moves whenever there is something new to draw.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut State) -> T) -> T {
+        let out = f(&mut self.lock());
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        out
+    }
+
+    fn say(&self, line: impl Into<String>) {
+        let line = line.into();
+        self.with(|s| (s.line, s.bad) = (line, false));
+    }
+
+    pub fn ask(&self, c: Cmd) {
+        self.with(|s| s.busy = true);
+        if let Ok(q) = self.queue.lock() {
+            let _ = q.send(c);
+        }
+    }
+
+    pub fn forget_key(&self) {
+        let _ = std::fs::remove_file(key_file(&self.lib));
+        self.with(|s| *s = State::default());
+    }
+
+    fn work(&self, rx: &Receiver<Cmd>) {
+        let mut next = rx.recv().ok();
+        // the converter is told once, after the last change
+        let mut changed = false;
+        while let Some(c) = next {
+            let change = !matches!(c, Cmd::Refresh | Cmd::Key(_));
+            let mut result = self.run(c);
+            changed |= change;
+            next = rx.try_recv().ok();
+            if next.is_none() {
+                if std::mem::take(&mut changed) {
+                    let after = self.pull().and_then(|()| self.publish());
+                    result = result.and_then(|done| after.map(|()| done));
+                }
+                self.with(|s| {
+                    s.busy = false;
+                    match result {
+                        Ok(line) => (s.line, s.bad) = (line, false),
+                        Err(e) => {
+                            log::warn!("admin: {e:#}");
+                            (s.line, s.bad) = (format!("{e}").to_uppercase(), true);
+                        }
+                    }
+                });
+                next = rx.recv().ok();
+            } else if let Err(e) = result {
+                log::warn!("admin: {e:#}");
+            }
+        }
+    }
+
+    fn run(&self, c: Cmd) -> anyhow::Result<String> {
+        match c {
+            Cmd::Key(k) => {
+                let k: String = k.split_whitespace().collect();
+                anyhow::ensure!(
+                    k.len() >= 20 && k.chars().all(|c| c.is_ascii_graphic()),
+                    "ISSO NÃO PARECE UMA CHAVE DO GITHUB"
+                );
+                self.say("CONFERINDO A CHAVE...");
+                self.with(|s| s.key = k.clone());
+                let ok = self.pull().and_then(|()| self.can_write());
+                if let Err(e) = ok {
+                    self.with(|s| {
+                        *s = State {
+                            busy: true,
+                            ..Default::default()
+                        }
+                    });
+                    return Err(e);
+                }
+                write_key(&self.lib, &k).context("NÃO DEU PARA GUARDAR A CHAVE")?;
+                Ok("TUDO CERTO: A CHAVE FICOU GUARDADA SÓ NESTE APARELHO".into())
+            }
+            Cmd::Refresh => {
+                self.say("LENDO O GITHUB...");
+                self.pull()?;
+                Ok(String::new())
+            }
+            Cmd::Delete(a) => {
+                self.say(format!("APAGANDO {}...", a.name.to_uppercase()));
+                self.pull()?;
+                self.delete(&a)?;
+                Ok(format!("{} FOI APAGADO", a.name.to_uppercase()))
+            }
+            Cmd::Assign { entry, universe } => {
+                self.say("GUARDANDO O UNIVERSO...");
+                self.pull()?;
+                let id = match entry.kind {
+                    Some(_) => entry.id.clone(),
+                    None => stem(&entry.asset.name).to_string(),
+                };
+                let names = [entry.id.as_str(), &entry.name, stem(&entry.asset.name)];
+                // a pack's name stands for all its fighters: only its own
+                let names = if entry.shared > 1 {
+                    &names[..2]
+                } else {
+                    &names
+                };
+                self.group(names, &id, &universe)?;
+                Ok(format!(
+                    "{} AGORA ESTÁ EM {universe}",
+                    entry.name.to_uppercase()
+                ))
+            }
+            Cmd::Send {
+                path,
+                name,
+                universe,
+                over,
+            } => {
+                let made = path.is_dir();
+                let file = if made { self.pack(&path, &name)? } else { path };
+                let done = self.send(&file, &name, over);
+                if made {
+                    let _ = std::fs::remove_file(&file);
+                }
+                let name = done?;
+                if let Some(u) = universe {
+                    self.group(&[stem(&name)], stem(&name), &u)?;
+                }
+                Ok(format!("{} FOI ENVIADO", name.to_uppercase()))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- GitHub
+
+    fn call(&self, method: &str, path: &str, body: Option<&str>) -> anyhow::Result<String> {
+        self.call_as(method, path, JSON, body)
+    }
+
+    fn call_as(
+        &self,
+        method: &str,
+        path: &str,
+        accept: &str,
+        body: Option<&str>,
+    ) -> anyhow::Result<String> {
+        let key = self.lock().key.clone();
+        let url = format!("{}/repos/{REPO}/{path}", hosts().0);
+        let r = net::api(method, &url, &key, accept, body).context("SEM CONEXÃO COM O GITHUB")?;
+        if !(200..300).contains(&r.status) {
+            log::warn!("admin: {method} {path}: http {}", r.status);
+            anyhow::bail!(why(r.status));
+        }
+        Ok(r.text)
+    }
+
+    /// Everything the page shows, as it is now.
+    fn pull(&self) -> anyhow::Result<()> {
+        #[derive(Deserialize)]
+        struct Release {
+            id: u64,
+            tag_name: String,
+            draft: bool,
+            #[serde(default)]
+            body: Option<String>,
+        }
+        let all: Vec<Release> =
+            serde_json::from_str(&self.call("GET", "releases?per_page=100", None)?)?;
+        let ours: Vec<Release> = all
+            .into_iter()
+            .filter(|r| r.tag_name.starts_with(SOURCE) && !r.draft)
+            .collect();
+        let main = ours
+            .iter()
+            .find(|r| r.tag_name == SOURCE)
+            .context("O WUGEN-CONTEUDO NÃO TEM O RELEASE CONTEUDO")?;
+        let (release, body) = (main.id, main.body.clone().unwrap_or_default());
+        let mut assets = Vec::new();
+        for r in &ours {
+            for page in 1.. {
+                let path = format!("releases/{}/assets?per_page=100&page={page}", r.id);
+                let got: Vec<Asset> = serde_json::from_str(&self.call("GET", &path, None)?)?;
+                let n = got.len();
+                assets.extend(got.into_iter().map(|a| Asset { release: r.id, ..a }));
+                if n < 100 {
+                    break;
+                }
+            }
+        }
+        // uploads that were cut just before they took their name
+        for i in 0..assets.len() {
+            let Some(name) = assets[i].name.strip_suffix(PART).map(str::to_string) else {
+                continue;
+            };
+            let free = !assets.iter().any(|a| a.name.eq_ignore_ascii_case(&name));
+            if free && assets[i].state == "uploaded" {
+                let to = serde_json::json!({ "name": name }).to_string();
+                let path = format!("releases/assets/{}", assets[i].id);
+                if self.call("PATCH", &path, Some(&to)).is_ok() {
+                    assets[i].name = name;
+                }
+            }
+        }
+        let mut text = String::new();
+        for a in assets.iter().filter(|a| is_list(&a.name)) {
+            let path = format!("releases/assets/{}", a.id);
+            text += &self.call_as("GET", &path, "application/octet-stream", None)?;
+            text.push('\n');
+        }
+        let (groups, notes) = read_groups(&text);
+        // public and only for show: without them the files still list
+        let list: Listing = net::fetch_text(&crate::catalog::url(), 32 << 20)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        let runs = self
+            .call(
+                "GET",
+                "actions/workflows/catalogo.yml/runs?per_page=1",
+                None,
+            )
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+        let converting = runs.is_some_and(|r| {
+            r["workflow_runs"][0]["status"]
+                .as_str()
+                .is_some_and(|s| s != "completed")
+        });
+        self.with(|s| {
+            s.entries = entries(&assets, &list);
+            (s.assets, s.groups, s.notes) = (assets, groups, notes);
+            (s.release, s.body, s.converting, s.loaded) = (release, body, converting, true);
+        });
+        Ok(())
+    }
+
+    /// Reading is open to anybody: only writing shows what the key can do.
+    fn can_write(&self) -> anyhow::Result<()> {
+        let (id, body) = {
+            let s = self.lock();
+            (s.release, s.body.clone())
+        };
+        let same = serde_json::json!({ "body": body }).to_string();
+        self.call("PATCH", &format!("releases/{id}"), Some(&same))?;
+        Ok(())
+    }
+
+    /// Saving the release starts the converter; files alone do not.
+    fn publish(&self) -> anyhow::Result<()> {
+        const MARK: &str = "<!-- wugen ";
+        let (id, body) = {
+            let s = self.lock();
+            (s.release, s.body.clone())
+        };
+        let kept = body.split(MARK).next().unwrap_or_default().trim_end();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let body = serde_json::json!({ "body": format!("{kept}\n\n{MARK}{now} -->") });
+        self.call("PATCH", &format!("releases/{id}"), Some(&body.to_string()))?;
+        self.with(|s| s.converting = true);
+        Ok(())
+    }
+
+    fn delete(&self, a: &Asset) -> anyhow::Result<()> {
+        // gone already is as good
+        if self.lock().assets.iter().any(|x| x.id == a.id) {
+            self.call("DELETE", &format!("releases/assets/{}", a.id), None)?;
+        }
+        Ok(())
+    }
+
+    /// Upload `file` as `name`; what has the name now, and `over`, go once
+    /// it is up. The name it got.
+    fn send(&self, file: &Path, name: &str, over: Option<Asset>) -> anyhow::Result<String> {
+        let size = std::fs::metadata(file)
+            .context("NÃO DEU PARA ABRIR O ARQUIVO")?
+            .len();
+        anyhow::ensure!(size > 0, "O ARQUIVO ESTÁ VAZIO");
+        anyhow::ensure!(size <= MAX_FILE, "O GITHUB SÓ ACEITA ARQUIVOS DE ATÉ 2 GB");
+        self.pull()?;
+        let name = asset_name(name);
+        let same = |a: &Asset, n: &str| a.name.eq_ignore_ascii_case(n);
+        let part = format!("{name}{PART}");
+        let (old, home) = {
+            let s = self.lock();
+            let old: Vec<Asset> = s
+                .assets
+                .iter()
+                .filter(|a| same(a, &name) || over.as_ref().is_some_and(|o| o.id == a.id))
+                .cloned()
+                .collect();
+            // where the old one is, else the newest release with room
+            let room = |r: u64| s.assets.iter().filter(|a| a.release == r).count() < 990;
+            let mut homes: Vec<u64> = s.assets.iter().map(|a| a.release).collect();
+            homes.insert(0, s.release);
+            let home = old.iter().map(|a| a.release).next();
+            let home = home.or_else(|| homes.into_iter().find(|r| room(*r)));
+            (
+                old,
+                home.context("O RELEASE ESTÁ CHEIO: CRIE O CONTEUDO-2")?,
+            )
+        };
+        // the rest of a try that was cut
+        let cut: Vec<Asset> = self.lock().assets.clone();
+        for a in cut.iter().filter(|a| same(a, &part)) {
+            self.delete(a)?;
+        }
+        let key = self.lock().key.clone();
+        let url = format!(
+            "{}/repos/{REPO}/releases/{home}/assets?name={part}",
+            hosts().1
+        );
+        let label = name.to_uppercase();
+        let mut shown = u64::MAX;
+        let r = net::upload(&url, &key, file, &mut |sent| {
+            let pct = sent * 100 / size;
+            if pct != shown {
+                shown = pct;
+                self.say(format!("ENVIANDO {label} · {pct}%"));
+            }
+        })
+        .context("O ENVIO FOI INTERROMPIDO. TENTE DE NOVO.")?;
+        anyhow::ensure!(r.status == 201, why(r.status));
+        let new: Asset = serde_json::from_str(&r.text)?;
+        anyhow::ensure!(
+            new.size == size && new.state != "starter",
+            "O ENVIO CHEGOU INCOMPLETO. TENTE DE NOVO."
+        );
+        for a in &old {
+            self.delete(a)?;
+        }
+        let rename = serde_json::json!({ "name": name }).to_string();
+        let path = format!("releases/assets/{}", new.id);
+        let mut tries = 0;
+        while let Err(e) = self.call("PATCH", &path, Some(&rename)) {
+            tries += 1;
+            anyhow::ensure!(tries < 4, "{e}");
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        self.pull()?;
+        Ok(name)
+    }
+
+    /// Put a fighter in a universe and save the list.
+    fn group(&self, names: &[&str], id: &str, universe: &str) -> anyhow::Result<()> {
+        let (mut groups, notes, extra) = {
+            let s = self.lock();
+            // more than one list (another release): they become one
+            let lists = s.assets.iter().filter(|a| is_list(&a.name));
+            (
+                s.groups.clone(),
+                s.notes.clone(),
+                lists.cloned().collect::<Vec<_>>(),
+            )
+        };
+        assign(&mut groups, names, id, universe);
+        let dir = self.lib.cache_dir();
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join("admin-universos.txt");
+        std::fs::write(&file, write_groups(&groups, &notes))?;
+        let done = self.send(&file, LISTS[0], None);
+        let _ = std::fs::remove_file(&file);
+        done?;
+        for a in extra
+            .iter()
+            .filter(|a| !a.name.eq_ignore_ascii_case(LISTS[0]))
+        {
+            self.delete(a)?;
+        }
+        Ok(())
+    }
+
+    /// A fighter's folder as one content file.
+    fn pack(&self, dir: &Path, name: &str) -> anyhow::Result<PathBuf> {
+        self.say(format!("CONVERTENDO {}...", name.to_uppercase()));
+        let out = self.lib.cache_dir().join("admin");
+        std::fs::create_dir_all(&out)?;
+        let out = out.join(name);
+        let _ = std::fs::remove_file(&out);
+        rugen_content::convert::convert_path(
+            dir,
+            &out,
+            rugen_formats::rgc::Kind::Char,
+            &self.lib.data_dir(),
+        )
+        .map_err(|e| anyhow::anyhow!("NÃO DEU PARA CONVERTER: {e}"))?;
+        Ok(out)
+    }
+}
+
+fn is_list(name: &str) -> bool {
+    LISTS.contains(&name.to_lowercase().as_str())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn universes_are_read_changed_and_written() {
+        let text = "\u{feff}# minha nota\nSmash  League: Kaito, Ryo\nsem nada\nNARUTO: Zed;X\n";
+        let (mut g, notes) = read_groups(text);
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].name, "SMASH LEAGUE");
+        // known by its file's name so far, by its id from now on
+        assign(&mut g, &["Zed_v2", "Zed"], "Zed_v2", "SMASH LEAGUE");
+        assign(&mut g, &["x"], "x", &group_name("meu: anime, novo"));
+        assert_eq!(
+            write_groups(&g, &notes),
+            "# minha nota\nSMASH LEAGUE: Kaito, Ryo, Zed_v2\nMEU ANIME NOVO: x\n"
+        );
+        assert_eq!(read_groups(&write_groups(&g, &notes)), (g, notes));
+    }
+
+    #[test]
+    fn files_wait_fail_or_are_fighters() {
+        let asset = |id, name: &str| Asset {
+            id,
+            name: name.into(),
+            size: 5,
+            state: "uploaded".into(),
+            release: 1,
+        };
+        let assets = [
+            asset(1, "Kaito.zip"),
+            asset(2, "novo.zip"),
+            asset(3, "ruim.zip"),
+            asset(4, "universos.txt"),
+            asset(5, "x.zip.part"),
+        ];
+        let l: Listing = serde_json::from_str(
+            r#"{"items":[{"kind":"char","id":"Kaito","name":"Kaito K","source":"1:5"}],
+                "failed":[{"file":"ruim.zip","error":"no def","source":"3:5"}]}"#,
+        )
+        .unwrap();
+        let e = entries(&assets, &l);
+        let ids: Vec<&str> = e.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["novo", "ruim", "Kaito"]);
+        assert!(e[0].error.is_none() && e[1].error.is_some() && e[2].kind.is_some());
+        assert_eq!(asset_name("Meu Herói (v2).zip"), "Meu_Her_i__v2_.zip");
+        assert!(!opens("") && !opens("naruto"));
+    }
+}

@@ -694,6 +694,7 @@ pub fn screens(ui: &Path) -> anyhow::Result<()> {
         ("challenge.toml", CHALLENGE_TOML),
         ("practice.toml", PRACTICE_TOML),
         ("catalog.toml", CATALOG_TOML),
+        ("admin.toml", ADMIN_TOML),
         ("teams.toml", TEAMS_TOML),
         ("cup.toml", CUP_TOML),
         ("keep.toml", KEEP_TOML),
@@ -715,6 +716,7 @@ const ONLINE_TOML: &str = include_str!("inkscreens/online.toml");
 const STAGES_TOML: &str = include_str!("inkscreens/stages.toml");
 const CHALLENGE_TOML: &str = include_str!("inkscreens/challenge.toml");
 const PRACTICE_TOML: &str = include_str!("inkscreens/practice.toml");
+const ADMIN_TOML: &str = include_str!("inkscreens/admin.toml");
 const CATALOG_TOML: &str = include_str!("inkscreens/catalog.toml");
 const TEAMS_TOML: &str = include_str!("inkscreens/teams.toml");
 const CUP_TOML: &str = include_str!("inkscreens/cup.toml");

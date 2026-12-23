@@ -180,6 +180,8 @@ pub enum Transition {
     Practice,
     /// The content catalogue ([`crate::catalog`]).
     Catalog,
+    /// The owner's page ([`crate::adminscreen`]).
+    Admin,
     /// Play a storyboard (cutscene), then go on with the transition.
     Story(PathBuf, Box<Transition>),
     /// Pause menu: back to the match.
@@ -2467,11 +2469,15 @@ impl Shell {
                     }
                 }
             }
-            Transition::Challenge | Transition::Practice | Transition::Catalog => {
+            Transition::Challenge
+            | Transition::Practice
+            | Transition::Catalog
+            | Transition::Admin => {
                 self.run = None;
                 let kind = match t {
                     Transition::Challenge => UiKind::Challenge,
                     Transition::Catalog => UiKind::Catalog,
+                    Transition::Admin => UiKind::Admin,
                     _ => UiKind::Practice,
                 };
                 self.screen = match self.system.as_ref() {

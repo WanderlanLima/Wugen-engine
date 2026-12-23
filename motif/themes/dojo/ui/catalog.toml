@@ -254,3 +254,54 @@ bank = 14
 align = "center"
 on_press = "cat:all"
 visible = "all.on"
+
+[[node]]
+kind = "button"
+id = "pick"
+x = 592
+y = 646
+w = 460
+h = 48
+image = "ui/plaque9_red.webp"
+image_focus = "ui/plaque9_lit.webp"
+nine = [8, 8, 8, 10]
+text = "{pick.label}"
+font = 2
+bank = 14
+align = "center"
+on_press = "cat:get"
+visible = "pick.on"
+
+[[node]]
+kind = "button"
+id = "page_prev"
+x = 1080
+y = 646
+w = 60
+h = 48
+image = "ui/plaque9.webp"
+image_focus = "ui/plaque9_lit.webp"
+nine = [8, 8, 8, 10]
+text = "<"
+font = 2
+bank = 14
+align = "center"
+on_press = "page:cards:-1"
+visible = "paged"
+
+[[node]]
+kind = "button"
+id = "page_next"
+x = 1156
+y = 646
+w = 60
+h = 48
+image = "ui/plaque9.webp"
+image_focus = "ui/plaque9_lit.webp"
+nine = [8, 8, 8, 10]
+text = ">"
+font = 2
+bank = 14
+align = "center"
+on_press = "page:cards:1"
+visible = "paged"

@@ -20,3 +20,6 @@ replays/
 profile.json
 .claude/
 /dist/
+
+# the owner's GitHub key (admin.rs), on a computer
+/admin.key

@@ -58,6 +58,8 @@
 use anyhow::Context;
 
 mod accents;
+mod admin;
+mod adminscreen;
 #[cfg(target_os = "android")]
 mod android;
 mod bench;
