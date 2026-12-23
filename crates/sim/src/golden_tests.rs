@@ -152,13 +152,15 @@ fn kfm_matches_are_bit_identical() {
 // Again when Teams gained `assist` / `assist_cool`: with those two left out of
 // the text the values before were the same. Again when Player, Explod and
 // Projectile gained `palmap` (RemapPal, colours only), checked the same way.
+// Again when Player gained `power_shared` and Teams `power` (one bar a Tag
+// side), checked the same way.
 const GOLDEN_KFM: [(u64, u32, [u8; 2], u64); 4] = [
-    (0xeaf07d0ce97df321, 12000, [1, 0], 0x4b6a6348bda237b4),
-    (0x24a46a57967e1c02, 20000, [2, 1], 0xf7b19f2809808532),
-    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0xc9ba6404f0e5f73e),
+    (0xeaf07d0ce97df321, 12000, [1, 0], 0x7f266a39d266ef30),
+    (0x24a46a57967e1c02, 20000, [2, 1], 0xdbac768f27471d50),
+    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x02512552d442e5a2),
     // examples/arena has items and hazards (moving / dropping platforms,
     // wind) since those features, on purpose
-    (0xc540f0b530e524f5, 4000, [0, 0], 0xb4dea5177b443075),
+    (0xc540f0b530e524f5, 4000, [0, 0], 0x5abe95698d3cc574),
 ];
 
 /// The same with real community fighters (Naruto, Sasuke and Goku have

@@ -178,6 +178,8 @@ pub struct Teams {
     /// side may call the next one.
     pub assist: [Option<Assist>; 2],
     pub assist_cool: [i32; 2],
+    /// Tag with one power bar a side: what is in it.
+    pub(crate) power: [i32; 2],
 }
 
 impl Teams {
@@ -198,6 +200,7 @@ impl World {
         for side in 0..2 {
             self.teams.members[side].clear();
             self.teams.last_out[side] = None;
+            self.teams.power[side] = 0;
         }
         let roots: Vec<usize> = (0..self.players.len())
             .filter(|&i| self.players[i].helper_index == 0)
@@ -383,6 +386,30 @@ impl World {
             .find(|&k| self.players[k].alive())
     }
 
+    /// One power bar for a Tag side ([`crate::stun::Combat::power_share`]).
+    /// What each member won or spent since the last call goes into the bar,
+    /// and every member then shows it, up to its own maximum. The bar is as
+    /// long as the longest of theirs.
+    pub(crate) fn share_power(&mut self, side: usize) {
+        if !self.combat.power_share || self.team_mode(side) != TeamMode::Tag {
+            return;
+        }
+        let mut bar = self.teams.power[side];
+        let mut max = 0;
+        for &i in &self.teams.members[side] {
+            let p = &self.players[i];
+            bar = bar.saturating_add(p.power - p.power_shared);
+            max = max.max(p.power_max);
+        }
+        let bar = bar.clamp(0, max);
+        self.teams.power[side] = bar;
+        for &i in &self.teams.members[side] {
+            let p = &mut self.players[i];
+            p.power = bar.min(p.power_max);
+            p.power_shared = p.power;
+        }
+    }
+
     /// Ikemen `tag.zss` `[StateDef -2]` for every Tag side, once per tick
     /// before the states run: partners leave at the start of the fight,
     /// the leader tags a waiting partner in (TAG button, or the computer
@@ -394,6 +421,7 @@ impl World {
             if self.teams.mode[side] != TeamMode::Tag {
                 continue;
             }
+            self.share_power(side);
             let members = self.teams.members[side].clone();
             // red life follows the damage taken
             for &i in &members {
@@ -1695,6 +1723,54 @@ mod tests {
             }]);
         }
         panic!("the round never started");
+    }
+
+    /// One power bar a Tag side: what a member wins or spends, the others
+    /// have too; never the other side, and not without the rule.
+    #[test]
+    fn tag_partners_share_one_power_bar() {
+        for on in [false, true] {
+            let Some(mut w) = tag_ready(TeamMode::Tag, 2) else {
+                return;
+            };
+            w.combat.power_share = on;
+            let sides = w.teams.members.clone();
+            let [a, b] = sides[0][..] else {
+                panic!("two a side")
+            };
+            let powers = |w: &World, s: usize| [0, 1].map(|m| w.players[sides[s][m]].power);
+            for p in &mut w.players {
+                p.power = 0;
+            }
+            w.step(&[]);
+            let foes = powers(&w, 1);
+            // written straight to the fighter: shared by the next tick
+            w.players[a].power = 2000;
+            w.step(&[]);
+            assert_eq!(powers(&w, 0), if on { [2000; 2] } else { [2000, 0] });
+            // won by the one, spent by the other: at once
+            w.power_add_pub(a, 500);
+            w.power_add_pub(b, -700);
+            assert_eq!(powers(&w, 0), if on { [1800; 2] } else { [2500, 0] });
+            // a filled bar is full, not twice as full
+            for i in [a, b] {
+                w.players[i].power = w.players[i].power_max;
+            }
+            w.step(&[]);
+            w.power_add_pub(b, -1000);
+            let full = w.players[a].power_max;
+            let left = full - 1000;
+            assert_eq!(powers(&w, 0), if on { [left; 2] } else { [full, left] });
+            // a fighter with a shorter bar leaves the rest of it alone
+            w.players[b].power_max = 1000;
+            w.players[b].power = w.players[b].power.min(1000);
+            w.players[b].power_shared = w.players[b].power;
+            w.power_add_pub(b, -300);
+            if on {
+                assert_eq!(powers(&w, 0), [left - 300, 1000]);
+            }
+            assert_eq!(powers(&w, 1), foes, "never the opponents'");
+        }
     }
 
     /// Without the rule (replays made before it) DOWN + TAG switches.

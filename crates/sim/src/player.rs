@@ -119,6 +119,9 @@ pub struct Player {
     pub life_max: i32,
     pub power: i32,
     pub power_max: i32,
+    /// Tag with one power bar a side: `power` as last shared
+    /// ([`crate::stun::Combat::power_share`]).
+    pub(crate) power_shared: i32,
     pub vars: Vec<i32>,
     pub fvars: Vec<f32>,
     pub sysvars: Vec<i32>,
@@ -403,6 +406,7 @@ impl Player {
             life_max: life,
             power: 0,
             power_max,
+            power_shared: 0,
             vars: vec![0; 60],
             fvars: vec![0.0; 40],
             sysvars: vec![0; 5],

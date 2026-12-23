@@ -1061,6 +1061,8 @@ impl World {
         let i = self.power_owner(i);
         let p = &mut self.players[i];
         p.power = p.power.saturating_add(v).clamp(0, p.power_max);
+        let side = p.team as usize;
+        self.share_power(side);
     }
 
     /// Indices of `i`'s targets, optionally filtered by hit id.
@@ -1317,6 +1319,10 @@ impl World {
         self.stun_step();
         // dash gauge, bursts, wall hits (arts.rs)
         self.arts_step();
+        // (they fill and empty power bars too)
+        for side in 0..2 {
+            self.share_power(side);
+        }
 
         // stage hazards: platforms move or drop, the wind blows
         self.step_hazards();
@@ -3585,6 +3591,8 @@ impl World {
                 let owner = self.power_owner(i);
                 let p = &mut self.players[owner];
                 p.power = v.clamp(0, p.power_max);
+                let side = p.team as usize;
+                self.share_power(side);
             }
             Sctrl::LifeAdd { value, kill, .. } => {
                 let v = self.eval(i, value).to_i();

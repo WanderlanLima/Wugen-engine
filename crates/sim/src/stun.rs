@@ -44,6 +44,9 @@ pub struct Combat {
     /// server gives it an empty bar of its own, so a super whose cost a
     /// helper charges is free there.
     pub root_power: bool,
+    /// The fighters of a Tag side share one power bar, as BEYOND JUMP plays
+    /// (Ikemen GO's `Team.PowerShare`). Recordings made before it: no.
+    pub power_share: bool,
     /// Combo breaker and Mega Burst, with the dash gauge ([`crate::arts`]).
     pub burst: bool,
     /// Counter and Psychic Breaker, with `burst`.

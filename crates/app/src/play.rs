@@ -368,6 +368,9 @@ pub struct CombatRules {
     /// Helpers use their root's power (a recording made before it: no).
     #[serde(default)]
     pub root_power: bool,
+    /// A Tag side has one power bar (a recording made before it: no).
+    #[serde(default)]
+    pub power_share: bool,
     /// The BEYOND JUMP mechanics (`rugen_sim::arts`); older recordings: none.
     #[serde(default)]
     pub burst: bool,
@@ -425,6 +428,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             tag_dash: c.tag_dash,
             more_ctrls: c.more_ctrls,
             root_power: c.root_power,
+            power_share: c.power_share,
             burst: c.burst,
             counter: c.counter,
             clash: c.clash,
@@ -1382,6 +1386,7 @@ impl Match {
                 tag_dash: cfg.game.tag_dash,
                 more_ctrls: true,
                 root_power: true,
+                power_share: true,
                 burst: cfg.game.burst,
                 counter: cfg.game.burst,
                 clash: cfg.game.clash,
