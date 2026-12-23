@@ -54,6 +54,46 @@ fn stem(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Stages name their files from MUGEN's folder (`stages/x.sff`,
+/// `sound/x.mp3`) and often come with all of them side by side: put a copy
+/// of what is there under another path where the def looks for it.
+fn settle(root: &Path, def: &Path, d: &Def) {
+    let dir = def.parent().unwrap_or(root);
+    for (section, key) in [("bgdef", "spr"), ("music", "bgmusic")] {
+        let Some(name) = d.section(section).and_then(|s| s.str(key)) else {
+            continue;
+        };
+        let name = rgc::clean(name);
+        if !rgc::safe_rel(&name)
+            || name.split('/').any(|p| p == "..")
+            || vfs::resolve(dir, &name).is_some()
+        {
+            continue;
+        }
+        let base = name.rsplit('/').next().unwrap_or(&name);
+        // from MUGEN's folder, beside the def, or the only one of that name
+        let from = dir
+            .parent()
+            .filter(|p| p.starts_with(root))
+            .and_then(|p| vfs::resolve(p, &name))
+            .or_else(|| vfs::resolve(dir, base))
+            .or_else(|| {
+                let mut same = files_under(root).into_iter().filter(|(_, p)| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(base))
+                });
+                same.next().filter(|_| same.next().is_none()).map(|x| x.1)
+            });
+        let to = dir.join(&name);
+        if let (Some(from), Some(parent)) = (from, to.parent()) {
+            let done = fs::create_dir_all(parent).and_then(|()| fs::copy(&from, &to));
+            if let Err(e) = done {
+                log::warn!("{}: {e}", to.display());
+            }
+        }
+    }
+}
+
 /// Every fighter (a folder with fighter defs is one) and stage under `root`.
 /// A lone one takes the archive's name `id`. `scratch` holds the files of
 /// each stage of a pack, which share one folder.
@@ -65,11 +105,13 @@ pub fn contents(root: &Path, id: &str, scratch: &Path) -> Result<Vec<Found>> {
             continue;
         }
         let Ok(d) = Def::open(&p) else { continue };
-        if is_char(&d) {
+        // stages with a leftover [Files] exist; fighters with a background do not
+        if is_stage(&d) {
+            settle(root, &p, &d);
+            stages.push(p);
+        } else if is_char(&d) {
             let dir = p.parent().unwrap_or(root).to_path_buf();
             chars.entry(dir).or_default().push(p);
-        } else if is_stage(&d) {
-            stages.push(p);
         }
     }
     let lone = chars.len() + stages.len() == 1;
@@ -223,6 +265,17 @@ mod tests {
         assert_eq!(f[0].def, "ken.def");
         assert!(f[1].root.join("stages/song.mp3").is_file());
         assert!(!f[1].root.join("stages/b.def").exists());
+        // files side by side, named from MUGEN's folder; a leftover [Files]
+        let flat = t.join("flat");
+        let named = STAGE
+            .replace("s.sff", "stages/S.sff")
+            .replace("song.mp3", "sound\\song.mp3");
+        write(&flat, "x.def", &format!("{named}{CHAR}"));
+        write(&flat, "s.sff", "x");
+        write(&flat, "song.mp3", "x");
+        let f = contents(&flat, "X", &t.join("s4")).unwrap();
+        assert_eq!((f.len(), f[0].stage), (1, true));
+        assert!(flat.join("stages/S.sff").is_file() && flat.join("sound/song.mp3").is_file());
         assert!(contents(&t.join("none"), "n", &t).unwrap().is_empty());
         let _ = fs::remove_dir_all(&t);
     }

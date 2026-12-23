@@ -3,8 +3,9 @@
 //! and delete files and to put fighters in universes ([`crate::admin`]).
 //! Only its owner reads it, so its words are not in `motif/lang/`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use rugen_content::Library;
 use serde_json::{Value, json};
@@ -13,13 +14,16 @@ use crate::admin::{self, Asset, Cmd, Entry, State};
 use crate::catalog::{Kind, size};
 use crate::universe::Universes;
 
-const TABS: [(&str, Option<Kind>); 4] = [
+const TABS: [(&str, Option<Kind>); 5] = [
     ("LUTADORES", Some(Kind::Char)),
     ("CENÁRIOS", Some(Kind::Stage)),
     ("MÚSICAS", Some(Kind::Music)),
+    // what the converter refused or has not seen yet
+    ("PENDENTES", None),
     ("ENVIAR", None),
 ];
-const SEND: usize = 3;
+const WAITING: usize = 3;
+const SEND: usize = 4;
 const FILES: [&str; 9] = [
     "zip", "rar", "7z", "rgc", "rgs", "mp3", "ogg", "wav", "flac",
 ];
@@ -28,8 +32,9 @@ const FILES: [&str; 9] = [
 #[derive(Clone, Debug, PartialEq)]
 struct Local {
     path: PathBuf,
-    /// The name it goes up with.
+    /// The name it goes up with, and the one on show.
     name: String,
+    label: String,
     size: u64,
     /// Opens instead of being sent.
     folder: bool,
@@ -40,7 +45,9 @@ struct Local {
 #[derive(Clone, Debug)]
 enum For {
     Entry(Box<Entry>),
-    File(Local),
+    Files(Vec<Local>),
+    /// Show only the fighters of one.
+    Filter,
 }
 
 pub struct Page {
@@ -48,6 +55,10 @@ pub struct Page {
     tab: usize,
     query: String,
     picked: Option<String>,
+    /// The files ticked, by their place in `files`.
+    ticked: BTreeSet<usize>,
+    /// Only the fighters of this universe.
+    only: Option<String>,
     /// DELETE was tapped once: the next tap does it.
     sure: bool,
     /// The universes are on show, for this.
@@ -56,7 +67,11 @@ pub struct Page {
     over: Option<Asset>,
     /// The folder on show; `None`: where to look.
     folder: Option<PathBuf>,
+    /// The one it was entered from: going back stops there.
+    top: Option<PathBuf>,
     files: Vec<Local>,
+    /// The folder being read, away from the screen.
+    reading: Option<Receiver<Vec<Local>>>,
     seen: u64,
     /// The key being typed in.
     typed: String,
@@ -70,86 +85,110 @@ fn ext(p: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn has_def(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|d| d.flatten().any(|e| ext(&e.path()) == "def"))
+/// What a folder is, by its defs: a fighter (`rgc`), a stage (`rgs`) or
+/// neither: it opens.
+fn folder_kind(dir: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut stages = 0;
+    let defs = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for e in defs.filter(|e| ext(&e.path()) == "def").take(40) {
+        let mut text = Vec::new();
+        let Ok(f) = std::fs::File::open(e.path()) else {
+            continue;
+        };
+        let _ = f.take(256 << 10).read_to_end(&mut text);
+        let text = String::from_utf8_lossy(&text).to_lowercase();
+        if text.contains("[bgdef]") && text.contains("[stageinfo]") {
+            stages += 1;
+        } else if text.contains("[files]") && text.contains("cmd") {
+            return Some("rgc");
+        }
+    }
+    (stages == 1).then_some("rgs")
 }
 
 /// What `dir` holds that can be sent or opened: folders, then the newest.
 fn look(dir: &Path) -> Vec<Local> {
     let mut out: Vec<(std::time::SystemTime, Local)> = Vec::new();
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let (path, name) = (e.path(), e.file_name().to_string_lossy().to_string());
+        let (path, label) = (e.path(), e.file_name().to_string_lossy().to_string());
         let Ok(m) = std::fs::metadata(&path) else {
             continue;
         };
-        if name.starts_with('.') || !m.is_dir() && !FILES.contains(&ext(&path).as_str()) {
+        if label.starts_with('.') || !m.is_dir() && !FILES.contains(&ext(&path).as_str()) {
             continue;
         }
-        let fighter = !m.is_dir() || has_def(&path);
+        let kind = if m.is_dir() { folder_kind(&path) } else { None };
+        let name = kind.map_or(label.clone(), |k| format!("{label}.{k}"));
+        let end = ext(Path::new(&name));
         out.push((
             m.modified().unwrap_or(std::time::UNIX_EPOCH),
             Local {
-                fighter: fighter
-                    && ["zip", "rar", "7z", "rgc", ""].contains(
-                        &if m.is_dir() {
-                            String::new()
-                        } else {
-                            ext(&path)
-                        }
-                        .as_str(),
-                    ),
-                folder: m.is_dir() && !fighter,
+                folder: m.is_dir() && kind.is_none(),
+                fighter: (!m.is_dir() || kind.is_some())
+                    && ["zip", "rar", "7z", "rgc"].contains(&end.as_str()),
                 size: if m.is_dir() { 0 } else { m.len() },
-                name: if m.is_dir() {
-                    format!("{name}.rgc")
-                } else {
-                    name
-                },
+                name,
+                label,
                 path,
             },
         ));
     }
-    out.sort_by(|a, b| (!a.1.folder, b.0).cmp(&(!b.1.folder, a.0)));
+    out.sort_by(|a, b| {
+        let by_name = || a.1.label.to_lowercase().cmp(&b.1.label.to_lowercase());
+        b.1.folder.cmp(&a.1.folder).then_with(|| {
+            if a.1.folder {
+                by_name()
+            } else {
+                b.0.cmp(&a.0).then_with(by_name)
+            }
+        })
+    });
     out.into_iter().map(|x| x.1).collect()
 }
 
-/// Where fighters are found: the phone's downloads and the game's folder.
+/// Where to look: the downloads, the game's folders, the whole device and
+/// its memory card.
 fn places(lib: &Library) -> Vec<Local> {
-    let near = lib.root.parent().map(|p| p.join("Download"));
+    // `WUGEN_ADMIN_FILES` stands in for the device in tests
+    let test = std::env::var_os("WUGEN_ADMIN_FILES").map(PathBuf::from);
+    let device = Path::new("/storage/emulated/0");
+    let device = if let Some(d) = test {
+        d
+    } else if device.is_dir() {
+        device.to_path_buf()
+    } else {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        home.unwrap_or_else(|| lib.root.clone())
+    };
     let mut dirs = vec![
-        near.unwrap_or_default(),
-        PathBuf::from("/storage/emulated/0/Download"),
-        lib.root.join("chars"),
-        lib.root.join("stages"),
-        lib.root.join("music"),
+        ("DOWNLOAD".to_string(), device.join("Download")),
+        ("TODO O APARELHO".into(), device),
+        ("LUTADORES DO WUGEN".into(), lib.root.join("chars")),
+        ("CENÁRIOS DO WUGEN".into(), lib.root.join("stages")),
+        ("MÚSICAS DO WUGEN".into(), lib.root.join("music")),
     ];
-    if dirs[0].is_dir() {
-        dirs.remove(1);
+    for e in std::fs::read_dir("/storage")
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !["emulated", "self"].contains(&name.as_str()) {
+            dirs.push((format!("CARTÃO {name}"), e.path()));
+        }
     }
-    dirs.retain(|d| d.is_dir());
+    dirs.retain(|d| d.1.is_dir());
     dirs.into_iter()
-        .map(|path| Local {
-            name: path
-                .file_name()
-                .map(|n| format!("{}.", n.to_string_lossy()))
-                .unwrap_or_default(),
+        .map(|(label, path)| Local {
             path,
+            name: String::new(),
+            label,
             size: 0,
             folder: true,
             fighter: false,
         })
         .collect()
-}
-
-fn shown(l: &Local) -> String {
-    if l.folder {
-        l.path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default()
-    } else {
-        l.name.clone()
-    }
 }
 
 impl Page {
@@ -163,11 +202,15 @@ impl Page {
             tab: 0,
             query: String::new(),
             picked: None,
+            ticked: BTreeSet::new(),
+            only: None,
             sure: false,
             choosing: None,
             over: None,
             folder: None,
+            top: None,
             files: Vec::new(),
+            reading: None,
             seen: 0,
             typed: String::new(),
             clear: false,
@@ -175,21 +218,43 @@ impl Page {
     }
 
     pub fn moved(&mut self) -> bool {
+        let read = match self.reading.as_ref().map(Receiver::try_recv) {
+            Some(Ok(files)) => {
+                self.files = files;
+                true
+            }
+            Some(Err(TryRecvError::Disconnected)) => true,
+            _ => false,
+        };
+        if read {
+            self.reading = None;
+        }
         let now = admin::get(&self.lib).generation();
-        std::mem::replace(&mut self.seen, now) != now
+        std::mem::replace(&mut self.seen, now) != now || read
     }
 
     fn turn(&mut self) {
         self.picked = None;
+        self.ticked.clear();
         self.query.clear();
         self.clear = true;
     }
 
     fn browse(&mut self, to: Option<PathBuf>) {
-        self.files = match &to {
-            Some(d) => look(d),
-            None => places(&self.lib),
-        };
+        self.files.clear();
+        self.reading = None;
+        match to.clone() {
+            // a phone takes its time over a folder of fighters
+            Some(d) => {
+                let (tx, rx) = channel();
+                self.reading = Some(rx);
+                std::thread::spawn(move || tx.send(look(&d)));
+            }
+            None => {
+                self.files = places(&self.lib);
+                self.top = None;
+            }
+        }
         self.folder = to;
         self.turn();
     }
@@ -200,10 +265,8 @@ impl Page {
             self.turn();
         } else if self.tab == SEND && self.folder.is_some() {
             let up = self.folder.as_ref().and_then(|d| d.parent());
-            let top = places(&self.lib)
-                .iter()
-                .any(|p| Some(&p.path) == self.folder.as_ref());
-            let up = up.filter(|_| !top).map(Path::to_path_buf);
+            let up = up.filter(|_| self.folder != self.top);
+            let up = up.map(Path::to_path_buf);
             self.browse(up);
         } else if self.over.take().is_some() {
             self.tab = 0;
@@ -219,9 +282,9 @@ impl Page {
         s.entries.iter().find(|e| &entry_key(e) == id).cloned()
     }
 
-    fn local(&self) -> Option<Local> {
-        let i: usize = self.picked.as_ref()?.parse().ok()?;
-        self.files.get(i).cloned()
+    fn chosen(&self) -> Vec<Local> {
+        let all = self.ticked.iter().filter_map(|i| self.files.get(*i));
+        all.cloned().collect()
     }
 
     fn send(&mut self, l: Local, universe: Option<String>) {
@@ -252,6 +315,8 @@ impl Page {
         let (what, arg) = a.split_once(':').unwrap_or((a, ""));
         let sure = std::mem::take(&mut self.sure);
         let hub = admin::get(&self.lib);
+        // how the last thing ended was read: the page explains itself again
+        hub.hush();
         let s = hub.state();
         match what {
             "key" => self.typed = arg.trim().to_string(),
@@ -266,10 +331,48 @@ impl Page {
                     self.browse(None);
                 }
             }
-            "sel" => {
-                self.picked = Some(arg.to_string());
-                if let Some(l) = self.local().filter(|l| l.folder && self.on_files()) {
-                    self.browse(Some(l.path));
+            "sel" if self.on_files() => {
+                let at: usize = arg.parse().unwrap_or(usize::MAX);
+                match self.files.get(at).cloned() {
+                    Some(l) if l.folder => {
+                        if self.folder.is_none() {
+                            self.top = Some(l.path.clone());
+                        }
+                        self.browse(Some(l.path));
+                    }
+                    Some(_) => {
+                        let on = self.ticked.contains(&at);
+                        // only one file takes another's place
+                        if self.over.is_some() {
+                            self.ticked.clear();
+                        }
+                        if on {
+                            self.ticked.remove(&at);
+                        } else {
+                            self.ticked.insert(at);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            "sel" if matches!(self.choosing, Some(For::Filter)) => {
+                self.only = Some(arg.to_string()).filter(|a| !a.is_empty());
+                self.choosing = None;
+                self.turn();
+            }
+            "sel" => self.picked = Some(arg.to_string()),
+            "filter" => {
+                self.choosing = Some(For::Filter);
+                self.turn();
+            }
+            "all" => {
+                let some = self.ticked.is_empty();
+                self.ticked.clear();
+                if some {
+                    let q = self.query.trim().to_lowercase();
+                    let hit = |l: &Local| !l.folder && l.label.to_lowercase().contains(&q);
+                    let hits = self.files.iter().enumerate().filter(|(_, l)| hit(l));
+                    self.ticked = hits.map(|x| x.0).collect();
                 }
             }
             "back" => {
@@ -300,12 +403,13 @@ impl Page {
             }
             "delete" => self.sure = true,
             "send" => {
-                if let Some(l) = self.local().filter(|l| !l.folder) {
-                    // one that takes another's place keeps its universe
-                    if l.fighter && self.over.is_none() {
-                        self.choosing = Some(For::File(l));
-                        self.turn();
-                    } else {
+                let files = self.chosen();
+                // one that takes another's place keeps its universe
+                if self.over.is_none() && files.iter().any(|l| l.fighter) {
+                    self.choosing = Some(For::Files(files));
+                    self.turn();
+                } else {
+                    for l in files {
                         self.send(l, None);
                     }
                 }
@@ -313,7 +417,12 @@ impl Page {
             "put" => {
                 let name = admin::group_name(self.picked.as_deref().unwrap_or_default());
                 match self.choosing.clone() {
-                    Some(For::File(l)) => self.send(l, Some(name).filter(|n| !n.is_empty())),
+                    Some(For::Files(files)) => {
+                        for l in files {
+                            let to = Some(name.clone()).filter(|n| l.fighter && !n.is_empty());
+                            self.send(l, to);
+                        }
+                    }
                     Some(For::Entry(entry)) if !name.is_empty() => {
                         hub.ask(Cmd::Assign {
                             entry,
@@ -356,61 +465,68 @@ impl Page {
             let (cards, label) = self.universe_cards(&s, &all, c);
             (cards, label, btn("VOLTAR", "back"), off())
         } else if self.tab == SEND {
-            let cards: Vec<Value> = self
-                .files
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| hit(&shown(l)))
-                .map(|(i, l)| {
-                    let what = if l.folder {
-                        "ABRIR PASTA".to_string()
-                    } else if l.size == 0 {
-                        "PASTA DE LUTADOR".to_string()
-                    } else {
-                        size(l.size)
-                    };
-                    let state = if self.taken(&s, l) {
-                        "JÁ EXISTE: VAI SER TROCADO"
-                    } else {
-                        ""
-                    };
-                    self.card(&i.to_string(), &shown(l), &what, state, None, false)
-                })
-                .collect();
-            let b1 = match self.local().filter(|l| !l.folder) {
-                Some(l) if self.over.is_some() => btn(&format!("TROCAR POR {}", l.name), "send"),
-                Some(l) => btn(&format!("ENVIAR {}", l.name), "send"),
-                None => off(),
+            let mut cards = Vec::new();
+            for (i, l) in self.files.iter().enumerate().filter(|(_, l)| hit(&l.label)) {
+                let what = if l.folder {
+                    "ABRIR PASTA".to_string()
+                } else if l.path.is_dir() {
+                    let stage = l.name.ends_with(".rgs");
+                    let what = if stage { "CENÁRIO" } else { "LUTADOR" };
+                    format!("PASTA DE {what}")
+                } else {
+                    size(l.size)
+                };
+                let state = match (self.ticked.contains(&i), self.taken(&s, l)) {
+                    (true, true) => "MARCADO · TROCA O QUE JÁ EXISTE",
+                    (true, false) => "MARCADO",
+                    (false, true) => "JÁ EXISTE",
+                    _ => "",
+                };
+                let mut card = self.card(&i.to_string(), &l.label, &what, state, None, false);
+                card["on"] = json!(self.ticked.contains(&i));
+                cards.push(card);
+            }
+            let files = self.chosen();
+            let b1 = match files.as_slice() {
+                [] => off(),
+                [l] if self.over.is_some() => btn(&format!("TROCAR POR {}", l.label), "send"),
+                [l] => btn(&format!("ENVIAR {}", l.label), "send"),
+                many => btn(&format!("ENVIAR {} ITENS", many.len()), "send"),
             };
             let up = self.folder.is_some() || self.over.is_some();
-            (
-                cards,
-                b1,
-                if up { btn("VOLTAR", "back") } else { off() },
-                off(),
-            )
+            let b2 = if up { btn("VOLTAR", "back") } else { off() };
+            let b3 = match (self.over.is_none(), self.files.iter().any(|l| !l.folder)) {
+                (true, true) if files.is_empty() => btn("MARCAR TODOS", "all"),
+                (true, true) => btn("DESMARCAR", "all"),
+                _ => off(),
+            };
+            (cards, b1, b2, b3)
         } else {
             self.entry_cards(&s, &all, &hit)
         };
-        let count = |k: Kind| {
-            let new = |e: &&Entry| e.kind == Some(k) || e.kind.is_none() && k == Kind::Char;
-            s.entries.iter().filter(new).count()
-        };
+        let count = |k: Kind| s.entries.iter().filter(|e| e.kind == Some(k)).count();
+        let waiting = s.entries.iter().filter(|e| e.kind.is_none()).count();
         let tabs: Vec<Value> = TABS
             .iter()
             .enumerate()
             .map(|(i, (label, kind))| {
                 json!({
-                    "label": kind.map_or(label.to_string(), |k| format!("{label} {}", count(k))),
+                    "label": match kind {
+                        Some(k) => format!("{label} {}", count(*k)),
+                        None if i == WAITING => format!("{label} {waiting}"),
+                        None => label.to_string(),
+                    },
                     "on": i == self.tab, "off": i != self.tab,
                     "action": format!("adm:tab:{i}"),
                 })
             })
             .collect();
-        let line = if !s.line.is_empty()
-            && (s.busy || s.bad || self.choosing.is_none() && self.over.is_none())
-        {
+        let line = if !s.line.is_empty() {
             s.line.clone()
+        } else if self.reading.is_some() {
+            "ABRINDO A PASTA...".into()
+        } else if matches!(self.choosing, Some(For::Filter)) {
+            "ESCOLHA O UNIVERSO QUE QUER VER.".into()
         } else if self.choosing.is_some() {
             "ESCOLHA O UNIVERSO, OU ESCREVA NO CAMPO DE BUSCA O NOME DE UM NOVO.".into()
         } else if let Some(o) = &self.over {
@@ -418,6 +534,17 @@ impl Page {
                 "ESCOLHA O ARQUIVO QUE ENTRA NO LUGAR DE {}",
                 o.name.to_uppercase()
             )
+        } else if let Some(d) = self.folder.as_ref().filter(|_| self.tab == SEND) {
+            if self.files.is_empty() {
+                "NADA PARA ENVIAR AQUI (OU O JOGO NÃO TEM PERMISSÃO PARA LER ESTA PASTA).".into()
+            } else {
+                d.display().to_string()
+            }
+        } else if self.tab == SEND {
+            "ONDE ESTÃO OS ARQUIVOS? VALEM PASTAS, ZIP, RAR, 7Z, RGC, RGS E MÚSICAS.".into()
+        } else if self.tab == WAITING {
+            "ESTES AINDA NÃO ENTRARAM NO JOGO: O GITHUB NÃO CONSEGUIU CONVERTER OU AINDA VAI."
+                .into()
         } else if s.converting {
             "O GITHUB ESTÁ ATUALIZANDO O CATÁLOGO. PODE LEVAR ALGUNS MINUTOS.".into()
         } else {
@@ -426,7 +553,11 @@ impl Page {
         json!({
             "title": match &self.choosing {
                 Some(For::Entry(e)) => format!("UNIVERSO DE {}", e.name.to_uppercase()),
-                Some(For::File(l)) => format!("UNIVERSO DE {}", l.name.to_uppercase()),
+                Some(For::Files(l)) if l.len() == 1 => {
+                    format!("UNIVERSO DE {}", l[0].label.to_uppercase())
+                }
+                Some(For::Files(l)) => format!("UNIVERSO DOS {}", l.len()),
+                Some(For::Filter) => "VER UM UNIVERSO".into(),
                 None => "MENU DO DONO".into(),
             },
             "needs_key": false,
@@ -436,6 +567,8 @@ impl Page {
             "paged": cards.len() > 12,
             "cards": cards,
             "b1": b1, "b2": b2, "b3": b3,
+            "filter": format!("UNIVERSO: {}", self.only.as_deref().unwrap_or("TODOS")),
+            "filters": self.tab == 0 && self.choosing.is_none(),
             "refresh": "ATUALIZAR",
             "forget": if self.sure && self.picked.is_none() { "TEM CERTEZA?" } else { "SAIR DA CHAVE" },
         })
@@ -483,18 +616,18 @@ impl Page {
     ) -> (Vec<Value>, Value, Value, Value) {
         let kind = TABS[self.tab].1;
         let c = crate::catalog::get();
-        let world = |e: &Entry| {
-            let ids = [&e.id, &e.name, &e.asset.name];
-            let at = ids.iter().map(|i| all.of(i)).find(|u| *u != all.others());
-            at.map_or("OUTROS", |u| &all.names[u]).to_string()
-        };
         let mut cards = Vec::new();
         for e in &s.entries {
-            if e.kind != kind && !(e.kind.is_none() && kind == Some(Kind::Char)) {
+            // the tab of what waits has no kind either
+            if e.kind != kind {
                 continue;
             }
             let second = if kind == Some(Kind::Char) {
-                world(e)
+                let world = world(all, e);
+                if self.only.as_ref().is_some_and(|o| *o != world) {
+                    continue;
+                }
+                world
             } else {
                 size(e.asset.size)
             };
@@ -506,8 +639,8 @@ impl Page {
                 .zip(c)
                 .map(|(f, c)| c.dir().join(f).display().to_string());
             let state = match (&e.kind, &e.error) {
-                (None, Some(err)) => format!("NÃO ENTROU: {err}"),
-                (None, None) => "ESPERANDO O GITHUB CONVERTER".into(),
+                (None, Some(err)) => plainly(err),
+                (None, None) => "ESPERANDO O GITHUB".into(),
                 _ => size(e.asset.size),
             };
             cards.push(self.card(
@@ -522,7 +655,7 @@ impl Page {
         let e = self.entry(s);
         let fighter = e
             .as_ref()
-            .is_some_and(|e| matches!(e.kind, None | Some(Kind::Char)));
+            .is_some_and(|e| e.kind == Some(Kind::Char) || e.kind.is_none() && !e.asset.stage);
         let on = |yes: bool, label: &str, act: &str| if yes { btn(label, act) } else { off() };
         let last = match &e {
             Some(e) if self.sure && e.shared > 1 => format!("APAGAR OS {} DO ARQUIVO?", e.shared),
@@ -538,13 +671,25 @@ impl Page {
     }
 
     fn universe_cards(&self, s: &State, all: &Universes, c: &For) -> (Vec<Value>, Value) {
-        let mut count: HashMap<usize, usize> = HashMap::new();
+        let mut count: HashMap<String, usize> = HashMap::new();
         for e in s.entries.iter().filter(|e| e.kind == Some(Kind::Char)) {
-            *count.entry(all.of(&e.id)).or_default() += 1;
+            *count.entry(world(all, e)).or_default() += 1;
         }
         let q = admin::group_name(&self.query);
         let mut cards = Vec::new();
-        if matches!(c, For::File(_)) && q.is_empty() {
+        let filter = matches!(c, For::Filter);
+        let say = |n: &str| match count.get(n) {
+            Some(1) => "1 LUTADOR".to_string(),
+            n => format!("{} LUTADORES", n.unwrap_or(&0)),
+        };
+        if filter && q.is_empty() {
+            let total = format!("{} LUTADORES", count.values().sum::<usize>());
+            cards.push(self.card("", "TODOS", &total, "", None, false));
+        }
+        if filter && OTHERS.contains(&q) && count.contains_key(OTHERS) {
+            cards.push(self.card(OTHERS, OTHERS, &say(OTHERS), "SEM UNIVERSO", None, false));
+        }
+        if matches!(c, For::Files(_)) && q.is_empty() {
             cards.push(self.card(
                 "",
                 "SEM UNIVERSO",
@@ -554,23 +699,48 @@ impl Page {
                 false,
             ));
         }
-        if !q.is_empty() && !all.names.contains(&q) {
+        if !filter && !q.is_empty() && !all.names.contains(&q) {
             cards.push(self.card(&q, &q, "CRIAR ESTE UNIVERSO", "NOVO", None, true));
         }
-        let mut names: Vec<(usize, &String)> = all.names.iter().enumerate().collect();
-        names.sort_by_key(|n| n.1);
-        for (i, n) in names.into_iter().filter(|(_, n)| n.contains(&q)) {
-            let second = format!("{} LUTADORES", count.get(&i).unwrap_or(&0));
-            cards.push(self.card(n, n, &second, "", None, false));
+        let mut names: Vec<&String> = all.names.iter().collect();
+        names.sort();
+        for n in names.into_iter().filter(|n| n.contains(&q)) {
+            // an empty one has nothing to show
+            if !filter || count.contains_key(n) {
+                cards.push(self.card(n, n, &say(n), "", None, false));
+            }
         }
         let button = match (&self.picked, c) {
-            (None, _) => off(),
-            (Some(n), For::File(_)) if n.is_empty() => btn("ENVIAR SEM UNIVERSO", "put"),
-            (Some(n), For::File(_)) => btn(&format!("ENVIAR EM {n}"), "put"),
+            (None, _) | (_, For::Filter) => off(),
+            (Some(n), For::Files(_)) if n.is_empty() => btn("ENVIAR SEM UNIVERSO", "put"),
+            (Some(n), For::Files(_)) => btn(&format!("ENVIAR EM {n}"), "put"),
             (Some(n), For::Entry(_)) => btn(&format!("COLOCAR EM {n}"), "put"),
         };
         (cards, button)
     }
+}
+
+const OTHERS: &str = "OUTROS";
+
+/// The universe a fighter is in.
+fn world(all: &Universes, e: &Entry) -> String {
+    let file = e.asset.name.rsplit_once('.').map_or("", |x| x.0);
+    // a pack's name stands for none of its fighters
+    let ids: [&str; 3] = [&e.id, &e.name, if e.shared > 1 { "" } else { file }];
+    let at = ids.iter().map(|i| all.of(i)).find(|u| *u != all.others());
+    at.map_or(OTHERS, |u| &all.names[u]).to_string()
+}
+
+/// The converter's reasons as its owner would say them.
+fn plainly(error: &str) -> String {
+    let said = [
+        ("a file it names is missing", "FALTA UM ARQUIVO"),
+        ("no fighter or stage inside", "VAZIO: SEM LUTADOR"),
+        ("no usable .def", "FALTA O ARQUIVO .DEF"),
+        ("broken:", "O LUTADOR TEM ERROS"),
+    ];
+    let known = said.iter().find(|(e, _)| error.contains(e));
+    known.map_or(error.to_string(), |x| x.1.to_string())
 }
 
 fn entry_key(e: &Entry) -> String {
@@ -595,14 +765,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("pasta")).unwrap();
         std::fs::create_dir_all(dir.join("Kaito")).unwrap();
-        for f in ["Kaito/Kaito.def", "a.zip", "tema.mp3", "foto.jpg", ".x.zip"] {
+        std::fs::create_dir_all(dir.join("Praia")).unwrap();
+        for f in ["a.zip", "tema.mp3", "foto.jpg", ".x.zip", "pasta/leia.def"] {
             std::fs::write(dir.join(f), "x").unwrap();
         }
+        std::fs::write(dir.join("Kaito/k.def"), "[Files]\ncmd = k.cmd\n").unwrap();
+        std::fs::write(
+            dir.join("Praia/p.def"),
+            "[StageInfo]\n[BGdef]\n[Files]\ncmd=\n",
+        )
+        .unwrap();
         let got = look(&dir);
-        let find = |n: &str| got.iter().find(|l| shown(l) == n);
-        assert_eq!(got.len(), 4);
-        assert!(got[0].folder && shown(&got[0]) == "pasta");
-        assert!(find("Kaito.rgc").is_some_and(|l| l.fighter && !l.folder));
+        let find = |n: &str| got.iter().find(|l| l.label == n);
+        assert_eq!(got.len(), 5);
+        assert!(got[0].folder && got[0].label == "pasta");
+        assert!(find("Kaito").is_some_and(|l| l.fighter && !l.folder && l.name == "Kaito.rgc"));
+        assert!(find("Praia").is_some_and(|l| !l.fighter && !l.folder && l.name == "Praia.rgs"));
         assert!(find("a.zip").is_some_and(|l| l.fighter));
         assert!(find("tema.mp3").is_some_and(|l| !l.fighter && !l.folder));
         std::fs::remove_dir_all(&dir).unwrap();

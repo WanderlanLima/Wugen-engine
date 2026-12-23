@@ -46,9 +46,11 @@ pub struct Asset {
     pub size: u64,
     #[serde(default)]
     pub state: String,
-    /// The release it is on.
+    /// The release it is on, and whether that one is for stages.
     #[serde(skip)]
     pub release: u64,
+    #[serde(skip)]
+    pub stage: bool,
 }
 
 impl Asset {
@@ -353,6 +355,14 @@ impl Admin {
         self.with(|s| (s.line, s.bad) = (line, false));
     }
 
+    /// Take the last result off the page.
+    pub fn hush(&self) {
+        let mut s = self.lock();
+        if !s.busy {
+            (s.line, s.bad) = (String::new(), false);
+        }
+    }
+
     pub fn ask(&self, c: Cmd) {
         self.with(|s| s.busy = true);
         if let Ok(q) = self.queue.lock() {
@@ -369,9 +379,21 @@ impl Admin {
         let mut next = rx.recv().ok();
         // the converter is told once, after the last change
         let mut changed = false;
+        // several files are sent in a row: one that fails does not hide
+        let (mut done, mut failed) = (0, Vec::<String>::new());
         while let Some(c) = next {
             let change = !matches!(c, Cmd::Refresh | Cmd::Key(_));
+            let what = match &c {
+                Cmd::Send { name, .. } => name.clone(),
+                Cmd::Delete(a) => a.name.clone(),
+                _ => String::new(),
+            };
+            let sent = matches!(c, Cmd::Send { .. });
             let mut result = self.run(c);
+            match &result {
+                Ok(_) => done += usize::from(sent),
+                Err(e) => failed.push(format!("{what}: {e}")),
+            }
             changed |= change;
             next = rx.try_recv().ok();
             if next.is_none() {
@@ -379,6 +401,15 @@ impl Admin {
                     let after = self.pull().and_then(|()| self.publish());
                     result = result.and_then(|done| after.map(|()| done));
                 }
+                if let Some(f) = failed
+                    .first()
+                    .filter(|_| result.is_ok() || failed.len() > 1)
+                {
+                    result = Err(anyhow::anyhow!("{} NÃO FORAM. {f}", failed.len()));
+                } else if done > 1 && result.is_ok() {
+                    result = Ok(format!("{done} ENVIADOS"));
+                }
+                (done, failed) = (0, Vec::new());
                 self.with(|s| {
                     s.busy = false;
                     match result {
@@ -521,7 +552,11 @@ impl Admin {
                 let path = format!("releases/{}/assets?per_page=100&page={page}", r.id);
                 let got: Vec<Asset> = serde_json::from_str(&self.call("GET", &path, None)?)?;
                 let n = got.len();
-                assets.extend(got.into_iter().map(|a| Asset { release: r.id, ..a }));
+                assets.extend(got.into_iter().map(|a| Asset {
+                    release: r.id,
+                    stage: r.tag_name.to_lowercase().contains("stage"),
+                    ..a
+                }));
                 if n < 100 {
                     break;
                 }
@@ -721,7 +756,11 @@ impl Admin {
         rugen_content::convert::convert_path(
             dir,
             &out,
-            rugen_formats::rgc::Kind::Char,
+            if name.ends_with(".rgs") {
+                rugen_formats::rgc::Kind::Stage
+            } else {
+                rugen_formats::rgc::Kind::Char
+            },
             &self.lib.data_dir(),
         )
         .map_err(|e| anyhow::anyhow!("NÃO DEU PARA CONVERTER: {e}"))?;
@@ -761,6 +800,7 @@ mod tests {
             size: 5,
             state: "uploaded".into(),
             release: 1,
+            stage: false,
         };
         let assets = [
             asset(1, "Kaito.zip"),

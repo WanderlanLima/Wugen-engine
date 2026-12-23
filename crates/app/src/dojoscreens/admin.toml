@@ -2,7 +2,8 @@
 # Coordinates are 1280x720. Data: title, line bad good, needs_key h1..h4,
 # ready, tabs[] {label on off action}, cards[] {name second state alert
 # calm face has_face no_face initial on action}, paged, b1..b3 {on label
-# action}, refresh, forget.
+# action}, refresh, forget,
+# filter filters.
 background = [0.078, 0.051, 0.043, 1.0]
 exit_time = 8
 
@@ -38,13 +39,13 @@ x = 48
 y = 92
 w = 790
 h = 46
-gap = 12
+gap = 10
 items = "tabs"
 
   [[node.children]]
   kind = "button"
   id = "on"
-  w = 188
+  w = 148
   h = 46
   image = "ui/plaque9_lit.webp"
   nine = [8, 8, 8, 10]
@@ -58,7 +59,7 @@ items = "tabs"
   [[node.children]]
   kind = "button"
   id = "off"
-  w = 188
+  w = 148
   h = 46
   image = "ui/plaque9.webp"
   image_focus = "ui/plaque9_lit.webp"
@@ -377,6 +378,23 @@ bank = 14
 align = "center"
 on_press = "page:cards:1"
 visible = "paged"
+
+[[node]]
+kind = "button"
+id = "filter"
+x = 540
+y = 26
+w = 328
+h = 42
+image = "ui/plaque9.webp"
+image_focus = "ui/plaque9_lit.webp"
+nine = [8, 8, 8, 10]
+text = "{filter}"
+font = 2
+bank = 14
+align = "center"
+on_press = "adm:filter"
+visible = "filters"
 
 [[node]]
 kind = "button"

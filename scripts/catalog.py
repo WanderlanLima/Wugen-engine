@@ -39,6 +39,8 @@ GROUPS = {"universos.txt", "universes.txt"}
 MUSIC = {".mp3", ".ogg", ".wav", ".flac"}
 # a run ends by itself before the job's limit; the next one goes on
 BUDGET = 4.5 * 3600
+# raised when the converter takes files it used to refuse: they are tried again
+CONVERTER = 2
 # what one fighter may take (the biggest convert for minutes)
 ONE = 40 * 60
 # publish what is ready every so many files
@@ -56,7 +58,7 @@ Um release aceita até 1000 arquivos de até 2 GB. Para mais, crie outro com a t
 
 
 def empty():
-    return {"version": VERSION, "items": [], "packs": [], "sources": {}, "failed": []}
+    return {"version": VERSION, "items": [], "packs": [], "sources": {}, "failed": [], "converter": CONVERTER}
 
 
 def stem_id(name):
@@ -301,7 +303,12 @@ def published():
     with tempfile.TemporaryDirectory() as d:
         gh("release", "download", OUTPUT, "-p", "catalog.json", "-D", d)
         c = json.loads(pathlib.Path(d, "catalog.json").read_text())
-    return c if c.get("version") == VERSION else empty()
+    if c.get("version") != VERSION:
+        return empty()
+    if c.get("converter", 1) < CONVERTER:
+        forget_failures(c)
+        c["converter"] = CONVERTER
+    return c
 
 
 def ensure_releases():
