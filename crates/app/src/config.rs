@@ -320,6 +320,10 @@ pub struct CameraCfg {
     /// This file knows the phones' wider default (see [`Config::load`]).
     #[serde(default)]
     pub phone_view: bool,
+    /// The player's own `zoom_in` in a match whose rules fix the camera: the
+    /// picture still gets no closer than this (`play::pulled_back`).
+    #[serde(skip)]
+    pub view_in: Option<f32>,
 }
 
 /// `zoom_in` default. A phone's long screen shows the stage's width and cuts
@@ -351,6 +355,7 @@ impl Default for CameraCfg {
                 DEFAULT_ZOOM_IN
             },
             phone_view: true,
+            view_in: None,
         }
     }
 }

@@ -7037,6 +7037,8 @@ pub fn match_config(base: &Config, rules: &Rules) -> Config {
     c.game.life = room_life(rules).unwrap_or(0);
     c.game.match_wins = Some(rules.rounds.clamp(1, 9));
     // the camera is part of the simulation (`play::match_zoom` enforces it too)
+    // the picture keeps the player's own limit
+    c.camera.view_in = Some(base.camera.zoom_in);
     (c.camera.zoom_out, c.camera.zoom_in) = rugen_sim::headless::ONLINE_ZOOM;
     if rules.mode == "arena" {
         c.game.air_jumps = 1;
@@ -7224,6 +7226,7 @@ mod tests {
         zoomed.camera.zoom_in = 1.6;
         let z = match_config(&zoomed, &rules(3, 0)).camera;
         assert_eq!((z.zoom_out, z.zoom_in), rugen_sim::headless::ONLINE_ZOOM);
+        assert_eq!(z.view_in, Some(1.6), "only drawn");
         // quick match / ranked: the default rules
         let c = match_config(&base, &Rules::default());
         assert_eq!((c.game.match_wins, c.game.round_time), (Some(2), 99));

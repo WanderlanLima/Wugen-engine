@@ -1053,6 +1053,8 @@ pub struct Match {
     /// The first FIGHT was called.
     fight_called: bool,
     text_size: crate::config::TextSize,
+    /// The closest the camera is drawn ([`pulled_back`]).
+    view_in: f32,
     /// `[video] fighter_zoom`.
     fighter_zoom: crate::config::FighterZoom,
     stage_visual: Option<crate::stage::StageVisual>,
@@ -1270,6 +1272,11 @@ impl Match {
             || net_zoom.unwrap_or_else(|| match_zoom(setup.net.as_ref(), &cfg.camera)),
             |[o, i]| (o, i),
         );
+        // harness: RUGEN_HARNESS_NETCAM=1 plays with a server match's camera
+        let zoom = match std::env::var_os("RUGEN_HARNESS_NETCAM") {
+            Some(_) => rugen_sim::headless::ONLINE_ZOOM,
+            None => zoom,
+        };
         let spec = rugen_sim::headless::MatchSpec {
             life: (life > 0).then_some(life),
             p1: &setup.p1,
@@ -1469,6 +1476,7 @@ impl Match {
             ),
             fight_called: false,
             text_size: cfg.video.fight_text,
+            view_in: cfg.camera.view_in.unwrap_or(cfg.camera.zoom_in),
             fighter_zoom: cfg.video.fighter_zoom,
             stage_visual: visual,
             lifebar,
@@ -2879,26 +2887,30 @@ impl Match {
             2 => [1.0, 0.7, 0.2, 0.9],
             _ => [1.0, 0.3, 0.2, 0.9],
         };
-        let x0 = screen_w - 26.0;
-        // top right, under the name plate (clear of power gauges)
-        let y1 = 46.0;
+        // in 320ths of the screen, whatever the stage's own size
+        let s = screen_w / 320.0;
+        let hud = |x: f32, y: f32| hud(x * s, y * s);
+        let (u, screen_w) = (u * s, 320.0);
+        // top right, under the name plate and the portrait
+        let x0 = screen_w - 22.0;
+        let y1 = 32.0;
         for i in 0..4u8 {
             let h = 2.0 + f32::from(i) * 1.5;
-            let x = x0 + f32::from(i) * 5.0;
+            let x = x0 + f32::from(i) * 4.0;
             let c = if i < bars {
                 color
             } else {
                 [0.2, 0.2, 0.2, 0.6]
             };
-            r.rect(hud(x, y1 - h), hud(x + 3.5, y1), c);
+            r.rect(hud(x, y1 - h), hud(x + 3.0, y1), c);
         }
         // connection type, ping and input delay (e.g. "DIRECT 182 MS D1")
         let label = format!("{} {} MS D{}", st.path.label(), st.ping_ms, st.input_delay);
         draw_text(
             r,
             &label,
-            hud(screen_w - 30.0 - label.len() as f32 * 2.0, 43.0),
-            u,
+            hud(screen_w - 25.0 - label.len() as f32 * 1.4, 28.5),
+            0.7 * u,
             [0.9, 0.9, 0.9, 0.8],
         );
         if st.unstable {
@@ -3782,36 +3794,28 @@ impl Match {
         // the fighters' own Zoom (supers, intros, wins); an arena stage keeps
         // its wide view, where the pit and the platforms matter
         let arena = self.is_arena();
-        let view = if arena {
-            rugen_sim::view::View {
-                x: self.world.cam_x,
-                y: self.world.cam_y,
-                zoom: self.world.cam_zoom,
-            }
-        } else {
-            self.world.view()
+        let sim = rugen_sim::view::View {
+            x: self.world.cam_x,
+            y: self.world.cam_y,
+            zoom: self.world.cam_zoom,
         };
-        let mut view = view;
-        if self.fighter_zoom == crate::config::FighterZoom::Off && !arena {
-            (view.x, view.y, view.zoom) = (self.world.cam_x, self.world.cam_y, self.world.cam_zoom);
+        let cam = pulled_back(sim, self.view_in.max(self.world.zoom_out_limit()));
+        let mut view = cam;
+        if self.fighter_zoom != crate::config::FighterZoom::Off && !arena {
+            view = self.world.view();
+            view.zoom *= cam.zoom / sim.zoom;
         }
         let close = self.fx.close().filter(|_| !arena && !self.hud_hidden);
         if close.is_some() {
             // (one that already moves the view itself is left alone)
-            let own = (view.zoom - self.world.cam_zoom).abs() > 0.01;
+            let own = (view.zoom - cam.zoom).abs() > 0.01;
             if !own {
                 (view.x, view.zoom) = self.fx.view(&self.world, view.x, view.zoom, stage_w);
             }
         }
         if !arena {
             let fighting = self.world.round.round_state() == 2;
-            let limit = self.fighter_zoom.limit(fighting);
-            let cam = rugen_sim::view::View {
-                x: self.world.cam_x,
-                y: self.world.cam_y,
-                zoom: self.world.cam_zoom,
-            };
-            view = no_closer(view, cam, limit);
+            view = no_closer(view, cam, self.fighter_zoom.limit(fighting));
         }
         let cam_x = view.x;
         let shake = self.world.envshake.offset;
@@ -5019,6 +5023,18 @@ pub fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()>
     Ok(())
 }
 
+/// The camera as drawn: no closer than `most`. A server match's camera is
+/// part of its rules and comes a good deal closer than a phone wants. The
+/// centre stays (it is inside the stage's bounds at any zoom), and where the
+/// fighters stand far apart the camera is that wide already, so the screen
+/// edges that hold them are never seen inside the picture.
+fn pulled_back(cam: rugen_sim::view::View, most: f32) -> rugen_sim::view::View {
+    rugen_sim::view::View {
+        zoom: cam.zoom.min(most),
+        ..cam
+    }
+}
+
 /// `view` at most `limit` times as close as the camera itself, on the way
 /// between the two (so it never leaves the stage where neither does).
 fn no_closer(
@@ -5180,6 +5196,17 @@ mod tests {
             fade(Blend::Add { src: 255, dst: 255 }, 0.2),
             Blend::Add { src: 51, dst: 255 }
         );
+    }
+
+    #[test]
+    fn the_picture_is_no_closer_than_the_player_wants() {
+        let cam = |zoom| rugen_sim::view::View {
+            x: 30.0,
+            y: -5.0,
+            zoom,
+        };
+        assert_eq!(pulled_back(cam(1.25), 0.7), cam(0.7));
+        assert_eq!(pulled_back(cam(0.6), 0.7), cam(0.6), "wide already");
     }
 
     #[test]

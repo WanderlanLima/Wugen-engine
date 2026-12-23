@@ -227,6 +227,7 @@ Partida por código (22/12/2026, commit local): ONLINE, CÓDIGO / LAN / IP, JOGA
 Zoom (22/12/2026, commit local), depois do primeiro teste em rede local entre celulares:
 
 - Na LAN e por código a câmera era fixa em `ONLINE_ZOOM` (até 1,25), sem olhar `[camera]`. Agora vale a do host, enviada nas regras (`LanRules::zoom`, protocolo LAN 5). Com um lado mais antigo, ou em servidor, continua a fixa (o servidor refaz a luta com ela).
+- Em servidor (23/12/2026): a luta continua com a câmera fixa, mas o desenho não chega mais perto que o `zoom_in` do jogador (`play::pulled_back`, `CameraCfg::view_in`). Só imagem, fora dos checksums; vale também em replay e com host de câmera mais fechada. Efeitos presos à borda da tela no espaço do cenário nascem na borda da câmera da luta, então podem aparecer dentro da imagem. Foto: `RUGEN_HARNESS_NETCAM=1`.
 - No Android `zoom_in` passa a 0,7 por padrão (0,85 no computador): a tela comprida mostra a largura do cenário e corta a altura. Quem ainda tem 0,85 no arquivo muda uma vez (`[camera] phone_view`).
 - `[video] fighter_zoom` (off, soft, full; padrão soft): limita o `Zoom` do personagem e o do super a 1,12x a câmera na luta e 1,3x em entradas e vitórias. Só desenho.
 
