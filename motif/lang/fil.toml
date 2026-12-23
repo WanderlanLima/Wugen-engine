@@ -255,6 +255,8 @@ sudden_death = "SUDDEN DEATH!"
 perfect_parry = "PERPEKTONG PARRY!"
 throw_escape = "NAKATAKAS SA HAGIS!"
 power_break = "POWER BREAK!"
+counter_breaker = "COUNTER BREAKER!"
+psychic_breaker = "PSYCHIC BREAKER!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "RATING NG BAWAT PLAYER SA FIGHTER NA ITO"
@@ -876,7 +878,7 @@ window_size_help = "Laki ng game window. Umaayon ang mga menu sa anumang hugis n
 you_changed_settings_that_are_not = "May binago kang mga setting na wala pa sa rugen.toml. I-save bago umalis?"
 your_theme_help = "Ang theme mo sa themes/{theme}. Pindutin ang enter para gamitin; i-save ang isa sa mga file nito at agad mag-a-update ang screen."
 burst = "COMBO BREAKER"
-burst_help = "Offline: pagkatapos ng 5 tama, pindutin ang atake para makawala sa 60% ng dash gauge. Sa kalahating buhay, isang Mega Burst kada round ang TAG."
+burst_help = "Offline: pagkatapos ng 5 tama, pindutin ang atake para makawala sa 60% ng dash gauge. Sa kalahating buhay, isang Mega Burst kada round ang TAG. Tinamaan ka? Pindutin agad ang atake para gumanti."
 clash = "SALPUKAN"
 clash_help = "Offline: nagkakansela ang dalawang atakeng nagtagpo."
 wall_hit = "TAMA SA PADER"

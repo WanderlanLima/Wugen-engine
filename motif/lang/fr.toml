@@ -257,6 +257,8 @@ sudden_death = "MORT SUBITE !"
 perfect_parry = "PARADE PARFAITE !"
 throw_escape = "PRISE ÉVITÉE !"
 power_break = "COUP DÉVASTATEUR !"
+counter_breaker = "COUNTER BREAKER !"
+psychic_breaker = "PSYCHIC BREAKER !"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "LE RATING DE CHAQUE JOUEUR AVEC CE COMBATTANT"
@@ -878,7 +880,7 @@ window_size_help = "Taille de la fenêtre du jeu. Les menus s'adaptent à toute 
 you_changed_settings_that_are_not = "Vous avez modifié des réglages qui ne sont pas encore dans rugen.toml. Les sauvegarder avant de quitter ?"
 your_theme_help = "Votre thème dans themes/{theme}. Appuyez sur Enter pour l'utiliser ; enregistrez l'un de ses fichiers et l'écran se met à jour aussitôt."
 burst = "BRISE-COMBO"
-burst_help = "Hors ligne : après 5 coups reçus, une attaque libère pour 60% de la jauge de dash. À mi-vie, TAG donne un Mega Burst par round."
+burst_help = "Hors ligne : après 5 coups reçus, une attaque libère pour 60% de la jauge de dash. À mi-vie, TAG donne un Mega Burst par round. Vous le subissez ? Attaquez aussitôt pour le renvoyer."
 clash = "CHOC DES COUPS"
 clash_help = "Hors ligne : deux attaques qui se rencontrent s'annulent."
 wall_hit = "CHOC AU MUR"

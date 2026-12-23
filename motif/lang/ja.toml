@@ -258,6 +258,8 @@ sudden_death = "サドンデス!"
 perfect_parry = "パーフェクトパリィ!"
 throw_escape = "投げ抜け!"
 power_break = "パワーブレイク!"
+counter_breaker = "カウンターブレイク!"
+psychic_breaker = "サイキックブレイク!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "このファイターでの各プレイヤーのレート"
@@ -879,7 +881,7 @@ window_size_help = "ゲームウィンドウの大きさ。メニューはどん
 you_changed_settings_that_are_not = "rugen.toml にまだない設定を変更しました。離れる前に保存しますか？"
 your_theme_help = "themes/{theme} の自作テーマ。Enter で使用。ファイルを保存すると画面がすぐ更新されます。"
 burst = "コンボブレイク"
-burst_help = "オフライン: 5ヒット受けた後、攻撃ボタンでダッシュゲージ60%を使って脱出。体力半分でTAGのメガバーストが1ラウンド1回使える。"
+burst_help = "オフライン: 5ヒット受けた後、攻撃ボタンでダッシュゲージ60%を使って脱出。体力半分でTAGのメガバーストが1ラウンド1回使える。受けた側もすぐ攻撃ボタンで返せる。"
 clash = "相殺"
 clash_help = "オフライン: ぶつかった攻撃は互いに消える。"
 wall_hit = "壁ヒット"

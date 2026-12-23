@@ -7,6 +7,10 @@
 //!   until full again, and dizzy / guard points stop coming back.
 //! - **Combo breaker** (`VP_ComboBreaker`): 5 hits into a combo, any fresh
 //!   button press spends 600 of the gauge and throws the attacker off.
+//! - **Counter / Psychic Breaker** (same module): whoever a combo breaker
+//!   throws off answers it with a button for the same 600. That is answered
+//!   once more, by a breaker done with a full gauge, for all that is left of
+//!   it (ours: the module asks for a boss's bonus instead).
 //! - **Mega Burst** (same module; Single and Turns): once a round, from half
 //!   life on, TAG blows the opponent away. Hit: +25 % life. Free: full power.
 //! - **Clash** (`VP_Clash`): two attacks that meet cancel each other.
@@ -59,6 +63,8 @@ mod k {
     pub const NEAR: [f32; 2] = [60.0, 40.0];
     pub const BREAK_HIT: i32 = 4;
     pub const BREAK_END: i32 = 20;
+    /// Ticks a button may have been down to answer a breaker.
+    pub const ANSWER_KEYS: i32 = 20;
     pub const MEGA_HIT: i32 = 10;
     pub const MEGA_END: i32 = 30;
     pub const CLASH_PAUSE: i32 = 30;
@@ -121,6 +127,9 @@ pub enum Hold {
     #[default]
     None,
     Breaker,
+    /// The answer to a breaker, and the answer to that.
+    CounterBreaker,
+    PsychicBreaker,
     MegaBurst,
     /// Against the wall, standing.
     Wall,
@@ -134,6 +143,16 @@ pub enum Hold {
     ThrowOut,
 }
 
+impl Hold {
+    /// Blowing the opponent away.
+    fn burst(self) -> bool {
+        matches!(
+            self,
+            Hold::Breaker | Hold::CounterBreaker | Hold::PsychicBreaker | Hold::MegaBurst
+        )
+    }
+}
+
 /// One fighter's gauge and holds (by player index; helpers' go unused).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Art {
@@ -144,6 +163,8 @@ pub struct Art {
     /// The Mega Burst is ready.
     pub mega: bool,
     mega_given: bool,
+    /// The last breaker was done with a full gauge.
+    full: bool,
     cool: i32,
     /// Ticks in the hold.
     time: i32,
@@ -190,6 +211,7 @@ impl Default for Art {
             hold: Hold::None,
             mega: false,
             mega_given: false,
+            full: false,
             cool: 0,
             time: 0,
             wall_hits: 0,
@@ -306,7 +328,8 @@ impl World {
 
     /// The combo breaker's blow, for free.
     pub(crate) fn arts_burst(&mut self, i: usize, e: usize) {
-        self.begin_burst(i, e, false);
+        self.arts.at(i).full = false;
+        self.begin_burst(i, e, Hold::Breaker);
     }
 
     /// The same blow from a fighter that goes on with what it was doing.
@@ -410,6 +433,9 @@ impl World {
                 self.parry_step(i);
             }
             if c.burst {
+                if c.counter {
+                    self.answer_step(i);
+                }
                 self.breaker_step(i);
                 self.mega_step(i);
             }
@@ -470,6 +496,43 @@ impl World {
         lv > 0 && (self.rng.below(1000) as i32) < per_mille * lv / 8
     }
 
+    /// Thrown off by a breaker: a button throws the other one off instead.
+    fn answer_step(&mut self, i: usize) {
+        let p = &self.players[i];
+        let a = self.arts.get(i);
+        if !self.art_free(i)
+            || p.move_type != MoveType::H
+            || p.state_type == StateType::L
+            || a.hold != Hold::None
+            || a.burnout
+        {
+            return;
+        }
+        let Some(e) = self.near_enemy(i) else { return };
+        let theirs = self.arts.get(e);
+        if theirs.time < k::BREAK_HIT {
+            return;
+        }
+        let (kind, cost, dice) = match theirs.hold {
+            Hold::Breaker => (Hold::CounterBreaker, k::BREAK_COST, 150),
+            Hold::CounterBreaker if a.full => (Hold::PsychicBreaker, a.gauge, 330),
+            _ => return,
+        };
+        let p = &self.players[i];
+        let wants = if p.ai_level > 0 {
+            p.gethit && self.ai_roll(i, dice)
+        } else {
+            let b = &p.input;
+            [b.ab, b.btb, b.cb, b.xb, b.yb, b.zb]
+                .iter()
+                .any(|held| (1..=k::ANSWER_KEYS).contains(held))
+        };
+        if wants && self.art_spend(i, cost) {
+            self.arts.at(i).full = false;
+            self.begin_burst(i, e, kind);
+        }
+    }
+
     fn breaker_step(&mut self, i: usize) {
         let p = &self.players[i];
         let a = self.arts.get(i);
@@ -478,7 +541,7 @@ impl World {
             || p.state_type == StateType::L
             || p.received_hits < k::BREAK_HITS
             || p.ghv.attr & attr::AT_AH != 0
-            || matches!(a.hold, Hold::Breaker | Hold::MegaBurst)
+            || a.hold.burst()
             || a.burnout
             || a.gauge < k::BREAK_COST
         {
@@ -497,7 +560,8 @@ impl World {
             [b.ab, b.btb, b.cb, b.xb, b.yb, b.zb].contains(&1)
         };
         if wants && self.art_spend(i, k::BREAK_COST) {
-            self.begin_burst(i, e, false);
+            self.arts.at(i).full = a.gauge >= GAUGE_MAX;
+            self.begin_burst(i, e, Hold::Breaker);
         }
     }
 
@@ -521,7 +585,7 @@ impl World {
             || !self.art_free(i)
             || p.state_type == StateType::L
             || p.bind.is_some()
-            || matches!(a.hold, Hold::Breaker | Hold::MegaBurst)
+            || a.hold.burst()
         {
             return;
         }
@@ -560,10 +624,11 @@ impl World {
             p.power = p.power_max;
         }
         let e = self.nearest_enemy(i).unwrap_or(i);
-        self.begin_burst(i, e, true);
+        self.begin_burst(i, e, Hold::MegaBurst);
     }
 
-    fn begin_burst(&mut self, i: usize, e: usize, mega: bool) {
+    fn begin_burst(&mut self, i: usize, e: usize, kind: Hold) {
+        let mega = kind == Hold::MegaBurst;
         let air = self.players[i].pos[1] < self.players[i].ground
             || self.players[i].state_type == StateType::A;
         let anim = if mega {
@@ -575,7 +640,7 @@ impl World {
         };
         let side = self.rel_pos(i, e)[0];
         let a = self.arts.at(i);
-        a.hold = if mega { Hold::MegaBurst } else { Hold::Breaker };
+        a.hold = kind;
         a.time = 0;
         let p = &mut self.players[i];
         p.state_no = if mega { k::STATE_MEGA } else { k::STATE_BREAK };
@@ -603,10 +668,11 @@ impl World {
         self.change_anim(i, anim, None);
         self.art_say(
             i,
-            if mega {
-                Announce::MegaBurst
-            } else {
-                Announce::Breaker
+            match kind {
+                Hold::MegaBurst => Announce::MegaBurst,
+                Hold::CounterBreaker => Announce::CounterBreaker,
+                Hold::PsychicBreaker => Announce::PsychicBreaker,
+                _ => Announce::Breaker,
             },
         );
         let x = self.players[i].pos[0] * self.local_scale(i);
@@ -684,7 +750,9 @@ impl World {
         self.players[i].ctrl = false;
         match hold {
             Hold::None => {}
-            Hold::Breaker | Hold::MegaBurst => self.burst_hold(i, t, hold == Hold::MegaBurst),
+            Hold::Breaker | Hold::CounterBreaker | Hold::PsychicBreaker | Hold::MegaBurst => {
+                self.burst_hold(i, t, hold == Hold::MegaBurst);
+            }
             Hold::Wall => self.wall_ground_hold(i, t),
             Hold::WallAir => self.wall_air_hold(i, t),
             Hold::WallBounce => self.wall_bounce_hold(i),
@@ -1589,7 +1657,7 @@ impl World {
             return;
         }
         if third && let Some(e) = self.near_enemy(i) {
-            self.begin_burst(i, e, false);
+            self.arts_burst(i, e);
             return;
         }
         let back = match kind {

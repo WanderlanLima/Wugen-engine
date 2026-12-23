@@ -257,6 +257,8 @@ sudden_death = "¡MUERTE SÚBITA!"
 perfect_parry = "¡PARRY PERFECTO!"
 throw_escape = "¡AGARRE EVITADO!"
 power_break = "¡GOLPE DEMOLEDOR!"
+counter_breaker = "¡COUNTER BREAKER!"
+psychic_breaker = "¡PSYCHIC BREAKER!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "LA VALORACIÓN DE CADA JUGADOR CON ESTE PERSONAJE"
@@ -878,7 +880,7 @@ window_size_help = "Tamaño de la ventana del juego. Los menús se adaptan a cua
 you_changed_settings_that_are_not = "Cambiaste ajustes que aún no están en rugen.toml. ¿Guardarlos antes de salir?"
 your_theme_help = "Tu tema en themes/{theme}. Pulsa Enter para usarlo; guarda uno de sus archivos y la pantalla se actualiza al instante."
 burst = "ROMPECOMBOS"
-burst_help = "Sin conexión: tras recibir 5 golpes, pulsa un ataque para escapar por el 60% de la barra de dash. Con media vida, TAG da un Mega Burst por asalto."
+burst_help = "Sin conexión: tras recibir 5 golpes, pulsa un ataque para escapar por el 60% de la barra de dash. Con media vida, TAG da un Mega Burst por asalto. ¿Te lo hacen? Pulsa un ataque enseguida para devolverlo."
 clash = "CHOQUE DE GOLPES"
 clash_help = "Sin conexión: dos ataques que se encuentran se anulan."
 wall_hit = "GOLPE EN LA PARED"

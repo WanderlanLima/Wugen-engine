@@ -5549,6 +5549,7 @@ mod tests {
 
     fn all_arts(w: &mut World) {
         w.combat.burst = true;
+        w.combat.counter = true;
         w.combat.clash = true;
         w.combat.wall_hit = true;
         w.combat.critical = true;
@@ -5616,6 +5617,57 @@ mod tests {
             assert_eq!(life, [w.players[0].life, w.players[1].life]);
             assert_eq!(w.arts.get(1).hold, Hold::None);
             assert!(w.players[1].ctrl, "in {}", w.players[1].state_no);
+        }
+    }
+
+    /// Breaker, Counter Breaker, Psychic Breaker: each while the one before
+    /// still goes on, each paid for.
+    #[test]
+    fn a_breaker_is_answered_and_answered_again() {
+        use crate::arts::Hold;
+        let press = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        // steps until `who` holds `want`, pressing now and then
+        let answer = |w: &mut World, who: usize, want: Hold| {
+            for t in 0..40 {
+                let mut keys = [Buttons::default(); 2];
+                if t % 4 == 3 {
+                    keys[who] = press;
+                }
+                w.step(&keys);
+                if w.arts.get(who).hold == want {
+                    return true;
+                }
+            }
+            false
+        };
+        // (on; what P2 has left of the gauge when it breaks the combo)
+        for (counter, gauge, psychic) in [
+            (true, 1000.0, true),
+            (true, 900.0, false),
+            (false, 1000.0, false),
+        ] {
+            let Some(mut w) = world() else { return };
+            mid_combo(&mut w);
+            w.combat.counter = counter;
+            assert!(w.art_spend(1, 1000.0 - gauge));
+            w.step(&[Buttons::default(), press]);
+            assert_eq!(w.arts.get(1).hold, Hold::Breaker);
+            assert_eq!(answer(&mut w, 0, Hold::CounterBreaker), counter);
+            if !counter {
+                continue;
+            }
+            assert!(w.arts.get(0).gauge <= 401.0);
+            assert_eq!(answer(&mut w, 1, Hold::PsychicBreaker), psychic);
+            if psychic {
+                for _ in 0..90 {
+                    w.step(&[]);
+                }
+                assert_eq!(w.arts.get(1).hold, Hold::None);
+                assert!(w.arts.get(1).burnout, "it took all that was left");
+            }
         }
     }
 

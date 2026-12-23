@@ -255,6 +255,8 @@ sudden_death = "MATI MENDADAK!"
 perfect_parry = "PARRY SEMPURNA!"
 throw_escape = "LOLOS DARI BANTINGAN!"
 power_break = "PUKULAN DAHSYAT!"
+counter_breaker = "COUNTER BREAKER!"
+psychic_breaker = "PSYCHIC BREAKER!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "RATING TIAP PEMAIN DENGAN FIGHTER INI"
@@ -876,7 +878,7 @@ window_size_help = "Ukuran jendela game. Menu menyesuaikan dengan bentuk jendela
 you_changed_settings_that_are_not = "Kamu mengubah pengaturan yang belum ada di rugen.toml. Simpan sebelum keluar?"
 your_theme_help = "Temamu di themes/{theme}. Tekan enter untuk memakainya; simpan salah satu berkasnya dan layar langsung diperbarui."
 burst = "PEMATAH KOMBO"
-burst_help = "Offline: setelah kena 5 pukulan, tekan serangan untuk lepas dengan 60% bar dash. Saat nyawa separuh, TAG memberi satu Mega Burst per ronde."
+burst_help = "Offline: setelah kena 5 pukulan, tekan serangan untuk lepas dengan 60% bar dash. Saat nyawa separuh, TAG memberi satu Mega Burst per ronde. Terkena? Segera tekan serangan untuk membalas."
 clash = "BENTROK SERANGAN"
 clash_help = "Offline: dua serangan yang bertemu saling membatalkan."
 wall_hit = "TABRAK DINDING"

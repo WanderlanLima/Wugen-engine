@@ -346,6 +346,9 @@ pub struct CombatRules {
     /// The BEYOND JUMP mechanics (`rugen_sim::arts`); older recordings: none.
     #[serde(default)]
     pub burst: bool,
+    /// The answers to a combo breaker; recordings made before them: none.
+    #[serde(default)]
+    pub counter: bool,
     #[serde(default)]
     pub clash: bool,
     #[serde(default)]
@@ -397,6 +400,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             tag_dash: c.tag_dash,
             more_ctrls: c.more_ctrls,
             burst: c.burst,
+            counter: c.counter,
             clash: c.clash,
             wall_hit: c.wall_hit,
             critical: c.critical,
@@ -1334,6 +1338,7 @@ impl Match {
                 tag_dash: cfg.game.tag_dash,
                 more_ctrls: true,
                 burst: cfg.game.burst,
+                counter: cfg.game.burst,
                 clash: cfg.game.clash,
                 wall_hit: cfg.game.wall_hit,
                 critical: cfg.game.critical,
@@ -3286,6 +3291,8 @@ impl Match {
                         Announce::JustDefend => "fight.just_defend",
                         Announce::Assist => "fight.assist",
                         Announce::Breaker => "fight.combo_breaker",
+                        Announce::CounterBreaker => "fight.counter_breaker",
+                        Announce::PsychicBreaker => "fight.psychic_breaker",
                         Announce::MegaReady => "fight.mega_ready",
                         Announce::MegaBurst => "fight.mega_burst",
                         Announce::Clash => "fight.clash",

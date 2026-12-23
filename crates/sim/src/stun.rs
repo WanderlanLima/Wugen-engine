@@ -41,6 +41,8 @@ pub struct Combat {
     pub more_ctrls: bool,
     /// Combo breaker and Mega Burst, with the dash gauge ([`crate::arts`]).
     pub burst: bool,
+    /// Counter and Psychic Breaker, with `burst`.
+    pub counter: bool,
     pub clash: bool,
     /// Wall hits and wall break KOs.
     pub wall_hit: bool,
@@ -144,6 +146,8 @@ pub enum Announce {
     Assist,
     /// Combo breaker.
     Breaker,
+    CounterBreaker,
+    PsychicBreaker,
     MegaReady,
     MegaBurst,
     Clash,

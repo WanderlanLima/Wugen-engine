@@ -259,6 +259,8 @@ sudden_death = "SUDDEN DEATH!"
 perfect_parry = "PERFECT PARRY!"
 throw_escape = "THROW ESCAPE!"
 power_break = "POWER BREAK!"
+counter_breaker = "COUNTER BREAKER!"
+psychic_breaker = "PSYCHIC BREAKER!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "EACH PLAYER'S RATING WITH THIS FIGHTER"
@@ -880,7 +882,7 @@ window_size_help = "Size of the game window. Menus stretch to any shape of windo
 you_changed_settings_that_are_not = "You changed settings that are not in rugen.toml yet. Save them before leaving?"
 your_theme_help = "Your theme in themes/{theme}. Press enter to use it; save one of its files and the screen updates at once."
 burst = "COMBO BREAKER"
-burst_help = "Offline: 5 hits into a combo, press any attack to break out for 60% of the dash gauge. At half life, TAG gives one Mega Burst a round."
+burst_help = "Offline: 5 hits into a combo, press any attack to break out for 60% of the dash gauge. At half life, TAG gives one Mega Burst a round. Thrown off by one? Press an attack at once to send it back."
 clash = "CLASH"
 clash_help = "Offline: two attacks that meet cancel each other out."
 wall_hit = "WALL HITS"

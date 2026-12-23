@@ -204,7 +204,7 @@ Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commi
 - `ghv.frame` fica ligado até o lutador se recuperar; para contar golpes ou sortear uma vez por golpe, usar `gethit`.
 - Escolhas nossas no lote 3: a câmera lenta do zoom dramático tem limite; o duelo não vale no primeiro round; o terceiro parry seguido solta o golpe da quebra de combo.
 - Escolhas nossas: no máximo 2 batidas na parede por combo; a quebra de combo pede um toque novo de botão; a CPU usa dados mais raros onde o módulo sorteia a cada tick.
-- Partes desses módulos que não foram feitas: Counter Breaker e Psychic Breaker, Critical Blow, Baroque, Flow Grid, Excel Drive, Rush Chain, Rush Impact, Dramatic Dodge e Counter (Y + C), Dramatic Impact, Declaration of Victory, Dramatic Finish, Super/Dream/Meteor Cancel, Lethal Hit, cores de sangue por personagem, estilhaços, fundos de super, retratos e efeitos próprios (faíscas e sons usam os do jogo).
+- Partes desses módulos que não foram feitas: Critical Blow, Baroque, Flow Grid, Excel Drive, Rush Chain, Rush Impact, Dramatic Dodge e Counter (Y + C), Dramatic Impact, Declaration of Victory, Dramatic Finish, Super/Dream/Meteor Cancel, Lethal Hit, cores de sangue por personagem, estilhaços, fundos de super, retratos e efeitos próprios (faíscas e sons usam os do jogo).
 - Golpe dado por fora da colisão: só vale dentro de `arts_collide` (o motor zera `gethit` no começo da detecção) e com o alvo fora da pausa.
 - Fotos sem tela: `Xvfb :97` + `rugen play ... --shot`; lutadores JUS pedem botões na introdução (`--script`).
 
@@ -258,10 +258,10 @@ Retratos LOOPERS e acentos (22/12/2026, commit local):
 
 Locutor e sons das regras (22/12/2026, commit local):
 
-- `crates/app/src/sfx.rs` diz que som do `VP_FX.snd` do BEYOND JUMP toca com cada regra (`Announce`) e com cada aviso; `motif/sound/fight.rgsnd` tem os 83 usados, em Opus (631 KB), embutidos no programa. Quem desenvolve o Wugen disse que as vozes são dublagem própria e mandou pôr os efeitos também.
+- `crates/app/src/sfx.rs` diz que som do `VP_FX.snd` do BEYOND JUMP toca com cada regra (`Announce`) e com cada aviso; `motif/sound/fight.rgsnd` tem os 88 usados, em Opus, embutidos no programa. Quem desenvolve o Wugen disse que as vozes são dublagem própria e mandou pôr os efeitos também.
 - Refazer o arquivo: `scripts/fight_sounds.py VP_FX.snd saida.snd` (lê as chaves de `sfx.rs`, mono, volume igualado) e `rugen sound-pack saida.snd motif/sound/fight.rgsnd`.
 - Abertura: três frases entre o ROUND 1 e o FIGHT do primeiro round; o que não couber não toca. Uma voz por vez (`Cues::busy`), só o combo breaker fala por cima. Narrador e locutor: `[video] narrator_voice`; efeitos: `rule_sounds`.
-- De fora: as duas músicas de vitória, "counter breaker", "psychic breaker" e o recorde do resultado (o Wugen não tem esses momentos), e os sons dos módulos que não existem aqui.
+- De fora: as duas músicas de vitória e o recorde do resultado (o Wugen não tem esses momentos), e os sons dos módulos que não existem aqui.
 
 Preparar para o online (22/12/2026, commit local):
 
@@ -271,5 +271,7 @@ Preparar para o online (22/12/2026, commit local):
 - `crates/content/src/fit.rs`: grava `chars/<id>-online.rgc` em cerca de 2 s (sprites e sons copiados como estão), nome com "(ON)", autor mantido, `online.txt` com a lista do que mudou. `rugen online-copy <char>` faz o mesmo na linha de comando.
 - `crates/app/src/fitting.rs`: o aviso na tela do confronto, uma vez por lutador. Quem está na lista de bloqueio oficial não recebe a oferta. Foto: `RUGEN_HARNESS_FIT=<char>` com `--open online`.
 - Não verificado: uma luta no servidor oficial com a cópia. Contra o rugen de computador o motor do Wugen pode divergir; os dois se dizem `rugen 0.8.0`.
+
+Counter e Psychic Breaker (22/12/2026, commit local): `answer_step` em `arts.rs`, regra `Combat::counter` (ligada junto com `burst`; replays antigos ficam sem). Quem leva a quebra de combo devolve com um ataque por 600 da barra. Isso só tem resposta se a quebra foi feita com a barra cheia, e custa tudo o que sobrou (esgota). No original a segunda resposta pedia o bônus Asura, de chefe.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

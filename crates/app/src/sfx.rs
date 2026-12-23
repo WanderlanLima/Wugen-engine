@@ -43,6 +43,8 @@ const SAYINGS: [Key; 5] = [(7, 37), (7, 38), (7, 39), (7, 40), (7, 41)];
 fn voice(call: &str) -> Option<Key> {
     Some(match call {
         "fight.combo_breaker" => (110, 1),
+        "fight.counter_breaker" => (110, 42),
+        "fight.psychic_breaker" => (7, 22),
         "fight.counter_hit" => (2, 45),
         "fight.combo_10" | "fight.combo_15" => (2, 46),
         "fight.combo_20" | "fight.combo_25" => (2, 47),
@@ -61,6 +63,8 @@ fn effects(kind: Announce) -> &'static [Key] {
         Announce::JustDefend => &[(7, 1)],
         Announce::Assist => &[(100, 39)],
         Announce::Breaker => &[(7, 7), (110, 36)],
+        Announce::CounterBreaker => &[(7, 8), (110, 41)],
+        Announce::PsychicBreaker => &[(7, 23), (110, 41)],
         Announce::MegaReady => &[(100, 23)],
         Announce::MegaBurst => &[(7, 46)],
         Announce::Clash => &[(100, 43), (100, 18)],
@@ -185,12 +189,12 @@ impl Cues {
         }
     }
 
-    /// A call-out went up. The breaker speaks over anything.
+    /// A call-out went up. The breakers speak over anything.
     pub fn call_out(&mut self, call: &str) {
         let Some(key) = voice(call).filter(|_| self.voices) else {
             return;
         };
-        if self.busy == 0 || call == "fight.combo_breaker" {
+        if self.busy == 0 || call.ends_with("_breaker") {
             self.busy = HOLD;
             self.put(key, VOICE);
         }
@@ -228,6 +232,8 @@ mod tests {
         keys.extend(FIRST.iter().chain(&SECOND).chain(&SAYINGS));
         for call in [
             "combo_breaker",
+            "counter_breaker",
+            "psychic_breaker",
             "counter_hit",
             "combo_10",
             "combo_25",
@@ -243,6 +249,8 @@ mod tests {
             Announce::JustDefend,
             Announce::Assist,
             Announce::Breaker,
+            Announce::CounterBreaker,
+            Announce::PsychicBreaker,
             Announce::MegaReady,
             Announce::MegaBurst,
             Announce::Clash,

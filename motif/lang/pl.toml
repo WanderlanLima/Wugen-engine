@@ -255,6 +255,8 @@ sudden_death = "NAGŁA ŚMIERĆ!"
 perfect_parry = "IDEALNE PARRY!"
 throw_escape = "UCIECZKA Z RZUTU!"
 power_break = "DRUZGOCĄCY CIOS!"
+counter_breaker = "COUNTER BREAKER!"
+psychic_breaker = "PSYCHIC BREAKER!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "OCENA KAŻDEGO GRACZA Z TĄ POSTACIĄ"
@@ -876,7 +878,7 @@ window_size_help = "Rozmiar okna gry. Menu rozciągają się do każdego kształ
 you_changed_settings_that_are_not = "Zmieniono ustawienia, których nie ma jeszcze w rugen.toml. Zapisać je przed wyjściem?"
 your_theme_help = "Twój motyw w themes/{theme}. Naciśnij enter, aby go użyć; zapisz jeden z jego plików i ekran odświeży się od razu."
 burst = "PRZERWANIE KOMBO"
-burst_help = "Offline: po 5 trafieniach naciśnij atak, by się uwolnić za 60% paska dash. Od połowy życia TAG daje jeden Mega Burst na rundę."
+burst_help = "Offline: po 5 trafieniach naciśnij atak, by się uwolnić za 60% paska dash. Od połowy życia TAG daje jeden Mega Burst na rundę. Trafił cię? Od razu naciśnij atak, by odpowiedzieć."
 clash = "ZDERZENIE CIOSÓW"
 clash_help = "Offline: dwa ataki, które się spotkają, znoszą się."
 wall_hit = "UDERZENIE O ŚCIANĘ"

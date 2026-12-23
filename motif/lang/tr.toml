@@ -255,6 +255,8 @@ sudden_death = "ANİ ÖLÜM!"
 perfect_parry = "KUSURSUZ PARRY!"
 throw_escape = "TUTUŞTAN KAÇTI!"
 power_break = "YIKICI VURUŞ!"
+counter_breaker = "COUNTER BREAKER!"
+psychic_breaker = "PSYCHIC BREAKER!"
 
 [leaderboard]
 each_players_rating_with_this_fighter = "HER OYUNCUNUN BU DÖVÜŞÇÜYLE DERECESİ"
@@ -876,7 +878,7 @@ window_size_help = "Oyun penceresinin boyutu. Menüler her pencere biçimine uya
 you_changed_settings_that_are_not = "Henüz rugen.toml içinde olmayan ayarları değiştirdin. Çıkmadan önce kaydedilsin mi?"
 your_theme_help = "Teman themes/{theme} içinde. Kullanmak için enter'a bas; dosyalarından birini kaydet, ekran hemen güncellenir."
 burst = "KOMBO KIRICI"
-burst_help = "Çevrimdışı: 5 vuruş yedikten sonra bir saldırıya bas, dash çubuğunun %60'ı ile kurtul. Yarı canda TAG her raunt bir Mega Burst verir."
+burst_help = "Çevrimdışı: 5 vuruş yedikten sonra bir saldırıya bas, dash çubuğunun %60'ı ile kurtul. Yarı canda TAG her raunt bir Mega Burst verir. Sana mı yapıldı? Hemen bir saldırıya basıp geri çevir."
 clash = "SALDIRI ÇARPIŞMASI"
 clash_help = "Çevrimdışı: karşılaşan iki saldırı birbirini yok eder."
 wall_hit = "DUVARA ÇARPMA"
