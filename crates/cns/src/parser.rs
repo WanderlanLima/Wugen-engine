@@ -564,9 +564,10 @@ impl Parser<'_> {
         }
     }
 
-    /// `=` or `!=`; returns true for `!=`.
+    /// `=` or `!=`; returns true for `!=`. `>=` and `<=` read as `=`, as in
+    /// MUGEN (Ikemen `checkEquality`): Mai's `AnimElem >= 7` ends her dive.
     fn eq_or_ne(&mut self, what: &str) -> Result<bool> {
-        if self.eat_op("=") {
+        if self.eat_op("=") || self.eat_op(">=") || self.eat_op("<=") {
             Ok(false)
         } else if self.eat_op("!=") {
             Ok(true)
@@ -1007,9 +1008,7 @@ impl Parser<'_> {
                 Ok(())
             }
             "timemod" => {
-                if !self.eat_op("=") {
-                    return Err(Error::new("TimeMod needs '='"));
-                }
+                self.eq_or_ne("TimeMod")?;
                 let n = self.integer()?;
                 if n <= 0 {
                     return Err(Error::new("TimeMod divisor must be greater than 0"));
@@ -1303,6 +1302,9 @@ mod tests {
         );
         assert_eq!(evf("AnimElem != 2, = 20"), Value::Int(1));
         assert_eq!(evf("AnimElem = 2, >= 0"), Value::Int(1));
+        assert_eq!(evf("AnimElem >= 2"), evf("AnimElem = 2"));
+        assert_eq!(evf("AnimElem >= 2, = 20"), Value::Int(1));
+        assert_eq!(evf("AnimElem <= 2, = 20"), Value::Int(1));
         assert_eq!(evf("AnimElem = 2, [19, 21]"), Value::Int(1));
         assert_eq!(
             evf("AnimElem = 1 + 4"),

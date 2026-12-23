@@ -287,3 +287,9 @@ Editor dos botões da tela e macros (23/12/2026):
 - `[touch.places.<nome>]` guarda posição (fração da tela), tamanho e `hidden`; `[[touch.macros]]` guarda os passos (`"forward+s"`). Quem não mexeu fica no lugar padrão. START não se esconde nem entra em macro: ele só pausa. O START das mecânicas é o botão S.
 - `touch.rs::Macros`: 3 ticks por passo; o último fica apertado enquanto o dedo estiver; frente e trás seguem o lado do lutador (`Match::faces_right`). Em partidas de rede, macro de mais de um passo não funciona.
 - Conferido com toques simulados no Linux (arrastar, criar, salvar, usar na luta). Não verificado no aparelho.
+
+Teste dos 493 lutadores do BEYOND JUMP (23/12/2026):
+
+- `AnimElem >= n`, `<= n` e o mesmo em `TimeMod` são lidos como `= n`, como no Ikemen (`checkEquality`). Antes a condição inteira era descartada, o que afetava 40 lutadores (a Mai subia sem parar no estado 650).
+- Sobram 12 com defeito. Estado inexistente: Bo-Bobo, JinMori, Kid, Knuckles, Mario, Neuro. CPU parada num golpe: MasterHand, Moria, Super17, Inumaki, Giorno (causa do Giorno em aberto). Introdução sem fim contra o KFM: Juuzou.
+- GohanBeast, GojoShinjuku, Golbez e VegetaUE passam de 1,4 GB lidos da pasta original; em `.rgc` lutam bem. Converter chega a uns 800 MB.
