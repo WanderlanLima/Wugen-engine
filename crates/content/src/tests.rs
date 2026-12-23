@@ -427,3 +427,36 @@ fn bundles_unpack_once_and_replace_the_old_one() {
     assert_eq!(fs::read_to_string(dir.join("motif/a.txt")).unwrap(), "2");
     let _ = fs::remove_dir_all(root);
 }
+
+/// PREPARE FOR ONLINE: the copy passes what a server checks (its recorded
+/// fingerprint, recomputed on install), and the original stays as it was.
+#[test]
+fn an_online_copy_is_fair_and_installs() {
+    let root = tmp("fit");
+    let dir = root.join("chars/Folder");
+    write_folder(&dir, 1);
+    let cns = "[Data]\nlife = 9000\n[Statedef -2]\n[State -2, god]\ntype = NotHitBy\ntrigger1 = 1\nvalue = SCA\n[Statedef 200]\nmovetype = A\n[State 200, h]\ntype = HitDef\ntrigger1 = 1\ndamage = 200\nguardflag = MA\n";
+    fs::write(dir.join("tiny.cns"), cns).unwrap();
+    let lib = Library::discover(Some(&root));
+    let get = |id: &str| lib.prepare_char(&lib.find_char(id).unwrap()).unwrap();
+    let old = get("Folder").1;
+    assert!(old.fair_profile().unwrap().blocked());
+    let (id, fit) = lib.online_copy("Folder").unwrap();
+    assert_eq!(id, "Folder-online");
+    let (d, m) = get(&id);
+    assert_eq!(m.display_name, "Tiny Guy (ON)");
+    let p = m.fair_profile().unwrap();
+    assert!(!p.blocked(), "{:?}", p.flags);
+    assert_eq!(p, fit.after, "what was promised");
+    let fp = m.fingerprint.clone().unwrap();
+    assert_ne!(Some(&fp), old.fingerprint.as_ref());
+    assert_eq!(get("Folder").1.fingerprint, old.fingerprint);
+    let part = root.join("x.part");
+    fs::copy(lib.package(&d, &m).unwrap(), &part).unwrap();
+    let other = Library::discover(Some(&root.join("other")));
+    assert!(other.install_package(&part, &fp, 1 << 20).is_ok());
+    let notes = rugen_formats::vfs::read(&m.content.unwrap().join("online.txt")).unwrap();
+    assert!(String::from_utf8_lossy(&notes).contains("permanent_invuln switched off"));
+    assert!(lib.online_copy(&id).is_err(), "no copy of a copy");
+    let _ = fs::remove_dir_all(&root);
+}

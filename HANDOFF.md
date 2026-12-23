@@ -263,4 +263,13 @@ Locutor e sons das regras (22/12/2026, commit local):
 - Abertura: três frases entre o ROUND 1 e o FIGHT do primeiro round; o que não couber não toca. Uma voz por vez (`Cues::busy`), só o combo breaker fala por cima. Narrador e locutor: `[video] narrator_voice`; efeitos: `rule_sounds`.
 - De fora: as duas músicas de vitória, "counter breaker", "psychic breaker" e o recorde do resultado (o Wugen não tem esses momentos), e os sons dos módulos que não existem aqui.
 
+Preparar para o online (22/12/2026, commit local):
+
+- Regras lidas em rugen.dev (docs `creating/fairness`, `playing/byoc`, `server/packages`, `server/resim`): BLOCKED por uma marca grave, `verify` quebrado ou lista de bloqueio; UNBALANCED com força 1,6x maior, ou vida, ataque ou defesa 2x; pacote de até 150 MB. A luta só é refeita no servidor em caso de discordância, e só se ele for compilado com `resim`. O servidor é aberto: `rugen-dev/rugen-server`.
+- Os 7 lutadores da pasta eram bloqueados pelo mesmo comando, uma pausa de 999999 no estado -2 (ligada ao helper 80015, que o código deles não chama).
+- `crates/fair/src/fit.rs`: usa os achados da própria análise (`profile::examine`) e muda a luta de verdade: comando que quebra a regra a cada tick é desligado (`triggerall = 0`); número alto baixa e o comando dispara uma vez por estado (pausa 500, golpe 350, dreno 300); vida, ataque e defesa entre 75% e 140% do normal, força entre 80 e 125. Não esconder nada da análise: o servidor pune, e a luta continuaria injusta.
+- `crates/content/src/fit.rs`: grava `chars/<id>-online.rgc` em cerca de 2 s (sprites e sons copiados como estão), nome com "(ON)", autor mantido, `online.txt` com a lista do que mudou. `rugen online-copy <char>` faz o mesmo na linha de comando.
+- `crates/app/src/fitting.rs`: o aviso na tela do confronto, uma vez por lutador. Quem está na lista de bloqueio oficial não recebe a oferta. Foto: `RUGEN_HARNESS_FIT=<char>` com `--open online`.
+- Não verificado: uma luta no servidor oficial com a cópia. Contra o rugen de computador o motor do Wugen pode divergir; os dois se dizem `rugen 0.8.0`.
+
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

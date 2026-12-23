@@ -603,8 +603,26 @@ fn verify_written(
             .map(|_| ())
             .map_err(|e| read_back(&e.to_string()));
     };
-    let files = rugen_fair::files::content_files(fair_kind(kind), &tmp.join(&meta.def), None)
-        .map_err(|e| read_back(&e.to_string()))?;
+    let got = fingerprint_in(&a, tmp, &meta.def).map_err(|e| read_back(&e))?;
+    if got != fp {
+        return Err(format!(
+            "reads back as {} instead of {}",
+            rugen_fair::short(&got),
+            rugen_fair::short(fp)
+        ));
+    }
+    Ok(())
+}
+
+/// The fingerprint of the content file `a` at `tmp`, its sprites by the hash
+/// in the TOC.
+pub(crate) fn fingerprint_in(
+    a: &Archive,
+    tmp: &Path,
+    def: &str,
+) -> std::result::Result<String, String> {
+    let files = rugen_fair::files::content_files(fair_kind(a.kind), &tmp.join(def), None)
+        .map_err(|e| e.to_string())?;
     let mut rows = Vec::new();
     for e in &files.entries {
         let known = (e.role == rugen_fair::Role::Sprite)
@@ -622,21 +640,13 @@ fn verify_written(
             .flatten();
         let row = match known {
             Some(s) => Some(format!("spr:{}", rugen_fair::hex(&s.hash))),
-            None => rugen_fair::row_of(files.kind, e).map_err(|e| read_back(&e.to_string()))?,
+            None => rugen_fair::row_of(files.kind, e).map_err(|e| e.to_string())?,
         };
         if let Some(r) = row {
             rows.push((e.canon.clone(), r));
         }
     }
-    let got = rugen_fair::fingerprint_of(files.kind, &files.def, rows);
-    if got != fp {
-        return Err(format!(
-            "reads back as {} instead of {}",
-            rugen_fair::short(&got),
-            rugen_fair::short(fp)
-        ));
-    }
-    Ok(())
+    Ok(rugen_fair::fingerprint_of(files.kind, &files.def, rows))
 }
 
 /// Convert a folder, `.zip` or `.rar` (`rugen convert`) into `out`.

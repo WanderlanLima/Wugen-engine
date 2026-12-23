@@ -62,6 +62,8 @@ impl Universes {
 
     /// The index of a fighter's group; [`Self::others`] for none.
     pub fn of(&self, id: &str) -> usize {
+        // the copy for online play stands with the original
+        let id = id.trim_end_matches(rugen_content::fit::ID);
         self.of.get(&key(id)).copied().unwrap_or(self.others())
     }
 

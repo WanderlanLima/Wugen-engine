@@ -74,6 +74,7 @@ mod deck;
 mod dojogen;
 mod fightfx;
 mod fightmsg;
+mod fitting;
 mod fontgen;
 mod framestats;
 mod game;
@@ -1046,6 +1047,25 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 out.display(),
                 t.elapsed(),
                 done.def
+            );
+            Ok(())
+        }
+        // PREPARE FOR ONLINE, from the command line
+        Some("online-copy") => {
+            let Some(id) = args.get(1) else {
+                anyhow::bail!("usage: rugen online-copy <char> [--root dir]");
+            };
+            let root = args.iter().position(|a| a == "--root");
+            let root = root.and_then(|i| args.get(i + 1));
+            let lib = rugen_content::Library::discover(root.map(std::path::Path::new));
+            let (new, fit) = lib.online_copy(id)?;
+            print!("{}", rugen_content::fit::notes(&fit));
+            println!(
+                "\n{id}: power {} blocked {} -> {new}: power {} blocked {}",
+                fit.before.power_score,
+                fit.before.blocked(),
+                fit.after.power_score,
+                fit.after.blocked()
             );
             Ok(())
         }

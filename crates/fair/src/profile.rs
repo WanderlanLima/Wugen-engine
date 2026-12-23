@@ -77,8 +77,24 @@ const GENERIC_TRIGGERS: &[&str] = &[
     "IsHomeTeam",
 ];
 
-/// Analyse the character described by `files` (from [`crate::files::char_files`]).
-pub fn analyze(files: &ContentFiles) -> Result<FairnessProfile> {
+/// Where a character's states are read from, in load order.
+pub(crate) struct Sources {
+    /// Name in the def, and the file when there is one.
+    pub states: Vec<(String, Option<std::path::PathBuf>)>,
+    /// The file with the constants.
+    pub cns: Option<std::path::PathBuf>,
+    sprite: Option<std::path::PathBuf>,
+    anim: Option<std::path::PathBuf>,
+    pub localcoord: f32,
+}
+
+fn text_of(p: Option<&std::path::PathBuf>) -> String {
+    p.and_then(|p| rugen_formats::vfs::read(p).ok())
+        .map(|b| decode(&b))
+        .unwrap_or_default()
+}
+
+pub(crate) fn sources(files: &ContentFiles) -> Result<Sources> {
     if files.kind != Kind::Char {
         return Err(Error::Content("not a character".into()));
     }
@@ -96,11 +112,6 @@ pub fn analyze(files: &ContentFiles) -> Result<FairnessProfile> {
             .map(|e| e.source.clone())
             .or_else(|| resolve(root, name))
     };
-    let read = |name: &str| -> Option<String> {
-        path_of(name)
-            .and_then(|p| rugen_formats::vfs::read(&p).ok())
-            .map(|b| decode(&b))
-    };
     let f = def
         .section("files")
         .ok_or_else(|| Error::Content("no [Files]".into()))?;
@@ -111,33 +122,44 @@ pub fn analyze(files: &ContentFiles) -> Result<FairnessProfile> {
         .filter(|v| !v.is_empty() && v[0] > 0.0)
         .map_or(320.0, |v| v[0]);
     let cns_name = get("cns").or_else(|| get("st")).unwrap_or("");
-    let cns_text = read(cns_name).unwrap_or_default();
-    let mut texts: Vec<(String, String)> = Vec::new();
-    if let Some(c) = get("cmd") {
-        texts.push((c.to_string(), read(c).unwrap_or_default()));
-    }
-    let mut state_files: Vec<String> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for key in ["cns", "st"] {
         if let Some(n) = get(key) {
-            state_files.push(n.to_string());
+            names.push(n.to_string());
         }
     }
     for i in 0..=9 {
         if let Some(n) = get(&format!("st{i}")) {
-            state_files.push(n.to_string());
+            names.push(n.to_string());
         }
     }
-    state_files.dedup();
-    for n in state_files {
-        let t = if n == cns_name {
-            cns_text.clone()
-        } else {
-            read(&n).unwrap_or_default()
-        };
-        texts.push((n, t));
+    names.dedup();
+    if let Some(c) = get("cmd") {
+        names.insert(0, c.to_string());
     }
-    let common = get("stcommon").unwrap_or("common1.cns");
-    texts.push((common.to_string(), read(common).unwrap_or_default()));
+    names.push(get("stcommon").unwrap_or("common1.cns").to_string());
+    Ok(Sources {
+        states: names
+            .into_iter()
+            .map(|n| (n.clone(), path_of(&n)))
+            .collect(),
+        cns: path_of(cns_name),
+        sprite: get("sprite").and_then(path_of),
+        anim: get("anim").and_then(path_of),
+        localcoord,
+    })
+}
+
+/// Analyse the character described by `files` (from [`crate::files::char_files`]).
+pub fn analyze(files: &ContentFiles) -> Result<FairnessProfile> {
+    let src = sources(files)?;
+    let localcoord = src.localcoord;
+    let cns_text = text_of(src.cns.as_ref());
+    let texts: Vec<(String, String)> = src
+        .states
+        .iter()
+        .map(|(n, p)| (n.clone(), text_of(p.as_ref())))
+        .collect();
     let cns_def = Def::parse(&cns_text);
     let consts = Consts::from_cns(&cns_def, localcoord);
     let mut p = analyze_texts(consts, &texts);
@@ -146,12 +168,12 @@ pub fn analyze(files: &ContentFiles) -> Result<FairnessProfile> {
         .and_then(|s| s.f32s("yscale"))
         .and_then(|v| v.first().copied())
         .unwrap_or(1.0);
-    let sff = get("sprite")
-        .and_then(path_of)
+    let sff = src
+        .sprite
         .and_then(|p| rugen_formats::vfs::open_sff(&p, true).ok());
-    let air = get("anim")
-        .and_then(read)
-        .map(|t| rugen_formats::air::Air::parse(&t));
+    let air = src
+        .anim
+        .map(|p| rugen_formats::air::Air::parse(&text_of(Some(&p))));
     p.height = sff.and_then(|sff| standing_height(&sff, air.as_ref(), yscale, localcoord));
     Ok(p)
 }
@@ -268,7 +290,7 @@ fn trigger_names(c: &Controller) -> BTreeSet<String> {
 
 /// Can this controller fire? `false` when a trigger group is constant false
 /// everywhere (e.g. `trigger1 = 0`) or there is no trigger at all.
-fn can_fire(c: &Controller) -> bool {
+pub(crate) fn can_fire(c: &Controller) -> bool {
     let konst = |code: &rugen_cns::Code| code.as_const().map(|v| v.to_b());
     if c.triggerall.iter().any(|t| konst(t) == Some(false)) {
         return false;
@@ -289,7 +311,7 @@ fn unconditional(c: &Controller) -> bool {
 
 /// First number of a parameter: the constant value of its first expression,
 /// else the first numeric literal in the text.
-fn num(c: &Controller, key: &str) -> Option<f32> {
+pub(crate) fn num(c: &Controller, key: &str) -> Option<f32> {
     let raw = c.param(key)?;
     let first = raw.split(',').next().unwrap_or("").trim();
     if let Ok(code) = rugen_cns::compile(first)
@@ -321,7 +343,7 @@ fn literal(s: &str) -> Option<f32> {
     rest[..end].parse().ok()
 }
 
-fn konst_i(c: &Controller, key: &str) -> Option<i32> {
+pub(crate) fn konst_i(c: &Controller, key: &str) -> Option<i32> {
     let raw = c.param(key)?;
     rugen_cns::compile(raw.split(',').next()?.trim())
         .ok()?
@@ -365,18 +387,40 @@ const MODIFYING: &[&str] = &[
     "targetstate",
 ];
 
-struct Flags(Vec<CheatFlag>);
+/// One controller (or constant) that blocks the character online.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Site {
+    pub code: &'static str,
+    pub state: i32,
+    /// Line of the controller's header; 0: the state as a whole.
+    pub line: usize,
+}
+
+#[derive(Default)]
+struct Flags {
+    list: Vec<CheatFlag>,
+    sites: Vec<Site>,
+    state: i32,
+    line: usize,
+}
 
 impl Flags {
-    fn add(&mut self, code: &str, severity: Severity, detail: String) {
-        if let Some(f) = self.0.iter_mut().find(|f| f.code == code) {
+    fn add(&mut self, code: &'static str, severity: Severity, detail: String) {
+        if severity == Severity::Block {
+            self.sites.push(Site {
+                code,
+                state: self.state,
+                line: self.line,
+            });
+        }
+        if let Some(f) = self.list.iter_mut().find(|f| f.code == code) {
             if severity == Severity::Block && f.severity == Severity::Warn {
                 f.severity = Severity::Block;
                 f.detail = detail;
             }
             return;
         }
-        self.0.push(CheatFlag {
+        self.list.push(CheatFlag {
             code: code.into(),
             severity,
             detail,
@@ -386,7 +430,15 @@ impl Flags {
 
 /// The analysis proper, on parsed states.
 pub fn analyze_states(consts: Consts, states: &BTreeMap<i32, StateDef>) -> FairnessProfile {
-    let mut flags = Flags(Vec::new());
+    examine(consts, states).0
+}
+
+/// [`analyze_states`], and every place that blocks.
+pub(crate) fn examine(
+    consts: Consts,
+    states: &BTreeMap<i32, StateDef>,
+) -> (FairnessProfile, Vec<Site>) {
+    let mut flags = Flags::default();
     let mut p = FairnessProfile {
         version: FAIR_VERSION,
         life: consts.life,
@@ -447,6 +499,7 @@ pub fn analyze_states(consts: Consts, states: &BTreeMap<i32, StateDef>) -> Fairn
     for &no in &custom {
         let Some(s) = states.get(&no) else { continue };
         for ctl in s.controllers.iter().filter(|c| can_fire(c)) {
+            (flags.state, flags.line) = (no, ctl.line);
             match ctl.kind.as_str() {
                 "lifeset" => flags.add(
                     "custom_state_kill",
@@ -470,6 +523,7 @@ pub fn analyze_states(consts: Consts, states: &BTreeMap<i32, StateDef>) -> Fairn
     }
     for (&no, &d) in &custom_damage {
         if d >= 600 {
+            (flags.state, flags.line) = (no, 0);
             flags.add(
                 "custom_state_kill",
                 Severity::Block,
@@ -497,6 +551,7 @@ pub fn analyze_states(consts: Consts, states: &BTreeMap<i32, StateDef>) -> Fairn
             if !can_fire(ctl) {
                 continue;
             }
+            (flags.state, flags.line) = (no, ctl.line);
             let kind = ctl.kind.as_str();
             let always = always_state && unconditional(ctl);
             let where_ = format!("state {no}: {}", ctl.kind);
@@ -682,9 +737,9 @@ pub fn analyze_states(consts: Consts, states: &BTreeMap<i32, StateDef>) -> Fairn
     p.supers = supers.len() as u32;
     p.min_super_cost = supers.values().copied().min().unwrap_or(0);
     p.est_combo_damage = combo_estimate(&state_damage, &edges, &cancels).max(p.max_hit_damage);
-    p.flags = flags.0;
+    p.flags = flags.list;
     score(&mut p);
-    p
+    (p, flags.sites)
 }
 
 /// Best damage along a chain of at most 4 attack states: follow-ups by

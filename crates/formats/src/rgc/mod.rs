@@ -463,6 +463,15 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
     sha2::Sha256::digest(data).into()
 }
 
+/// Record the fingerprint of a finished file (known once it reads back).
+pub fn set_fingerprint(path: &Path, fingerprint: [u8; 32]) -> Result<()> {
+    let mut f = std::fs::OpenOptions::new().write(true).open(path)?;
+    f.seek(SeekFrom::Start(32))?;
+    f.write_all(&fingerprint)?;
+    f.sync_all()?;
+    Ok(())
+}
+
 /// Writes a content file section by section, then the TOC and header.
 pub struct Writer {
     out: std::io::BufWriter<std::fs::File>,

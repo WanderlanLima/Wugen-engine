@@ -124,13 +124,24 @@ pub enum Table {
 
 /// A block-level cheat flag, as the players are told: it can stop time (T),
 /// cannot be beaten (L), kills at once (K), is far too strong (S), other (O).
-fn concern(code: &str) -> char {
+pub fn concern(code: &str) -> char {
     match code {
         "pause_loop" | "long_pause" | "round_stall" => 'T',
         "permanent_invuln" | "regen" | "life_lock" | "no_ko" => 'L',
         "one_hit_kill" | "target_life_set" | "target_life_add" | "custom_state_kill" => 'K',
         "extreme_consts" => 'S',
         _ => 'O',
+    }
+}
+
+/// What [`concern`] found, in words.
+pub fn concern_words(c: char) -> &'static str {
+    match c {
+        'T' => t("online.inv_flag_time"),
+        'L' => t("online.inv_flag_life"),
+        'K' => t("online.inv_flag_kill"),
+        'S' => t("online.inv_flag_stats"),
+        _ => t("online.inv_flag_other"),
     }
 }
 
@@ -171,16 +182,7 @@ impl Offer {
             &each[..]
         };
         for (name, flags) in said {
-            let what: Vec<&str> = flags
-                .chars()
-                .map(|c| match c {
-                    'T' => t("online.inv_flag_time"),
-                    'L' => t("online.inv_flag_life"),
-                    'K' => t("online.inv_flag_kill"),
-                    'S' => t("online.inv_flag_stats"),
-                    _ => t("online.inv_flag_other"),
-                })
-                .collect();
+            let what: Vec<&str> = flags.chars().map(concern_words).collect();
             let line = format!("{name}: {}", what.join(", "));
             if !what.is_empty() && !out.contains(&line) {
                 out.push(line);

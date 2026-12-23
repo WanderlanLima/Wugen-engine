@@ -742,6 +742,8 @@ pub struct OnlineScreen {
     /// Servers whose consent dialog got NOT NOW this session (not asked
     /// again until the game restarts).
     consent_declined: std::collections::HashSet<String>,
+    /// PREPARE FOR ONLINE ([`crate::fitting`]).
+    fitting: crate::fitting::Fitting,
     /// The consent dialog was opened from PROFILE's ONLINE CONSENT row:
     /// answering it stays on the page instead of connecting.
     consent_from_profile: bool,
@@ -1058,6 +1060,7 @@ impl OnlineScreen {
             sel: 0,
             pending_action: None,
             consent_declined: Default::default(),
+            fitting: Default::default(),
             consent_from_profile: false,
             toast: None,
             dialog: None,
@@ -2659,6 +2662,42 @@ impl OnlineScreen {
             t("online.consent_withdrawn"),
             t("online.nothing_more_goes_to_this_server"),
         );
+    }
+
+    /// Our fighter cannot play here: offer the copy that can, then follow
+    /// its making.
+    fn poll_fitting(&mut self) {
+        if let Some(mx) = self.mx.as_ref().filter(|m| !m.snap.preparing)
+            && self.auto.is_none()
+            && self.dialog.is_none()
+            && !self.want_select
+            && let Some(m) = mx.snap.mine.clone()
+        {
+            let unfair = mx.snap.verdict() == Some(VerdictKind::Unbalanced);
+            self.fitting.look(&m, unfair);
+        }
+        // harness: RUGEN_HARNESS_FIT=<fighter> shows the offer without a match
+        if self.tick == 30
+            && let Ok(id) = std::env::var("RUGEN_HARNESS_FIT")
+            && let Some(e) = self.lib.find_char(&id)
+            && let Ok((dir, m)) = self.lib.prepare_char(&e)
+            && let Some(d) = self.lib.declare(&dir, &m)
+        {
+            self.fitting.look(&d, false);
+        }
+        if self.dialog.is_some() && !self.fitting.busy() {
+            return;
+        }
+        if let Some(say) = self.fitting.step() {
+            self.dialog = Some(Dialog {
+                kicker: t("online.fit_kicker").into(),
+                title: say.title,
+                body: say.body,
+                primary: say.primary,
+                secondary: say.secondary,
+                ..Default::default()
+            });
+        }
     }
 
     /// The online consent dialog for `server`.
@@ -5304,6 +5343,21 @@ impl OnlineScreen {
                     mx.driver.accept();
                 }
             }
+            ("fit", "make") => {
+                self.dialog = None;
+                self.fitting.make(&self.lib);
+            }
+            ("fit", what) => {
+                self.dialog = None;
+                match what.strip_prefix("use:") {
+                    // with the stage picked before
+                    Some(id) if self.mx.is_some() => {
+                        let stage = LAST_STAGE.lock().ok().and_then(|s| s.clone());
+                        self.picked(id, stage);
+                    }
+                    _ => {}
+                }
+            }
             ("mx", "change") => {
                 if self.mx.is_some() {
                     self.want_select = true;
@@ -6687,6 +6741,7 @@ impl OnlineScreen {
         self.poll_presence();
         self.poll_server();
         self.poll_matchup();
+        self.poll_fitting();
         self.poll_watch();
         self.auto_join();
         if self.auto_quit_at.is_some_and(|t| self.tick >= t) {
