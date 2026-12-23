@@ -932,7 +932,7 @@ turns_bonus_help = "Hors ligne : en Turns, le vainqueur du round choisit un bonu
 survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival avec classe, niveaux et améliorations après chaque victoire. Y + A lance le talent de classe."
 narrator_voice = "VOIX DU NARRATEUR"
-narrator_voice_help = "La voix enregistrée du narrateur avec les légendes."
+narrator_voice_help = "La voix enregistrée du narrateur et de l'annonceur."
 tag_dash = "CHANGEMENT EN SUPER DASH"
 tag_dash_help = "Équipes Tag hors ligne : qui a un super dash entre avec et poursuit le rival. Sans coût de puissance."
 fighter_zoom = "ZOOM DES PERSONNAGES"
@@ -940,6 +940,8 @@ fighter_zoom_help = "À quel point la caméra du personnage se rapproche (supers
 zoom_off = "NON"
 zoom_soft = "LÉGER"
 zoom_full = "COMPLET"
+rule_sounds = "SONS DES RÈGLES"
+rule_sounds_help = "Sons des parades, chocs, objets et autres règles."
 
 [pause]
 button_config = "CONFIG. BOUTONS"

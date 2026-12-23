@@ -930,7 +930,7 @@ turns_bonus_help = "Offline: di Turns, pemenang ronde memilih satu bonus."
 survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival dengan kelas, level, dan peningkatan tiap menang. Y + A memakai jurus kelas."
 narrator_voice = "SUARA NARATOR"
-narrator_voice_help = "Suara rekaman narator bersama teksnya."
+narrator_voice_help = "Suara rekaman narator dan penyiar."
 tag_dash = "GANTI DENGAN SUPER DASH"
 tag_dash_help = "Tim Tag offline: petarung yang punya super dash masuk dengannya dan mengejar lawan. Tanpa biaya tenaga."
 fighter_zoom = "ZOOM KARAKTER"
@@ -938,6 +938,8 @@ fighter_zoom_help = "Seberapa dekat kamera karakter saat super, intro, dan menan
 zoom_off = "MATI"
 zoom_soft = "RINGAN"
 zoom_full = "PENUH"
+rule_sounds = "SUARA ATURAN"
+rule_sounds_help = "Suara tangkisan, benturan, item, dan aturan lain."
 
 [pause]
 button_config = "KONFIGURASI TOMBOL"

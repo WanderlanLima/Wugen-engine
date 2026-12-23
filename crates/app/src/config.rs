@@ -414,8 +414,10 @@ pub struct Video {
     pub full_results: bool,
     /// EXP and rank after offline matches.
     pub ranks: bool,
-    /// The narrator's recorded voice.
+    /// The narrator's and the announcer's recorded voice.
     pub narrator_voice: bool,
+    /// The sounds of the fight's own rules (parry, clash, items ...).
+    pub rule_sounds: bool,
 }
 
 /// `[video] fighter_zoom`: what a fighter's own `Zoom` (supers, intros,
@@ -796,6 +798,7 @@ impl Default for Video {
             full_results: true,
             ranks: true,
             narrator_voice: true,
+            rule_sounds: true,
         }
     }
 }

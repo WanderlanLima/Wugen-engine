@@ -914,6 +914,8 @@ pub struct SoundBanks {
     common: BankId,
     announcer: BankId,
     narrator: BankId,
+    /// [`crate::sfx`].
+    rules: BankId,
     /// One per `world.data` slot.
     chars: Vec<BankId>,
 }
@@ -924,6 +926,7 @@ impl SoundBanks {
             common: rugen_audio::new_bank(),
             announcer: rugen_audio::new_bank(),
             narrator: rugen_audio::new_bank(),
+            rules: rugen_audio::new_bank(),
             chars: Vec::new(),
         }
     }
@@ -1041,6 +1044,10 @@ pub struct Match {
     fx: crate::fightfx::FightFx,
     /// Narrator, bubbles, intro cards, confetti (display only).
     show: crate::show::Show,
+    /// The announcer and the sounds of the rules (heard only).
+    cues: crate::sfx::Cues,
+    /// The first FIGHT was called.
+    fight_called: bool,
     text_size: crate::config::TextSize,
     /// `[video] fighter_zoom`.
     fighter_zoom: crate::config::FighterZoom,
@@ -1448,6 +1455,14 @@ impl Match {
             fight_msgs: cfg.game.fight_messages.then(Default::default),
             fx: crate::fightfx::FightFx::new(&cfg.video),
             show: crate::show::Show::new(&cfg.video),
+            cues: crate::sfx::Cues::new(
+                cfg.video.narrator_voice,
+                cfg.video.rule_sounds,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.subsec_millis()),
+            ),
+            fight_called: false,
             text_size: cfg.video.fight_text,
             fighter_zoom: cfg.video.fighter_zoom,
             stage_visual: visual,
@@ -2068,15 +2083,18 @@ impl Match {
             });
         }
         self.fx.observe(&self.world);
+        self.cues.step(!self.fight_called);
         for (side, key) in self.show.observe(&self.world) {
             self.call_out(side, t(key));
         }
-        self.narrate(audio);
         if let Some(f) = self.fight_msgs.as_mut() {
             for (side, key) in f.observe(&self.world) {
+                self.cues.call_out(key);
                 self.call_out(side, t(key));
             }
         }
+        self.narrate(audio);
+        self.play_cues(audio);
         if harness_lowlife()
             && self.world.round.round_state() == 2
             && let Some(p2) = self.world.side_leader(1)
@@ -3147,6 +3165,31 @@ impl Match {
         audio.play(key, root, channel, volume, pan, false);
     }
 
+    /// The announcer and the sounds of the rules that are due.
+    fn play_cues(&mut self, audio: &mut Option<Audio>) {
+        let due = self.cues.take();
+        if !due.is_empty() {
+            log::debug!("tick {}: sounds {due:?}", self.world.frame);
+        }
+        let Some(audio) = audio.as_mut() else {
+            return;
+        };
+        for ((group, number), volume) in due {
+            let key = SoundKey {
+                bank: self.banks.rules,
+                group,
+                number,
+            };
+            if !audio.is_loaded(key) {
+                let Some(s) = crate::sfx::sound((group, number)) else {
+                    continue;
+                };
+                audio.load_sound(key, s);
+            }
+            audio.play(key, 0, -1, volume, 0.0, false);
+        }
+    }
+
     /// The narrator's recording for the caption just shown, if it has one.
     fn narrate(&mut self, audio: &mut Option<Audio>) {
         static VOICE: std::sync::LazyLock<Option<rugen_formats::snd::Snd>> =
@@ -3159,6 +3202,9 @@ impl Match {
         let (Some(number), Some(audio)) = (self.show.voice.take(), audio.as_mut()) else {
             return;
         };
+        if !self.cues.free() {
+            return;
+        }
         let key = SoundKey {
             bank: self.banks.narrator,
             group: 1,
@@ -3199,6 +3245,7 @@ impl Match {
                     self.play_sound(audio, 0, false, 0, n, -1, 100, true);
                 }
                 Event::Fight => {
+                    self.fight_called = true;
                     self.banner = Some((t("fight.fight").into(), 45));
                     self.play_sound(audio, 0, false, 1, 0, -1, 100, true);
                 }
@@ -3224,6 +3271,7 @@ impl Match {
                 Event::Spark { .. } => {}
                 Event::Announce { side, kind } => {
                     use rugen_sim::stun::Announce;
+                    self.cues.rule(kind);
                     if let Announce::Season(n) = kind {
                         self.banner = Some((crate::perkhud::season_name(n), 90));
                         continue;
@@ -3261,6 +3309,7 @@ impl Match {
                         // (said above)
                         _ => continue,
                     };
+                    self.cues.call_out(key);
                     self.call_out(side, t(key));
                 }
             }

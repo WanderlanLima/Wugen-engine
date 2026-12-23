@@ -930,7 +930,7 @@ turns_bonus_help = "Çevrimdışı: Turns'te raundu kazanan bir bonus seçer."
 survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Sınıf, seviye ve her galibiyette geliştirme ile Survival. Y + A sınıf yeteneğini kullanır."
 narrator_voice = "ANLATICI SESİ"
-narrator_voice_help = "Altyazılarla birlikte anlatıcının kayıtlı sesi."
+narrator_voice_help = "Anlatıcının ve sunucunun kayıtlı sesi."
 tag_dash = "SÜPER DASH İLE DEĞİŞİM"
 tag_dash_help = "Çevrimdışı Tag takımları: süper dash'i olan onunla girer ve rakibi kovalar. Güç harcamaz."
 fighter_zoom = "KARAKTER YAKINLAŞTIRMASI"
@@ -938,6 +938,8 @@ fighter_zoom_help = "Karakterin kendi kamerası süper, giriş ve zaferde ne kad
 zoom_off = "KAPALI"
 zoom_soft = "HAFİF"
 zoom_full = "TAM"
+rule_sounds = "KURAL SESLERİ"
+rule_sounds_help = "Savuşturma, çarpışma, eşya ve diğer kuralların sesleri."
 
 [pause]
 button_config = "TUŞ AYARLARI"

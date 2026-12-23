@@ -930,7 +930,7 @@ turns_bonus_help = "Offline: sa Turns, pumipili ng bonus ang nanalo sa round."
 survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival na may klase, level at upgrade kada panalo. Y + A ang kakayahan ng klase."
 narrator_voice = "BOSES NG NARRATOR"
-narrator_voice_help = "Ang naka-record na boses ng narrator kasama ng caption."
+narrator_voice_help = "Ang naka-record na boses ng narrator at announcer."
 tag_dash = "PALIT NA MAY SUPER DASH"
 tag_dash_help = "Tag team offline: ang may super dash ay papasok gamit ito at hahabulin ang kalaban. Walang bawas sa power."
 fighter_zoom = "ZOOM NG KARAKTER"
@@ -938,6 +938,8 @@ fighter_zoom_help = "Gaano kalapit ang camera ng karakter sa super, intro at pan
 zoom_off = "PATAY"
 zoom_soft = "BANAYAD"
 zoom_full = "BUO"
+rule_sounds = "TUNOG NG MGA RULE"
+rule_sounds_help = "Tunog ng parry, clash, item at iba pang rule."
 
 [pause]
 button_config = "BUTTON CONFIG"

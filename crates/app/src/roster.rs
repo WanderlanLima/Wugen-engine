@@ -1915,6 +1915,8 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rugen-roster-train-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         copy_dir(&reference.join("chars/kfm"), &root.join("chars/kfm"));
+        // (somebody else to be the partner)
+        copy_dir(&reference.join("chars/kfm720"), &root.join("chars/kfm720"));
         copy_dir(&reference.join("data"), &root.join("data"));
         std::fs::create_dir_all(root.join("stages/stage0")).unwrap();
         for f in ["stage0.def", "stage0.sff"] {

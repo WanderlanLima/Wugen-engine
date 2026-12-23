@@ -199,7 +199,7 @@ Módulos extras do `add004` (22/12/2026; pedido: os 25 da lista, em lotes; commi
 - Survival RPG: a ficha (`perks::Rpg`) vive em `challenge::Run::rpg`, entra na luta por `RunRules::rpg` e volta dela no fim. Não é salva entre corridas.
 - Voz do narrador: `motif/sound/narrator.snd` (o `VP_Commentator.snd` do BJ, dublagem de quem desenvolve o Wugen), embutida no programa; opção `[video] narrator_voice`.
 - Escolhas nossas no lote 6: a janela do START para a sombra (8 ticks); perder vida por veneno, mundo ou melhoria nunca mata; o mago acerta um golpe direto em vez dos raios; efeitos e sons são os do jogo.
-- Do lote 6 ficaram de fora: usar a ficha do RPG no Single depois de 10 vitórias, os nomes das classes evoluídas (os bônus dos níveis 9 e 19 valem), itens de apoio (support) e as vozes do `VP_FX.snd` (60 MB).
+- Do lote 6 ficaram de fora: usar a ficha do RPG no Single depois de 10 vitórias, os nomes das classes evoluídas (os bônus dos níveis 9 e 19 valem), itens de apoio (support) (as vozes do `VP_FX.snd` entraram depois, ver abaixo).
 - Fotos: `RUGEN_HARNESS_PERKS=rpg` (Survival com ficha) ou `1` a `4` (estação). Dois jogos ao mesmo tempo precisam de `--root` diferentes: o cache é o mesmo.
 - `ghv.frame` fica ligado até o lutador se recuperar; para contar golpes ou sortear uma vez por golpe, usar `gethit`.
 - Escolhas nossas no lote 3: a câmera lenta do zoom dramático tem limite; o duelo não vale no primeiro round; o terceiro parry seguido solta o golpe da quebra de combo.
@@ -255,5 +255,12 @@ Retratos LOOPERS e acentos (22/12/2026, commit local):
 - Os 7 LOOPERS têm como retrato uma arte de 1280x720 com duas poses, que virava um borrão no quadrinho. `load_image` (`uiscreen.rs`, `bust`) recorta o rosto da primeira pose e reduz para 120x140, só em retratos do preparo e do catálogo.
 - A Press Start 2P espreme a maiúscula acentuada ("FêNIX"). `Generator::tall_accents` usa a letra inteira com o acento acima da linha; o `Offset` da fonte devolve as linhas a mais, então nenhum texto muda de lugar. Regerar com `fontgen --roles`.
 - As letras 3x5 da luta (`play.rs`, aviso de conexão) não tinham acentos: agora usam `accents.rs`.
+
+Locutor e sons das regras (22/12/2026, commit local):
+
+- `crates/app/src/sfx.rs` diz que som do `VP_FX.snd` do BEYOND JUMP toca com cada regra (`Announce`) e com cada aviso; `motif/sound/fight.rgsnd` tem os 83 usados, em Opus (631 KB), embutidos no programa. Quem desenvolve o Wugen disse que as vozes são dublagem própria e mandou pôr os efeitos também.
+- Refazer o arquivo: `scripts/fight_sounds.py VP_FX.snd saida.snd` (lê as chaves de `sfx.rs`, mono, volume igualado) e `rugen sound-pack saida.snd motif/sound/fight.rgsnd`.
+- Abertura: três frases entre o ROUND 1 e o FIGHT do primeiro round; o que não couber não toca. Uma voz por vez (`Cues::busy`), só o combo breaker fala por cima. Narrador e locutor: `[video] narrator_voice`; efeitos: `rule_sounds`.
+- De fora: as duas músicas de vitória, "counter breaker", "psychic breaker" e o recorde do resultado (o Wugen não tem esses momentos), e os sons dos módulos que não existem aqui.
 
 Disco: a `target` com testes do projeto inteiro encheu o aparelho. Compilar com `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, um pacote por vez.

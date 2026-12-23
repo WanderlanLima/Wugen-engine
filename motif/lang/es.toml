@@ -932,7 +932,7 @@ turns_bonus_help = "Sin conexión: en Turns, quien gana el asalto elige un bono.
 survival_rpg = "SURVIVAL RPG"
 survival_rpg_help = "Survival con clase, niveles y mejoras tras cada victoria. Y + A usa la habilidad de clase."
 narrator_voice = "VOZ DEL NARRADOR"
-narrator_voice_help = "La voz grabada del narrador con los subtítulos."
+narrator_voice_help = "La voz grabada del narrador y del locutor."
 tag_dash = "CAMBIO CON SUPER DASH"
 tag_dash_help = "Equipos Tag sin conexión: quien tiene super dash entra con él y persigue al rival. No gasta poder."
 fighter_zoom = "ZOOM DE PERSONAJES"
@@ -940,6 +940,8 @@ fighter_zoom_help = "Cuánto se acerca la cámara del propio personaje en súper
 zoom_off = "NO"
 zoom_soft = "SUAVE"
 zoom_full = "COMPLETO"
+rule_sounds = "SONIDOS DE REGLAS"
+rule_sounds_help = "Sonidos de paradas, choques, objetos y demás reglas."
 
 [pause]
 button_config = "CONFIG. DE BOTONES"

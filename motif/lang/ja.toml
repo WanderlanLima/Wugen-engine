@@ -933,7 +933,7 @@ turns_bonus_help = "オフライン: ターンズで勝った側がボーナス�
 survival_rpg = "サバイバルRPG"
 survival_rpg_help = "クラス、レベル、勝利ごとの強化があるサバイバル。Y+Aでクラススキル。"
 narrator_voice = "ナレーター音声"
-narrator_voice_help = "字幕に合わせてナレーターの声が流れる。"
+narrator_voice_help = "ナレーターとアナウンサーの声。"
 tag_dash = "スーパーダッシュ交代"
 tag_dash_help = "オフラインのタッグ: スーパーダッシュを持つファイターは相手を追って入場する。パワーは減らない。"
 fighter_zoom = "キャラのズーム"
@@ -941,6 +941,8 @@ fighter_zoom_help = "超必殺技・登場・勝利でキャラ自身のカメ�
 zoom_off = "なし"
 zoom_soft = "弱"
 zoom_full = "最大"
+rule_sounds = "ルールの効果音"
+rule_sounds_help = "パリィ、衝突、アイテムなどのルールの効果音。"
 
 [pause]
 button_config = "ボタン設定"

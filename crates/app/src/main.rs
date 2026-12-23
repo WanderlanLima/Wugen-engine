@@ -111,6 +111,7 @@ mod screenpack;
 mod select;
 mod settings;
 mod settings_gen;
+mod sfx;
 mod show;
 mod smooth;
 mod sprites;
@@ -634,6 +635,17 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             let out = opt("--out").unwrap_or_else(|| "kit-export".into());
             let n = kit::import(std::path::Path::new(&motif), std::path::Path::new(&out))?;
             println!("wrote {n} kit pieces to {out}/ui/kit/");
+            Ok(())
+        }
+        // `scripts/fight_sounds.py`: a .snd as the Opus section of an .rgc
+        Some("sound-pack") => {
+            let [_, from, to] = args.as_slice() else {
+                anyhow::bail!("usage: rugen sound-pack in.snd out.rgsnd");
+            };
+            let snd = rugen_formats::snd::Snd::open(from)?;
+            let (bytes, stats) = rugen_formats::rgc::sounds::encode(&snd);
+            std::fs::write(to, &bytes)?;
+            println!("{} Opus sounds, {} KB", stats.opus, bytes.len() >> 10);
             Ok(())
         }
         Some("pixelize") => {
