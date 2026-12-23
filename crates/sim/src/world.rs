@@ -1083,9 +1083,11 @@ impl World {
             self.players[i].bind = None;
             return;
         };
+        // the other's position is in its own units (FIGHTER SIZE, localcoord)
+        let k = self.local_scale(to) / self.local_scale(i);
         let (tx, ty, tf) = (
-            self.players[to].pos[0],
-            self.players[to].pos[1],
+            self.players[to].pos[0] * k,
+            self.players[to].pos[1] * k,
             self.players[to].facing,
         );
         let p = &mut self.players[i];
@@ -2760,10 +2762,12 @@ impl World {
                 let tid = id.as_ref().map_or(-1, |c| self.eval(i, c).to_i());
                 let my = self.players[i].id;
                 for tg in self.target_indices(i, tid) {
+                    // pos is written in the binder's units
+                    let k = self.local_scale(i) / self.local_scale(tg);
                     self.players[tg].bind = Some(Bind {
                         to: my,
                         time: t,
-                        pos: [px, py],
+                        pos: [px * k, py * k],
                         facing: 0.0,
                     });
                     self.apply_bind(tg);
@@ -2788,9 +2792,11 @@ impl World {
                     crate::sctrl::BindAt::Head => Some("head"),
                 };
                 if let Some(w) = point {
+                    // the point is in the target's units, `pos` in ours
+                    let k = self.local_scale(tg) / self.local_scale(i);
                     let d = &self.data[self.players[tg].data];
                     for (v, axis) in xy.iter_mut().zip(["x", "y"]) {
-                        *v += d.konst(&format!("size.{w}.pos.{axis}")).unwrap_or(0.0);
+                        *v += d.konst(&format!("size.{w}.pos.{axis}")).unwrap_or(0.0) * k;
                     }
                 }
                 self.players[i].bind = (t != 0).then_some(Bind {
@@ -6139,6 +6145,46 @@ mod tests {
             ];
             let near = (0..2).all(|k| (p.pos[k] - want[k]).abs() < 1.0);
             assert_eq!(near, on, "{:?} {want:?}", p.pos);
+        }
+    }
+
+    /// Bound fighters of different sizes meet where the binder says: each
+    /// keeps its position in its own units (Giorno's special dropped Kung Fu
+    /// Man behind him and never ended).
+    #[test]
+    fn binds_convert_between_fighter_sizes() {
+        for zoom in [1.0, 1.5] {
+            let Some(mut w) = world() else { return };
+            w.combat.more_ctrls = true;
+            // two fighters, two data slots
+            assert_ne!(w.players[0].data, w.players[1].data);
+            let slot = w.players[1].data;
+            w.data_zoom.resize(w.data.len(), 1.0);
+            w.data_zoom[slot] = zoom;
+            w.players[0].pos = [30.0, -10.0];
+            w.players[0].targets = vec![w.players[1].id];
+            let text = "[Statedef 912]\ntype = S\nphysics = N\nanim = 0\n\n\
+                        [State 912, b]\ntype = TargetBind\ntrigger1 = 1\npos = 42, -40\n\n\
+                        [Statedef 913]\ntype = S\nphysics = N\nanim = 0\n\n\
+                        [State 913, b]\ntype = BindToTarget\ntrigger1 = 1\npos = -90, -30\n";
+            w.data[0] = w.data[0].with_states("test", text).expect("compiles");
+            let f = w.players[0].facing;
+            w.change_state(0, 912, None, Some(false));
+            w.step(&[]);
+            let d = w.rel_pos(0, 1);
+            assert!(
+                (d[0] - 42.0 * f).abs() < 3.0 && (d[1] + 40.0).abs() < 3.0,
+                "zoom {zoom}: target at {d:?}"
+            );
+            let f = w.players[1].facing;
+            w.players[0].targets = vec![w.players[1].id];
+            w.change_state(0, 913, None, Some(false));
+            w.step(&[]);
+            let d = w.rel_pos(0, 1);
+            assert!(
+                (d[0] - 90.0 * f).abs() < 3.0 && (d[1] - 30.0).abs() < 3.0,
+                "zoom {zoom}: bound to target at {d:?}"
+            );
         }
     }
 

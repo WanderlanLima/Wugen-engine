@@ -942,3 +942,24 @@ fn colours_tell_a_mirror_match_apart() {
     w.set_colours(Default::default());
     assert_eq!([w.players[0].pal_no, w.players[1].pal_no], [1, 1]);
 }
+
+/// An intro waiting for something that never comes (Juuzou's, under FIGHTER
+/// SIZE) gives way to the fight instead of locking the match.
+#[test]
+fn stuck_intro_gives_way_to_the_fight() {
+    let Some(d) = kfm() else { return };
+    let body = "[State 190, i]\ntype = AssertSpecial\ntrigger1 = 1\nflag = Intro\n";
+    // KFM's intro starts here (state 0 sends him to 191 before the round)
+    let text = state_text(191, body);
+    let stuck = d.with_states("compat", &text).expect("compiles");
+    let mut w = World::new(Stage::default(), 1);
+    w.add_player(stuck, 0, 1);
+    w.add_player(d, 1, 2);
+    w.start_round();
+    w.change_state(0, 191, None, Some(false));
+    run(&mut w, 25 * 60);
+    assert_eq!(w.round.round_state(), 1, "still inside the limit");
+    run(&mut w, 10 * 60);
+    assert_eq!(w.round.round_state(), 2);
+    assert!(w.players[0].ctrl && w.players[0].state_no != 191);
+}

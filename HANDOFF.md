@@ -291,5 +291,7 @@ Editor dos botões da tela e macros (23/12/2026):
 Teste dos 493 lutadores do BEYOND JUMP (23/12/2026):
 
 - `AnimElem >= n`, `<= n` e o mesmo em `TimeMod` são lidos como `= n`, como no Ikemen (`checkEquality`). Antes a condição inteira era descartada, o que afetava 40 lutadores (a Mai subia sem parar no estado 650).
-- Sobram 12 com defeito. Estado inexistente: Bo-Bobo, JinMori, Kid, Knuckles, Mario, Neuro. CPU parada num golpe: MasterHand, Moria, Super17, Inumaki, Giorno (causa do Giorno em aberto). Introdução sem fim contra o KFM: Juuzou.
+- `TargetBind` / `BindToTarget` convertem a posição entre as escalas dos dois lutadores (tamanho dos lutadores, localcoord). Sem isso o Giorno soltava o adversário atrás dele e o especial não acabava; 398 lutadores usam esses comandos.
+- `round.rs::end_stuck_intro`: introdução parada 30 s no mesmo estado termina e a luta começa (a normal mais longa leva 19 s). O Juuzou depende disso com o ajuste de tamanho ligado: espera uma posição exata.
+- Sobram defeitos nos arquivos dos lutadores. Estado inexistente: Bo-Bobo, JinMori, Kid, Knuckles, Mario, Neuro, Raffina. CPU parada num golpe: Moria, Super17, Inumaki e, conforme o sorteio, MasterHand.
 - GohanBeast, GojoShinjuku, Golbez e VegetaUE passam de 1,4 GB lidos da pasta original; em `.rgc` lutam bem. Converter chega a uns 800 MB.

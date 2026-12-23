@@ -66,6 +66,10 @@ impl RoundConfig {
     }
 }
 
+/// Ticks in one state after which an intro is taken for stuck (30 s; the
+/// longest whole intro of the 493 BEYOND JUMP fighters lasts 19 s).
+const INTRO_STUCK: i32 = 30 * 60;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Finish {
     #[default]
@@ -305,6 +309,30 @@ impl World {
         self.events.push(Event::RoundStart(n));
     }
 
+    /// An intro that sits in one state for [`INTRO_STUCK`] never ends by
+    /// itself and nothing else would start the fight: back to standing,
+    /// without the helpers that took part in it. (Juuzou's waits for a helper
+    /// to reach an exact x, which FIGHTER SIZE makes it step over.)
+    fn end_stuck_intro(&mut self, i: usize) {
+        let p = &self.players[i];
+        if !p.asserted(assert::INTRO) || p.state_time < INTRO_STUCK {
+            return;
+        }
+        log::warn!(
+            "{}: intro stuck in state {}",
+            self.data[p.data].name,
+            p.state_no
+        );
+        for h in 0..self.players.len() {
+            let o = &self.players[h];
+            if o.root == i && o.asserted(assert::INTRO) {
+                self.destroy_helper(h, false, true);
+            }
+        }
+        self.players[i].assert_flags &= !assert::INTRO;
+        self.self_state(i, 0, None, Some(false));
+    }
+
     /// Advance the round timers; called at the start of every tick.
     pub(crate) fn step_round(&mut self) {
         let cfg = self.round.config.clone();
@@ -317,6 +345,9 @@ impl World {
             .collect();
         if self.round.intro > cfg.ctrl_time {
             self.round.intro -= 1;
+            for &i in &roots {
+                self.end_stuck_intro(i);
+            }
             let holding = roots
                 .iter()
                 .any(|&i| self.players[i].asserted(assert::INTRO));
