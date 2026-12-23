@@ -376,7 +376,7 @@ impl Worker {
             .lib
             .find_char(char_id)
             .ok_or_else(|| tf("matchup.is_not_installed", &[("name", &char_id)]))?;
-        let (dir, m) = crate::verify::prepare_verified(&self.lib, &entry)
+        let (dir, m) = crate::verify::prepare_online(&self.lib, &entry)
             .map_err(|e| format!("{char_id}: {e}"))?;
         let decl = self.lib.declare(&dir, &m).ok_or_else(|| {
             tf(

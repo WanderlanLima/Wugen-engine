@@ -2175,6 +2175,10 @@ impl Shell {
             // leaving gives the fight that waited up
             self.waiting_fight = None;
         }
+        // back at the title no online copy is in use
+        if matches!(t, Transition::Title) {
+            self.lib.drop_copies();
+        }
         self.transition_inner(t);
         // no match left (on screen or parked under the options): its fighters'
         // voices stop and their samples go, so nothing carries into the next fight

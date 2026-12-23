@@ -732,6 +732,7 @@ fit_gone = "Retiré : {what}."
 fit_not_enough = "Le serveur peut encore le refuser."
 fit_use = "UTILISER LA COPIE"
 fit_failed = "PRÉPARATION IMPOSSIBLE"
+fit_next = "Elle servira désormais toute seule en ligne."
 
 [options]
 dizzy = "ÉTOURDISSEMENT"

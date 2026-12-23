@@ -21,7 +21,7 @@ pub struct Say {
     pub secondary: Option<(String, String)>,
 }
 
-type Made = Result<(String, Fit), String>;
+type Made = Result<Fit, String>;
 
 #[derive(Default)]
 pub struct Fitting {
@@ -56,7 +56,7 @@ fn words<'a>(codes: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// Before and after, and what it took.
-fn done(name: &str, new: &str, fit: &Fit) -> Say {
+fn done(name: &str, id: &str, fit: &Fit) -> Say {
     let power = |p: &FairnessProfile| format!("{:.0}", p.power_score);
     let mut body = vec![tf(
         "online.fit_power",
@@ -85,11 +85,13 @@ fn done(name: &str, new: &str, fit: &Fit) -> Say {
     }
     if fit.after.blocked() {
         body.push(t("online.fit_not_enough").into());
+    } else {
+        body.push(t("online.fit_next").into());
     }
     Say {
         title: tf("online.fit_ready", &[("name", &name)]),
         body: body.join(" "),
-        primary: (t("online.fit_use").into(), format!("fit:use:{new}")),
+        primary: (t("online.fit_use").into(), format!("fit:use:{id}")),
         secondary: Some((t("online.not_now").into(), "fit:no".into())),
     }
 }
@@ -130,14 +132,12 @@ impl Fitting {
         let (tx, rx) = channel();
         let (lib, id) = (lib.clone(), self.who.0.clone());
         let run = move || {
-            let made = lib.online_copy(&id).map_err(|e| e.to_string());
-            // prepared here, so the pick finds it ready
-            if let Ok((new, _)) = &made
-                && let Some(e) = lib.find_char(new)
-            {
-                let _ = crate::verify::prepare_verified(&lib, &e);
-            }
-            let _ = tx.send(made);
+            let made = lib.online_copy(&id).map(|(dir, m, fit)| {
+                // verified here, so the pick finds it ready
+                let _ = crate::verify::verified(&lib, dir, m);
+                fit
+            });
+            let _ = tx.send(made.map_err(|e| e.to_string()));
         };
         if std::thread::Builder::new()
             .name("online-copy".into())
@@ -164,7 +164,7 @@ impl Fitting {
             };
             self.job = None;
             self.say = Some(match made {
-                Ok((new, fit)) => done(&self.who.1, &new, &fit),
+                Ok(fit) => done(&self.who.1, &self.who.0, &fit),
                 Err(e) => {
                     log::warn!("online copy of {}: {e}", self.who.0);
                     Say {

@@ -563,7 +563,18 @@ impl Library {
     }
 
     pub fn chars(&self) -> Vec<Entry> {
-        Self::scan(&self.chars_dir(), "rgc")
+        let mut out = Self::scan(&self.chars_dir(), "rgc");
+        // the online copies of earlier versions are not fighters of their own
+        let ids: Vec<String> = out.iter().map(|e| e.id.to_ascii_lowercase()).collect();
+        out.retain(|e| {
+            let id = e.id.to_ascii_lowercase();
+            let base = id.trim_end_matches(fit::ID);
+            base == id
+                || e.kind != Kind::Content
+                || !ids.iter().any(|i| i == base)
+                || !fit::is_old_copy(&e.source)
+        });
+        out
     }
     /// Stages in `stages/` plus the built-ins in `motif/stages/` (a user
     /// stage with the same id wins).
@@ -939,6 +950,7 @@ impl Library {
     /// [`Self::sweep_legacy`] for a caller preparing entries itself (the
     /// game's background preparation): call before any conversion starts.
     pub fn tidy(&self) {
+        self.drop_copies();
         self.sweep_legacy();
     }
 
@@ -1266,8 +1278,13 @@ impl Library {
         Ok((dir, m))
     }
 
-    /// A prepared entry (local or downloaded) with this fingerprint.
+    /// A prepared entry (local or downloaded, or an online copy that can be
+    /// put together) with this fingerprint.
     pub fn find_fingerprint(&self, fp: &str) -> Option<(PathBuf, Manifest)> {
+        self.cached(fp).or_else(|| self.copy_again(fp))
+    }
+
+    fn cached(&self, fp: &str) -> Option<(PathBuf, Manifest)> {
         if !rugen_proto::is_fingerprint(fp) {
             return None;
         }

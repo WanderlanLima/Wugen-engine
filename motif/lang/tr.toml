@@ -730,6 +730,7 @@ fit_gone = "Çıkarılan: {what}."
 fit_not_enough = "Sunucu yine de reddedebilir."
 fit_use = "KOPYAYI KULLAN"
 fit_failed = "HAZIRLANAMADI"
+fit_next = "Bundan sonra çevrimiçi maçlarda kendiliğinden kullanılır."
 
 [options]
 dizzy = "SERSEMLEME"

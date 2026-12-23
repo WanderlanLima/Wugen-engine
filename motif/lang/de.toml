@@ -730,6 +730,7 @@ fit_gone = "Entfernt: {what}."
 fit_not_enough = "Der Server kann ihn trotzdem ablehnen."
 fit_use = "KOPIE NEHMEN"
 fit_failed = "VORBEREITEN FEHLGESCHLAGEN"
+fit_next = "Ab jetzt wird sie online von selbst benutzt."
 
 [options]
 dizzy = "BENOMMENHEIT"

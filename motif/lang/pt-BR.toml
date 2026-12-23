@@ -730,6 +730,7 @@ fit_gone = "Foi retirado: {what}."
 fit_not_enough = "O servidor ainda pode recusar."
 fit_use = "USAR A CÓPIA"
 fit_failed = "NÃO FOI POSSÍVEL PREPARAR"
+fit_next = "A partir de agora, o online usa a cópia sozinho."
 
 [options]
 dizzy = "ATORDOAMENTO"

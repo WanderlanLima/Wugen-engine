@@ -162,6 +162,9 @@ pub fn start(lib: &Library) -> Arc<Preparer> {
             .name(format!("prepare-{k}"))
             .spawn(move || {
                 lower_priority();
+                if k == 0 {
+                    p.lib.adopt_copies();
+                }
                 p.work();
             });
     }

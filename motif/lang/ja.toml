@@ -733,6 +733,7 @@ fit_gone = "取り除いたもの: {what}。"
 fit_not_enough = "サーバーに拒否されることもあります。"
 fit_use = "コピーを使う"
 fit_failed = "準備できませんでした"
+fit_next = "これからオンラインでは自動で使われます。"
 
 [options]
 dizzy = "気絶"

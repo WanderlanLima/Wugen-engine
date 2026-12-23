@@ -730,6 +730,7 @@ fit_gone = "Dihapus: {what}."
 fit_not_enough = "Server masih bisa menolaknya."
 fit_use = "PAKAI SALINAN"
 fit_failed = "GAGAL DISIAPKAN"
+fit_next = "Mulai sekarang dipakai otomatis saat online."
 
 [options]
 dizzy = "PUSING"

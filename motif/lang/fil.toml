@@ -730,6 +730,7 @@ fit_gone = "Inalis: {what}."
 fit_not_enough = "Maaari pa ring tanggihan ng server."
 fit_use = "GAMITIN ANG KOPYA"
 fit_failed = "HINDI NAIHANDA"
+fit_next = "Mula ngayon, kusa itong gagamitin online."
 
 [options]
 dizzy = "PAGKAHILO"

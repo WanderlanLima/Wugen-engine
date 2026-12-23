@@ -428,11 +428,29 @@ pub fn prepare_verified(
     lib: &Library,
     entry: &Entry,
 ) -> rugen_content::Result<(PathBuf, Manifest)> {
-    let (dir, mut m) = lib.prepare_char(entry)?;
+    let (dir, m) = lib.prepare_char(entry)?;
+    verified(lib, dir, m)
+}
+
+/// [`prepare_verified`] for a match on a server: the copy that keeps to the
+/// rules, if the player had one prepared.
+pub fn prepare_online(lib: &Library, entry: &Entry) -> rugen_content::Result<(PathBuf, Manifest)> {
+    match lib.for_online(entry)? {
+        Some((dir, m)) => verified(lib, dir, m),
+        None => prepare_verified(lib, entry),
+    }
+}
+
+/// A described fighter with its verdict, verified now if it has none.
+pub fn verified(
+    lib: &Library,
+    dir: PathBuf,
+    mut m: Manifest,
+) -> rugen_content::Result<(PathBuf, Manifest)> {
     if m.verify.as_ref().is_some_and(verdict_current) {
         return Ok((dir, m));
     }
-    log::info!("verifying {} ...", entry.id);
+    log::info!("verifying {} ...", m.id);
     let sparring = sparring_partner(lib);
     let def = m.def_path(&dir);
     let report = verify(&def, &lib.data_dir(), sparring.as_deref(), true);

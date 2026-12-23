@@ -2,14 +2,23 @@
 //! fairness rules ([`rugen_fair::fit`]). The original is not touched; the
 //! copy names its author, says in its name that it is one, and lists what
 //! changed in `online.txt`.
+//!
+//! Only the changed texts are kept ([`Recipe`], `online/` under the root).
+//! The copy itself is put together when a match, a replay or a visitor asks
+//! for it, in `cache/online/`, and goes again with [`Library::drop_copies`].
+//! Its description stays with the downloaded fighters', by fingerprint, so
+//! every lookup by fingerprint finds it.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use rugen_fair::fit::set_in_section;
 pub use rugen_fair::fit::{Change, Fit};
 use rugen_formats::rgc::{self, Archive, Entry, SectionKind, Writer};
 
-use crate::{Error, Library, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::{Error, KeyLock, Kind, Library, Manifest, Result};
 
 /// What the copy's id and shown name end in.
 pub const ID: &str = "-online";
@@ -21,10 +30,16 @@ pub fn copy_id(id: &str) -> String {
     format!("{}{ID}", id.trim_end_matches(ID))
 }
 
-/// What a copy of the fighter at `content` (an `.rgc`) would change.
-pub fn preview(content: &Path) -> Result<Fit> {
-    let meta = Archive::open(content).and_then(|a| a.meta())?;
-    Ok(plan(&content.join(&meta.def))?.1)
+/// How to make the copy of a fighter again.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Recipe {
+    /// The original's id and fingerprint.
+    id: String,
+    from: String,
+    /// The changed texts (path, base64).
+    texts: Vec<(String, String)>,
+    name: String,
+    notes: String,
 }
 
 fn plan(def: &Path) -> Result<(Vec<rugen_fair::fit::Edited>, Fit)> {
@@ -52,43 +67,53 @@ pub fn notes(fit: &Fit) -> String {
     out
 }
 
-/// Write the copy of `content` at `out`.
-pub fn write_copy(content: &Path, out: &Path) -> Result<Fit> {
-    let a = Archive::open(content)?;
-    let mut meta = a.meta()?;
+/// What the copy of the fighter `id` at `content` is made of.
+fn recipe(id: &str, from: &str, content: &Path) -> Result<(Recipe, Fit)> {
+    let meta = Archive::open(content)?.meta()?;
     let def = content.join(&meta.def);
     let (edited, fit) = plan(&def)?;
-    let rel = |p: &Path| -> Option<String> {
-        let r = p.strip_prefix(content).ok()?;
-        Some(rgc::canon(&r.to_string_lossy()))
-    };
-    let mut new: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut texts: Vec<(String, String)> = Vec::new();
     for (p, bytes) in edited {
-        let r = rel(&p).ok_or_else(|| Error::Other(format!("{}: outside", p.display())))?;
-        new.push((r, bytes));
+        let r = p
+            .strip_prefix(content)
+            .map_err(|_| Error::Other(format!("{}: outside", p.display())))?;
+        let r = rgc::canon(&r.to_string_lossy());
+        texts.push((r, rugen_proto::b64_encode(&bytes)));
     }
-    let shown = format!("{}{NAME}", meta.name.trim_end_matches(NAME).trim());
+    let name = format!("{}{NAME}", meta.name.trim_end_matches(NAME).trim());
     let text = rugen_formats::vfs::read(&def).map_err(|e| Error::Other(e.to_string()))?;
-    let quoted = format!("\"{}\"", shown.replace('"', ""));
-    new.push((
+    let quoted = format!("\"{}\"", name.replace('"', ""));
+    texts.push((
         rgc::canon(&meta.def),
-        rename(&text, &quoted, shown.is_ascii()),
+        rugen_proto::b64_encode(&rename(&text, &quoted, name.is_ascii())),
     ));
-    meta.source = format!("{}{ID}", rgc_name(content));
-    meta.name = shown;
+    let r = Recipe {
+        id: id.into(),
+        from: from.into(),
+        texts,
+        name,
+        notes: notes(&fit),
+    };
+    Ok((r, fit))
+}
 
-    // hidden from the library, and named so that it reads as content
-    let tmp = out.with_file_name(format!(".{}.{}.rgc", rgc_name(out), std::process::id()));
-    let _ = std::fs::remove_file(&tmp);
-    let done = write(&a, &meta, &new, &notes(&fit), &tmp);
-    rugen_formats::vfs::forget(&tmp);
-    if let Err(e) = done {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+/// Put the copy of `content` together at `out`: its fingerprint.
+fn build(content: &Path, r: &Recipe, out: &Path) -> Result<String> {
+    let a = Archive::open(content)?;
+    let mut meta = a.meta()?;
+    meta.source = copy_id(&r.id);
+    meta.name = r.name.clone();
+    let mut new = Vec::new();
+    for (p, text) in &r.texts {
+        let bytes = rugen_proto::b64_decode(text)
+            .ok_or_else(|| Error::Other(format!("{}: damaged copy notes", r.id)))?;
+        new.push((p.clone(), bytes));
     }
-    std::fs::rename(&tmp, out)?;
+    let done = write(&a, &meta, &new, &r.notes, out);
     rugen_formats::vfs::forget(out);
-    Ok(fit)
+    done.inspect_err(|_| {
+        let _ = fs::remove_file(out);
+    })
 }
 
 /// The def with the shown name; one we cannot write in its encoding stays.
@@ -100,19 +125,13 @@ fn rename(def: &[u8], quoted: &str, ascii: bool) -> Vec<u8> {
     }
 }
 
-fn rgc_name(p: &Path) -> String {
-    p.file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default()
-}
-
 fn write(
     a: &Archive,
     meta: &rgc::Meta,
     new: &[(String, Vec<u8>)],
     notes: &str,
     tmp: &Path,
-) -> Result<()> {
+) -> Result<String> {
     let mut w = Writer::create(tmp, a.kind)?;
     w.add_meta(meta)?;
     for e in &a.entries {
@@ -141,25 +160,198 @@ fn write(
         .and_then(|b| <[u8; 32]>::try_from(b).ok())
         .unwrap_or([0; 32]);
     rgc::set_fingerprint(tmp, raw)?;
-    Ok(())
+    Ok(fp)
+}
+
+/// Was the file at `p` made by an earlier version, which kept whole copies
+/// in `chars/`?
+pub(crate) fn is_old_copy(p: &Path) -> bool {
+    rugen_formats::vfs::archive(p)
+        .ok()
+        .and_then(|a| a.meta().ok())
+        .is_some_and(|m| m.source.ends_with(ID) && m.name.ends_with(NAME))
 }
 
 impl Library {
-    /// The copy of fighter `id` for online play, in `chars/`: its id and
+    fn recipes_dir(&self) -> PathBuf {
+        self.root.join("online")
+    }
+
+    fn copies_dir(&self) -> PathBuf {
+        self.cache_dir().join("online")
+    }
+
+    /// Every recipe: its file and the fingerprint of the copy it makes
+    /// (`<id>.<fingerprint>.json`).
+    fn recipes(&self) -> Vec<(PathBuf, String)> {
+        let Ok(rd) = fs::read_dir(self.recipes_dir()) else {
+            return Vec::new();
+        };
+        rd.flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().to_string();
+                let (_, fp) = name.strip_suffix(".json")?.rsplit_once('.')?;
+                rugen_proto::is_fingerprint(fp).then(|| (e.path(), fp.to_string()))
+            })
+            .collect()
+    }
+
+    fn read_recipe(p: &Path) -> Option<Recipe> {
+        serde_json::from_slice(&fs::read(p).ok()?).ok()
+    }
+
+    /// Prepare fighter `id` for online play: its copy, ready to use, and
     /// what changed.
-    pub fn online_copy(&self, id: &str) -> Result<(String, Fit)> {
+    pub fn online_copy(&self, id: &str) -> Result<(PathBuf, Manifest, Fit)> {
         let entry = self
             .find_char(id)
             .ok_or_else(|| Error::Other(format!("{id}: not installed")))?;
-        let (_, m) = self.prepare_char(&entry)?;
-        let content: PathBuf = m
-            .content
-            .ok_or_else(|| Error::Other(format!("{id}: no content file")))?;
-        let new = copy_id(&entry.id);
-        if new == entry.id {
+        if copy_id(&entry.id) == entry.id {
             return Err(Error::Other(format!("{id}: is a copy already")));
         }
-        let fit = write_copy(&content, &self.chars_dir().join(format!("{new}.rgc")))?;
-        Ok((new, fit))
+        let (content, from) = self.original(&entry)?;
+        let (r, fit) = recipe(&entry.id, &from, &content)?;
+        let (dir, m) = self.assemble(&content, &r, None)?;
+        let fp = m.fingerprint.clone().unwrap_or_default();
+        // written whole or not at all
+        let new = self
+            .recipes_dir()
+            .join(format!("{}.{fp}.json", crate::sanitize(&r.id)));
+        fs::create_dir_all(self.recipes_dir())?;
+        let tmp = new.with_extension("tmp");
+        let text = serde_json::to_vec(&r).map_err(|e| Error::Other(e.to_string()))?;
+        fs::write(&tmp, text)?;
+        fs::rename(&tmp, &new)?;
+        for (p, _) in self.recipes() {
+            if p != new && Self::read_recipe(&p).is_some_and(|o| o.id == r.id) {
+                let _ = fs::remove_file(p);
+            }
+        }
+        Ok((dir, m, fit))
+    }
+
+    /// The content file and fingerprint of an entry.
+    fn original(&self, entry: &crate::Entry) -> Result<(PathBuf, String)> {
+        let (_, m) = self.prepare_char(entry)?;
+        m.content
+            .zip(m.fingerprint)
+            .ok_or_else(|| Error::Other(format!("{}: no content file", entry.id)))
+    }
+
+    /// The copy of `entry` for online play, when one was prepared from the
+    /// fighter as it is now.
+    pub fn for_online(&self, entry: &crate::Entry) -> Result<Option<(PathBuf, Manifest)>> {
+        for (p, fp) in self.recipes() {
+            let Some(r) = Self::read_recipe(&p).filter(|r| r.id == entry.id) else {
+                continue;
+            };
+            let (content, from) = self.original(entry)?;
+            if from == r.from {
+                return match self.cached(&fp) {
+                    Some(found) => Ok(Some(found)),
+                    None => self.assemble(&content, &r, Some(&fp)).map(Some),
+                };
+            }
+        }
+        Ok(None)
+    }
+
+    /// The copy with this fingerprint, put together again if it can be.
+    pub(crate) fn copy_again(&self, fp: &str) -> Option<(PathBuf, Manifest)> {
+        let (p, _) = self.recipes().into_iter().find(|(_, f)| f == fp)?;
+        let r = Self::read_recipe(&p)?;
+        let (content, from) = self.original(&self.find_char(&r.id)?).ok()?;
+        if from != r.from {
+            return None;
+        }
+        self.assemble(&content, &r, Some(fp))
+            .inspect_err(|e| log::warn!("online copy of {}: {e}", r.id))
+            .ok()
+    }
+
+    /// Put a copy together in `cache/online/` and describe it. `want`: the
+    /// fingerprint it must have.
+    fn assemble(
+        &self,
+        content: &Path,
+        r: &Recipe,
+        want: Option<&str>,
+    ) -> Result<(PathBuf, Manifest)> {
+        let _guard = KeyLock::take(format!("online:{}", r.id));
+        // another thread was faster
+        if let Some(found) = want.and_then(|fp| self.cached(fp)) {
+            return Ok(found);
+        }
+        let dir = self.copies_dir();
+        fs::create_dir_all(&dir)?;
+        let tmp = dir.join(format!(
+            ".{}.{}.rgc",
+            crate::sanitize(&r.id),
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&tmp);
+        let fp = build(content, r, &tmp)?;
+        if want.is_some_and(|w| w != fp) {
+            let _ = fs::remove_file(&tmp);
+            return Err(Error::Other(format!(
+                "{}: the copy came out different",
+                r.id
+            )));
+        }
+        let out = dir.join(format!("{fp}.rgc"));
+        fs::rename(&tmp, &out)?;
+        rugen_formats::vfs::forget(&out);
+        let home = self.net_dir(false).join(&fp);
+        let id = copy_id(&r.id);
+        let mut m = match crate::read_any_manifest(&home) {
+            Some(m) if m.readable() && m.fingerprint.as_deref() == Some(&fp) => m,
+            _ => self.describe(&out, &home, &id, false, Some(fp))?,
+        };
+        m.id = id;
+        m.source_hash = crate::content_key(&out)?;
+        m.content = Some(out.clone());
+        Self::save_manifest(&home, &m)?;
+        crate::remember(&out, &home);
+        Ok((home, m))
+    }
+
+    /// Give back the room of the copies put together so far. Only while no
+    /// fight is on: they are made again when asked for.
+    pub fn drop_copies(&self) {
+        let Ok(rd) = fs::read_dir(self.copies_dir()) else {
+            return;
+        };
+        for e in rd.flatten() {
+            rugen_formats::vfs::forget(&e.path());
+            let _ = fs::remove_file(e.path());
+        }
+    }
+
+    /// Whole copies an earlier version left in `chars/`: keep the recipe,
+    /// and remove the file only when the recipe makes that very fighter.
+    pub fn adopt_copies(&self) {
+        for e in Self::scan(&self.chars_dir(), "rgc") {
+            let base = e.id.trim_end_matches(ID);
+            if e.kind != Kind::Content || base == e.id || !is_old_copy(&e.source) {
+                continue;
+            }
+            let Some(orig) = self.find_char(base) else {
+                continue;
+            };
+            let same = self.original(&e).and_then(|(_, old)| {
+                let ready = self.recipes().iter().any(|(_, fp)| *fp == old);
+                let made = |m: Manifest| m.fingerprint.as_deref() == Some(old.as_str());
+                Ok(ready || made(self.online_copy(&orig.id)?.1))
+            });
+            match same {
+                Ok(true) => {
+                    rugen_formats::vfs::forget(&e.source);
+                    let gone = fs::remove_file(&e.source);
+                    log::info!("{}: now made when needed ({gone:?})", e.id);
+                }
+                Ok(false) => log::warn!("{}: another version, left as it is", e.id),
+                Err(err) => log::warn!("{}: left as it is: {err}", e.id),
+            }
+        }
     }
 }

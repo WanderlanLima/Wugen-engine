@@ -1058,14 +1058,16 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             let root = args.iter().position(|a| a == "--root");
             let root = root.and_then(|i| args.get(i + 1));
             let lib = rugen_content::Library::discover(root.map(std::path::Path::new));
-            let (new, fit) = lib.online_copy(id)?;
+            let (_, m, fit) = lib.online_copy(id)?;
             print!("{}", rugen_content::fit::notes(&fit));
             println!(
-                "\n{id}: power {} blocked {} -> {new}: power {} blocked {}",
+                "\n{id}: power {} blocked {} -> {}: power {} blocked {}\n{}",
                 fit.before.power_score,
                 fit.before.blocked(),
+                m.id,
                 fit.after.power_score,
-                fit.after.blocked()
+                fit.after.blocked(),
+                m.content.unwrap_or_default().display()
             );
             Ok(())
         }

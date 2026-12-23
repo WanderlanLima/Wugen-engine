@@ -441,9 +441,8 @@ fn an_online_copy_is_fair_and_installs() {
     let get = |id: &str| lib.prepare_char(&lib.find_char(id).unwrap()).unwrap();
     let old = get("Folder").1;
     assert!(old.fair_profile().unwrap().blocked());
-    let (id, fit) = lib.online_copy("Folder").unwrap();
-    assert_eq!(id, "Folder-online");
-    let (d, m) = get(&id);
+    let (d, m, fit) = lib.online_copy("Folder").unwrap();
+    assert_eq!(m.id, "Folder-online");
     assert_eq!(m.display_name, "Tiny Guy (ON)");
     let p = m.fair_profile().unwrap();
     assert!(!p.blocked(), "{:?}", p.flags);
@@ -451,12 +450,47 @@ fn an_online_copy_is_fair_and_installs() {
     let fp = m.fingerprint.clone().unwrap();
     assert_ne!(Some(&fp), old.fingerprint.as_ref());
     assert_eq!(get("Folder").1.fingerprint, old.fingerprint);
+    let file = m.content.clone().unwrap();
     let part = root.join("x.part");
     fs::copy(lib.package(&d, &m).unwrap(), &part).unwrap();
     let other = Library::discover(Some(&root.join("other")));
     assert!(other.install_package(&part, &fp, 1 << 20).is_ok());
-    let notes = rugen_formats::vfs::read(&m.content.unwrap().join("online.txt")).unwrap();
+    let notes = rugen_formats::vfs::read(&file.join("online.txt")).unwrap();
     assert!(String::from_utf8_lossy(&notes).contains("permanent_invuln switched off"));
-    assert!(lib.online_copy(&id).is_err(), "no copy of a copy");
+
+    // one fighter in the lists; the copy goes and comes back the same
+    let ids = || lib.chars().into_iter().map(|e| e.id).collect::<Vec<_>>();
+    assert_eq!(ids(), ["Folder"]);
+    let entry = lib.find_char("Folder").unwrap();
+    lib.drop_copies();
+    assert!(!file.exists());
+    let def = lib.def_for_fingerprint(&fp).unwrap();
+    assert!(file.exists() && rugen_formats::vfs::exists(&def));
+    lib.drop_copies();
+    let again = lib.for_online(&entry).unwrap().unwrap().1;
+    assert_eq!(again.fingerprint.as_ref(), Some(&fp));
+
+    // a whole copy of an earlier version becomes a recipe, then goes
+    let whole = root.join("chars/Folder-online.rgc");
+    fs::copy(&file, &whole).unwrap();
+    fs::remove_dir_all(root.join("online")).unwrap();
+    assert_eq!(ids(), ["Folder"]);
+    lib.adopt_copies();
+    assert!(!whole.exists());
+    assert!(lib.for_online(&entry).unwrap().is_some());
+
+    // the original changed: the copy is not its copy any more, and a whole
+    // one that cannot be made again is left alone
+    fs::copy(&file, &whole).unwrap();
+    fs::remove_dir_all(root.join("online")).unwrap();
+    fs::write(
+        dir.join("tiny.cns"),
+        cns.replace("damage = 200", "damage = 210"),
+    )
+    .unwrap();
+    lib.adopt_copies();
+    assert!(whole.exists());
+    fs::write(dir.join("tiny.cns"), cns.replace("9000", "7000")).unwrap();
+    assert!(lib.for_online(&entry).unwrap().is_none());
     let _ = fs::remove_dir_all(&root);
 }

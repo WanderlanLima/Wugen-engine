@@ -734,6 +734,7 @@ fit_gone = "Taken out: {what}."
 fit_not_enough = "The server may still refuse it."
 fit_use = "USE THE COPY"
 fit_failed = "COULD NOT PREPARE IT"
+fit_next = "Online matches use it by themselves from now on."
 
 [options]
 dizzy = "DIZZY"
