@@ -395,3 +395,11 @@ Tema Beyond (24/12/2026):
 **Medido** (rugen-server 0.8.0 local, só WebSocket): com 12 s de erro 502 logo depois da luta, a versão nova voltou à sala nas duas pontas, com REVANCHE disponível; a anterior caiu na lista de servidores pela falta da chave. Salas criadas por toque em ink e dojo chegaram ao servidor com as opções escolhidas. Servidor adicionado, ir ao título e voltar: sumia, agora fica. **Não verificado:** celular, túnel real, entrar de novo após "not in this room".
 
 **Plano combinado com o usuário:** 1) isto; 2) ABRIR NO WUGEN e CONVIDAR no app, CRIAR MEU SERVIDOR e remover da lista no jogo; 3) backup, restauração e apagar o servidor; 4) versão própria do rugen-server no app (nome, cor, configurar a sala depois de criada, revanche na partida rápida); 5) histórico no celular do jogador; 6) reconexão automática quando o endereço mudar; 7) torneio com bots. Nada muda no servidor oficial. Cada etapa depende de autorização.
+
+### Etapa 2: em andamento (autorizada em 24/12/2026, só commits locais)
+
+- Etapa 1 na main (`5b9df29`); falta o teste no celular.
+- **Wugen Server** (Kotlin, `dev.ksnexus.rugenhost`: `MainActivity`, `HostService`, `HostSession`, `HostState`): botão ABRIR NO WUGEN (abre `rugen://server/<host>`; sem o jogo instalado, avisa e oferece a página de download) e botão CONVIDAR (compartilha o link e o endereço https).
+- **Jogo:** CRIAR MEU SERVIDOR na tela ONLINE (abre o app do servidor ou a página de download) e botão para remover da lista o servidor escolhido, com confirmação; o oficial não tem esse botão. DEL já faz isso no teclado (`online:remove`).
+- Cópia do servidor: `/root/wugen/server`. O app compila no GitHub (o celular não tem o SDK para isso).
+- Enviar qualquer um dos dois para a main depende de nova autorização.
