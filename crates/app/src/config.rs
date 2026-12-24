@@ -803,6 +803,20 @@ impl Net {
             .unwrap_or(0)
     }
 
+    /// The community server at `from` answers at `to` now: the entry keeps
+    /// its place, and `to` is listed once.
+    pub fn move_server(&mut self, from: &str, to: &str) {
+        let same = crate::official::same_server;
+        self.servers.retain(|s| !same(s, to));
+        match self.servers.iter_mut().find(|s| same(s, from)) {
+            Some(s) => *s = to.to_string(),
+            None => self.servers.push(to.to_string()),
+        }
+        if same(&self.server, from) {
+            self.server = to.to_string();
+        }
+    }
+
     /// Remove a community server (never the official one). True when removed.
     pub fn remove_server(&mut self, addr: &str, official: &str) -> bool {
         if crate::official::same_server(addr, official) {

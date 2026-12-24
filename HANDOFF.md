@@ -361,3 +361,18 @@ Tema Beyond (24/12/2026):
 - **Golpe:** `team.rs::assist_move`. O modo `wide` aceita especiais que começam num estado de preparo e, na falta, o primeiro golpe normal (Goku e Arale usam o 200). Também vale para a assistência do Tag (`assist_wide`; replays antigos sem ele).
 - **Teste direto:** `rugen play A B --support1 C --support2 D --training`; em `--script`, `t` é TAG.
 - **Falta:** testar no celular (memória com 4 lutadores carregados). Modos 3D não foram pedidos.
+
+## Servidores no celular, app Wugen Server (24/12/2026)
+
+- **Convite:** `rugen://server/<host>` e `rugen://server/<host>/room/<código>` (`link.rs`, `serveraddr.rs::link_host`). Só nome público, sem porta, IP ou usuário, sempre https. A tela mostra o endereço e pergunta; nada é contatado antes do ENTRAR. Sala que sumiu: aviso e lista de salas. Sala com senha: pede só a senha. O Android já entregava qualquer link `rugen:`; nada mudou no Java. Durante uma luta os links são ignorados, como antes.
+- **COLAR** em NOVO SERVIDOR (`server_paste`): `serveraddr::find` tira o endereço de uma mensagem inteira. Também vale para texto digitado e Ctrl+V.
+- **Conta e endereço novo:** `Profile::online_keys` guarda a chave pública de cada servidor, só depois da assinatura de `/v1/identity` com o nosso nonce (`official::proven_key`); a "key" do `/health` não é usada. Chave conhecida em endereço novo: pergunta antes de usar a conta e, no sim, `move_server` troca o endereço em `profile.json` e `rugen.toml`. Endereço conhecido com outra chave: a conta não é enviada e, se o jogador aceitar o servidor novo, a antiga fica guardada em `key:<chave>`.
+- **Limite:** perfil antigo só aprende a chave ao alcançar o servidor no endereço já salvo. Se o túnel mudou antes disso, não há como reconhecê-lo.
+- **Mesma conta em dois aparelhos:** `queue_taken` compara o `waiting_secs`. A busca para com aviso e sem `leave_queue`, que tiraria o outro da fila. A tela da busca mostra a conta.
+- `crates/proto` e o protocolo não mudaram.
+
+**Medido** (Linux, duas cópias, rugen-server 0.8.0 local com `RUGEN_UDP_BIND=off`): conta criada pelas telas; sala, confronto, luta completa e revanche só por WebSocket, com o mesmo vencedor e o mesmo número de quadros nas duas pontas (2127 e 2097) e resultado aceito pelo servidor. A luta foi KFM contra KFM, vida 1000, 1 round, com escolha, aceite e pedido de revanche automatizados numa cópia descartável do programa. Convites (sala aberta, sumida, com senha e conta nova), troca de endereço com a mesma chave e com outra, e mesma conta em duas cópias: conferidos na tela. Nos convites, o endereço https foi trocado pelo local só para o teste.
+
+**Não verificado em aparelho:** túnel Cloudflare real e HTTPS, abrir o convite pelo Android (jogo aberto e fechado), o botão COLAR com a área de transferência do celular, atraso em rede móvel.
+
+**Versões do Wugen (proposta, não implementada):** o servidor só junta versões iguais, mas o Wugen se anuncia como 0.8.0, igual ao rugen de PC. A simulação já difere: em 2700 ticks com os mesmos comandos, o KFM ficou igual e os 7 lutadores do catálogo testados divergiram no tick 1830 (conserto da introdução presa). Proposta: anunciar `0.8.0-w<N>`, com N subindo quando a simulação online mudar. Testado no servidor local: a fila e as salas separam `0.8.0`, `0.8.0-w1` e `0.8.0-w2`, e juntam dois `w1`. Custo: sem partidas contra o PC, e disputas de resultado não são simuladas de novo pelo servidor.

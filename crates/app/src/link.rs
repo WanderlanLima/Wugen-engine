@@ -3,6 +3,9 @@
 //! * `rugen://watch/<code>` opens the game straight on WATCH of that room on
 //!   the official server ([`parse`]); the command line takes the link as its
 //!   first argument (`rugen rugen://watch/K7MQX`) or after `--url`.
+//! * `rugen://server/<host>` and `rugen://server/<host>/room/<code>` offer a
+//!   community server (always over `https`): the ONLINE screen shows the
+//!   address and asks before anything is added or contacted.
 //! * The scheme has to be registered with the desktop once ([`register`]):
 //!   Windows writes `HKCU\Software\Classes\rugen` (no administrator),
 //!   Linux writes `~/.local/share/applications/rugen-url.desktop` with
@@ -32,6 +35,17 @@ pub const DESKTOP_FILE: &str = "rugen-url.desktop";
 pub enum Link {
     /// Watch the room with this code (upper case) on the official server.
     Watch(String),
+    /// Enter the community server `https://<host>`, and that room of it.
+    Server { host: String, room: Option<String> },
+}
+
+/// A room code as typed in a link.
+fn code_of(part: &str) -> Result<String, String> {
+    let code = room_code::normalize(part);
+    if code.is_empty() || code.len() > 8 || !code.chars().all(room_code::valid_char) {
+        return Err(format!("{code:?} is not a room code"));
+    }
+    Ok(code)
 }
 
 /// `rugen://watch/<code>` (any case; `rugen:watch/<code>` and a trailing
@@ -50,17 +64,31 @@ pub fn parse(url: &str) -> Result<Link, String> {
     let action = parts.next().unwrap_or("");
     match action.to_ascii_lowercase().as_str() {
         "watch" => {
-            let code = room_code::normalize(parts.next().unwrap_or(""));
-            if code.is_empty() {
+            let part = parts.next().unwrap_or("");
+            if part.is_empty() {
                 return Err(format!("{SCHEME}://watch/ needs a room code"));
             }
             if parts.next().is_some() {
                 return Err(format!("{SCHEME}://watch/<code> takes one code: {url:?}"));
             }
-            if code.len() > 8 || !code.chars().all(room_code::valid_char) {
-                return Err(format!("{code:?} is not a room code"));
-            }
-            Ok(Link::Watch(code))
+            Ok(Link::Watch(code_of(part)?))
+        }
+        "server" => {
+            let host = parts.next().unwrap_or("");
+            let host = crate::serveraddr::link_host(host)
+                .ok_or_else(|| format!("{host:?} is not a server's name"))?;
+            let room = match (parts.next(), parts.next(), parts.next()) {
+                (None, ..) => None,
+                (Some(r), Some(code), None) if r.eq_ignore_ascii_case("room") => {
+                    Some(code_of(code)?)
+                }
+                _ => {
+                    return Err(format!(
+                        "{SCHEME}://server/<host>/room/<code> expected: {url:?}"
+                    ));
+                }
+            };
+            Ok(Link::Server { host, room })
         }
         "" => Err(format!(
             "{SCHEME}:// needs an action, like {SCHEME}://watch/<code>"
@@ -273,6 +301,41 @@ mod tests {
             parse("  rugen://watch/K7MQX?from=site#x "),
             Ok(Link::Watch("K7MQX".into()))
         );
+    }
+
+    #[test]
+    fn server_links_name_a_host_and_maybe_a_room() {
+        let link = |room: Option<&str>| {
+            Ok(Link::Server {
+                host: "blue-cat.trycloudflare.com".into(),
+                room: room.map(String::from),
+            })
+        };
+        let base = "rugen://server/blue-cat.trycloudflare.com";
+        assert_eq!(parse(base), link(None));
+        assert_eq!(parse(&format!("{base}/")), link(None));
+        assert_eq!(parse(&format!("{base}/room/K7MQX")), link(Some("K7MQX")));
+        assert_eq!(
+            parse("RUGEN://Server/Blue-Cat.TryCloudflare.com/ROOM/k7mqx/?a=b"),
+            link(Some("K7MQX"))
+        );
+        for bad in [
+            "rugen://server",
+            "rugen://server/",
+            "rugen://server/localhost",
+            "rugen://server/192.168.0.4",
+            "rugen://server/host.example:7777",
+            "rugen://server/user@host.example",
+            "rugen://server/http://host.example",
+            "rugen://server/host.example/room",
+            "rugen://server/host.example/room/",
+            "rugen://server/host.example/room/K0MQX",
+            "rugen://server/host.example/room/K7MQX/extra",
+            "rugen://server/host.example/watch/K7MQX",
+            "rugen://server/host.example%2Froom",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

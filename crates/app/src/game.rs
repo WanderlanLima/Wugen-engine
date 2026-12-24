@@ -135,6 +135,8 @@ pub enum Transition {
     /// A `rugen://watch/<code>` link: WATCH of that room on the official
     /// server (the ONLINE screen joins it as a spectator).
     OnlineWatch(String),
+    /// A `rugen://server/<host>` link: the host, and the room to join.
+    OnlineServer(String, Option<String>),
     /// The online screen wants the fighter pick (select screen in online mode).
     OnlineSelect,
     /// The online screen wants both fighters and the stage of a LAN match.
@@ -909,6 +911,9 @@ impl Shell {
                 HostEvent::Link(url) if !self.is_match() => match crate::link::parse(&url) {
                     Ok(crate::link::Link::Watch(code)) => {
                         self.transition(Transition::OnlineWatch(code));
+                    }
+                    Ok(crate::link::Link::Server { host, room }) => {
+                        self.transition(Transition::OnlineServer(host, room));
                     }
                     Err(e) => log::warn!("{url}: {e}"),
                 },
@@ -2787,6 +2792,24 @@ impl Shell {
                     Ok(o) => Screen::Online(Box::new(o)),
                     Err(e) => {
                         log::error!("profile: {e:#}");
+                        self.transition(Transition::Title);
+                        return;
+                    }
+                };
+            }
+            Transition::OnlineServer(host, room) => {
+                let r = OnlineScreen::load_server(
+                    &self.motif_dir,
+                    &self.lib.root,
+                    &self.lib,
+                    &self.config,
+                    &host,
+                    room,
+                );
+                self.screen = match r {
+                    Ok(o) => Screen::Online(Box::new(o)),
+                    Err(e) => {
+                        log::error!("server link: {e:#}");
                         self.transition(Transition::Title);
                         return;
                     }

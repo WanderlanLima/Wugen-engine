@@ -140,6 +140,11 @@ pub struct Profile {
     /// never agreed (nothing is uploaded there).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub online_consent: std::collections::BTreeMap<String, Consent>,
+    /// Public key (hex) each community server address proved to hold (it
+    /// signed a nonce of ours). The address of a server hosted on a phone
+    /// changes at every start; its key does not.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub online_keys: std::collections::BTreeMap<String, String>,
 }
 
 /// Terms of the online consent dialog. Raise it when they change: every
@@ -187,6 +192,33 @@ impl Profile {
             .is_some_and(|c| c.covers(days))
     }
 
+    /// Everything kept under the address `from` goes under `to` (the same
+    /// server at a new address). What `to` already holds stays.
+    pub fn move_server(&mut self, from: &str, to: &str) {
+        fn moved<T>(m: &mut std::collections::BTreeMap<String, T>, from: &str, to: &str) {
+            let old: Vec<String> = m
+                .keys()
+                .filter(|k| crate::official::same_server(k, from) && *k != to)
+                .cloned()
+                .collect();
+            for k in old {
+                if let Some(v) = m.remove(&k) {
+                    m.entry(to.to_string()).or_insert(v);
+                }
+            }
+        }
+        moved(&mut self.online_accounts, from, to);
+        moved(&mut self.online_names, from, to);
+        moved(&mut self.online_ranks, from, to);
+        moved(&mut self.online_consent, from, to);
+        moved(&mut self.online_keys, from, to);
+        for r in &mut self.recent_replays {
+            if crate::official::same_server(&r.server, from) {
+                r.server = to.to_string();
+            }
+        }
+    }
+
     /// Remember a replay code (newest first, ten kept).
     pub fn note_replay(&mut self, r: RecentReplay) {
         self.recent_replays.retain(|x| x.code != r.code);
@@ -217,6 +249,7 @@ impl Default for Profile {
             challenge: Default::default(),
             recent_replays: Vec::new(),
             online_consent: Default::default(),
+            online_keys: Default::default(),
         }
     }
 }

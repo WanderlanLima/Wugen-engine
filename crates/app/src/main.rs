@@ -113,6 +113,7 @@ mod roster;
 mod screeninfo;
 mod screenpack;
 mod select;
+mod serveraddr;
 mod settings;
 mod settings_gen;
 mod sfx;
@@ -1202,6 +1203,9 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             let start = match (opt("--url"), opt("--open").as_deref()) {
                 (Some(url), _) => match link::parse(&url) {
                     Ok(link::Link::Watch(code)) => game::Transition::OnlineWatch(code),
+                    Ok(link::Link::Server { host, room }) => {
+                        game::Transition::OnlineServer(host, room)
+                    }
                     Err(e) => anyhow::bail!("{e}"),
                 },
                 (None, Some("online")) => game::Transition::Online,

@@ -105,6 +105,12 @@ pub fn identity_trust(blob: Option<&SignedBlob>, nonce: &str, claims_official: b
     }
 }
 
+/// The key (hex) a server proved to hold by signing our `nonce`.
+pub fn proven_key(blob: Option<&SignedBlob>, nonce: &str) -> Option<String> {
+    let (st, k) = trust::open::<IdentityStatement>(blob?, purpose::IDENTITY, None).ok()?;
+    (st.nonce == nonce).then(|| k.hex())
+}
+
 /// How a verdict / result is stamped on screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stamp {
@@ -325,6 +331,11 @@ mod tests {
             identity_trust(Some(&community), &n, false),
             Trust::Community(other.public().fingerprint())
         );
+        // the key counts only with our nonce under it
+        let hex = Some(other.public().hex());
+        assert_eq!(proven_key(Some(&community), &n), hex);
+        assert_eq!(proven_key(Some(&community), "00ff"), None);
+        assert_eq!(proven_key(None, &n), None);
         // a community key claiming to be official, or the official address
         // answering with another key
         let liar = other.sign(purpose::IDENTITY, &st(&n, true)).unwrap();

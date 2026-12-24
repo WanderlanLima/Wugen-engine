@@ -384,6 +384,8 @@ const HOTKEYS: &[(&str, &[&str])] = &[
 ];
 
 /// Ticks a notice / an error toast stays up.
+/// Longest text the ADD SERVER box takes (a whole message).
+const ADDR_TEXT: usize = 400;
 const TOAST_INFO: u32 = 240;
 const TOAST_ERROR: u32 = 900;
 
@@ -505,7 +507,12 @@ enum Job {
     Logout(String, bool, Pending<()>),
     /// PROFILE › LINK WEBSITE: a code for rugen.dev from server `addr`.
     LinkCode(String, Pending<rugen_proto::LinkCode>),
-    Info(usize, Pending<(ServerInfo, u32, Option<SignedBlob>)>),
+    /// A server row probed with that nonce.
+    Info(
+        usize,
+        String,
+        Pending<(ServerInfo, u32, Option<SignedBlob>)>,
+    ),
     /// The official truth feed (from the official server or a mirror).
     Truth(Pending<SignedBlob>),
     /// Our last result again (signed once the opponent reported).
@@ -518,9 +525,74 @@ enum Job {
     /// A shared replay by code.
     Fetch(String, Pending<rugen_proto::stream::Chunk>),
     Room(Pending<RoomInfo>),
-    Queue(Pending<QueueStatus>),
+    /// The search with that number ([`OnlineScreen::search`]).
+    Queue(u32, Pending<QueueStatus>),
     Board(Pending<Leaderboard>),
     Done(Pending<()>),
+}
+
+/// Keys (hex) servers proved this session, by address: coming back from a
+/// match goes on before the server is probed again.
+static PROVEN: Mutex<std::collections::BTreeMap<String, String>> =
+    Mutex::new(std::collections::BTreeMap::new());
+
+/// Another device with this account took our place in the queue: the server
+/// keeps one entry per account, and its waiting time started over.
+fn queue_taken(before: Option<&QueueStatus>, now: &QueueStatus) -> bool {
+    before.is_some_and(|b| b.queued && now.queued && now.waiting_secs < b.waiting_secs)
+}
+
+/// What the key a server proved says about its address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Identity {
+    /// Nothing against it: the key kept for this address, or a new server.
+    Fine,
+    /// The address is new, and the key is the one of the server kept there.
+    MovedFrom(String),
+    /// The address answered with another key than the one kept for it, or
+    /// proved none: the account kept here belongs to another server.
+    Stranger,
+}
+
+/// Judge the community server at `addr`, which proved to hold `proven`.
+/// `listed` tells whether an address is in the server list.
+fn identity_of(
+    profile: &Profile,
+    config: &Config,
+    addr: &str,
+    proven: Option<&str>,
+    listed: &dyn Fn(&str) -> bool,
+) -> Identity {
+    if let Some(kept) = profile.online_keys.get(addr) {
+        return if proven == Some(kept) {
+            Identity::Fine
+        } else {
+            Identity::Stranger
+        };
+    }
+    let has_account = |a: &str| !account_for(profile, config, a).1.is_empty();
+    let Some(key) = proven.filter(|_| !has_account(addr)) else {
+        return Identity::Fine;
+    };
+    let mut others: Vec<&String> = profile
+        .online_keys
+        .iter()
+        .filter(|(a, k)| *k == key && !official::same_server(a, addr))
+        .map(|(a, _)| a)
+        .filter(|a| has_account(a) || listed(a))
+        .collect();
+    others.sort_by_key(|a| (!has_account(a), !listed(a)));
+    others
+        .first()
+        .map_or(Identity::Fine, |a| Identity::MovedFrom(a.to_string()))
+}
+
+/// Where the profile keeps what belonged to `addr` once another server
+/// answers there: found again by its key if the old one shows up elsewhere.
+fn set_aside(profile: &mut Profile, addr: &str) {
+    if let Some(key) = profile.online_keys.get(addr).cloned() {
+        profile.move_server(addr, &format!("key:{key}"));
+    }
 }
 
 /// Why a server cannot be used by this game: too old for .rgc (API 4
@@ -590,6 +662,8 @@ struct ServerRow {
     /// Who the server proved to be (identity nonce).
     trust: Trust,
     nonce: String,
+    /// The key (hex) it proved to hold; never the official server's.
+    proven: Option<String>,
 }
 
 /// The create-room form.
@@ -658,6 +732,8 @@ pub struct OnlineScreen {
     password: String,
     form: Form,
     queue: Option<QueueStatus>,
+    /// Number of the current search: answers of an earlier one are ignored.
+    search: u32,
     ranked: bool,
     board: Option<Leaderboard>,
     /// LEADERBOARD: the finished season on display (`None`: the live one).
@@ -744,6 +820,13 @@ pub struct OnlineScreen {
     consent_declined: std::collections::HashSet<String>,
     /// PREPARE FOR ONLINE ([`crate::fitting`]).
     fitting: crate::fitting::Fitting,
+    /// Connect to this server once its probe answered.
+    after_probe: Option<String>,
+    /// Addresses the "same server?" question already came up for.
+    asked_moved: std::collections::HashSet<String>,
+    /// A `rugen://server/` link waiting for the player's yes: the address
+    /// and the room.
+    link: Option<(String, Option<String>)>,
     /// The consent dialog was opened from PROFILE's ONLINE CONSENT row:
     /// answering it stays on the page instead of connecting.
     consent_from_profile: bool,
@@ -753,6 +836,8 @@ pub struct OnlineScreen {
     keys: HashMap<&'static str, String>,
     /// JOIN BY CODE: the last typed character can never be in a code.
     code_bad: Option<char>,
+    /// A room that asked for its password (it may not be in the lobby).
+    locked_room: String,
     /// The system clipboard works (COPY CODE, paste).
     clipboard: bool,
 }
@@ -922,6 +1007,12 @@ fn plain_error(what: &str, server: &str, e: &str) -> (String, String) {
             t("online.it_may_run_another_server_version").into(),
         );
     }
+    if msg == "NO SUCH ROOM" {
+        return (
+            t("online.room_gone").into(),
+            t("online.room_gone_body").into(),
+        );
+    }
     let title = match what {
         "room" => t("online.couldnt_open_the_room"),
         "lobby" => t("online.couldnt_load_the_rooms"),
@@ -1001,6 +1092,7 @@ impl OnlineScreen {
                 .server_list(official::server())
                 .into_iter()
                 .map(|e| ServerRow {
+                    proven: PROVEN.lock().ok().and_then(|p| p.get(&e.addr).cloned()),
                     addr: e.addr,
                     official: e.official,
                     ..Default::default()
@@ -1021,6 +1113,7 @@ impl OnlineScreen {
             password: String::new(),
             form: Form::default(),
             queue: None,
+            search: 0,
             ranked: true,
             board: None,
             board_season: None,
@@ -1061,11 +1154,15 @@ impl OnlineScreen {
             pending_action: None,
             consent_declined: Default::default(),
             fitting: Default::default(),
+            after_probe: None,
+            asked_moved: Default::default(),
+            link: None,
             consent_from_profile: false,
             toast: None,
             dialog: None,
             keys: hotkeys(config),
             code_bad: None,
+            locked_room: String::new(),
             clipboard: crate::clipboard::available(),
             direct_side: 0,
             lan: None,
@@ -1085,7 +1182,7 @@ impl OnlineScreen {
         s.poll_last_result();
         // back from a match: straight into the same server (and room)
         if let Some((server, room)) = RESUME.lock().ok().and_then(|mut r| r.take()) {
-            s.connect(&server);
+            s.connect_now(&server);
             if room.as_deref() == Some(RESUME_REPLAYS) {
                 s.pending_action = Some("replays".into());
             } else if let Some(code) = room {
@@ -1132,7 +1229,7 @@ impl OnlineScreen {
         }) else {
             return;
         };
-        let (_, key) = account_for(&self.profile, &self.config, &server);
+        let (_, key) = self.key_to_send(&server);
         if key.is_empty() {
             return;
         }
@@ -1282,6 +1379,194 @@ impl OnlineScreen {
         Ok(s)
     }
 
+    /// A `rugen://server/<host>[/room/<code>]` link: show the address and
+    /// ask. Nothing is added to the list or contacted before the yes.
+    pub fn load_server(
+        motif: &Path,
+        root: &Path,
+        lib: &Library,
+        config: &Config,
+        host: &str,
+        room: Option<String>,
+    ) -> anyhow::Result<Self> {
+        if let Ok(mut r) = RESUME.lock() {
+            *r = None;
+        }
+        let mut s = Self::load(motif, root, lib, config)?;
+        let addr = format!("https://{host}");
+        let shown = addr.to_uppercase();
+        s.dialog = Some(Dialog {
+            kicker: t("online.link_kicker").into(),
+            title: t("online.link_title").into(),
+            body: match &room {
+                Some(code) => tf("online.link_body_room", &[("addr", &shown), ("code", code)]),
+                None => tf("online.link_body", &[("addr", &shown)]),
+            },
+            primary: (t("online.link_yes").into(), "link:yes".into()),
+            secondary: Some((t("online.cancel").into(), "dialog:close".into())),
+            ..Default::default()
+        });
+        s.link = Some((addr, room));
+        s.refresh();
+        Ok(s)
+    }
+
+    /// The list row of `addr`, added (and saved) when it is new.
+    fn list_server(&mut self, addr: &str) -> usize {
+        if let Some(i) = self
+            .servers
+            .iter()
+            .position(|r| official::same_server(&r.addr, addr))
+        {
+            return i;
+        }
+        self.servers.push(ServerRow {
+            addr: addr.to_string(),
+            official: false,
+            ..Default::default()
+        });
+        self.config.net.servers.push(addr.to_string());
+        self.save_config();
+        self.servers.len() - 1
+    }
+
+    // ---- who a server is (its key, whatever its address)
+
+    /// What the key of the server at `addr` says (official: always fine).
+    fn identity(&self, addr: &str) -> Identity {
+        let row = self.servers.iter().find(|r| r.addr == addr);
+        if row.is_some_and(|r| r.official) || official::is_official_addr(addr) {
+            return Identity::Fine;
+        }
+        identity_of(
+            &self.profile,
+            &self.config,
+            addr,
+            row.and_then(|r| r.proven.as_deref()),
+            &|a| {
+                self.servers
+                    .iter()
+                    .any(|r| official::same_server(&r.addr, a))
+            },
+        )
+    }
+
+    /// The account to send to `addr`: none while the server there has not
+    /// proved to be the one the account belongs to.
+    fn key_to_send(&self, addr: &str) -> (u64, String) {
+        if self.identity(addr) == Identity::Stranger {
+            return (0, String::new());
+        }
+        account_for(&self.profile, &self.config, addr)
+    }
+
+    /// Keep the key the server at `addr` proved.
+    fn keep_server_key(&mut self, addr: &str) {
+        let Some(key) = self
+            .servers
+            .iter()
+            .find(|r| r.addr == addr && !r.official)
+            .and_then(|r| r.proven.clone())
+        else {
+            return;
+        };
+        if self.profile.online_keys.get(addr) != Some(&key) {
+            self.profile.online_keys.insert(addr.to_string(), key);
+            self.profile.save(&self.root);
+        }
+    }
+
+    /// The question a server's key raises before we use its address.
+    fn identity_dialog(&self, addr: &str) -> Option<Dialog> {
+        let i = self.servers.iter().position(|r| r.addr == addr)?;
+        let name = fit(&self.row_name(i), 22);
+        let shown = addr.to_uppercase();
+        match self.identity(addr) {
+            Identity::Fine => None,
+            Identity::MovedFrom(old) => {
+                let account = !account_for(&self.profile, &self.config, &old).1.is_empty();
+                let user = self
+                    .profile
+                    .online_names
+                    .get(&old)
+                    .unwrap_or(&self.profile.name)
+                    .to_uppercase();
+                Some(Dialog {
+                    kicker: t("online.moved_kicker").into(),
+                    title: if account {
+                        tf("online.moved_title", &[("server", &name), ("name", &user)])
+                    } else {
+                        tf("online.moved_title_list", &[("server", &name)])
+                    },
+                    body: tf("online.moved_body", &[("addr", &shown)]),
+                    primary: (
+                        if account {
+                            t("online.moved_yes")
+                        } else {
+                            t("online.moved_yes_list")
+                        }
+                        .into(),
+                        format!("moved:yes:{addr}"),
+                    ),
+                    secondary: Some((t("online.moved_no").into(), format!("moved:no:{addr}"))),
+                    ..Default::default()
+                })
+            }
+            Identity::Stranger => Some(Dialog {
+                kicker: t("online.stranger_kicker").into(),
+                title: tf("online.stranger_title", &[("server", &name)]),
+                body: t("online.stranger_body").into(),
+                primary: (
+                    t("online.stranger_yes").into(),
+                    format!("stranger:yes:{addr}"),
+                ),
+                secondary: Some((t("online.cancel").into(), "dialog:close".into())),
+                ..Default::default()
+            }),
+        }
+    }
+
+    /// The player confirmed: the server kept at `old` answers at `addr`.
+    fn server_moved(&mut self, old: &str, addr: &str) {
+        let (id, key) = account_for(&self.profile, &self.config, old);
+        self.profile.move_server(old, addr);
+        if !key.is_empty() {
+            // the legacy single key too
+            self.profile
+                .online_accounts
+                .entry(addr.to_string())
+                .or_insert((id, key));
+        }
+        self.keep_server_key(addr);
+        self.profile.save(&self.root);
+        self.config.net.move_server(old, addr);
+        self.save_config();
+        self.accounts.remove(old);
+        self.servers
+            .retain(|r| r.official || !official::same_server(&r.addr, old));
+        if let Some(i) = self.servers.iter().position(|r| r.addr == addr) {
+            self.sel = i;
+            if self.state == State::Servers {
+                self.pending_focus_key = Some(format!("srv_list[{i}].row"));
+            }
+        }
+        self.acct_server = 0;
+        if let Ok(mut l) = LAST_RESULT.lock()
+            && let Some(r) = l.as_mut()
+            && official::same_server(&r.server, old)
+        {
+            r.server = addr.to_string();
+        }
+        if let Some(mut p) =
+            last_played(&self.root).filter(|p| official::same_server(&p.server, old))
+        {
+            p.server = addr.to_string();
+            note_played(&self.root, p);
+        }
+        // the rows moved up: probes in flight no longer match them
+        self.probe_servers();
+    }
+
     // ---- PROFILE: accounts
 
     /// The PROFILE page: every server's account, checked again.
@@ -1301,13 +1586,23 @@ impl OnlineScreen {
 
     /// Ask every server we hold a key for who that key is.
     fn check_accounts(&mut self) {
-        for row in &self.servers {
-            let (_, key) = account_for(&self.profile, &self.config, &row.addr);
+        for i in 0..self.servers.len() {
+            self.check_account(i);
+        }
+    }
+
+    fn check_account(&mut self, i: usize) {
+        if let Some(row) = self.servers.get(i) {
+            let (_, key) = self.key_to_send(&row.addr);
+            let held = !account_for(&self.profile, &self.config, &row.addr)
+                .1
+                .is_empty();
             let view = self.accounts.entry(row.addr.clone()).or_default();
             if key.is_empty() {
                 view.info = None;
-                view.checking = false;
-                continue;
+                // asked again once the server proved its key
+                view.checking = held && row.info.is_none() && !row.error;
+                return;
             }
             view.checking = true;
             let c = OnlineClient::new(&row.addr, Some(key));
@@ -1457,7 +1752,12 @@ impl OnlineScreen {
             return;
         }
         let addr = self.acct_addr();
-        let (_, key) = account_for(&self.profile, &self.config, &addr);
+        if self.identity(&addr) != Identity::Fine {
+            // which server this is comes first
+            self.dialog = self.identity_dialog(&addr);
+            return;
+        }
+        let (_, key) = self.key_to_send(&addr);
         let mut c = OnlineClient::new(&addr, (!key.is_empty()).then_some(key));
         self.acct_error.clear();
         let job = Pending::spawn(move || match kind {
@@ -1476,7 +1776,7 @@ impl OnlineScreen {
             return;
         }
         let addr = self.acct_addr();
-        let (_, key) = account_for(&self.profile, &self.config, &addr);
+        let (_, key) = self.key_to_send(&addr);
         if key.is_empty() {
             return;
         }
@@ -1533,7 +1833,7 @@ impl OnlineScreen {
 
     fn logout(&mut self, everywhere: bool) {
         let addr = self.acct_addr();
-        let (_, key) = account_for(&self.profile, &self.config, &addr);
+        let (_, key) = self.key_to_send(&addr);
         if key.is_empty() {
             return;
         }
@@ -2541,11 +2841,12 @@ impl OnlineScreen {
             let nonce = row.nonce.clone();
             self.jobs.push(Job::Info(
                 i,
+                row.nonce.clone(),
                 Pending::spawn(move || {
                     let info = c.info()?;
                     let ping = c.ping()?;
                     let id = if info.key.is_some() {
-                        c.identity(&nonce).ok()
+                        c.identity(&nonce).or_else(|_| c.identity(&nonce)).ok()
                     } else {
                         None
                     };
@@ -2559,6 +2860,23 @@ impl OnlineScreen {
     /// when it has named accounts and we hold none), presence socket.
     /// A hub action waiting in `pending_action` runs once connected.
     fn connect(&mut self, server: &str) {
+        // a community server says who it is before anything else goes there
+        if let Some(row) = self
+            .servers
+            .iter_mut()
+            .find(|r| r.addr == server && !r.official && r.info.is_none())
+        {
+            row.error = false;
+            self.after_probe = Some(server.to_string());
+            if !self.jobs.iter().any(|j| matches!(j, Job::Info(..))) {
+                self.probe_servers();
+            }
+            return;
+        }
+        self.connect_now(server);
+    }
+
+    fn connect_now(&mut self, server: &str) {
         // fighters travel as .rgc files with rugen-fp-2 fingerprints since API 5
         if let Some(i) = self.servers.iter().position(|r| r.addr == server)
             && let Some(d) = self.version_dialog(i)
@@ -2566,6 +2884,18 @@ impl OnlineScreen {
             self.pending_action = None;
             self.dialog = Some(d);
             return;
+        }
+        match self.identity(server) {
+            Identity::Fine => {}
+            Identity::Stranger if self.auto.is_some() => {
+                self.fail("register", t("online.stranger_body"));
+                return;
+            }
+            Identity::MovedFrom(_) if self.auto.is_some() => {}
+            _ => {
+                self.dialog = self.identity_dialog(server);
+                return;
+            }
         }
         // the first time on a server: may our fighters go there?
         if self.auto.is_none()
@@ -2575,7 +2905,7 @@ impl OnlineScreen {
             self.dialog = Some(self.consent_dialog(server));
             return;
         }
-        let (id, key) = account_for(&self.profile, &self.config, server);
+        let (id, key) = self.key_to_send(server);
         // a server with named accounts: create one or log in first (the
         // `rugen play --server` harness keeps registering anonymously)
         if key.is_empty()
@@ -2779,6 +3109,13 @@ impl OnlineScreen {
                 self.board_fighter = None;
                 self.state = State::Board;
                 self.fetch_board();
+            }
+            // a `rugen://server/<host>/room/<code>` link: the room, to play
+            _ if a.starts_with("join:") => {
+                self.password.clear();
+                let code = a["join:".len()..].to_string();
+                self.typed = code.clone();
+                self.join(code, false);
             }
             // a `rugen://watch/<code>` link: the room, as a spectator
             _ if a.starts_with("watch:") => {
@@ -4012,7 +4349,8 @@ impl OnlineScreen {
                 json!({ "c": c, "active": active, "empty": c.is_empty() && !active, "filled": !c.is_empty() && !active })
             })
             .collect();
-        let locked = self.rooms.iter().any(|r| r.code == self.typed && r.locked);
+        let locked = !self.typed.is_empty() && self.locked_room == self.typed
+            || self.rooms.iter().any(|r| r.code == self.typed && r.locked);
         json!({
             "cells": cells,
             "bad": self.code_bad.is_some(),
@@ -4220,6 +4558,10 @@ impl OnlineScreen {
                 m.opponent.rating,
                 ping_text(m.est_ping_ms)
             )).unwrap_or_default(),
+            "account": tf("online.queue_account", &[("name", &fit(&match &self.me {
+                Some(me) => badge_name(me),
+                None => self.my_name(),
+            }, 24))]),
             "rule": if self.ranked {
                 t("online.queue_rule_ranked")
             } else {
@@ -4408,6 +4750,7 @@ impl OnlineScreen {
                 "secondary_action": d.secondary.as_ref().map(|s| s.1.clone()).unwrap_or_default(),
                 "has_secondary": d.secondary.is_some(),
                 "input": d.input,
+                "paste": d.input && self.clipboard,
             })
         });
         let data = json!({
@@ -4607,6 +4950,11 @@ impl OnlineScreen {
             self.refresh();
             return true;
         }
+        if self.state == State::AddServer {
+            self.server_paste();
+            self.refresh();
+            return true;
+        }
         if self.state != State::Join || self.ui.focused() == Some("password") {
             return false;
         }
@@ -4620,6 +4968,27 @@ impl OnlineScreen {
         }
         self.refresh();
         true
+    }
+
+    /// ADD SERVER › PASTE: the address inside the copied message.
+    fn server_paste(&mut self) {
+        let found = crate::clipboard::paste().and_then(|t| crate::serveraddr::find(&t));
+        self.ui.stop_edit();
+        let (body, focus) = match &found {
+            Some(a) => (
+                tf("online.address_found", &[("addr", &a.to_uppercase())]),
+                "dlg_primary",
+            ),
+            None => (t("online.address_not_found").into(), "server_paste"),
+        };
+        if let Some(d) = self.dialog.as_mut() {
+            d.body = body;
+        }
+        if let Some(a) = found {
+            self.ui.set_input("server_addr", &a);
+            self.addr = a;
+        }
+        self.ui.set_focus(Some(focus));
     }
 
     /// The lobby row the focus is on.
@@ -4667,12 +5036,14 @@ impl OnlineScreen {
         let rtt = self.server_ping();
         self.ranked = ranked;
         self.queue = None;
+        self.search += 1;
         self.error.clear();
         self.status = t("online.entering_queue").into();
         self.state = State::Queue;
-        self.jobs.push(Job::Queue(Pending::spawn(move || {
-            c.enter_queue(&ch, ranked, max, rtt)
-        })));
+        self.jobs.push(Job::Queue(
+            self.search,
+            Pending::spawn(move || c.enter_queue(&ch, ranked, max, rtt)),
+        ));
     }
 
     fn save_config(&self) {
@@ -4699,8 +5070,58 @@ impl OnlineScreen {
             }
             ("dialog", "close") => {
                 self.dialog = None;
+                self.drop_pending();
                 if self.state == State::AddServer {
                     self.state = State::Servers;
+                }
+            }
+            // a `rugen://server/` link, accepted
+            ("link", "yes") => {
+                self.dialog = None;
+                if let Some((addr, room)) = self.link.take() {
+                    log::info!("online: link: server {addr}, room {room:?}");
+                    self.state = State::Servers;
+                    self.sel = self.list_server(&addr);
+                    let addr = self.servers[self.sel].addr.clone();
+                    self.pending_focus_key = Some(format!("srv_list[{}].row", self.sel));
+                    self.pending_action = Some(match room {
+                        Some(code) => format!("join:{code}"),
+                        None => "lobby".into(),
+                    });
+                    self.connect(&addr);
+                }
+            }
+            // a known server at a new address
+            ("moved", answer) => {
+                let (yes, addr) = answer.split_once(':')?;
+                let addr = addr.to_string();
+                self.dialog = None;
+                if yes == "yes"
+                    && let Identity::MovedFrom(old) = self.identity(&addr)
+                {
+                    self.server_moved(&old, &addr);
+                    self.notice(t("online.moved_done"), t("online.moved_done_body"));
+                } else {
+                    self.keep_server_key(&addr);
+                }
+                if self.state == State::Profile {
+                    self.open_profile();
+                } else if self.pending_action.is_some() || yes == "yes" {
+                    self.connect_now(&addr);
+                }
+            }
+            // another server at a known address
+            ("stranger", answer) => {
+                let addr = answer.split_once(':')?.1.to_string();
+                self.dialog = None;
+                set_aside(&mut self.profile, &addr);
+                self.accounts.remove(&addr);
+                self.keep_server_key(&addr);
+                self.profile.save(&self.root);
+                if self.state == State::Profile {
+                    self.open_profile();
+                } else {
+                    self.connect_now(&addr);
                 }
             }
             // PROFILE: AGREE shows the consent dialog (its answer stays on
@@ -4927,6 +5348,11 @@ impl OnlineScreen {
                     self.config.net.remove_server(&addr, official::server());
                     self.servers.retain(|r| r.addr != addr);
                     self.save_config();
+                    if account_for(&self.profile, &self.config, &addr).1.is_empty()
+                        && self.profile.online_keys.remove(&addr).is_some()
+                    {
+                        self.profile.save(&self.root);
+                    }
                     self.notice(
                         &tf("online.removed_name", &[("name", &fit(&name, 20))]),
                         t("online.add_it_again_any_time"),
@@ -4951,22 +5377,34 @@ impl OnlineScreen {
                 });
                 self.ui.set_input("server_addr", "");
                 self.refresh();
-                self.ui.edit("server_addr");
+                // on a phone the text box covers the screen: PASTE first
+                if cfg!(target_os = "android") && self.clipboard {
+                    self.ui.set_focus(Some("server_paste"));
+                } else {
+                    self.ui.edit("server_addr");
+                }
             }
+            // (a whole message may be pasted: the address is found in it)
             ("server_addr", v) => {
                 self.addr = v
                     .chars()
-                    .filter(|c| c.is_ascii_graphic())
-                    .take(80)
+                    .filter(|c| !c.is_control())
+                    .take(ADDR_TEXT)
                     .collect();
                 self.ui.set_input("server_addr", &self.addr);
             }
+            ("server_paste", _) => self.server_paste(),
             ("server_add", _) => {
-                let addr = self.addr.trim().to_string();
-                if addr.is_empty() {
+                if self.addr.trim().is_empty() {
                     self.ui.edit("server_addr");
                     return None;
                 }
+                let Some(addr) = crate::serveraddr::find(&self.addr) else {
+                    if let Some(d) = self.dialog.as_mut() {
+                        d.body = t("online.address_not_found").into();
+                    }
+                    return None;
+                };
                 self.dialog = None;
                 self.state = State::Servers;
                 if official::is_official_addr(&addr) {
@@ -4983,14 +5421,7 @@ impl OnlineScreen {
                 {
                     Some(i) => self.sel = i,
                     None => {
-                        self.servers.push(ServerRow {
-                            addr: addr.clone(),
-                            official: false,
-                            ..Default::default()
-                        });
-                        self.config.net.servers.push(addr.clone());
-                        self.save_config();
-                        self.sel = self.servers.len() - 1;
+                        self.sel = self.list_server(&addr);
                         self.notice(
                             &tf(
                                 "online.saved_addr",
@@ -5968,6 +6399,16 @@ impl OnlineScreen {
     }
 
     /// BACK leaves the ONLINE screen (to the home menu) from here.
+    /// A question on the hub was closed without an answer: what waited for
+    /// it is off.
+    fn drop_pending(&mut self) {
+        self.link = None;
+        if self.state == State::Servers {
+            self.pending_action = None;
+            self.after_probe = None;
+        }
+    }
+
     fn leaves_screen(&self) -> bool {
         let overlay = self.dialog.is_some() || self.toast.as_ref().is_some_and(|t| t.error);
         !overlay
@@ -5979,6 +6420,7 @@ impl OnlineScreen {
         // a dialog, then an error toast, close before the screen
         if self.dialog.take().is_some() {
             self.consent_from_profile = false;
+            self.drop_pending();
             if self.state == State::AddServer {
                 self.state = State::Servers;
             }
@@ -6243,6 +6685,7 @@ impl OnlineScreen {
         let mut jobs = std::mem::take(&mut self.jobs);
         let mut keep = Vec::new();
         let mut outdated = None;
+        let mut probed = Vec::new();
         for mut j in jobs.drain(..) {
             match &mut j {
                 Job::Register(p) => match p.take() {
@@ -6329,11 +6772,12 @@ impl OnlineScreen {
                         }
                     }
                 },
-                Job::Info(i, p) => match p.take() {
+                Job::Info(i, nonce, p) => match p.take() {
                     None => keep.push(j),
                     Some(r) => {
                         let i = *i;
-                        if let Some(row) = self.servers.get_mut(i) {
+                        // (the rows may have moved since it was asked)
+                        if let Some(row) = self.servers.get_mut(i).filter(|r| r.nonce == *nonce) {
                             match r {
                                 Ok((info, ping, id)) => {
                                     let claims = row.official || info.official;
@@ -6352,6 +6796,18 @@ impl OnlineScreen {
                                     {
                                         outdated = Some(i);
                                     }
+                                    row.proven = match row.trust {
+                                        Trust::Community(_) => {
+                                            official::proven_key(id.as_ref(), &row.nonce)
+                                        }
+                                        _ => None,
+                                    };
+                                    if let Ok(mut p) = PROVEN.lock() {
+                                        match &row.proven {
+                                            Some(k) => p.insert(row.addr.clone(), k.clone()),
+                                            None => p.remove(&row.addr),
+                                        };
+                                    }
                                     row.info = Some(info);
                                     row.ping = Some(ping);
                                     row.error = false;
@@ -6361,6 +6817,7 @@ impl OnlineScreen {
                                     row.error = true;
                                 }
                             }
+                            probed.push(i);
                         }
                     }
                 },
@@ -6440,16 +6897,51 @@ impl OnlineScreen {
                             self.room_update(r);
                         }
                     }
-                    Some(Err(e)) => self.fail("room", e),
+                    Some(Err(e)) => {
+                        let locked = self.room.is_none()
+                            && self.typed.chars().count() == rugen_proto::room_code::LEN
+                            && self.password.is_empty()
+                            && e.to_string().ends_with("wrong password");
+                        if locked {
+                            // the code came from a link: only the password is missing
+                            self.status.clear();
+                            self.state = State::Join;
+                            self.code_bad = None;
+                            self.locked_room = self.typed.clone();
+                            self.ui.set_input("code", &self.typed);
+                            self.ui.set_input("password", "");
+                            self.pending_focus_key = Some("password".into());
+                            self.pending_edit = true;
+                        } else {
+                            self.fail("room", e);
+                        }
+                    }
                 },
-                Job::Queue(p) => match p.take() {
+                Job::Queue(n, p) => match p.take() {
                     None => keep.push(j),
+                    // an answer to a search that is over
+                    Some(_) if *n != self.search => {}
                     Some(Ok(q)) => {
                         if let Some(m) = q.found.clone() {
                             self.queue = Some(q);
                             if self.state == State::Queue {
                                 self.match_found(m);
                             }
+                        } else if self.state == State::Queue && queue_taken(self.queue.as_ref(), &q)
+                        {
+                            log::info!("online: the account queued on another device");
+                            // no leave_queue: the entry is the other device's now
+                            self.search += 1;
+                            self.queue = None;
+                            self.status.clear();
+                            self.open_hub();
+                            self.dialog = Some(Dialog {
+                                kicker: t("online.search_stopped").into(),
+                                title: t("online.queue_taken_title").into(),
+                                body: t("online.queue_taken_body").into(),
+                                primary: (t("common.ok").into(), "dialog:close".into()),
+                                ..Default::default()
+                            });
                         } else if self.state == State::Queue {
                             self.status = if q.queued {
                                 tf("online.searching_n_in_queue", &[("n", &q.players_in_queue)])
@@ -6523,6 +7015,9 @@ impl OnlineScreen {
         }
         keep.append(&mut self.jobs);
         self.jobs = keep;
+        for i in probed {
+            self.server_probed(i);
+        }
         if let Some(i) = outdated {
             self.presence = None;
             self.client = OnlineClient::new("", None);
@@ -6530,6 +7025,43 @@ impl OnlineScreen {
             self.sel = i;
             self.pending_action = None;
             self.dialog = self.version_dialog(i);
+        }
+    }
+
+    /// Server row `i` answered (or did not): its key is kept, a known
+    /// server at a new address is noticed, and what waited for it goes on.
+    fn server_probed(&mut self, i: usize) {
+        let Some(row) = self.servers.get(i) else {
+            return;
+        };
+        let (addr, ok) = (row.addr.clone(), !row.error);
+        let identity = self.identity(&addr);
+        if ok && identity == Identity::Fine {
+            self.keep_server_key(&addr);
+        }
+        if self.state == State::Profile && self.accounts.get(&addr).is_some_and(|v| v.checking) {
+            if ok {
+                self.check_account(i);
+            } else if let Some(v) = self.accounts.get_mut(&addr) {
+                v.checking = false;
+            }
+        }
+        if self.after_probe.as_deref() == Some(addr.as_str()) {
+            self.after_probe = None;
+            if ok {
+                self.connect_now(&addr);
+            } else {
+                self.fail("register", "unreachable");
+            }
+        } else if ok
+            && matches!(identity, Identity::MovedFrom(_))
+            && self.auto.is_none()
+            && self.state == State::Servers
+            && self.sel == i
+            && self.dialog.is_none()
+            && self.asked_moved.insert(addr.clone())
+        {
+            self.dialog = self.identity_dialog(&addr);
         }
     }
 
@@ -6705,7 +7237,7 @@ impl OnlineScreen {
             return;
         }
         let busy_room = self.jobs.iter().any(|j| matches!(j, Job::Room(_)));
-        let busy_queue = self.jobs.iter().any(|j| matches!(j, Job::Queue(_)));
+        let busy_queue = self.jobs.iter().any(|j| matches!(j, Job::Queue(..)));
         match self.state {
             State::Room | State::Matchup if !busy_room => {
                 if let Some(code) = self.room.as_ref().map(|r| r.code.clone()) {
@@ -6716,8 +7248,10 @@ impl OnlineScreen {
             }
             State::Queue if !busy_queue => {
                 let c = self.client.clone();
-                self.jobs
-                    .push(Job::Queue(Pending::spawn(move || c.poll_queue())));
+                self.jobs.push(Job::Queue(
+                    self.search,
+                    Pending::spawn(move || c.poll_queue()),
+                ));
             }
             State::Servers if self.tick % 600 == 0 => self.poll_last_result(),
             State::Lobby if self.tick % 300 == 0 => {
@@ -7335,6 +7869,116 @@ mod tests {
         assert_eq!(badge_name(&p), "AXEL ✓");
     }
 
+    /// Profiles from before the keys load, and gain one per address.
+    #[test]
+    fn older_profiles_load_and_keep_their_accounts() {
+        let old = r#"{"name":"AXEL","level":1,"xp":0,"wins":0,"losses":0,"shards":0,
+            "fight_rank":0,"fight_exp":0,"avatar":"",
+            "online_accounts":{"https://old.trycloudflare.com":[7,"secret"]},
+            "online_names":{"https://old.trycloudflare.com":"Axel"},
+            "online_consent":{"https://old.trycloudflare.com":{"version":1,"days":3,"at":9}}}"#;
+        let p: Profile = serde_json::from_str(old).unwrap();
+        assert!(p.online_keys.is_empty());
+        let c = Config::default();
+        let addr = "https://old.trycloudflare.com";
+        assert_eq!(account_for(&p, &c, addr), (7, "secret".into()));
+        // no key kept yet: the account keeps working, whatever is proved
+        for proven in [None, Some("aa")] {
+            assert_eq!(identity_of(&p, &c, addr, proven, &|_| true), Identity::Fine);
+        }
+        // nothing new is written until a key is kept (older games read it)
+        assert!(!serde_json::to_string(&p).unwrap().contains("online_keys"));
+    }
+
+    /// The address of a phone's server changes, its key does not.
+    #[test]
+    fn a_server_is_known_by_its_key_at_a_new_address() {
+        let (old, new) = (
+            "https://old.trycloudflare.com",
+            "https://new.trycloudflare.com",
+        );
+        let c = Config::default();
+        let mut p = Profile::default();
+        p.online_accounts.insert(old.into(), (7, "secret".into()));
+        p.online_names.insert(old.into(), "Axel".into());
+        p.online_keys.insert(old.into(), "aa".into());
+        p.online_consent.insert(old.into(), Default::default());
+        p.note_replay(crate::uiscreen::RecentReplay {
+            server: old.into(),
+            code: "X".into(),
+            ..Default::default()
+        });
+        let who =
+            |p: &Profile, addr: &str, key: Option<&str>| identity_of(p, &c, addr, key, &|_| false);
+        assert_eq!(who(&p, new, Some("aa")), Identity::MovedFrom(old.into()));
+        // another key, or none: just a new server
+        assert_eq!(who(&p, new, Some("bb")), Identity::Fine);
+        assert_eq!(who(&p, new, None), Identity::Fine);
+        // the known address with another key, or none: not that server
+        assert_eq!(who(&p, old, Some("aa")), Identity::Fine);
+        assert_eq!(who(&p, old, Some("bb")), Identity::Stranger);
+        assert_eq!(who(&p, old, None), Identity::Stranger);
+
+        // confirmed: everything follows
+        let mut moved = p.clone();
+        moved.move_server(old, new);
+        assert_eq!(account_for(&moved, &c, new), (7, "secret".into()));
+        assert_eq!(account_for(&moved, &c, old), (0, String::new()));
+        assert_eq!(moved.online_names[new], "Axel");
+        assert!(moved.online_consent.contains_key(new));
+        assert_eq!(moved.recent_replays[0].server, new);
+        assert_eq!(who(&moved, new, Some("aa")), Identity::Fine);
+
+        // another server took the address: the account waits for its own
+        let mut other = p.clone();
+        set_aside(&mut other, old);
+        assert_eq!(account_for(&other, &c, old), (0, String::new()));
+        assert_eq!(who(&other, old, Some("bb")), Identity::Fine);
+        assert_eq!(
+            who(&other, new, Some("aa")),
+            Identity::MovedFrom("key:aa".into())
+        );
+        other.move_server("key:aa", new);
+        assert_eq!(account_for(&other, &c, new), (7, "secret".into()));
+
+        // an account of its own at the new address is never replaced
+        p.online_accounts.insert(new.into(), (9, "mine".into()));
+        assert_eq!(who(&p, new, Some("aa")), Identity::Fine);
+        p.move_server(old, new);
+        assert_eq!(account_for(&p, &c, new), (9, "mine".into()));
+    }
+
+    #[test]
+    fn a_moved_server_is_listed_once() {
+        let mut n = crate::config::Net {
+            server: "https://b.example".into(),
+            servers: vec!["https://a.example".into(), "https://b.example".into()],
+            ..Default::default()
+        };
+        n.servers.push("https://new.example".into());
+        n.move_server("https://b.example/", "https://new.example");
+        assert_eq!(n.servers, ["https://a.example", "https://new.example"]);
+        assert_eq!(n.server, "https://new.example");
+    }
+
+    /// Only a waiting time that goes back is another device.
+    #[test]
+    fn the_queue_tells_when_another_device_took_our_place() {
+        let q = |queued, waiting_secs| QueueStatus {
+            queued,
+            waiting_secs,
+            players_in_queue: 1,
+            found: None,
+        };
+        assert!(queue_taken(Some(&q(true, 12)), &q(true, 0)));
+        assert!(queue_taken(Some(&q(true, 12)), &q(true, 11)));
+        assert!(!queue_taken(Some(&q(true, 12)), &q(true, 12)));
+        assert!(!queue_taken(Some(&q(true, 12)), &q(true, 13)));
+        // the first answer of a search, or dropped from the queue
+        assert!(!queue_taken(None, &q(true, 0)));
+        assert!(!queue_taken(Some(&q(true, 12)), &q(false, 0)));
+    }
+
     /// The consent dialog: once per server, asked again when the terms or
     /// the server's days change.
     #[test]
@@ -7437,10 +8081,18 @@ mod tests {
         assert_eq!(t, "CAN'T REACH MG.EXAMPLE");
         assert!(b.contains("OFFLINE OR THE ADDRESS IS WRONG"), "{b}");
         assert!(!b.contains("111"));
-        let (t, b) = plain_error("room", "mg.example", "server: no such room");
+        let (title, body) = plain_error("room", "mg.example", "server: no such room");
+        assert_eq!(
+            (title.as_str(), body.as_str()),
+            (
+                super::t("online.room_gone"),
+                super::t("online.room_gone_body")
+            )
+        );
+        let (t, b) = plain_error("room", "mg.example", "server: room is full");
         assert_eq!(
             (t.as_str(), b.as_str()),
-            ("COULDN'T OPEN THE ROOM", "NO SUCH ROOM.")
+            ("COULDN'T OPEN THE ROOM", "ROOM IS FULL.")
         );
     }
 
