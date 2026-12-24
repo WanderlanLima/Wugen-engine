@@ -3644,7 +3644,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rugen-close-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&root);
         let config = Config::default();
-        for theme in ["ink", "dojo"] {
+        for theme in ["ink", "dojo", "beyond"] {
             let motif = lib.motif_dir_for(theme);
             let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
                 return; // no MUGEN data (reference/ not fetched)

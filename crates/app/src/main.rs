@@ -63,6 +63,7 @@ mod adminscreen;
 #[cfg(target_os = "android")]
 mod android;
 mod bench;
+mod beyondgen;
 mod catalog;
 mod catalogitem;
 mod catalogscreen;
@@ -615,6 +616,14 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                     )?;
                     println!("wrote the Shonen Ink theme to {out}/");
                 }
+                Some("beyond") => {
+                    beyondgen::generate(
+                        std::path::Path::new(&motif),
+                        std::path::Path::new(&out),
+                        bytes.as_deref(),
+                    )?;
+                    println!("wrote the Beyond theme to {out}/");
+                }
                 Some("dojo") | None => {
                     dojogen::generate(
                         std::path::Path::new(&motif),
@@ -624,7 +633,9 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                     println!("wrote the Dojo theme to {out}/ (fonts from {motif}/font/src)");
                 }
                 Some(other) => {
-                    anyhow::bail!("unknown theme {other:?}: ui-gen knows `ink` and `dojo`")
+                    anyhow::bail!(
+                        "unknown theme {other:?}: ui-gen knows `ink`, `dojo` and `beyond`"
+                    )
                 }
             }
             Ok(())

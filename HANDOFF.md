@@ -296,3 +296,9 @@ Teste dos 493 lutadores do BEYOND JUMP (23/12/2026):
 - `round.rs::end_stuck_intro`: introdução parada 30 s no mesmo estado termina e a luta começa (a normal mais longa leva 19 s). O Juuzou depende disso com o ajuste de tamanho ligado: espera uma posição exata.
 - Sobram defeitos nos arquivos dos lutadores. Estado inexistente: Bo-Bobo, JinMori, Kid, Knuckles, Mario, Neuro, Raffina. CPU parada num golpe: Moria, Super17, Inumaki e, conforme o sorteio, MasterHand.
 - GohanBeast, GojoShinjuku, Golbez e VegetaUE passam de 1,4 GB lidos da pasta original; em `.rgc` lutam bem. Converter chega a uns 800 MB.
+
+Tema Beyond (24/12/2026):
+
+- `crates/app/src/beyondgen.rs` (`rugen ui-gen --theme beyond`): o tema Ink com outros fundos, arte e movimento, inspirado no BEYOND JUMP. As telas são as do Ink reescritas por `restyle`; mudou `inkscreens`, gere os dois. Nada foi copiado do jogo original (a colagem de lá usa mangás reais): a colagem é desenhada pelo código e quem atravessa o título é o lutador em destaque do jogador.
+- `crates/ui`: `drift` (fundo repetido que anda), `pass` (atravessa a tela), `pulse` (respira) e, na tela, `wipe` (cortina: imagem com um furo, abre na entrada e fecha em `exit_time`). Servem a qualquer tema, inclusive os de jogador.
+- Não verificado no aparelho: fluidez do fundo em movimento e da cortina.

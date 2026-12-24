@@ -44,6 +44,10 @@
 //! `paged` grid scrolls whole pages (publishing `pages.<id>`), with `bleed`
 //! letting cursor frames draw outside its clip.
 //!
+//! Moving backdrops: `drift` runs a tiled image, `pass` sends a node across
+//! the screen, `pulse` makes it breathe; a screen's `wipe` image is a curtain
+//! that opens and closes with it.
+//!
 //! Responsive screens: screens are designed in 1280x720 but the layout root is
 //! the real viewport ([`viewport`]: 720 high, wider on wide windows, taller on
 //! narrow ones). Top-level nodes sit in the 1280x720 design frame, centred,
@@ -332,6 +336,15 @@ pub struct NodeDef {
     pub track_color: Option<[f32; 4]>,
     /// Image: repeat at its own size (times `scale`) instead of stretching.
     pub tile: bool,
+    /// Tiled image: how far the pattern moves each tick `[dx, dy]` (a
+    /// running backdrop).
+    pub drift: Option<[f32; 2]>,
+    /// Crosses the whole screen from right to left in this many ticks, over
+    /// and over.
+    pub pass: Option<f32>,
+    /// Breathes: `[amount, ticks]` (`[0.04, 60]` = 4% bigger and smaller,
+    /// once a second).
+    pub pulse: Option<[f32; 2]>,
     /// Use the focus visuals while an ancestor is focused.
     pub inherit_focus: bool,
     /// Blink with this period in ticks.
@@ -407,6 +420,10 @@ pub struct ScreenDef {
     pub background: Option<[f32; 4]>,
     /// Ticks the leave animation takes (default 12).
     pub exit_time: Option<f32>,
+    /// A curtain between screens: an opaque square image with a hole in its
+    /// middle. The hole opens as the screen comes in and closes as it
+    /// leaves (over `exit_time`).
+    pub wipe: Option<String>,
     pub node: Vec<NodeDef>,
 }
 
@@ -2715,7 +2732,61 @@ impl Ui {
 
     // ---------------------------------------------------------------- draw
 
+    /// How open the curtain is, 0..1 (`None`: out of sight).
+    fn curtain(&self) -> Option<f32> {
+        let ticks = self.def.exit_time.unwrap_or(12.0).max(1.0);
+        let open = match self.leaving {
+            Some(t) => 1.0 - t / ticks,
+            None => self.time / ticks,
+        };
+        (open < 1.0).then_some(open.max(0.0))
+    }
+
+    /// The `wipe` over everything: its image around the hole, black beyond.
+    fn draw_wipe(&self, p: &mut dyn Painter) {
+        let (Some(key), Some(open)) = (&self.def.wipe, self.curtain()) else {
+            return;
+        };
+        let (w, h) = self.size;
+        let (cx, cy) = (w / 2.0, h / 2.0);
+        // at 1 the hole is past the corners (it fills half the image)
+        let side = libm::hypotf(w, h) * 2.2 * open * open;
+        let far = w + h;
+        p.set_transform(Some(Rot {
+            deg: (1.0 - open) * 50.0,
+            cx,
+            cy,
+        }));
+        let hole = Rect {
+            x: cx - side / 2.0,
+            y: cy - side / 2.0,
+            w: side,
+            h: side,
+        };
+        if side >= 1.0 {
+            p.draw_image(key, None, hole, 0.0, 1.0, None);
+        }
+        let (x0, y0) = (cx - far, cy - far);
+        let band = |x, y, w, h| Rect { x, y, w, h };
+        for r in [
+            band(x0, y0, 2.0 * far, hole.y - y0),
+            band(x0, hole.y + side, 2.0 * far, hole.y - y0),
+            band(x0, hole.y, hole.x - x0, side),
+            band(hole.x + side, hole.y, hole.x - x0, side),
+        ] {
+            if r.w > 0.0 && r.h > 0.0 {
+                p.draw_rect(r, [0.0, 0.0, 0.0, 1.0], 0.0, None);
+            }
+        }
+        p.set_transform(None);
+    }
+
     pub fn draw(&mut self, p: &mut dyn Painter) {
+        self.draw_nodes(p);
+        self.draw_wipe(p);
+    }
+
+    fn draw_nodes(&mut self, p: &mut dyn Painter) {
         if self.instances.is_empty() {
             self.layout(p);
         }
@@ -2853,6 +2924,15 @@ impl Ui {
         if focused && let Some(hs) = n.hover_scale {
             rect = rect.scaled(hs);
         }
+        if let Some(ticks) = n.pass {
+            let done = self.time / ticks.max(1.0);
+            let done = done - libm::floorf(done);
+            rect.x = self.size.0 - (self.size.0 + rect.w) * done;
+        }
+        if let Some([amount, ticks]) = n.pulse {
+            let turn = self.time / ticks.max(1.0) * std::f32::consts::TAU;
+            rect = rect.scaled(1.0 + amount * libm::sinf(turn));
+        }
         let skew = n.skew.unwrap_or(0.0);
         let clip = inst.clip;
         if n.kind == Kind::Slot {
@@ -2954,7 +3034,10 @@ impl Ui {
             match n.nine {
                 Some(b) => Self::nine_slice(p, &key, b, rect, alpha, clip),
                 None if n.tile => {
-                    widgets::draw_tiled(p, &key, rect, n.scale.unwrap_or(1.0), alpha, clip)
+                    let [dx, dy] = n.drift.unwrap_or_default();
+                    let shift = [dx * self.time, dy * self.time];
+                    let scale = n.scale.unwrap_or(1.0);
+                    widgets::draw_tiled(p, &key, rect, scale, shift, alpha, clip)
                 }
                 None => {
                     let fx = ImageFx {
@@ -4537,6 +4620,69 @@ on_press = "tab"
             assert!(ev.is_empty(), "input ignored while leaving");
         }
         assert!(ui.left());
+    }
+
+    /// A drifting tile keeps its node covered, a passing one crosses the
+    /// screen, and the curtain is gone once the screen is in.
+    #[test]
+    fn moving_backdrops_and_the_curtain() {
+        let def = ScreenDef::parse(
+            r#"
+exit_time = 10
+wipe = "hole"
+[[node]]
+kind = "image"
+image = "bg"
+tile = true
+drift = [-1.5, 0.7]
+w = 200
+h = 100
+[[node]]
+kind = "image"
+image = "man"
+w = 100
+h = 100
+pass = 50
+"#,
+        )
+        .unwrap();
+        let mut ui = Ui::new(def, data());
+        let mut last = f32::MAX;
+        for t in 1..=49 {
+            let mut p = TestPainter::new();
+            ui.tick(Nav::default(), &mut p);
+            ui.draw(&mut p);
+            let of = |k: &str| -> Vec<Rect> {
+                let hit = p.drawn.iter().zip(&p.rects).filter(|(d, _)| *d == k);
+                hit.map(|(_, r)| *r).collect()
+            };
+            let bg = of("img:bg");
+            let min = |f: fn(&Rect) -> f32| bg.iter().map(f).fold(f32::MAX, f32::min);
+            let max = |f: fn(&Rect) -> f32| bg.iter().map(f).fold(f32::MIN, f32::max);
+            assert!(min(|r| r.x) <= bg_origin(&ui).0 && min(|r| r.y) <= bg_origin(&ui).1);
+            assert!(max(|r| r.x + r.w) >= bg_origin(&ui).0 + 200.0);
+            assert!(max(|r| r.y + r.h) >= bg_origin(&ui).1 + 100.0);
+            let man = of("img:man")[0].x;
+            assert!(man < last && man > -100.0 && man < 1280.0);
+            last = man;
+            assert_eq!(p.drawn.iter().any(|d| d == "img:hole"), t < 10, "tick {t}");
+        }
+        ui.leave();
+        let mut p = TestPainter::new();
+        ui.tick(Nav::default(), &mut p);
+        ui.draw(&mut p);
+        assert!(p.drawn.iter().any(|d| d == "img:hole"));
+    }
+
+    /// Where a top-level node at 0,0 lands.
+    fn bg_origin(ui: &Ui) -> (f32, f32) {
+        let r = ui
+            .instances
+            .iter()
+            .find(|i| i.rect.w == 200.0)
+            .unwrap()
+            .rect;
+        (r.x, r.y)
     }
 
     #[test]

@@ -1002,6 +1002,7 @@ pub fn theme_label(id: &str) -> String {
     match id {
         "ink" => "SHONEN INK".into(),
         "dojo" => "DOJO".into(),
+        "beyond" => "BEYOND".into(),
         other => other.to_uppercase(),
     }
 }

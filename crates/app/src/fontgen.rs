@@ -1244,7 +1244,7 @@ mod tests {
     fn every_theme_has_the_code_font_slot() {
         let themes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes");
         let want = format!("font{CODE_FONT_SLOT} = font/{CODE_FONT}.def");
-        for t in ["ink", "dojo"] {
+        for t in ["ink", "dojo", "beyond"] {
             let def = std::fs::read_to_string(themes.join(t).join("system.def")).unwrap();
             assert!(def.lines().any(|l| l.trim() == want), "{t}: no {want}");
         }

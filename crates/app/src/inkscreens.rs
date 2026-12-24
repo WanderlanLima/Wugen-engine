@@ -20,7 +20,7 @@ const RED_DARK: Rgba = [150, 16, 16, 255];
 
 // ---------------------------------------------------------------- drawing helpers
 
-fn x2(c: &Canvas) -> Canvas {
+pub(crate) fn x2(c: &Canvas) -> Canvas {
     let mut out = Canvas::new(c.w * 2, c.h * 2);
     for y in 0..c.h as i32 {
         for x in 0..c.w as i32 {
@@ -61,7 +61,7 @@ fn poly_mask(w: u32, h: u32, pts: &[(f32, f32)]) -> Vec<bool> {
     m
 }
 
-fn fill_poly(c: &mut Canvas, pts: &[(f32, f32)], col: Rgba) {
+pub(crate) fn fill_poly(c: &mut Canvas, pts: &[(f32, f32)], col: Rgba) {
     let m = poly_mask(c.w, c.h, pts);
     for y in 0..c.h {
         for x in 0..c.w {
@@ -116,7 +116,15 @@ fn paint_mask(c: &mut Canvas, mask: &[bool], col: Rgba) {
 }
 
 /// Manga speed-line fan: thin wedges from radius `r0` outwards around `(cx, cy)`.
-fn speed_fan(c: &mut Canvas, cx: f32, cy: f32, r0: f32, opacity: f32, col: Rgba, seed: u32) {
+pub(crate) fn speed_fan(
+    c: &mut Canvas,
+    cx: f32,
+    cy: f32,
+    r0: f32,
+    opacity: f32,
+    col: Rgba,
+    seed: u32,
+) {
     let mut s = seed.max(1) as u64;
     let mut rnd = || {
         s = (s * 16807) % 2_147_483_647;
@@ -158,13 +166,13 @@ fn hatch(c: &mut Canvas, x: i32, y: i32, w: i32, h: i32, pitch: i32, col: Rgba) 
     }
 }
 
-fn text(g: &Generator, s: &str, bank: usize) -> Canvas {
+pub(crate) fn text(g: &Generator, s: &str, bank: usize) -> Canvas {
     let (w, h, px) = g.text_rgba(s, bank, 1);
     Canvas::from_rgba(w, h, px)
 }
 
 /// Grow every opaque pixel by `r` in `col` behind the image (thick outline).
-fn thick_outline(c: &Canvas, r: i32, col: Rgba) -> Canvas {
+pub(crate) fn thick_outline(c: &Canvas, r: i32, col: Rgba) -> Canvas {
     let mut out = Canvas::new(c.w + 2 * r as u32, c.h + 2 * r as u32);
     for y in 0..c.h as i32 {
         for x in 0..c.w as i32 {
@@ -253,7 +261,7 @@ fn kana_rows(c: char) -> Option<[&'static str; 9]> {
 }
 
 /// A katakana word, `k` pixels per bitmap pixel, one blank column apart.
-fn kana(word: &str, k: i32, col: Rgba) -> Canvas {
+pub(crate) fn kana(word: &str, k: i32, col: Rgba) -> Canvas {
     let n = word.chars().count() as i32;
     let mut c = Canvas::new((n * 10 * k) as u32, (9 * k) as u32);
     for (i, ch) in word.chars().enumerate() {
@@ -272,7 +280,7 @@ fn kana(word: &str, k: i32, col: Rgba) -> Canvas {
 // ---------------------------------------------------------------- pieces (half resolution)
 
 /// Skewed slab: parallelogram leaning right (top edge shifted by `skew`).
-fn slab(w: i32, h: i32, skew: i32, fill: Rgba, mark: Option<&Canvas>) -> Canvas {
+pub(crate) fn slab(w: i32, h: i32, skew: i32, fill: Rgba, mark: Option<&Canvas>) -> Canvas {
     let mut c = Canvas::new(w as u32, h as u32);
     let pts = [
         (skew as f32, 0.0),

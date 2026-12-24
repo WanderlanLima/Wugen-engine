@@ -642,11 +642,18 @@ pub(crate) fn break_word(
 }
 
 /// Repeat an image at its own size (times `scale`) across `r`.
+/// `v` brought into `0..size`.
+fn wrap(v: f32, size: f32) -> f32 {
+    v - libm::floorf(v / size) * size
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_tiled(
     p: &mut dyn Painter,
     key: &str,
     r: Rect,
     scale: f32,
+    shift: [f32; 2],
     alpha: f32,
     clip: Option<Rect>,
 ) {
@@ -658,9 +665,12 @@ pub(crate) fn draw_tiled(
         return;
     }
     let clip = Some(clip.map_or(r, |c| c.intersect(&r)));
-    let mut y = r.y;
+    // a tile that starts left of / above the edge, `shift` along
+    let start = |s: f32, size: f32| if s == 0.0 { 0.0 } else { wrap(s, size) - size };
+    let (x0, y0) = (r.x + start(shift[0], tw), r.y + start(shift[1], th));
+    let mut y = y0;
     while y < r.y + r.h {
-        let mut x = r.x;
+        let mut x = x0;
         while x < r.x + r.w {
             p.draw_image(key, None, Rect { x, y, w: tw, h: th }, 0.0, alpha, clip);
             x += tw;

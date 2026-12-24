@@ -1,0 +1,512 @@
+# rugen HOME — Beyond theme (UI book P.01). Coordinates are 1280x720.
+# Data: menu[] {id label action desc exit right}, featured {name art present},
+# arenas {name line counts}, vol, ranked {rating line}, profile, keys,
+# update {on line action} (a newer release, else newer fighters and stages).
+background = [0.95, 0.94, 0.89, 1.0]
+exit_time = 14
+wipe = "ui/curtain.webp"
+
+[[node]]
+kind = "image"
+image = "ui/wall.webp"
+w = "100%"
+h = "100%"
+tile = true
+drift = [-0.9, 0.5]
+
+[[node]]
+kind = "image"
+image = "ui/halftone.webp"
+w = "100%"
+h = "100%"
+tile = true
+drift = [0.0, -0.5]
+
+# the featured fighter crosses the wall (one crossing per fighter)
+[[node]]
+kind = "image"
+image = "{featured.art}"
+y = 60
+w = 470
+h = 584
+fit = "cover"
+fit_y = 0.2
+grey = true
+outline = [1.0, 1.0, 1.0, 1.0]
+outline_w = 10
+pass = 300
+visible = "featured.present"
+
+[[node]]
+kind = "image"
+dock = "left"
+image = "ui/shade.webp"
+w = 860
+h = "100%"
+
+[[node]]
+kind = "image"
+image = "ui/banner.webp"
+dock = "top"
+y = 0
+w = "100%"
+h = 44
+flip = false
+enter = "up"
+enter_time = 20
+
+[[node]]
+kind = "particles"
+w = "100%"
+h = "100%"
+count = 46
+speed = 1.6
+size = 7
+color = [1.0, 0.86, 0.08, 0.9]
+color2 = [0.88, 0.13, 0.13, 0.9]
+
+# logo: ink word, red offset shadow, brush underline, katakana accent
+[[node]]
+kind = "image"
+dock = "left"
+image = "ui/logo_home.webp"
+x = 52
+y = 10
+angle = -3
+pulse = [0.018, 150]
+enter = "down"
+enter_time = 18
+ease = "back"
+
+[[node]]
+kind = "text"
+dock = "left"
+text = "{vol}"
+x = 64
+y = 166
+h = 34
+pad = 12
+image = "ui/stamp9.webp"
+nine = [6, 6, 6, 6]
+font = 1
+scale = 2
+bank = 10
+angle = -3
+enter = "fade"
+enter_delay = 10
+
+[[node]]
+kind = "text"
+dock = "left"
+text = "{arenas.counts}"
+x = 236
+y = 174
+font = 2
+bank = 11
+enter = "fade"
+enter_delay = 14
+
+# menu: the focused slab grows, turns red, gets a "!!" and its description
+[[node]]
+kind = "vbox"
+dock = "left"
+id = "menu"
+x = 48
+y = 208
+w = 540
+gap = 2
+items = "menu"
+stagger = 2
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "image"
+  image = "ui/slab_home_shadow.webp"
+  x = 8
+  y = 8
+  w = 500
+  h = 46
+  when = "focus"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "button"
+  id = "slab"
+  w = 440
+  h = 34
+  w_focus = 500
+  h_focus = 46
+  image = "ui/slab_home.webp"
+  image_focus = "ui/slab_home_lit.webp"
+  text = "{item.label}"
+  font = 1
+  scale = 2
+  scale_focus = 3
+  bank = 11
+  bank_focus = 11
+  align = "left"
+  pad = 42
+  on_press = "{item.action}"
+  on_right = "{item.right}"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "▶"
+  x = 12
+  h = 46
+  font = 1
+  scale = 3
+  bank = 11
+  when = "focus"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.desc}"
+  x = 40
+  y = 52
+  font = 2
+  bank = 11
+  when = "focus"
+
+  [[node.children]]
+  kind = "button"
+  id = "exit"
+  w = 200
+  h = 30
+  w_focus = 240
+  h_focus = 36
+  image = "ui/slab_exit.webp"
+  image_focus = "ui/slab_exit_lit.webp"
+  text = "{item.label}"
+  font = 1
+  scale = 2
+  bank = 9
+  bank_focus = 11
+  align = "left"
+  pad = 30
+  on_press = "{item.action}"
+  visible = "item.exit"
+
+# featured fighter: big slanted manga panel
+[[node]]
+kind = "panel"
+dock = "right"
+x = 600
+y = 40
+w = 648
+h = 408
+enter = "right"
+enter_time = 18
+
+  [[node.children]]
+  kind = "image"
+  image = "ui/feat_back.webp"
+  w = 648
+  h = 408
+
+  [[node.children]]
+  kind = "image"
+  image = "{featured.art}"
+  x = 286
+  y = 8
+  w = 336
+  h = 392
+  fit = "contain"
+  fit_y = 1
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "image"
+  image = "ui/feat_frame.webp"
+  w = 648
+  h = 408
+
+  [[node.children]]
+  kind = "image"
+  image = "ui/bubble_new.webp"
+  x = 42
+  y = 24
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "text"
+  text = "{featured.name}"
+  x = 40
+  y = 282
+  h = 64
+  pad = 26
+  color = [0.07, 0.07, 0.07, 1.0]
+  font = 1
+  scale = 4
+  bank = 11
+  angle = -4
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "hbox"
+  x = 70
+  y = 352
+  w = 560
+  h = 20
+  gap = 10
+  align = "center"
+  visible = "featured.present"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@title.press_to_try"
+    font = 2
+    bank = 9
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.drop}"
+  x = 70
+  y = 190
+  font = 2
+  bank = 9
+  visible = "!featured.present"
+
+# arenas
+[[node]]
+kind = "panel"
+dock = "right"
+x = 640
+y = 470
+w = 298
+h = 158
+enter = "up"
+enter_time = 18
+enter_delay = 6
+
+  [[node.children]]
+  kind = "image"
+  image = "ui/card_arenas.webp"
+  w = 298
+  h = 158
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.name}"
+  x = 16
+  y = 72
+  w = 190
+  h = 62
+  wrap = true
+  line_h = 26
+  font = 1
+  scale = 2
+  bank = 9
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.line}"
+  x = 196
+  y = 112
+  w = 80
+  align = "right"
+  font = 2
+  bank = 9
+
+# ranked
+[[node]]
+kind = "panel"
+dock = "right"
+x = 950
+y = 470
+w = 298
+h = 158
+enter = "up"
+enter_time = 18
+enter_delay = 10
+
+  [[node.children]]
+  kind = "image"
+  image = "ui/card_ranked.webp"
+  w = 298
+  h = 158
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.title}"
+  x = 16
+  y = 14
+  font = 2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.rating}"
+  x = 16
+  y = 46
+  font = 1
+  scale = 4
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.line}"
+  x = 16
+  y = 96
+  font = 2
+  bank = 11
+
+# footer
+[[node]]
+kind = "panel"
+dock = "bottom"
+x = 0
+y = 660
+w = "100%"
+h = 60
+color = [0.07, 0.07, 0.07, 1.0]
+
+  [[node.children]]
+  kind = "image"
+  image = "{profile.avatar}"
+  x = 24
+  y = 10
+  w = 40
+  h = 40
+  outline = [0.88, 0.13, 0.13, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{profile.name}"
+  x = 78
+  y = 8
+  font = 1
+  scale = 2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{profile.record}"
+  x = 78
+  y = 32
+  deck = { y = 28 }
+  font = 2
+  bank = 11
+
+  [[node.children]]
+  kind = "hbox"
+  dock = "right"
+  x = 560
+  y = 12
+  w = 696
+  h = 36
+  gap = 10
+  justify = "end"
+  align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{hint.ok}"
+    h = 36
+    pad = 10
+    image = "ui/key9.webp"
+    nine = [4, 4, 4, 8]
+    font = 1
+    scale = 2
+    bank = 9
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.select  "
+    font = 2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{hint.back}"
+    visible = "!hint.touch"
+    h = 36
+    pad = 10
+    image = "ui/key9.webp"
+    nine = [4, 4, 4, 8]
+    font = 1
+    scale = 2
+    bank = 9
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.back  "
+    visible = "!hint.touch"
+    font = 2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "F11"
+    visible = "!hint.touch"
+    h = 36
+    pad = 10
+    image = "ui/key9.webp"
+    nine = [4, 4, 4, 8]
+    font = 1
+    scale = 2
+    bank = 9
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@title.fullscreen"
+    visible = "!hint.touch"
+    font = 2
+    bank = 11
+
+
+# a newer release is out (crate::update): the pill opens OPTIONS › UPDATE
+# (or the CATALOGUE, when only fighters or stages have a newer version)
+[[node]]
+kind = "button"
+id = "update_pill"
+x = 640
+y = 4
+w = 380
+h = 36
+pad = 14
+image = "ui/key9.webp"
+image_focus = "ui/key9_dark.webp"
+nine = [4, 4, 4, 8]
+text = "{update.line}"
+font = 1
+scale = 2
+bank = 10
+bank_focus = 11
+angle = -2
+on_press = "{update.action}"
+visible = "update.on"
+enter = "fade"
+enter_delay = 12
+
+# fighters and stages still converting in the background (crate::prepare)
+[[node]]
+kind = "panel"
+x = 1040
+y = 6
+w = 228
+h = 30
+color = [0.07, 0.07, 0.07, 0.92]
+visible = "preparing.on"
+
+  [[node.children]]
+  kind = "ring"
+  x = 6
+  y = 5
+  w = 20
+  h = 20
+  value = "preparing.progress"
+  border = 4
+  color = [1.0, 1.0, 1.0, 0.25]
+  color2 = [0.88, 0.13, 0.13, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{preparing.line}"
+  x = 34
+  y = 8
+  font = 2
+  bank = 11

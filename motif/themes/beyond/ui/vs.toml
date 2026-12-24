@@ -1,0 +1,213 @@
+# rugen VERSUS — Beyond theme (UI book P.03). Coordinates are 1280x720.
+# Data: p1/p2 {name art has_art team}, stage {name thumb has_thumb}, countdown.
+background = [0.07, 0.07, 0.07, 1.0]
+exit_time = 14
+wipe = "ui/curtain.webp"
+
+[[node]]
+kind = "image"
+image = "ui/wall.webp"
+w = "100%"
+h = "100%"
+tile = true
+drift = [-3.0, 1.6]
+
+[[node]]
+kind = "panel"
+w = "100%"
+h = "100%"
+color = [0.05, 0.03, 0.07, 0.62]
+
+[[node]]
+kind = "image"
+fit = "cover"
+image = "ui/vs_bg.webp"
+w = "100%"
+h = "100%"
+alpha = 0.55
+
+[[node]]
+kind = "image"
+dock = "left bottom"
+image = "{p1.art}"
+x = 30
+y = 118
+w = 516
+h = 602
+fit = "contain"
+fit_y = 1
+visible = "p1.has_art"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "image"
+dock = "right bottom"
+image = "{p2.art}"
+x = 734
+y = 118
+w = 516
+h = 602
+fit = "contain"
+fit_y = 1
+flip = true
+visible = "p2.has_art"
+enter = "right"
+enter_time = 16
+
+[[node]]
+kind = "image"
+fit = "cover"
+image = "ui/vs_line.webp"
+w = "100%"
+h = "100%"
+
+[[node]]
+kind = "image"
+image = "ui/vs_burst.webp"
+pulse = [0.07, 26]
+x = 500
+y = 250
+w = 280
+h = 220
+enter = "fade"
+enter_time = 10
+enter_delay = 8
+ease = "back"
+
+[[node]]
+kind = "text"
+dock = "left"
+text = "{p1.name_up}"
+x = 40
+y = 40
+h = 72
+pad = 28
+color = [0.07, 0.07, 0.07, 1.0]
+outline = [1.0, 1.0, 1.0, 1.0]
+outline_w = 4
+font = 1
+scale = 4
+bank = 11
+angle = -3
+enter = "left"
+enter_time = 14
+enter_delay = 4
+
+[[node]]
+kind = "text"
+dock = "right"
+text = "{p2.name_up}"
+anchor = "tr"
+x = 40
+y = 600
+h = 72
+pad = 28
+color = [1.0, 1.0, 1.0, 1.0]
+outline = [0.07, 0.07, 0.07, 1.0]
+outline_w = 4
+font = 1
+scale = 4
+bank = 9
+angle = -3
+enter = "right"
+enter_time = 14
+enter_delay = 4
+
+# a team: its mode and partners under the name
+[[node]]
+kind = "text"
+dock = "left"
+text = "{p1.team}"
+x = 52
+y = 124
+h = 30
+pad = 10
+color = [0.07, 0.07, 0.07, 1.0]
+font = 2
+bank = 11
+angle = -3
+visible = "p1.team"
+enter = "left"
+enter_time = 14
+enter_delay = 6
+
+[[node]]
+kind = "text"
+dock = "right"
+text = "{p2.team}"
+anchor = "tr"
+x = 52
+y = 562
+h = 30
+pad = 10
+color = [0.88, 0.13, 0.13, 1.0]
+font = 2
+bank = 11
+angle = -3
+visible = "p2.team"
+enter = "right"
+enter_time = 14
+enter_delay = 6
+
+[[node]]
+kind = "image"
+image = "ui/sfx_dododo.webp"
+pulse = [0.05, 18]
+x = 430
+y = 90
+angle = -12
+enter = "fade"
+enter_delay = 14
+
+[[node]]
+kind = "image"
+image = "ui/sfx_gogogo.webp"
+pulse = [0.05, 18]
+x = 740
+y = 520
+angle = -12
+enter = "fade"
+enter_delay = 18
+
+# under P2's name plate (y 600..672), which a long name stretches left
+[[node]]
+kind = "text"
+dock = "left"
+text = "@vs.round_1_name"
+x = 40
+y = 692
+font = 1
+scale = 2
+bank = 11
+enter = "fade"
+enter_delay = 10
+
+# the fight waits for a fighter (or stage) still converting in the background
+[[node]]
+kind = "panel"
+x = 440
+y = 560
+w = 400
+h = 84
+color = [0.07, 0.07, 0.07, 0.92]
+visible = "waiting.on"
+
+  [[node.children]]
+  kind = "ring"
+  x = 14
+  y = 12
+  w = 60
+  h = 60
+  value = "waiting.progress"
+  border = 7
+  color = [1.0, 1.0, 1.0, 0.25]
+  color2 = [0.88, 0.13, 0.13, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{waiting.line}"
+  x = 90
+  y = 34
+  font = 2
+  bank = 11

@@ -449,7 +449,7 @@ fn name_plate() -> Canvas {
     c
 }
 
-fn star_points(cx: f32, cy: f32, ro: f32, ri: f32) -> Vec<[f32; 2]> {
+pub(crate) fn star_points(cx: f32, cy: f32, ro: f32, ri: f32) -> Vec<[f32; 2]> {
     (0..10)
         .map(|i| {
             let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
@@ -1357,7 +1357,7 @@ mod tests {
     #[test]
     fn theme_screens_only_use_images_the_theme_has() {
         let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
-        for theme in ["ink", "dojo"] {
+        for theme in ["ink", "dojo", "beyond"] {
             let ui = motif.join("themes").join(theme).join("ui");
             for entry in std::fs::read_dir(&ui).expect("theme ui folder") {
                 let path = entry.expect("entry").path();
@@ -1392,7 +1392,12 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("rugen-themegen-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         type Gen = fn(&Path, &Path, Option<&[u8]>) -> anyhow::Result<()>;
-        let gens: [(&str, PathBuf, Gen); 3] = [
+        let gens: [(&str, PathBuf, Gen); 4] = [
+            (
+                "themes/beyond",
+                motif.join("themes/beyond"),
+                crate::beyondgen::generate,
+            ),
             ("themes/ink", motif.join("themes/ink"), super::generate),
             (
                 "themes/dojo",
@@ -1425,7 +1430,7 @@ mod tests {
         assert!(
             stale.is_empty(),
             "generated output differs from the committed files; run \
-             `rugen ui-gen --theme ink`, `rugen ui-gen --theme dojo` and \
+             `rugen ui-gen --theme ink`, `dojo`, `beyond` and \
              `rugen fontgen --roles`, check the result and commit it:\n  {}",
             stale.join("\n  ")
         );
