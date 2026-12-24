@@ -352,6 +352,48 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.seasons_help"),
             ),
             row(
+                "chain_limit",
+                t("options.chain_limit"),
+                on_off(c.game.chain_limit),
+                String::new(),
+                t("options.chain_limit_help"),
+            ),
+            row(
+                "chain_beat",
+                t("options.chain_beat"),
+                on_off(c.game.chain_beat),
+                String::new(),
+                t("options.chain_beat_help"),
+            ),
+            row(
+                "reverse_beat",
+                t("options.reverse_beat"),
+                on_off(c.game.reverse_beat),
+                String::new(),
+                t("options.reverse_beat_help"),
+            ),
+            row(
+                "chain_link",
+                t("options.chain_link"),
+                on_off(c.game.chain_link),
+                String::new(),
+                t("options.chain_link_help"),
+            ),
+            row(
+                "wild_counter",
+                t("options.wild_counter"),
+                on_off(c.game.wild_counter),
+                String::new(),
+                t("options.wild_counter_help"),
+            ),
+            row(
+                "recovery",
+                t("options.recovery"),
+                on_off(c.game.recovery),
+                String::new(),
+                t("options.recovery_help"),
+            ),
+            row(
                 "turns_bonus",
                 t("options.turns_bonus"),
                 on_off(c.game.turns_bonus),
@@ -1184,13 +1226,13 @@ pub fn options_data(
                 let has = TABS[tab].0 == "mechanics";
                 row["has_info"] = json!(has);
                 row["info"] = json!(if has { format!("info:{}", r.id) } else { String::new() });
-                row["value_x"] = json!(if has { 72 } else { 16 });
+                row["value_x"] = json!(if has { 80 } else { 16 });
                 row
             })
             .collect::<Vec<_>>(),
         "show_rows": !rows.is_empty(),
         // INTERFACE: the LANGUAGE row sits above the theme cards
-        "rows_h": if tab == INTERFACE_TAB { 48 } else { 414 },
+        "rows_h": if tab == INTERFACE_TAB { 48 } else { 404 },
         "themes_y": if tab == INTERFACE_TAB { 118 } else { 62 },
         "themes_grid_y": if tab == INTERFACE_TAB { 144 } else { 88 },
         "themes_y_dojo": if tab == INTERFACE_TAB { 130 } else { 74 },
@@ -1263,6 +1305,12 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "items" => c.game.items = !c.game.items,
         "meta" => c.game.meta = !c.game.meta,
         "seasons" => c.game.seasons = !c.game.seasons,
+        "chain_limit" => c.game.chain_limit = !c.game.chain_limit,
+        "chain_beat" => c.game.chain_beat = !c.game.chain_beat,
+        "reverse_beat" => c.game.reverse_beat = !c.game.reverse_beat,
+        "chain_link" => c.game.chain_link = !c.game.chain_link,
+        "wild_counter" => c.game.wild_counter = !c.game.wild_counter,
+        "recovery" => c.game.recovery = !c.game.recovery,
         "turns_bonus" => c.game.turns_bonus = !c.game.turns_bonus,
         "survival_rpg" => c.game.survival_rpg = !c.game.survival_rpg,
         "fight_messages" => c.game.fight_messages = !c.game.fight_messages,
@@ -1405,6 +1453,12 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "items" => c.game.items = on,
         "meta" => c.game.meta = on,
         "seasons" => c.game.seasons = on,
+        "chain_limit" => c.game.chain_limit = on,
+        "chain_beat" => c.game.chain_beat = on,
+        "reverse_beat" => c.game.reverse_beat = on,
+        "chain_link" => c.game.chain_link = on,
+        "wild_counter" => c.game.wild_counter = on,
+        "recovery" => c.game.recovery = on,
         "turns_bonus" => c.game.turns_bonus = on,
         "survival_rpg" => c.game.survival_rpg = on,
         "fight_messages" => c.game.fight_messages = on,

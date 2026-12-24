@@ -281,6 +281,18 @@ pub struct GameCfg {
     pub seasons: bool,
     /// Turns: the winner of a round picks a bonus.
     pub turns_bonus: bool,
+    /// 10 hits of normals in one combo: a power bar (`rugen_sim::links`).
+    pub chain_limit: bool,
+    /// Light, medium, heavy in one combo: some dash gauge.
+    pub chain_beat: bool,
+    /// Heavy, medium, light.
+    pub reverse_beat: bool,
+    /// A normal, a special and a hyper in one combo: a power bar.
+    pub chain_link: bool,
+    /// A special straight out of a hit: dash gauge, and nothing hits it.
+    pub wild_counter: bool,
+    /// Out of a fall in time: some dash gauge.
+    pub recovery: bool,
     /// Survival with a class, levels and upgrades.
     pub survival_rpg: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
@@ -360,6 +372,12 @@ impl Default for GameCfg {
             duel: true,
             parry: true,
             throw_escape: true,
+            chain_limit: true,
+            chain_beat: true,
+            reverse_beat: true,
+            chain_link: true,
+            wild_counter: true,
+            recovery: true,
             limbs: true,
             power_break: true,
             shadow: true,

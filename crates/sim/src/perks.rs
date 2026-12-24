@@ -312,7 +312,7 @@ impl World {
         }
     }
 
-    fn perk_power(&mut self, i: usize, n: i32) {
+    pub(crate) fn perk_power(&mut self, i: usize, n: i32) {
         let p = &mut self.players[i];
         p.power = (p.power + n).clamp(0, p.power_max);
     }

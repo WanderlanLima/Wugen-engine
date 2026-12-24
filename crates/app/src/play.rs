@@ -416,6 +416,19 @@ pub struct CombatRules {
     pub seasons: bool,
     #[serde(default)]
     pub turns_bonus: bool,
+    /// `rugen_sim::links`.
+    #[serde(default)]
+    pub chain_limit: bool,
+    #[serde(default)]
+    pub chain_beat: bool,
+    #[serde(default)]
+    pub reverse_beat: bool,
+    #[serde(default)]
+    pub chain_link: bool,
+    #[serde(default)]
+    pub wild_counter: bool,
+    #[serde(default)]
+    pub recovery: bool,
     /// The camera and the pause of a new round (older recordings: neither).
     #[serde(default)]
     pub round_ready: bool,
@@ -452,6 +465,12 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             meta: c.meta,
             seasons: c.seasons,
             turns_bonus: c.turns_bonus,
+            chain_limit: c.chain_limit,
+            chain_beat: c.chain_beat,
+            reverse_beat: c.reverse_beat,
+            chain_link: c.chain_link,
+            wild_counter: c.wild_counter,
+            recovery: c.recovery,
             round_ready: c.round_ready,
             // (a run's rules bring it)
             rpg: false,
@@ -1411,6 +1430,12 @@ impl Match {
                 meta: cfg.game.meta,
                 seasons: cfg.game.seasons,
                 turns_bonus: cfg.game.turns_bonus,
+                chain_limit: cfg.game.chain_limit,
+                chain_beat: cfg.game.chain_beat,
+                reverse_beat: cfg.game.reverse_beat,
+                chain_link: cfg.game.chain_link,
+                wild_counter: cfg.game.wild_counter,
+                recovery: cfg.game.recovery,
                 round_ready: true,
             }
         };
@@ -3386,6 +3411,11 @@ impl Match {
                         Announce::Parry => "fight.parry",
                         Announce::PerfectParry => "fight.perfect_parry",
                         Announce::ThrowEscape => "fight.throw_escape",
+                        Announce::ChainLimit => "fight.chain_limit",
+                        Announce::ChainBeat => "fight.chain_beat",
+                        Announce::ReverseBeat => "fight.reverse_beat",
+                        Announce::ChainLink => "fight.chain_link",
+                        Announce::WildCounter => "fight.wild_counter",
                         // (said above)
                         _ => continue,
                     };

@@ -82,6 +82,13 @@ pub struct Combat {
     pub power_break: bool,
     /// Turns: the winner of a round picks a bonus.
     pub turns_bonus: bool,
+    /// What the order of a combo's hits pays ([`crate::links`]).
+    pub chain_limit: bool,
+    pub chain_beat: bool,
+    pub reverse_beat: bool,
+    pub chain_link: bool,
+    pub wild_counter: bool,
+    pub recovery: bool,
     /// Every round opens with the camera back between the fighters, and the
     /// ones after the first give their ROUND n time before FIGHT.
     pub round_ready: bool,
@@ -108,6 +115,7 @@ impl Combat {
             || self.dramatic_zoom
             || self.duel
             || self.throw_escape
+            || self.links()
             || self.perks()
     }
 
@@ -121,6 +129,16 @@ impl Combat {
             || self.items
             || self.meta
             || self.rpg
+    }
+
+    /// A rule of [`crate::links`].
+    pub fn links(&self) -> bool {
+        self.chain_limit
+            || self.chain_beat
+            || self.reverse_beat
+            || self.chain_link
+            || self.wild_counter
+            || self.recovery
     }
 
     /// A rule of [`crate::perks`].
@@ -198,6 +216,11 @@ pub enum Announce {
     ShieldOver,
     Dodge,
     ClassSkill,
+    ChainLimit,
+    ChainBeat,
+    ReverseBeat,
+    ChainLink,
+    WildCounter,
 }
 
 /// A fighter's points and timers.

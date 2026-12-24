@@ -321,3 +321,11 @@ Tema Beyond (24/12/2026):
 - Cada linha da aba MECÂNICAS tem um botão "?" (`has_info`, `info`, `value_x` em `options_data`). Ele abre uma janela com O QUE É, COMO USAR e QUANDO USAR. Fecha com FECHAR, Esc, a seta do toque ou um toque em qualquer lugar. F1 e o START de um controle também abrem.
 - Os dados vêm de `settings::mech_data` (`mech`); o estado é `SettingsPage::info`, que guarda o foco para devolver. A janela é `settings_gen::mech_window`, igual nos três temas.
 - Textos em `[mech]` dos 11 idiomas: `<id>_what`, `<id>_how`, `<id>_when`. **Mecânica nova na aba precisa dos três textos** (o teste `every_mechanic_is_explained` cobra). Quem mudar um custo ou uma janela de tempo em `arts.rs`/`perks.rs`/`stun.rs` deve corrigir o texto. Kanji novo em `ja.toml`: `fontgen --roles` e `ui-gen` dos três temas.
+
+## O que a ordem dos golpes paga (24/12/2026)
+
+- `crates/sim/src/links.rs`, com os números do `VP_Action.zss`: Chain Limit (10 normais = 1000 de poder, uma vez por combo), Chain Beat e Reverse Beat (200 da barra de dash, espera de 120 ticks), Chain Link (normal, especial e hyper = 1000 de poder), Wild Counter (especial ao sair do golpe ou ao levantar, a menos de 40 de distância: 200 da barra e 60 ticks sem ser atingido) e recuperação (estados 5200 e 5210: 200 da barra). Nada para apertar além do golpe.
+- O golpe entra em `World::link_hit`, chamado em `collision.rs` para cada acerto não defendido; `link_step` roda em `arts_step`. O estado é `Art::links`. Força do golpe pelo número do estado: 200, 230, 400, 430, 600 e 630 fraco; +10 médio; +20 forte. **Lutador que numera diferente não ganha Chain Beat.**
+- Seis opções em `[game]` e na aba MECÂNICAS, regras em `stun::Combat`, só offline e gravadas no replay. A recuperação não tem aviso próprio: o TECHNICAL das mensagens de luta já aparece.
+- `change_state` põe o número do estado um tick antes do `movetype`; quem olhar os dois juntos deve aceitar os dois ticks.
+- Sons novos em `fight.rgsnd` (cortados de novo com `scripts/fight_sounds.py`).

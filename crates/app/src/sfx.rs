@@ -126,6 +126,11 @@ fn effects(kind: Announce) -> &'static [Key] {
         Announce::ShieldOver => &[(110, 17)],
         Announce::Dodge => &[(100, 44)],
         Announce::ClassSkill => &[(2, 26)],
+        Announce::ChainLimit => &[(2, 20), (2, 21)],
+        Announce::ChainBeat => &[(2, 33)],
+        Announce::ReverseBeat => &[(2, 34)],
+        Announce::ChainLink => &[(2, 35)],
+        Announce::WildCounter => &[(100, 4)],
     }
 }
 
@@ -281,6 +286,11 @@ mod tests {
             Announce::ShieldOver,
             Announce::Dodge,
             Announce::ClassSkill,
+            Announce::ChainLimit,
+            Announce::ChainBeat,
+            Announce::ReverseBeat,
+            Announce::ChainLink,
+            Announce::WildCounter,
         ];
         kinds.extend((0..=18).map(Announce::Item));
         kinds.extend((0..=8).map(Announce::World));

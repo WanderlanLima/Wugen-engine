@@ -553,15 +553,18 @@ enter_time = 14
       kind = "button"
       id = "info"
       anchor = "right"
-      x = 12
-      w = 44
-      h = 38
+      # (the whole end of the row takes the tap: a near miss must not flip it)
+      w = 72
+      h = 46
       group = "info"
       on_press = "{item.info}"
       visible = "item.has_info"
 
         [[node.children.children.children.children]]
         kind = "panel"
+        anchor = "center"
+        w = 44
+        h = 38
         color = [1.0, 1.0, 1.0, 1.0]
         border = 3
         border_color = [0.067, 0.067, 0.067, 1.0]
@@ -569,6 +572,9 @@ enter_time = 14
 
         [[node.children.children.children.children]]
         kind = "panel"
+        anchor = "center"
+        w = 44
+        h = 38
         color = [0.878, 0.125, 0.125, 1.0]
         border = 3
         border_color = [0.067, 0.067, 0.067, 1.0]

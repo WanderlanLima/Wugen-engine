@@ -201,6 +201,8 @@ pub struct Art {
     parry_keep: i32,
     ai_parry: i32,
     perfect: bool,
+    /// Its running combo ([`crate::links`]).
+    pub(crate) links: crate::links::Links,
 }
 
 impl Default for Art {
@@ -238,6 +240,7 @@ impl Default for Art {
             parry_keep: 0,
             ai_parry: 0,
             perfect: false,
+            links: Default::default(),
         }
     }
 }
@@ -269,7 +272,7 @@ impl Arts {
 }
 
 impl World {
-    fn art_say(&mut self, i: usize, kind: Announce) {
+    pub(crate) fn art_say(&mut self, i: usize, kind: Announce) {
         let side = self.players[i].team as usize;
         self.events.push(Event::Announce { side, kind });
     }
@@ -279,7 +282,7 @@ impl World {
         self.s240() / self.local_scale(i)
     }
 
-    fn art_shake(&mut self, time: i32, freq: f32, ampl: f32) {
+    pub(crate) fn art_shake(&mut self, time: i32, freq: f32, ampl: f32) {
         let mut e = crate::fx::EnvShake {
             time,
             freq,
@@ -343,6 +346,15 @@ impl World {
 
     pub(crate) fn arts_gauge_set(&mut self, i: usize, gauge: f32) {
         self.arts.at(i).gauge = gauge;
+    }
+
+    pub(crate) fn arts_gain(&mut self, i: usize, gauge: f32) {
+        let a = self.arts.at(i);
+        a.gauge = (a.gauge + gauge).min(GAUGE_MAX);
+    }
+
+    pub(crate) fn links_of(&mut self, i: usize) -> &mut crate::links::Links {
+        &mut self.arts.at(i).links
     }
 
     /// Summer's dry face: no gauge, and nothing gets burnt out by it.
@@ -413,6 +425,9 @@ impl World {
             }
             if c.gauge() {
                 self.gauge_step(i);
+            }
+            if c.links() {
+                self.link_step(i);
             }
             if c.dash_cancel {
                 self.dash_step(i);
