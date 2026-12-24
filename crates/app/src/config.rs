@@ -303,6 +303,11 @@ pub struct GameCfg {
     pub baroque: bool,
     /// Y + C right before a hit: out of its way.
     pub dramatic_dodge: bool,
+    /// A gauge that hits empty: three breaks a match, each a shorter life
+    /// (`rugen_sim::breaks`).
+    pub break_system: bool,
+    /// Back + Z + C on somebody with three breaks, once a round.
+    pub critical_blow: bool,
     /// Survival with a class, levels and upgrades.
     pub survival_rpg: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
@@ -393,6 +398,8 @@ impl Default for GameCfg {
             lethal_hit: true,
             baroque: true,
             dramatic_dodge: true,
+            break_system: true,
+            critical_blow: true,
             limbs: true,
             power_break: true,
             shadow: true,

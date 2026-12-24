@@ -434,6 +434,8 @@ pub struct CombatRules {
     pub lethal_hit: bool,
     pub baroque: bool,
     pub dramatic_dodge: bool,
+    pub break_system: bool,
+    pub critical_blow: bool,
     /// The camera and the pause of a new round (older recordings: neither).
     #[serde(default)]
     pub round_ready: bool,
@@ -481,6 +483,8 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             lethal_hit: c.lethal_hit,
             baroque: c.baroque,
             dramatic_dodge: c.dramatic_dodge,
+            break_system: c.break_system,
+            critical_blow: c.critical_blow,
             round_ready: c.round_ready,
             // (a run's rules bring it)
             rpg: false,
@@ -1451,6 +1455,8 @@ impl Match {
                 lethal_hit: cfg.game.lethal_hit,
                 baroque: cfg.game.baroque,
                 dramatic_dodge: cfg.game.dramatic_dodge,
+                break_system: cfg.game.break_system,
+                critical_blow: cfg.game.critical_blow,
                 round_ready: true,
             }
         };
@@ -3439,6 +3445,8 @@ impl Match {
                         Announce::LethalHit => "fight.lethal_hit",
                         Announce::Baroque => "fight.baroque",
                         Announce::DramaticDodge => "fight.dramatic_dodge",
+                        Announce::BreakSystem => "fight.break_system",
+                        Announce::CriticalBlow => "fight.critical_blow",
                         // (said above)
                         _ => continue,
                     };

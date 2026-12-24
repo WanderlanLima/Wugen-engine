@@ -341,4 +341,13 @@ Tema Beyond (24/12/2026):
 - Cinco opções na aba MECÂNICAS, só offline, gravadas no replay. Sons novos: 7,27 a 7,30, 2,31, 100,17 e 100,34.
 - Lutas de CPU simuladas (12000 ticks): Rush Chain 2 a 9 vezes, Baroque 2 (Tag), Dramatic Dodge até 1. Lethal Hit só com vida baixa: 3 a 14 em 9000 ticks. O CPU não faz Super Cancel; há um teste com golpes reais do KFM.
 
-**Falta do BEYOND:** Break System com Critical Blow; depois, personagens de apoio e modos 3D. **Nada dos dois pacotes nem do botão "?" foi testado no aparelho.**
+## Break System e Critical Blow (24/12/2026)
+
+- `crates/sim/src/breaks.rs`. `World::break_hit` é chamado em `collision.rs` a cada acerto não defendido; `break_step` roda em `arts_step`; o estado é `Art::breaks` e passa de um round para o outro em `arts_new_round`.
+- **Break System**: medidor do tamanho da vida, gasta 1,8 por ponto de dano, hyper não gasta e nada o enche. Vazio: queda, pausa e vida máxima 5%, 10% e 15% menor (`life_max` do lutador, até o fim da partida); o medidor seguinte é 20% maior e cada quebra dá 20% de defesa. Três no máximo. Lutador com `data.dizzypoints` próprio: a proporção é sobre o `data.life` dele, não sobre a vida das opções.
+- **Critical Blow**: trás + Z + C no chão, uma vez por round, só com rival de três quebras (sem ele o comando não gasta nada). `Hold::Blow`, estado 1515202000, invencível, sem defesa; tira 24% da vida máxima sem nocautear, fere um braço e uma perna se `limbs` estiver ligado e deixa tonto pela fase `Dizzy` de `stun.rs`.
+- Diferente do BEYOND: lá a quebra toma o lugar da tontura do Ikemen e não vale no treino; aqui as duas são separadas e vale no treino.
+- Medidor laranja em `Lifebar::draw_breaks`, em cima da barra de dash, com um quadrado por quebra; `perkhud.rs` sobe os textos dos itens quando ele existe. A HUD da arena não o mostra.
+- Lutas de CPU (12000 ticks, vida 1000): 3 quebras por luta somando os dois. Três no mesmo lutador é raro em partidas curtas.
+
+**Falta do BEYOND:** personagens de apoio e modos 3D. **Nada dos três pacotes nem do botão "?" foi testado no aparelho.**

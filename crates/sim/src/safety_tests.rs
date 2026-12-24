@@ -296,6 +296,8 @@ fn fuzzed_controllers_never_panic() {
         w.combat.lethal_hit = true;
         w.combat.baroque = true;
         w.combat.dramatic_dodge = true;
+        w.combat.break_system = true;
+        w.combat.critical_blow = true;
         w.start_round();
         for t in 0..600u32 {
             let a = Buttons::from_bits((rng.next_u64() & 0x7ff) as u16);

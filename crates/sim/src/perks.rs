@@ -855,6 +855,13 @@ impl World {
         }
     }
 
+    /// The Critical Blow: a leg and an arm each one step worse.
+    pub(crate) fn perk_hurt_limbs(&mut self, i: usize) {
+        let k = self.perks.at(i);
+        (k.leg, k.leg_hits) = ((k.leg + 1).min(2), 0);
+        (k.arm, k.arm_hits) = ((k.arm + 1).min(2), 0);
+    }
+
     /// A hit of `c` on `g` landed: which limb took it.
     fn limb_hit(&mut self, c: usize, g: usize) {
         let from = self.players[g].ghv.attr;

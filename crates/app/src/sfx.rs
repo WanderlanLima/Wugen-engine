@@ -139,6 +139,8 @@ fn effects(kind: Announce) -> &'static [Key] {
         Announce::LethalHit => &[(2, 31)],
         Announce::Baroque => &[(100, 17)],
         Announce::DramaticDodge => &[(100, 44)],
+        Announce::BreakSystem => &[(110, 16), (2, 16)],
+        Announce::CriticalBlow => &[(2, 18), (110, 39)],
     }
 }
 
@@ -307,6 +309,8 @@ mod tests {
             Announce::LethalHit,
             Announce::Baroque,
             Announce::DramaticDodge,
+            Announce::BreakSystem,
+            Announce::CriticalBlow,
         ];
         kinds.extend((0..=18).map(Announce::Item));
         kinds.extend((0..=8).map(Announce::World));

@@ -143,6 +143,8 @@ pub enum Hold {
     ThrowOut,
     /// The Dramatic Dodge ([`crate::rush`]).
     Dodge,
+    /// The Critical Blow ([`crate::breaks`]).
+    Blow,
 }
 
 impl Hold {
@@ -206,6 +208,7 @@ pub struct Art {
     /// Its running combo ([`crate::links`]).
     pub(crate) links: crate::links::Links,
     pub(crate) rush: crate::rush::Rush,
+    pub breaks: crate::breaks::Breaks,
 }
 
 impl Default for Art {
@@ -245,6 +248,7 @@ impl Default for Art {
             perfect: false,
             links: Default::default(),
             rush: Default::default(),
+            breaks: Default::default(),
         }
     }
 }
@@ -366,6 +370,10 @@ impl World {
         &mut self.arts.at(i).rush
     }
 
+    pub(crate) fn breaks_of(&mut self, i: usize) -> &mut crate::breaks::Breaks {
+        &mut self.arts.at(i).breaks
+    }
+
     pub(crate) fn links_of(&mut self, i: usize) -> &mut crate::links::Links {
         &mut self.arts.at(i).links
     }
@@ -444,6 +452,9 @@ impl World {
             }
             if c.rush() {
                 self.rush_step(i);
+            }
+            if c.break_system {
+                self.break_step(i);
             }
             if c.dash_cancel {
                 self.dash_step(i);
@@ -790,6 +801,7 @@ impl World {
             Hold::Parry | Hold::Parried => self.parry_hold(i, t, hold == Hold::Parried),
             Hold::ThrowOut => self.throw_out_hold(i, t),
             Hold::Dodge => self.dodge_hold(i, t),
+            Hold::Blow => self.blow_hold(i, t),
         }
         true
     }
@@ -1319,6 +1331,9 @@ impl World {
         self.perks_new_round();
         let old = std::mem::take(&mut self.arts);
         for (i, a) in old.list.iter().enumerate() {
+            if self.combat.break_system {
+                *self.breaks_of(i) = a.breaks.kept();
+            }
             if a.came_back
                 && self.combat.fury
                 && let Some(p) = self.players.get_mut(i)
@@ -1855,6 +1870,7 @@ impl World {
         if self.arts.get(root).rage > 0 {
             d *= 1.1;
         }
+        d *= art.breaks.guts();
         // rounded, and a hit that did not finish still does not
         let mut d = (libm::roundf(d) as i32).max(1);
         let o = &self.players[g];

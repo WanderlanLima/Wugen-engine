@@ -151,9 +151,10 @@ impl Ctx<'_> {
                 let text = tf("perk.level", &[("class", &class), ("n", &p.level)]);
                 lines.push((text, [0.05, 0.2, 0.32, 0.85]));
             }
-            // the first line ends right over the gauge
+            // the last line ends right over the gauges
+            let foot = if w.combat.break_system { 0.862 } else { 0.885 };
             let step = 11.0 * self.scale * self.size[0] / 320.0 * 0.62 + self.size[1] * 0.004;
-            let mut y = self.size[1] * 0.885 - step * lines.len() as f32;
+            let mut y = self.size[1] * foot - step * lines.len() as f32;
             for (text, back) in lines {
                 self.plate(r, lb, side, y, &text, back);
                 y += step;

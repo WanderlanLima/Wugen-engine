@@ -95,6 +95,10 @@ pub struct Combat {
     pub lethal_hit: bool,
     pub baroque: bool,
     pub dramatic_dodge: bool,
+    /// Three breaks in a match, and what the third opens
+    /// ([`crate::breaks`]).
+    pub break_system: bool,
+    pub critical_blow: bool,
     /// Every round opens with the camera back between the fighters, and the
     /// ones after the first give their ROUND n time before FIGHT.
     pub round_ready: bool,
@@ -123,6 +127,7 @@ impl Combat {
             || self.throw_escape
             || self.links()
             || self.rush()
+            || self.break_system
             || self.perks()
     }
 
@@ -246,6 +251,8 @@ pub enum Announce {
     LethalHit,
     Baroque,
     DramaticDodge,
+    BreakSystem,
+    CriticalBlow,
 }
 
 /// A fighter's points and timers.
@@ -569,7 +576,7 @@ impl World {
     }
 
     /// `StateDizzy`, time = 0.
-    fn begin_dizzy(&mut self, i: usize) {
+    pub(crate) fn begin_dizzy(&mut self, i: usize) {
         let anim = self.stun_anim(i, &[5300, 5001, 0]);
         let p = &mut self.players[i];
         p.stun.phase = StunPhase::Dizzy;

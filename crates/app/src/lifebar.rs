@@ -1278,6 +1278,37 @@ impl Lifebar {
         }
     }
 
+    /// The Break System (`rugen_sim::breaks`): what is left before the next
+    /// break, and a square for each one so far, over the dash gauge.
+    fn draw_breaks(
+        &self,
+        r: &mut Renderer,
+        w: &World,
+        i: usize,
+        side: usize,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+    ) {
+        let b = w.arts.get(i).breaks;
+        let dir = if side == 0 { 1.0 } else { -1.0 };
+        let k = self.localcoord[1] / 720.0;
+        let at = &self.power[side];
+        let (x, y) = (at.pos[0] + dir * 64.0 * k, at.pos[1] - 19.0 * k);
+        let (len, h, e) = (190.0 * k, 6.0 * k, 2.0 * k);
+        let rect = |r: &mut Renderer, x0: f32, y0: f32, x1: f32, y1: f32, c: [f32; 4]| {
+            r.rect(hud(x0.min(x1), y0), hud(x0.max(x1), y1), c);
+        };
+        let (dark, lit) = ([0.05, 0.05, 0.05, 0.9], [0.95, 0.42, 0.1, 1.0]);
+        rect(r, x - dir * e, y - e, x + dir * (len + e), y + h + e, dark);
+        rect(r, x, y, x + dir * len * b.left(), y + h, lit);
+        for n in 0..rugen_sim::breaks::BREAKS {
+            let a = x + dir * (len + (8.0 + 18.0 * f32::from(n)) * k);
+            rect(r, a, y - e, a + dir * 14.0 * k, y + h + e, dark);
+            if n < b.count {
+                rect(r, a + dir * e, y, a + dir * 12.0 * k, y + h, lit);
+            }
+        }
+    }
+
     /// Tag: `TAG <key>` on a plate by the side's power bar
     /// (`[TeamHUD] pN.tag.pos`, else just inside the power bar's end).
     fn draw_tag_key(
@@ -1819,6 +1850,9 @@ impl Lifebar {
             }
             if w.combat.gauge() {
                 self.draw_gauge(r, w, pi, side, hud);
+            }
+            if w.combat.break_system {
+                self.draw_breaks(r, w, pi, side, hud);
             }
             let base = hud(bar.pos[0], bar.pos[1]);
             let stamp = if level >= 1 && bar.stamp_lit.present() {
