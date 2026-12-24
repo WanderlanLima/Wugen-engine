@@ -383,3 +383,15 @@ Tema Beyond (24/12/2026):
 - **Efeitos:** não joga com o rugen de PC nem com Wugen anterior a isto, e não assiste às partidas deles. O servidor não simula de novo partidas contestadas do Wugen. Contas e ranking seguem iguais. LAN não compara essa versão e continua como era.
 - Sala de outra versão: aviso traduzido com as duas versões (`online.other_version`).
 - **Medido** (rugen-server 0.8.0 local): duas cópias `w1` entraram na mesma sala e a luta conectou; sala aberta como `0.8.0` recusou o Wugen. A trava acusou os 7 lutadores ao desfazer o conserto da introdução. **Não verificado:** servidor oficial e aparelho.
+
+## Volta à sala e opções de CRIAR SALA (24/12/2026)
+
+- **Saída da sala depois da luta, causa principal** (criada em `1cdc462`): a tela ONLINE salva o servidor novo em `rugen.toml`, mas o `Shell` seguia com a lista antiga. Ao recriar a tela depois da luta, o servidor não estava na lista, não tinha chave provada, contava como desconhecido e a chave da conta não era usada ("no account key"). `Shell::transition` agora copia `Net::take_online` da tela ONLINE. Isso também impede que salvar as OPÇÕES apague um servidor recém-adicionado.
+- `RESUME` guarda o `OnlineClient` inteiro: a volta usa a mesma sessão, sem refazer as perguntas de consentimento e identidade. Antes, quem respondia "não" ao envio de lutadores também perdia a sala.
+- `Job::RoomPoll`: falha de rede ou página de erro do túnel não tira mais ninguém da sala. O jogo insiste por `ROOM_PATIENCE` (45 s, o mesmo prazo do servidor) com "voltando para a sala"; só sai se o servidor recusar (`room_refused`). Se ele responder "not in this room" na volta da luta, entra de novo uma vez. Falha em REVANCHE ou EXPULSAR (`Job::RoomAsk`) só mostra o aviso.
+- **CRIAR SALA:** tocar numa opção criava a sala (`on_press = "form:go"` em todas as linhas), e no celular o OK da caixa do nome também. Agora o toque escolhe (`on_pick`, que passou a valer para um `choice` que é a própria linha), ENTER passa para a próxima opção e só CRIAR cria. No celular a caixa do nome não abre sozinha.
+- **PARTIDA RÁPIDA** continua voltando à tela do servidor: o servidor não cria sala para ela. A revanche ali depende da versão própria do servidor.
+
+**Medido** (rugen-server 0.8.0 local, só WebSocket): com 12 s de erro 502 logo depois da luta, a versão nova voltou à sala nas duas pontas, com REVANCHE disponível; a anterior caiu na lista de servidores pela falta da chave. Salas criadas por toque em ink e dojo chegaram ao servidor com as opções escolhidas. Servidor adicionado, ir ao título e voltar: sumia, agora fica. **Não verificado:** celular, túnel real, entrar de novo após "not in this room".
+
+**Plano combinado com o usuário:** 1) isto; 2) ABRIR NO WUGEN e CONVIDAR no app, CRIAR MEU SERVIDOR e remover da lista no jogo; 3) backup, restauração e apagar o servidor; 4) versão própria do rugen-server no app (nome, cor, configurar a sala depois de criada, revanche na partida rápida); 5) histórico no celular do jogador; 6) reconexão automática quando o endereço mudar; 7) torneio com bots. Nada muda no servidor oficial. Cada etapa depende de autorização.

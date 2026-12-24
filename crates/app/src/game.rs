@@ -2288,6 +2288,16 @@ impl Shell {
             // leaving gives the fight that waited up
             self.waiting_fight = None;
         }
+        // the ONLINE screen saved its servers itself: the next screens (that
+        // one again after a match, the options) go on from them
+        if let Screen::Online(o) = &self.screen {
+            self.config.net.take_online(o.net());
+            self.saved.net.take_online(o.net());
+        }
+        if let Some(o) = &self.parked_online {
+            self.config.net.take_online(o.net());
+            self.saved.net.take_online(o.net());
+        }
         // back at the title no online copy is in use
         if matches!(t, Transition::Title) {
             self.lib.drop_copies();

@@ -40,9 +40,9 @@ use std::sync::Mutex;
 use anyhow::Context as _;
 use rugen_content::Library;
 use rugen_net::online::{
-    AccountInfo, Evidence, Leaderboard, MatchInfo, OnlineClient, OnlineResult, Pending, Presence,
-    ProfileInfo, QueueStatus, Registered, ResultAck, RoomInfo, RoomOptions, RoomSummary, Rules,
-    ServerInfo, ServerMsg, Session, base_url,
+    AccountInfo, Evidence, Leaderboard, MatchInfo, OnlineClient, OnlineError, OnlineResult,
+    Pending, Presence, ProfileInfo, QueueStatus, Registered, ResultAck, RoomInfo, RoomOptions,
+    RoomSummary, Rules, ServerInfo, ServerMsg, Session, base_url,
 };
 use rugen_render::{Camera, Renderer};
 use rugen_sim::Buttons;
@@ -77,8 +77,9 @@ pub struct OnlineMatch {
     pub rules: Rules,
 }
 
-/// Where the ONLINE screen resumes after a match: (server, room code).
-static RESUME: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+/// Where the ONLINE screen resumes after a match: the session it was fought
+/// in (with the account id) and the room code.
+static RESUME: Mutex<Option<(OnlineClient, u64, Option<String>)>> = Mutex::new(None);
 
 /// Fighter brought to the last matchup (picked again for a rematch).
 static LAST_PICK: Mutex<Option<String>> = Mutex::new(None);
@@ -261,6 +262,9 @@ fn last_played(root: &Path) -> Option<Played> {
     }
     l.clone()
 }
+
+/// The password we joined the last room with (to join it again).
+static ROOM_PASSWORD: Mutex<String> = Mutex::new(String::new());
 
 /// `RESUME` room value that reopens REPLAYS after watching a shared replay.
 const RESUME_REPLAYS: &str = "#replays";
@@ -524,7 +528,12 @@ enum Job {
     Share(Pending<rugen_proto::stream::SharedReplay>),
     /// A shared replay by code.
     Fetch(String, Pending<rugen_proto::stream::Chunk>),
+    /// Creating or joining a room.
     Room(Pending<RoomInfo>),
+    /// How the room is now: a failure is not the end of it.
+    RoomPoll(Pending<RoomInfo>),
+    /// REMATCH / KICK: a failure leaves us in the room.
+    RoomAsk(Pending<RoomInfo>),
     /// The search with that number ([`OnlineScreen::search`]).
     Queue(u32, Pending<QueueStatus>),
     Board(Pending<Leaderboard>),
@@ -838,6 +847,10 @@ pub struct OnlineScreen {
     code_bad: Option<char>,
     /// A room that asked for its password (it may not be in the lobby).
     locked_room: String,
+    /// Back from a match, before that room answered: its code.
+    returning: Option<String>,
+    /// The tick the room stopped answering at.
+    room_lost: Option<u32>,
     /// The system clipboard works (COPY CODE, paste).
     clipboard: bool,
 }
@@ -960,6 +973,39 @@ fn fit(s: &str, max: usize) -> String {
     }
     let head: String = s.chars().take(max.saturating_sub(3)).collect();
     format!("{}...", head.trim_end())
+}
+
+/// What CREATE ROOM offers, in the order it shows it.
+const FORM_ROUNDS: [u8; 3] = [1, 2, 3];
+/// Seconds; 0 = no limit.
+const FORM_TIMES: [u16; 3] = [60, 99, 0];
+const FORM_SPECTATORS: [u8; 4] = [0, 2, 4, 6];
+/// Bracket sizes; 0 = 1 v 1.
+const FORM_FORMATS: [u8; 3] = [0, 8, 16];
+
+/// The option of `n` a CREATE ROOM row moves to from `cur`: `-` / `+` one
+/// step, `next` one step around, a number that option (a tap on it).
+fn form_choice(dir: &str, n: usize, cur: usize) -> usize {
+    match dir {
+        "-" => cur.saturating_sub(1),
+        "+" => (cur + 1).min(n - 1),
+        "next" => (cur + 1) % n,
+        i => i.parse().ok().filter(|i| *i < n).unwrap_or(cur),
+    }
+}
+
+/// Ticks a room may stay unreachable before we give it up: as long as the
+/// server keeps a silent member.
+const ROOM_PATIENCE: u32 = 45 * 60;
+
+/// The server itself said no (the room is gone, we are not in it), so asking
+/// again is no use. A lost connection, or a tunnel's error page, passes.
+fn room_refused(e: &OnlineError) -> bool {
+    match e {
+        OnlineError::Server(m) => !m.starts_with("http "),
+        OnlineError::NoKey | OnlineError::NoServer => true,
+        OnlineError::Io(_) | OnlineError::Http(_) | OnlineError::Decode(_) => false,
+    }
 }
 
 /// An error as players read it: a short title and one plain sentence.
@@ -1178,6 +1224,8 @@ impl OnlineScreen {
             keys: hotkeys(config),
             code_bad: None,
             locked_room: String::new(),
+            returning: None,
+            room_lost: None,
             clipboard: crate::clipboard::available(),
             direct_side: 0,
             lan: None,
@@ -1196,16 +1244,24 @@ impl OnlineScreen {
         s.fetch_truth(None);
         s.poll_last_result();
         // back from a match: straight into the same server (and room)
-        if let Some((server, room)) = RESUME.lock().ok().and_then(|mut r| r.take()) {
-            s.connect_now(&server);
+        if let Some((client, id, room)) = RESUME.lock().ok().and_then(|mut r| r.take()) {
+            if client.key.is_some() {
+                // the same session: whatever it asked (consent, who the
+                // server is) was answered before the match
+                if !client.consent {
+                    s.consent_declined.insert(client.server.clone());
+                }
+                s.open_session(client, id);
+            } else {
+                s.connect_now(&client.server);
+            }
             if room.as_deref() == Some(RESUME_REPLAYS) {
                 s.pending_action = Some("replays".into());
             } else if let Some(code) = room {
                 s.state = State::Room;
                 s.status = tf("online.room_n", &[("code", &code)]);
-                let c = s.client.clone();
-                s.jobs
-                    .push(Job::Room(Pending::spawn(move || c.poll_room(&code))));
+                s.returning = Some(code);
+                s.poll_room();
             }
         }
         if s.state == State::Servers {
@@ -1215,6 +1271,43 @@ impl OnlineScreen {
         }
         s.refresh();
         Ok(s)
+    }
+
+    /// Ask how our room is (also what keeps us in it).
+    fn poll_room(&mut self) {
+        let code = self.room.as_ref().map(|r| r.code.clone());
+        if let Some(code) = code.or_else(|| self.returning.clone()) {
+            let c = self.client.clone();
+            self.jobs
+                .push(Job::RoomPoll(Pending::spawn(move || c.poll_room(&code))));
+        }
+    }
+
+    /// The room did not answer: keep asking for a while, unless the server
+    /// says there is nothing to come back to.
+    fn room_poll_failed(&mut self, e: OnlineError) {
+        if !matches!(self.state, State::Room | State::Matchup) {
+            return;
+        }
+        if !room_refused(&e) {
+            let since = *self.room_lost.get_or_insert(self.tick);
+            if self.tick - since < ROOM_PATIENCE {
+                log::info!("online: the room did not answer: {e}");
+                self.status = t("online.room_reconnecting").into();
+                return;
+            }
+        } else if e.to_string().ends_with("not in this room")
+            && let Some(code) = self.returning.take()
+        {
+            // the server dropped us while the match ended: the seat may be free
+            log::info!("online: joining room {code} again");
+            self.password = ROOM_PASSWORD.lock().map_or(String::new(), |p| p.clone());
+            self.join(code, false);
+            return;
+        }
+        self.returning = None;
+        self.room_lost = None;
+        self.fail("room", e);
     }
 
     /// Download the official truth feed (blocklist + ratings): from the
@@ -2101,7 +2194,7 @@ impl OnlineScreen {
         let (id, room) = (w.match_id, w.room.clone());
         self.watch = None;
         if let Ok(mut r) = RESUME.lock() {
-            *r = Some((self.client.server.clone(), room));
+            *r = Some((self.client.clone(), self.my_id(), room));
         }
         self.started = Some(OnlineMatch {
             server: self.client.server.clone(),
@@ -2530,7 +2623,7 @@ impl OnlineScreen {
             s.push(v.id);
         }
         if let Ok(mut r) = RESUME.lock() {
-            *r = Some((self.client.server.clone(), mx.room.clone()));
+            *r = Some((self.client.clone(), self.my_id(), mx.room.clone()));
         }
         let [p1, p2, stage] = ready.defs.clone();
         let m = OnlineMatch {
@@ -2940,8 +3033,15 @@ impl OnlineScreen {
             self.run_pending();
             return;
         }
-        self.client = OnlineClient::new(server, (!key.is_empty()).then_some(key));
-        self.client.consent = consent;
+        let mut client = OnlineClient::new(server, (!key.is_empty()).then_some(key));
+        client.consent = consent;
+        self.open_session(client, id);
+    }
+
+    /// Talk to a server as `client` (account `id`; no key: register one).
+    fn open_session(&mut self, client: OnlineClient, id: u64) {
+        let server = client.server.clone();
+        self.client = client;
         self.me = None;
         self.error.clear();
         self.status = tf(
@@ -2949,8 +3049,8 @@ impl OnlineScreen {
             &[("server", &server.to_uppercase())],
         );
         // no official feed yet (official server unreachable): its mirror here
-        if official::feed().is_none() && !official::is_official_addr(server) {
-            self.fetch_truth(Some(server));
+        if official::feed().is_none() && !official::is_official_addr(&server) {
+            self.fetch_truth(Some(&server));
         }
         if self.client.key.is_none() {
             let mut c = self.client.clone();
@@ -3486,7 +3586,12 @@ impl OnlineScreen {
                 push(Some("@down".into()), t("online.field"));
                 push(Some("@left".into()), "");
                 push(Some("@right".into()), t("common.change"));
-                push(enter, t("online.create"));
+                let on = match self.ui.focused() {
+                    Some("cr_go") => t("online.create"),
+                    _ if self.ui.text_focused() => t("common.ok"),
+                    _ => t("common.select"),
+                };
+                push(enter, on);
                 push(esc, t("common.back"));
             }
             State::Join => {
@@ -4189,7 +4294,8 @@ impl OnlineScreen {
 
     fn room_json(&self) -> Value {
         let Some(r) = self.room.as_ref() else {
-            let joining = self.jobs.iter().any(|j| matches!(j, Job::Room(_)));
+            let joining =
+                self.returning.is_some() || self.jobs.iter().any(|j| matches!(j, Job::Room(_)));
             return json!({
                 "has": false,
                 "wait_line": if joining { self.status.clone() } else { String::new() },
@@ -4297,9 +4403,6 @@ impl OnlineScreen {
                     &[("name", &fit(&self.profile.name.to_uppercase(), 18))],
                 )
             });
-        let rounds = [1u8, 2, 3];
-        let times = [60u16, 99, 0];
-        let spect = [0u8, 2, 4, 6];
         let note = match self.ui.focused() {
             Some("cr_mode") if f.rules.mode == "arena" => t("online.create_note_arena"),
             Some("cr_mode") => t("online.create_note_classic"),
@@ -4326,25 +4429,29 @@ impl OnlineScreen {
         }
         json!({
             "count": format!("{} / 24", f.name.chars().count()),
-            "rounds": rounds.iter().map(|r| r.to_string()).collect::<Vec<_>>(),
-            "rounds_sel": rounds.iter().position(|r| *r == f.rules.rounds).unwrap_or(1),
+            "rounds": FORM_ROUNDS.iter().map(|r| r.to_string()).collect::<Vec<_>>(),
+            "rounds_sel": FORM_ROUNDS.iter().position(|r| *r == f.rules.rounds).unwrap_or(1),
             "times": ["60 S", "99 S", t("online.no_limit")],
-            "times_sel": times.iter().position(|t| *t == f.rules.round_time).unwrap_or(1),
+            "times_sel": FORM_TIMES.iter().position(|t| *t == f.rules.round_time).unwrap_or(1),
             "modes": [t("stages.classic"), t("common.arena")],
             "modes_sel": usize::from(f.rules.mode == "arena"),
             "chars": [t("online.free_pick"), t("online.mirror")],
             "chars_sel": usize::from(f.rules.chars == "mirror"),
             "sizes": FighterSize::ALL.iter().map(|v| v.label()).collect::<Vec<_>>(),
             "sizes_sel": FighterSize::ALL.iter().position(|v| *v == room_size(&f.rules)).unwrap_or(3),
-            "lifes": [match room_life(&f.rules) {
-                Some(l) => format!("◀  {l}  ▶"),
-                None => format!("◀  {}  ▶", t("online.own")),
-            }],
-            "lifes_sel": 0,
+            "lifes": [
+                " ◀ ".to_string(),
+                match room_life(&f.rules) {
+                    Some(l) => l.to_string(),
+                    None => t("online.own").to_string(),
+                },
+                " ▶ ".to_string(),
+            ],
+            "lifes_sel": 1,
             "joins": [t("online.anyone"), t("online.code_only")],
             "joins_sel": usize::from(!f.public),
             "spects": [t("common.off"), "2", "4", "6"],
-            "spects_sel": spect.iter().position(|s| *s == f.spectators).unwrap_or(1),
+            "spects_sel": FORM_SPECTATORS.iter().position(|s| *s == f.spectators).unwrap_or(1),
             "formats": [t("online.one_vs_one"), tf("online.bracket_n", &[("n", &8)]), tf("online.bracket_n", &[("n", &16)])],
             "formats_sel": match f.tournament { 8 => 1, 16 => 2, _ => 0 },
             "preview_name": if f.name.trim().is_empty() { tf("online.someones_room", &[("name", &self.my_name())]) } else { f.name.to_uppercase() },
@@ -5033,6 +5140,11 @@ impl OnlineScreen {
     fn join(&mut self, code: String, spectate: bool) {
         let (c, ch, pw) = (self.client.clone(), self.my_char(), self.password.clone());
         self.status = tf("online.joining_code", &[("code", &code)]);
+        self.returning = None;
+        self.room_lost = None;
+        if let Ok(mut p) = ROOM_PASSWORD.lock() {
+            p.clone_from(&pw);
+        }
         self.error.clear();
         self.room = None;
         self.jobs.push(Job::Room(Pending::spawn(move || {
@@ -5061,14 +5173,14 @@ impl OnlineScreen {
         ));
     }
 
+    /// `[net]` as this screen left it.
+    pub fn net(&self) -> &crate::config::Net {
+        &self.config.net
+    }
+
     fn save_config(&self) {
         let mut c = crate::config::Config::load(&self.root);
-        c.net.servers = self.config.net.servers.clone();
-        c.net.server = self.config.net.server.clone();
-        c.net.p1 = self.config.net.p1.clone();
-        c.net.colour = self.config.net.colour;
-        c.net.p2 = self.config.net.p2.clone();
-        c.net.stage = self.config.net.stage.clone();
+        c.net.take_online(&self.config.net);
         if let Err(e) = c.save(&self.root) {
             log::warn!("could not save rugen.toml: {e}");
         }
@@ -5504,7 +5616,8 @@ impl OnlineScreen {
                 self.ui.set_input("room_name", &self.form.name);
                 self.ui.set_input("cr_pass", "");
                 self.pending_focus_key = Some("room_name".into());
-                self.pending_edit = true;
+                // a phone's text box would cover the options
+                self.pending_edit = cfg!(not(target_os = "android"));
             }
             ("room_name", v) => {
                 // what the server keeps in a name
@@ -5523,52 +5636,54 @@ impl OnlineScreen {
             }
             ("form", what) => {
                 let (what, dir) = what.split_once(':').unwrap_or((what, "+"));
-                let step = |opts: &[i64], cur: i64| -> i64 {
-                    let i = opts.iter().position(|o| *o == cur).unwrap_or(0) as i64;
-                    let n = opts.len() as i64;
-                    let j = if dir == "-" {
-                        (i - 1).max(0)
-                    } else {
-                        (i + 1).min(n - 1)
-                    };
-                    opts[j as usize]
-                };
+                let pick = |n: usize, cur: usize| form_choice(dir, n, cur);
                 let fallback = tf("online.someones_room", &[("name", &self.my_name())]);
                 let f = &mut self.form;
                 match what {
-                    "public" => f.public = dir == "-",
-                    "rounds" => f.rules.rounds = step(&[1, 2, 3], f.rules.rounds.into()) as u8,
+                    "public" => f.public = pick(2, usize::from(!f.public)) == 0,
+                    "rounds" => {
+                        let cur = FORM_ROUNDS.iter().position(|r| *r == f.rules.rounds);
+                        f.rules.rounds = FORM_ROUNDS[pick(FORM_ROUNDS.len(), cur.unwrap_or(1))];
+                    }
                     "time" => {
-                        // 60 S, 99 S, NO LIMIT (0)
-                        let order = [60, 99, 0];
-                        f.rules.round_time = step(&order, f.rules.round_time.into()) as u16;
+                        let cur = FORM_TIMES.iter().position(|t| *t == f.rules.round_time);
+                        f.rules.round_time = FORM_TIMES[pick(FORM_TIMES.len(), cur.unwrap_or(1))];
                     }
                     "mode" => {
-                        f.rules.mode = if dir == "-" { "classic" } else { "arena" }.into();
+                        let arena = pick(2, usize::from(f.rules.mode == "arena")) == 1;
+                        f.rules.mode = if arena { "arena" } else { "classic" }.into();
                     }
                     "chars" => {
-                        f.rules.chars = if dir == "-" { "free" } else { "mirror" }.into();
+                        let mirror = pick(2, usize::from(f.rules.chars == "mirror")) == 1;
+                        f.rules.chars = if mirror { "mirror" } else { "free" }.into();
                     }
                     "size" => {
                         let all = FighterSize::ALL;
-                        let i = all
-                            .iter()
-                            .position(|v| *v == room_size(&f.rules))
-                            .unwrap_or(3);
-                        let j = if dir == "-" {
-                            i.saturating_sub(1)
-                        } else {
-                            (i + 1).min(all.len() - 1)
-                        };
-                        f.rules.fighter_size = all[j].as_str().into();
+                        let cur = all.iter().position(|v| *v == room_size(&f.rules));
+                        f.rules.fighter_size =
+                            all[pick(all.len(), cur.unwrap_or(3))].as_str().into();
                     }
-                    "spect" => f.spectators = step(&[0, 2, 4, 6], f.spectators.into()) as u8,
+                    "spect" => {
+                        let cur = FORM_SPECTATORS.iter().position(|s| *s == f.spectators);
+                        f.spectators =
+                            FORM_SPECTATORS[pick(FORM_SPECTATORS.len(), cur.unwrap_or(1))];
+                    }
                     "life" => {
-                        let lifes: Vec<i64> = (2..=20).map(|k| k * 500).collect();
-                        let cur = room_life(&f.rules).unwrap_or(5000).into();
-                        f.rules.life = step(&lifes, cur) as u16;
+                        // 1000 to 10000 in steps of 500; drawn as ◀ 5000 ▶
+                        let dir = match dir {
+                            "0" => "-",
+                            "1" => "",
+                            "2" => "+",
+                            d => d,
+                        };
+                        let cur = room_life(&f.rules).unwrap_or(5000) / 500 - 2;
+                        let i = form_choice(dir, 19, cur.max(0) as usize);
+                        f.rules.life = (i as u16 + 2) * 500;
                     }
-                    "format" => f.tournament = step(&[0, 8, 16], f.tournament.into()) as u8,
+                    "format" => {
+                        let cur = FORM_FORMATS.iter().position(|t| *t == f.tournament);
+                        f.tournament = FORM_FORMATS[pick(FORM_FORMATS.len(), cur.unwrap_or(0))];
+                    }
                     "go" => {
                         let opts = RoomOptions {
                             name: if f.name.trim().is_empty() {
@@ -5635,7 +5750,7 @@ impl OnlineScreen {
                         .map(|m| m.profile.id);
                     if let Some(id) = target {
                         self.jobs
-                            .push(Job::Room(Pending::spawn(move || c.kick(&code, id))));
+                            .push(Job::RoomAsk(Pending::spawn(move || c.kick(&code, id))));
                     }
                 } else if rest == "rematch" {
                     self.notice(
@@ -5643,7 +5758,7 @@ impl OnlineScreen {
                         t("online.waiting_for_your_opponent_to_accept"),
                     );
                     self.jobs
-                        .push(Job::Room(Pending::spawn(move || c.rematch(&code))));
+                        .push(Job::RoomAsk(Pending::spawn(move || c.rematch(&code))));
                 } else if rest == "copy" {
                     if crate::clipboard::copy(&code) {
                         self.notice(
@@ -6480,7 +6595,8 @@ impl OnlineScreen {
                     .push(Job::Done(Pending::spawn(move || c.leave_queue())));
             }
             State::Room => {
-                if let Some(code) = self.room.as_ref().map(|r| r.code.clone()) {
+                let code = self.room.as_ref().map(|r| r.code.clone());
+                if let Some(code) = code.or_else(|| self.returning.clone()) {
                     let c = self.client.clone();
                     self.jobs
                         .push(Job::Done(Pending::spawn(move || c.leave_room(&code))));
@@ -6505,6 +6621,8 @@ impl OnlineScreen {
             && !self.client.server.is_empty()
             && self.client.key.is_some();
         self.room = None;
+        self.returning = None;
+        self.room_lost = None;
         self.queue = None;
         self.typed.clear();
         self.password.clear();
@@ -6905,6 +7023,37 @@ impl OnlineScreen {
                     }
                     Some(Err(e)) => self.fail("lobby", e),
                 },
+                Job::RoomPoll(p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(r)) => {
+                        // one room's late answer never replaces another
+                        let ours = self.returning.as_ref().map_or_else(
+                            || self.room.as_ref().is_some_and(|o| o.code == r.code),
+                            |c| *c == r.code,
+                        );
+                        if ours && matches!(self.state, State::Room | State::Matchup) {
+                            self.returning = None;
+                            self.room_lost = None;
+                            self.room_update(r);
+                        }
+                    }
+                    Some(Err(e)) => self.room_poll_failed(e),
+                },
+                Job::RoomAsk(p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(r)) => {
+                        if matches!(self.state, State::Room | State::Matchup) {
+                            self.room_update(r);
+                        }
+                    }
+                    Some(Err(e)) => {
+                        // still in the room: its next poll says what is left of it
+                        log::warn!("online: room: {e}");
+                        let (title, body) =
+                            plain_error("room", &self.server_name(), &e.to_string());
+                        self.problem(title, body, None);
+                    }
+                },
                 Job::Room(p) => match p.take() {
                     None => keep.push(j),
                     Some(Ok(r)) => {
@@ -7251,15 +7400,14 @@ impl OnlineScreen {
         if self.client.server.is_empty() || self.tick % 60 != 0 {
             return;
         }
-        let busy_room = self.jobs.iter().any(|j| matches!(j, Job::Room(_)));
+        let busy_room = self
+            .jobs
+            .iter()
+            .any(|j| matches!(j, Job::Room(_) | Job::RoomPoll(_) | Job::RoomAsk(_)));
         let busy_queue = self.jobs.iter().any(|j| matches!(j, Job::Queue(..)));
         match self.state {
             State::Room | State::Matchup if !busy_room => {
-                if let Some(code) = self.room.as_ref().map(|r| r.code.clone()) {
-                    let c = self.client.clone();
-                    self.jobs
-                        .push(Job::Room(Pending::spawn(move || c.poll_room(&code))));
-                }
+                self.poll_room();
             }
             State::Queue if !busy_queue => {
                 let c = self.client.clone();
@@ -8084,6 +8232,34 @@ mod tests {
         // a server that dropped this API: update
         let (_, line) = version_problem(&info(7, 6)).unwrap();
         assert!(line.contains("UPDATE RUGEN"), "{line}");
+    }
+
+    #[test]
+    fn room_options_move_and_take_a_tap() {
+        assert_eq!(form_choice("-", 3, 0), 0);
+        assert_eq!(form_choice("+", 3, 2), 2);
+        assert_eq!(form_choice("next", 3, 2), 0);
+        assert_eq!(form_choice("2", 3, 0), 2);
+        assert_eq!(form_choice("7", 3, 1), 1);
+        assert_eq!(form_choice("", 3, 1), 1);
+        // only the CREATE button creates: a tap on an option once did
+        for theme in ["ink", "dojo", "beyond"] {
+            let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../motif/themes/{theme}/ui/online.toml"));
+            let text = std::fs::read_to_string(p).unwrap();
+            assert_eq!(text.matches("on_press = \"form:go\"").count(), 1, "{theme}");
+            assert_eq!(text.matches("on_pick = \"form:").count(), 9, "{theme}");
+        }
+    }
+
+    #[test]
+    fn only_the_server_ends_a_room() {
+        let no = |m: &str| room_refused(&OnlineError::Server(m.into()));
+        assert!(no("no such room") && no("not in this room"));
+        // the tunnel's own error page, a dropped connection, a cut answer
+        assert!(!no("http 502") && !no("http 530"));
+        assert!(!room_refused(&OnlineError::Http("timeout".into())));
+        assert!(!room_refused(&OnlineError::Decode("eof".into())));
     }
 
     #[test]

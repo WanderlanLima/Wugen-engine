@@ -266,7 +266,8 @@ pub struct NodeDef {
     /// A focusable row holding a `pips`, `choice` or `slider` part: a click
     /// (or a drag, on a slider) on that part fires this with `{value}` = the
     /// pips filled up to the cursor (1..), the choice index (0..) or the
-    /// slider fraction (0..1) under it, instead of `on_press`.
+    /// slider fraction (0..1) under it, instead of `on_press`. A focusable
+    /// `pips` / `choice` is its own part.
     pub on_pick: Option<String>,
     /// Buttons/inputs/sliders/toggles are focusable by default; `focus = false` disables.
     pub focus: Option<bool>,
@@ -2276,6 +2277,12 @@ impl Ui {
     /// The `pips` / `choice` / `slider` part of focusable row `row` under
     /// `(mx, my)` (laid out after it, inside its rectangle).
     fn part_at(&self, row: &Instance, mx: f32, my: f32) -> Option<&Instance> {
+        if matches!(self.defs[row.def].kind, Kind::Pips | Kind::Choice) {
+            return row.rect.contains(mx, my).then_some(row).and_then(|r| {
+                // the laid out instance, not the caller's copy
+                self.instances.iter().find(|i| i.key == r.key)
+            });
+        }
         let start = self.instances.iter().position(|i| i.key == row.key)? + 1;
         let r = row.rect;
         self.instances[start..]
@@ -3689,6 +3696,50 @@ on_pick = "pick:vol:{value}"
         assert_eq!(ev, vec![Event::Action("pick:vol:0.750".into())]);
         let ev = ui.tick(Nav::default(), &mut p);
         assert!(ev.is_empty(), "held still: nothing new");
+    }
+
+    /// A focusable choice is its own part: a tap picks the option under it,
+    /// and next to the options nothing (never `on_press`).
+    #[test]
+    fn a_tap_picks_the_option_of_a_choice_row() {
+        let def = ScreenDef::parse(
+            r#"
+[[node]]
+kind = "choice"
+id = "c"
+x = 0
+y = 0
+w = 400
+h = 30
+border = 0
+cell_w = 60
+pad = 0
+focus = true
+options = "opts"
+value = "sel"
+on_press = "next"
+on_pick = "pick:{value}"
+"#,
+        )
+        .unwrap();
+        let mut ui = Ui::new(
+            def,
+            serde_json::json!({ "opts": ["1", "2", "3"], "sel": 0 }),
+        );
+        let mut p = TestPainter::new();
+        ui.tick(Nav::default(), &mut p);
+        let mut tap = |x: f32| {
+            ui.mouse_move(Some((x, 12.0)));
+            ui.tick(Nav::default(), &mut p);
+            ui.mouse_button(true);
+            let ev = ui.tick(Nav::default(), &mut p);
+            ui.mouse_button(false);
+            ui.tick(Nav::default(), &mut p);
+            ev
+        };
+        assert_eq!(tap(130.0), vec![Event::Action("pick:2".into())]);
+        assert_eq!(tap(20.0), vec![Event::Action("pick:0".into())]);
+        assert!(tap(300.0).is_empty());
     }
 
     /// The focus the mouse gives can move the item away from under the

@@ -774,6 +774,17 @@ impl Net {
         (self.server.clone(), self.servers.clone()) != before
     }
 
+    /// What the ONLINE screen changes (and saves) by itself: the servers, the
+    /// one in use and the fighters and stage brought there.
+    pub fn take_online(&mut self, from: &Self) {
+        self.servers.clone_from(&from.servers);
+        self.server.clone_from(&from.server);
+        self.p1.clone_from(&from.p1);
+        self.colour = from.colour;
+        self.p2.clone_from(&from.p2);
+        self.stage.clone_from(&from.stage);
+    }
+
     /// The server list: the official server first, then the community ones.
     pub fn server_list(&self, official: &str) -> Vec<ServerEntry> {
         let mut v = vec![ServerEntry {
@@ -1432,6 +1443,26 @@ mod tests {
         assert_eq!(InputDelay(Some(0)).step(-1, false), InputDelay(None));
         assert_eq!(InputDelay(Some(8)).step(1, true), InputDelay(None));
         assert_eq!(InputDelay(Some(2)).to_string(), "2 F");
+    }
+
+    /// A server added on the ONLINE screen stays for the next screens, and
+    /// their other settings stay theirs.
+    #[test]
+    fn the_online_screens_servers_carry_over() {
+        let mut game = Net {
+            port: 7123,
+            ..Net::default()
+        };
+        let mut online = game.clone();
+        online.servers = vec!["https://a.example".into()];
+        online.server = "https://a.example".into();
+        online.port = 1;
+        game.take_online(&online);
+        assert_eq!(game.servers, online.servers);
+        assert_eq!(
+            (game.server.as_str(), game.port),
+            ("https://a.example", 7123)
+        );
     }
 
     #[test]
