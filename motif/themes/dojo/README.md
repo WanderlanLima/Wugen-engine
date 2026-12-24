@@ -57,6 +57,12 @@ Leaving with unsaved edits sets `save.confirm`: a modal with the actions
 `leave:save`, `leave:discard`, `leave:cancel` (keep the id `dlg_save` on the
 first button, it takes the focus).
 
+The MECHANICS tab's rows have `has_info`, `info` (the action `info:<id>`)
+and `value_x` (room left for that button). It fills `mech` (`open title what
+how when note`), the window that explains the mechanic; `mech:close`, Esc,
+F1 and a pad's START close or open it too (keep the id `mech_close` on its
+button, it takes the focus).
+
 Widgets used here: `pips` (`max`/`max_from`, `value`, `color` / `color2`,
 `border`), `choice` (`options`, `value`, `pad`, `bank` / `bank_focus`,
 `color` / `color2`), `slider` with `knob = [w, h]`, `knob_color`,

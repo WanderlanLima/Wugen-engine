@@ -708,6 +708,9 @@ struct SettingsPage {
     /// Leaving with unsaved changes: the SAVE / DISCARD / CANCEL dialog is
     /// up, holding where to go once it is answered.
     confirm: Option<Transition>,
+    /// The mechanic explained in the window over the MECHANICS tab, and the
+    /// focus to go back to once it is closed.
+    info: Option<(&'static str, Option<String>)>,
     /// Controls opened from the pause menu: leaving goes back to the match.
     from_pause: bool,
     /// What the host has to do with the edits (see [`SaveRequest`]).
@@ -1194,6 +1197,14 @@ impl UiScreen {
         {
             self.action("save", sys);
             return true;
+        }
+        // MECHANICS: F1 explains the focused row, and closes the window again
+        if self.kind == UiKind::Options && *key == Key::Named(NamedKey::F1) {
+            if self.settings.info.is_some() {
+                self.close_info(sys);
+                return true;
+            }
+            return self.explain_focused(sys);
         }
         // stage strip: Page Up / Down, Home / End, a letter jumps by name
         if let Some(st) = self.stages.as_mut() {
@@ -1794,6 +1805,10 @@ impl UiScreen {
                             "status": t(if st.unsaved { "options.unsaved_changes" } else { "options.all_saved" }),
                         }),
                     );
+                    m.insert(
+                        "mech".into(),
+                        crate::settings::mech_data(st.info.as_ref().map(|i| i.0)),
+                    );
                     m.insert("profile".into(), self.profile_json());
                     m.insert("version".into(), json!(env!("CARGO_PKG_VERSION")));
                     // where Esc goes: opened from the pause menu it resumes the match
@@ -2006,6 +2021,7 @@ impl UiScreen {
         if inside {
             return Some(t);
         }
+        self.settings.info = None;
         self.settings.confirm = Some(t);
         if let Some(c) = self.settings.controls.as_mut() {
             c.listen = None;
@@ -2015,6 +2031,43 @@ impl UiScreen {
         None
     }
 
+    /// Open the window that explains mechanic `id`.
+    fn open_info(&mut self, id: &str, sys: &SystemData) {
+        let Some(id) = crate::settings::mechanic(id) else {
+            return;
+        };
+        if self.settings.confirm.is_some() {
+            return;
+        }
+        let back = match self.settings.info.take() {
+            Some((_, back)) => back,
+            None => self.ui.focused().map(str::to_string),
+        };
+        self.settings.info = Some((id, back));
+        self.refresh_data(sys);
+        self.ui.set_focus(Some("mech_close"));
+    }
+
+    /// Explain the mechanic of the focused row (false: it is not one).
+    fn explain_focused(&mut self, sys: &SystemData) -> bool {
+        let id = self
+            .ui
+            .focused()
+            .and_then(|f| crate::settings::mechanic_at(self.settings.tab, f));
+        if let Some(id) = id {
+            self.open_info(id, sys);
+        }
+        id.is_some()
+    }
+
+    /// Close it: the focus goes back to where it was.
+    fn close_info(&mut self, sys: &SystemData) {
+        if let Some((_, back)) = self.settings.info.take() {
+            self.refresh_data(sys);
+            self.ui.set_focus(back.as_deref());
+        }
+    }
+
     /// The window is being closed: with unsaved options / controls the
     /// SAVE / DISCARD / CANCEL dialog opens (true) and the game quits once
     /// SAVE or DISCARD is picked; false = nothing to ask, close now.
@@ -2022,8 +2075,16 @@ impl UiScreen {
         self.guard(Transition::Quit, sys).is_none()
     }
 
-    /// `save`, `leave:save|discard|cancel`; None when `a` is not one of them.
+    /// `save`, `leave:save|discard|cancel`, `info:<mechanic>`, `mech:close`; None when `a` is not one of them.
     fn save_action(&mut self, a: &str, sys: &SystemData) -> Option<Option<Transition>> {
+        if let Some(id) = a.strip_prefix("info:") {
+            self.open_info(id, sys);
+            return Some(None);
+        }
+        if a == "mech:close" {
+            self.close_info(sys);
+            return Some(None);
+        }
         let st = &mut self.settings;
         let out = match a {
             "save" => {
@@ -2055,6 +2116,10 @@ impl UiScreen {
             // Esc in the leave dialog: CANCEL
             self.settings.confirm = None;
             self.refresh_data(sys);
+            return None;
+        }
+        if self.settings.info.is_some() {
+            self.close_info(sys);
             return None;
         }
         match self.kind {
@@ -2755,6 +2820,16 @@ impl UiScreen {
             if self.settings.ticks % 10 == 0 {
                 self.refresh_data(sys);
             }
+        }
+        // a pad's START on a MECHANICS row explains it (left / right are its value)
+        if self.kind == UiKind::Options
+            && pressed[0].s
+            && matches!(self.devices[0], crate::input::Device::Pad(_))
+            && self.settings.info.is_none()
+            && self.explain_focused(sys)
+        {
+            nav = Nav::default();
+            sfx(sys.title.done_snd);
         }
         if self.kind == UiKind::Options && (nav.up || nav.right) {
             let f = self.ui.focused().unwrap_or("").to_string();
@@ -3667,6 +3742,57 @@ mod tests {
                 Some(Some(Transition::Quit))
             ));
             assert_eq!(ui.take_request(), Some(SaveRequest::Save));
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The "?" of every MECHANICS row opens the window that explains it, and
+    /// closing it gives the focus back.
+    #[test]
+    fn every_mechanic_is_explained() {
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let lib = rugen_content::Library::discover(Some(&repo));
+        let root = std::env::temp_dir().join(format!("rugen-mech-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&root);
+        let config = Config::default();
+        let tab = crate::settings::TABS
+            .iter()
+            .position(|t| t.0 == "mechanics")
+            .unwrap();
+        for theme in ["ink", "dojo", "beyond"] {
+            let motif = lib.motif_dir_for(theme);
+            let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
+                return; // no MUGEN data (reference/ not fetched)
+            };
+            let mut ui = UiScreen::load(UiKind::Options, &motif, &root, &sys, &config, &lib)
+                .unwrap_or_else(|e| panic!("{theme}: {e:#}"));
+            assert!(!ui.explain_focused(&sys), "{theme}: not on a mechanic");
+            ui.set_tab(tab, &sys);
+            let rows = ui.ui.data()["rows"].as_array().unwrap().clone();
+            assert!(rows.len() > 20);
+            for (i, r) in rows.iter().enumerate() {
+                let key = format!("rows[{i}].row");
+                ui.restore_focus(&key);
+                ui.action(r["info"].as_str().unwrap(), &sys);
+                let m = &ui.ui.data()["mech"];
+                assert_eq!(m["open"], true, "{theme}: {}", r["id"]);
+                assert_eq!(m["title"], r["label"]);
+                for part in ["what", "how", "when", "note"] {
+                    let text = m[part].as_str().unwrap();
+                    assert!(!text.is_empty() && !text.contains("mech."), "{text}");
+                }
+                assert_eq!(ui.focus_key().as_deref(), Some("mech_close"));
+                assert!(ui.escape(&sys).is_none(), "Esc only closes the window");
+                assert_eq!(ui.ui.data()["mech"]["open"], false);
+                assert_eq!(ui.focus_key(), Some(key));
+            }
+            // F1 opens and closes it too
+            let f1 = Key::Named(NamedKey::F1);
+            assert!(ui.hotkey(&f1, &sys) && ui.settings.info.is_some());
+            assert!(ui.hotkey(&f1, &sys) && ui.settings.info.is_none());
+            // the other tabs have no such button
+            ui.set_tab(0, &sys);
+            assert_eq!(ui.ui.data()["rows"][0]["has_info"], false);
         }
         let _ = std::fs::remove_dir_all(&root);
     }

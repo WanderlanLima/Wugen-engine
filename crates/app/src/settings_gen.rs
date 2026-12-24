@@ -241,6 +241,12 @@ Leaving with unsaved edits sets `save.confirm`: a modal with the actions
 `leave:save`, `leave:discard`, `leave:cancel` (keep the id `dlg_save` on the
 first button, it takes the focus).
 
+The MECHANICS tab's rows have `has_info`, `info` (the action `info:<id>`)
+and `value_x` (room left for that button). It fills `mech` (`open title what
+how when note`), the window that explains the mechanic; `mech:close`, Esc,
+F1 and a pad's START close or open it too (keep the id `mech_close` on its
+button, it takes the focus).
+
 Widgets used here: `pips` (`max`/`max_from`, `value`, `color` / `color2`,
 `border`), `choice` (`options`, `value`, `pad`, `bank` / `bank_focus`,
 `color` / `color2`), `slider` with `knob = [w, h]`, `knob_color`,
@@ -472,7 +478,7 @@ enter_time = 14
       [[node.children.children.children]]
       kind = "hbox"
       anchor = "right"
-      x = 16
+      x = "{item.value_x}"
       w = 620
       gap = 12
       justify = "end"
@@ -541,6 +547,50 @@ enter_time = 14
         color = [0.878, 0.125, 0.125, 1.0]
         when = "focus"
         visible = "item.adjustable"
+
+      # MECHANICS: "?" opens the window that explains the row
+      [[node.children.children.children]]
+      kind = "button"
+      id = "info"
+      anchor = "right"
+      x = 12
+      w = 44
+      h = 38
+      group = "info"
+      on_press = "{item.info}"
+      visible = "item.has_info"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        color = [1.0, 1.0, 1.0, 1.0]
+        border = 3
+        border_color = [0.067, 0.067, 0.067, 1.0]
+        when = "blur"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        color = [0.878, 0.125, 0.125, 1.0]
+        border = 3
+        border_color = [0.067, 0.067, 0.067, 1.0]
+        when = "focus"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "?"
+        anchor = "center"
+        font = 2
+        scale = 1.25
+        bank = 9
+        when = "blur"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "?"
+        anchor = "center"
+        font = 2
+        scale = 1.25
+        bank = 11
+        when = "focus"
 
   # INTERFACE: theme picker (bundled, the player's own, OPEN THEMES FOLDER)
   [[node.children]]
@@ -2088,6 +2138,140 @@ top = true
     out
 }
 
+/// The window that explains a mechanic (MECHANICS tab): what it is, how and
+/// when to use it. A tap anywhere closes it, like its button and Esc.
+fn mech_window(p: &SavePalette) -> String {
+    let (accent, light, dark) = (p.accent, p.light, p.dark);
+    let (sf, sd) = (p.small_font, p.small_dark);
+    let mut out = format!(
+        r#"
+# ------------------------------------------------- a mechanic explained
+[[node]]
+kind = "button"
+id = "mech_out"
+dock = "fill"
+w = "100%"
+h = "100%"
+on_press = "mech:close"
+visible = "mech.open"
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "panel"
+  w = "100%"
+  h = "100%"
+  color = [0.0, 0.0, 0.0, 0.6]
+
+[[node]]
+kind = "panel"
+x = 126
+y = 46
+w = 1040
+h = 640
+color = {dark}
+visible = "mech.open"
+top = true
+
+[[node]]
+kind = "panel"
+x = 120
+y = 40
+w = 1040
+h = 640
+color = {light}
+border = 4
+border_color = {dark}
+visible = "mech.open"
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "panel"
+  w = 1040
+  h = 56
+  color = {accent}
+
+  [[node.children]]
+  kind = "text"
+  text = "{{mech.title}}"
+  x = 28
+  y = 14
+  w = 984
+  font = {bf}
+  scale = {bs}
+  bank = {bl}
+"#,
+        bf = p.big_font,
+        bs = p.big_scale,
+        bl = p.big_light,
+    );
+    for (i, part) in ["what", "how", "when"].into_iter().enumerate() {
+        let y = 74 + 152 * i as i32;
+        out.push_str(&format!(
+            r#"
+  [[node.children]]
+  kind = "panel"
+  x = 28
+  y = {y}
+  w = 6
+  h = 136
+  color = {accent}
+
+  [[node.children]]
+  kind = "text"
+  text = "@mech.{part}"
+  x = 48
+  y = {y}
+  w = 964
+  font = {sf}
+  bank = {red}
+
+  [[node.children]]
+  kind = "text"
+  text = "{{mech.{part}}}"
+  x = 48
+  y = {ty}
+  w = 964
+  wrap = true
+  line_gap = 2
+  font = {sf}
+  scale = 1.25
+  bank = {sd}
+"#,
+            red = p.small_dark + 1,
+            ty = y + 26,
+        ));
+    }
+    out.push_str(&format!(
+        r#"
+  [[node.children]]
+  kind = "text"
+  text = "{{mech.note}}"
+  x = 28
+  y = 536
+  w = 984
+  align = "center"
+  font = {sf}
+  bank = {sd}
+"#
+    ));
+    out.push_str(&save_style_button(
+        p,
+        "mech_close",
+        "@common.close",
+        "mech:close",
+        530,
+        612,
+        220,
+        52,
+        "visible = \"mech.open\"\nmodal = true\ntop = true\ngroup = \"dialog\"\n",
+        "",
+        0,
+    ));
+    out
+}
+
 /// The final TOML texts (buttons expanded).
 pub fn screens() -> [(&'static str, String, String); 2] {
     let ink_buttons: String = [
@@ -2123,7 +2307,7 @@ pub fn screens() -> [(&'static str, String, String); 2] {
             "@SAVE_BUTTON@",
             &save_button(p, 30, tabs_y, 290, 50, "left", "tabs", ""),
         )
-        .replace("@SAVE_OVERLAYS@", &save_overlays(p, 20))
+        .replace("@SAVE_OVERLAYS@", &(save_overlays(p, 20) + &mech_window(p)))
     };
     let controls = |text: &str, p: &SavePalette, buttons: &str| {
         text.replace("@BUTTONS@", buttons)

@@ -315,3 +315,9 @@ Tema Beyond (24/12/2026):
 - `Combat::round_ready` (só offline; gravado no replay, os antigos ficam como eram): a câmera volta ao meio das posições iniciais em cada round e, do segundo em diante, passam 75 ticks entre ROUND n e FIGHT (`READY_TIME`). Online e LAN seguem com os tempos e a câmera de antes: as duas pontas e o servidor simulam igual.
 - `Lifebar::draw_shown`: ROUND n e FIGHT aparecem mesmo com `nobardisplay` ligado. Os lutadores do BEYOND JUMP escondem as barras antes da luta, e o anúncio sumia junto.
 - `round_fade`: a tela escurece e clareia entre dois rounds. Só desenho.
+
+## Janela que explica cada mecânica (24/12/2026)
+
+- Cada linha da aba MECÂNICAS tem um botão "?" (`has_info`, `info`, `value_x` em `options_data`). Ele abre uma janela com O QUE É, COMO USAR e QUANDO USAR. Fecha com FECHAR, Esc, a seta do toque ou um toque em qualquer lugar. F1 e o START de um controle também abrem.
+- Os dados vêm de `settings::mech_data` (`mech`); o estado é `SettingsPage::info`, que guarda o foco para devolver. A janela é `settings_gen::mech_window`, igual nos três temas.
+- Textos em `[mech]` dos 11 idiomas: `<id>_what`, `<id>_how`, `<id>_when`. **Mecânica nova na aba precisa dos três textos** (o teste `every_mechanic_is_explained` cobra). Quem mudar um custo ou uma janela de tempo em `arts.rs`/`perks.rs`/`stun.rs` deve corrigir o texto. Kanji novo em `ja.toml`: `fontgen --roles` e `ui-gen` dos três temas.

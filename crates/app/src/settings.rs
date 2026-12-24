@@ -1062,6 +1062,48 @@ fn theme_cards(themes: &[crate::themes::Card], c: &Config) -> Vec<Value> {
     out
 }
 
+/// The MECHANICS row `id` (each has a page that explains it).
+pub fn mechanic(id: &str) -> Option<&'static str> {
+    let tab = TABS.iter().position(|t| t.0 == "mechanics")?;
+    let rows = rows(tab, &Config::default());
+    rows.iter().map(|r| r.id).find(|r| *r == id)
+}
+
+/// The mechanic on row `focused` (`rows[i]...`) of `tab`, if that is what it is.
+pub fn mechanic_at(tab: usize, focused: &str) -> Option<&'static str> {
+    if TABS.get(tab)?.0 != "mechanics" {
+        return None;
+    }
+    let i: usize = focused
+        .strip_prefix("rows[")?
+        .split(']')
+        .next()?
+        .parse()
+        .ok()?;
+    rows(tab, &Config::default()).get(i).map(|r| r.id)
+}
+
+/// `mech`: the window that explains one mechanic (closed: `open` false).
+pub fn mech_data(id: Option<&str>) -> Value {
+    let Some(id) = id else {
+        return json!({ "open": false });
+    };
+    // (the match notices are the one row that works online too)
+    let note = if id == "fight_messages" {
+        "mech.note_any"
+    } else {
+        "mech.note_offline"
+    };
+    json!({
+        "open": true,
+        "title": t(&format!("options.{id}")),
+        "what": t(&format!("mech.{id}_what")),
+        "how": t(&format!("mech.{id}_how")),
+        "when": t(&format!("mech.{id}_when")),
+        "note": t(note),
+    })
+}
+
 /// Everything `options.toml` binds to.
 pub fn options_data(
     tab: usize,
@@ -1134,7 +1176,18 @@ pub fn options_data(
     json!({
         "tabs": tabs,
         "tab": { "id": TABS[tab].0, "title": t(TABS[tab].1), "subtitle": if tab == CONTROLS_TAB && crate::touch::enabled() { "" } else { t(TABS[tab].2) }, "index": tab },
-        "rows": rows.iter().map(row_json).collect::<Vec<_>>(),
+        "rows": rows
+            .iter()
+            .map(|r| {
+                let mut row = row_json(r);
+                // MECHANICS: a "?" at the end of the row opens its page
+                let has = TABS[tab].0 == "mechanics";
+                row["has_info"] = json!(has);
+                row["info"] = json!(if has { format!("info:{}", r.id) } else { String::new() });
+                row["value_x"] = json!(if has { 72 } else { 16 });
+                row
+            })
+            .collect::<Vec<_>>(),
         "show_rows": !rows.is_empty(),
         // INTERFACE: the LANGUAGE row sits above the theme cards
         "rows_h": if tab == INTERFACE_TAB { 48 } else { 414 },
