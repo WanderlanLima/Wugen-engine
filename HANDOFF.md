@@ -396,10 +396,20 @@ Tema Beyond (24/12/2026):
 
 **Plano combinado com o usuário:** 1) isto; 2) ABRIR NO WUGEN e CONVIDAR no app, CRIAR MEU SERVIDOR e remover da lista no jogo; 3) backup, restauração e apagar o servidor; 4) versão própria do rugen-server no app (nome, cor, configurar a sala depois de criada, revanche na partida rápida); 5) histórico no celular do jogador; 6) reconexão automática quando o endereço mudar; 7) torneio com bots. Nada muda no servidor oficial. Cada etapa depende de autorização.
 
-### Etapa 2: feita em commits locais (24/12/2026)
+### Etapa 2: na main dos dois repositórios (24/12/2026; `9fd74d8`, Wugen-Server `f20a0bf`)
 
 - **Jogo:** REMOVER SERVIDOR no cartão do servidor (no ar: `hub_remove`; fora do ar: REMOVER ao lado de REPETIR, `hub_remove_off`), com confirmação; o oficial não tem. CRIAR MEU SERVIDOR na barra de baixo, só com controles de toque (`can_host`): abre `wugenserver://open`; se nenhum app atender, oferece o APK do Wugen Server (`HOST_APP_APK`). No toque a dica DEL some.
 - **Wugen Server 0.1.4** (`/root/wugen/server`): ABRIR NO WUGEN abre `rugen://server/<host>` só no pacote `io.github.wanderlanlima.wugen`; sem ele, oferece o APK do jogo. COMPARTILHAR virou CONVIDAR (mesmo link, que já abre a página de convite). `wugenserver://` não é BROWSABLE; a tela virou `singleTask`, para não abrir dentro da tarefa do jogo.
 - **Verificado:** remover por toque em ink e dojo, diálogo de download, testes, clippy; recursos do app com aapt2 e Kotlin com o compilador do Gradle contra o SDK 23 (só os erros de API antiga que já apareciam antes). **Não verificado:** o APK do servidor completo e a troca entre os dois apps no celular.
 - Ordem de envio: Wugen Server primeiro, para o APK baixado pelo jogo já ter o link.
-- Etapa 1 na main (`5b9df29`); falta o teste no celular. Próxima: etapa 3 (backup, restauração e apagar o servidor), que depende de autorização.
+- Etapas 1 e 2 na main; falta o teste no celular.
+
+### Etapa 3: feita em commit local no Wugen Server 0.1.5 (24/12/2026)
+
+- `ServerData.kt` (sem Android, roda no PC) e `DataTasks.kt` (uma tarefa por vez, sobrevive à rotação da tela). Botões FAZER BACKUP, RESTAURAR BACKUP e APAGAR SERVIDOR.
+- Backup = ZIP com `rugen.db`, `signing.key` (identidade) e `backup.properties` (nome, mensagem, data). Fora: `packages/`, que é cache.
+- **Nunca copiar `rugen.db` direto:** mesmo parado, as contas recentes ficam em `rugen.db-wal`. A cópia é feita por `rugen-server --backup`, com o servidor ligado ou não.
+- O rugen-server abre calado um banco de versão mais nova; por isso a restauração compara a versão do esquema e recusa.
+- Restaurar confere tudo em `rugen.new` antes de trocar as pastas; se o celular desligar no meio da troca, `recover()` devolve os dados. Restaurar e apagar só com o servidor parado; apagar pede para digitar APAGAR.
+- **Verificado com o rugen-server real:** backup com ele ligado, volta das contas e da identidade, 11 arquivos inválidos recusados sem tocar nos dados, troca interrompida, apagar. **Não verificado:** a tela e o seletor de arquivos no celular; o APK completo só compila no GitHub.
+- Próxima: etapa 4 (versão própria do rugen-server), que depende de autorização.
