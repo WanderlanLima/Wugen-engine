@@ -1290,7 +1290,7 @@ impl UiScreen {
             arenas: Value::Null,
             try_stage: None,
             prep_seen: None,
-            update_gen: crate::update::generation(),
+            update_gen: crate::update::notice_generation(),
             waiting: Value::Null,
             ticks: 0,
             lib: None,
@@ -2676,7 +2676,7 @@ impl UiScreen {
         }
         // the updater moved (check done, download progress): pill and rows follow
         if matches!(self.kind, UiKind::Title | UiKind::Options) && self.ticks % 6 == 0 {
-            let g = crate::update::generation();
+            let g = crate::update::notice_generation();
             if g != self.update_gen {
                 self.update_gen = g;
                 self.refresh_data(sys);

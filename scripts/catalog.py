@@ -45,6 +45,23 @@ CONVERTER = 2
 ONE = 40 * 60
 # publish what is ready every so many files
 BATCH = 15
+# versions replaced before the catalogue kept track (23/12/2026)
+REPLACED = {
+    "char/Bo-Bobo": ["aae79dc8"],
+    "char/Inumaki": ["99e58ac7"],
+    "char/JinMori": ["4cf43104"],
+    "char/Juuzou": ["7d2578fa"],
+    "char/Kid": ["2b27a7ef"],
+    "char/Knuckles": ["7e2a273d"],
+    "char/Mario": ["b41aa39d"],
+    "char/MasterHand": ["c4f1e18a"],
+    "char/Moria": ["83b757ec"],
+    "char/Neuro": ["d65b8232"],
+    "char/Raffina": ["aa4a6eaf"],
+    "char/Super17": ["79999063"],
+}
+# how many old versions of one file are remembered
+OLD = 20
 NOTES = """Anexe aqui os personagens, cenários e músicas que o jogo oferece para baixar.
 
 Aceita `.zip`, `.rar`, `.7z`, `.rgc`, `.rgs`, `.mp3`, `.ogg`, `.wav` e `.flac`. Toque em **Edit**, \
@@ -217,6 +234,11 @@ def merge(catalog, asset, items, fails):
 
 def drop(catalog, gone):
     """Forget files taken off the release; returns the content files to delete."""
+    for i in catalog["items"]:
+        if i["source"] in gone and i["kind"] != "music":
+            old = catalog.setdefault("was", {}).setdefault(f"{i['kind']}/{i['id']}", [])
+            old.append(i["sha256"][:8])
+            del old[:-OLD]
     out = [i["file"] for i in catalog["items"] if i["source"] in gone and i["kind"] != "music"]
     catalog["items"] = [i for i in catalog["items"] if i["source"] not in gone]
     catalog["failed"] = [f for f in catalog["failed"] if f["source"] not in gone]
@@ -254,7 +276,25 @@ def art_pack(catalog, items, work, out):
     return path
 
 
+def name_old(catalog):
+    """`was` of each item: the start of the SHA-256 of the versions it took
+    the place of. The game offers the new one to who has one of those, and
+    leaves alone a file it does not know. True when something moved."""
+    moved = False
+    for i in catalog["items"]:
+        if i["kind"] == "music":
+            continue
+        k = f"{i['kind']}/{i['id']}"
+        old = REPLACED.get(k, []) + catalog.get("was", {}).get(k, [])
+        old = [h for h in dict.fromkeys(old) if h != i["sha256"][:8]]
+        if old != i.get("was", []):
+            moved = True
+            i["was"] = old
+    return moved
+
+
 def finish(catalog):
+    name_old(catalog)
     catalog["updated"] = int(time.time())
     catalog["items"].sort(key=lambda i: (i["kind"], i["name"].lower(), i["id"]))
     return json.dumps(catalog, ensure_ascii=False, indent=1)
@@ -450,6 +490,7 @@ def check(_):
     new, gone = todo(catalog, assets)
     moved = lists_moved(catalog, assets)
     print(f"{len(new)} novos, {len(gone)} removidos, universos {'mudaram' if moved else 'iguais'}")
+    moved = name_old(catalog) or moved
     if not new and not gone and not moved:
         sys.exit(3)
 

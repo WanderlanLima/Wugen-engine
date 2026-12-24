@@ -2,6 +2,10 @@
 # `{name}` diisi saat berjalan: pertahankan semuanya.
 
 [catalog]
+n_updates = "{n} DENGAN VERSI BARU"
+newer = "VERSI BARU · {size}"
+update_all = "PERBARUI SEMUA ({n} · {size})"
+update_one = "PERBARUI {name} ({size})"
 keep_one = "SIMPAN {name}"
 temporary = "SEMENTARA"
 catalog = "KATALOG"

@@ -4,6 +4,10 @@
 # capitals in every Latin-script language, whatever the translation's case.
 
 [catalog]
+n_updates = "{n} CON VERSIÓN NUEVA"
+newer = "VERSIÓN NUEVA · {size}"
+update_all = "ACTUALIZAR TODO ({n} · {size})"
+update_one = "ACTUALIZAR {name} ({size})"
 keep_one = "CONSERVAR {name}"
 temporary = "TEMPORAL"
 catalog = "CATÁLOGO"

@@ -8,6 +8,10 @@
 //! its download, and the fight waits for it like for one being converted.
 //! A download lands in `chars/`, `stages/` or `music/` only once its hash
 //! matches.
+//!
+//! An item also names the versions it replaced (`was`). A player's file that
+//! is one of those can be updated from the CATALOGUE page; any other file (the
+//! player's own version of a fighter) is never touched.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -63,6 +67,9 @@ pub struct Item {
     pub sha256: String,
     #[serde(default)]
     pub face: Option<Face>,
+    /// Start of the SHA-256 of the versions this one took the place of.
+    #[serde(default)]
+    was: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -113,6 +120,11 @@ impl Item {
                         ["mp3", "ogg", "wav", "flac"].contains(&e.to_ascii_lowercase().as_str())
                     }
                 })
+    }
+
+    /// Whether a file with this SHA-256 is an older version of it.
+    fn replaces(&self, sha: &str) -> bool {
+        sha != self.sha256 && self.was.iter().any(|w| w.len() >= 8 && sha.starts_with(w))
     }
 
     /// Its file in the player's folders.
@@ -195,6 +207,39 @@ pub enum Status {
 
 type Key = (Kind, String);
 
+/// Hashes of the player's files, by path, as long as size and time stay.
+type Seen = std::collections::BTreeMap<String, ((u64, u64), String)>;
+
+/// Size and time (ns) of a file.
+fn stamp(path: &Path) -> Option<(u64, u64)> {
+    let m = std::fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let t = m
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some((m.len(), u64::try_from(t.as_nanos()).ok()?))
+}
+
+/// The title's notice: `{on, line, action}`, off while nothing is outdated.
+pub fn title_json() -> Option<serde_json::Value> {
+    let n = updates();
+    (n > 0).then(|| {
+        serde_json::json!({
+            "on": true,
+            "line": crate::lang::tf("catalog.n_updates", &[("n", &n)]),
+            "action": "catalog",
+        })
+    })
+}
+
+/// Fighters and stages with a newer version.
+pub fn updates() -> usize {
+    get().map_or(0, |c| {
+        c.outdated(Kind::Char).len() + c.outdated(Kind::Stage).len()
+    })
+}
+
 struct State {
     items: Vec<Arc<Item>>,
     universes: Vec<Group>,
@@ -202,6 +247,8 @@ struct State {
     jobs: HashMap<Key, Job>,
     queue: VecDeque<Arc<Item>>,
     installed: HashSet<Key>,
+    /// Installed, in a version the catalogue replaced.
+    outdated: HashSet<Key>,
     /// Portraits unpacked so far.
     faces: HashSet<String>,
     /// Why each download was asked for ([`crate::temp`]).
@@ -239,6 +286,7 @@ pub fn start(lib: &Library) {
             jobs: HashMap::new(),
             queue: VecDeque::new(),
             installed: HashSet::new(),
+            outdated: HashSet::new(),
             faces: HashSet::new(),
             origins: HashMap::new(),
         }),
@@ -312,6 +360,77 @@ impl Catalog {
         };
         self.lock().status = status;
         self.changed();
+        self.look_outdated();
+    }
+
+    /// Which installed files are a version the catalogue replaced. Reads
+    /// them (once each: `seen.json` keeps their hashes), so never on the
+    /// game's own thread.
+    fn look_outdated(&self) {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let items: Vec<Arc<Item>> = {
+            let s = self.lock();
+            let had = |i: &&Arc<Item>| !i.was.is_empty() && i.kind != Kind::Music;
+            s.items.iter().filter(had).cloned().collect()
+        };
+        let kept = self.dir.join("seen.json");
+        let seen: Seen = std::fs::read_to_string(&kept)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        let mut now = Seen::new();
+        let mut outdated = HashSet::new();
+        for i in items {
+            let path = i.target(&self.lib.root);
+            let Some(stamp) = stamp(&path) else { continue };
+            let name = path.display().to_string();
+            let sha = match seen.get(&name) {
+                Some((s, sha)) if *s == stamp => sha.clone(),
+                _ => match rugen_update::sha256_file(&path) {
+                    Ok(sha) => sha,
+                    Err(e) => {
+                        log::warn!("catalogue: {name}: {e}");
+                        continue;
+                    }
+                },
+            };
+            if i.replaces(&sha) {
+                outdated.insert((i.kind, i.id.clone()));
+            }
+            now.insert(name, (stamp, sha));
+        }
+        if now != seen
+            && let Ok(t) = serde_json::to_string(&now)
+        {
+            let _ = std::fs::write(&kept, t);
+        }
+        let moved = {
+            let mut s = self.lock();
+            std::mem::replace(&mut s.outdated, outdated.clone()) != outdated
+        };
+        if moved {
+            log::info!("catalogue: {} with a newer version", outdated.len());
+            self.changed();
+        }
+    }
+
+    /// [`Catalog::look_outdated`] in the background (the page opened).
+    pub fn check_updates(self: &Arc<Self>) {
+        let c = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("catalog".into())
+            .spawn(move || c.look_outdated());
+    }
+
+    /// The installed files of one kind that have a newer version.
+    pub fn outdated(&self, kind: Kind) -> HashSet<String> {
+        let s = self.lock();
+        let here = s
+            .outdated
+            .iter()
+            .filter(|k| k.0 == kind && s.installed.contains(*k));
+        here.map(|k| k.1.clone()).collect()
     }
 
     /// Look for a new catalogue again (the screen opened without one).
@@ -476,7 +595,8 @@ impl Catalog {
             if origin == Origin::Catalog || was.is_none() {
                 s.origins.insert(k.clone(), origin);
             }
-            if s.installed.contains(&k) {
+            let update = origin == Origin::Catalog && s.outdated.contains(&k);
+            if s.installed.contains(&k) && !update {
                 drop(s);
                 if origin == Origin::Catalog {
                     crate::temp::keep(&self.lib.root, std::slice::from_ref(&item.id));
@@ -485,7 +605,8 @@ impl Catalog {
                 return;
             }
             match s.jobs.get(&k) {
-                Some(Job::Running(_) | Job::Done) => return,
+                Some(Job::Running(_)) => return,
+                Some(Job::Done) if !update => return,
                 Some(Job::Queued) => {
                     if !first {
                         return;
@@ -572,12 +693,20 @@ impl Catalog {
                     .unwrap_or(crate::temp::Origin::Catalog);
                 crate::temp::landed(&self.lib.root, &item.id, &item.name, path, origin);
             }
-            {
+            let update = {
                 let mut s = self.lock();
+                let mut update = false;
                 if result.is_ok() {
                     s.installed.insert(k.clone());
+                    update = s.outdated.remove(&k);
                 }
                 s.jobs.insert(k, job);
+                update
+            };
+            if let Ok(path) = &result
+                && update
+            {
+                crate::prepare::replaced(&item, path);
             }
             match result {
                 Ok(path) => {
@@ -611,6 +740,8 @@ impl Catalog {
         .and_then(|sha| {
             anyhow::ensure!(sha == item.sha256, "not the file the catalogue names");
             std::fs::rename(&part, &target)?;
+            // (an update: the old one may still be open)
+            rugen_formats::vfs::forget(&target);
             Ok(target)
         });
         if got.is_err() {
@@ -658,6 +789,67 @@ mod tests {
             Path::new("/w/music/song.mp3")
         );
         assert!(parse(r#"{"version":2,"items":[]}"#).is_err());
+    }
+
+    /// Only a file that is a version the catalogue replaced gets an update,
+    /// never the player's own.
+    #[test]
+    fn only_a_replaced_version_is_outdated() {
+        let dir = std::env::temp_dir().join(format!("wugen-outdated-{}", std::process::id()));
+        let chars = dir.join("chars");
+        std::fs::create_dir_all(&chars).unwrap();
+        let sha = |t: &str| rugen_update::sha256_hex(t.as_bytes());
+        let one = |id: &str| {
+            format!(
+                r#"{{"kind":"char","id":"{id}","name":"N","file":"{id}.rgc","url":"u","size":5,"sha256":"{}","was":["{}"]}}"#,
+                sha("new"),
+                &sha("old")[..8]
+            )
+        };
+        for (id, text) in [("Old", "old"), ("New", "new"), ("Mine", "mine")] {
+            std::fs::write(chars.join(format!("{id}.rgc")), text).unwrap();
+        }
+        let ids = ["Old", "New", "Mine", "Absent"].map(one).join(",");
+        let l = parse(&format!(r#"{{"version":1,"items":[{ids}]}}"#)).unwrap();
+        let all = |s: &mut State| {
+            s.installed = s.items.iter().map(|i| (i.kind, i.id.clone())).collect();
+        };
+        let c = Catalog {
+            state: Mutex::new(State {
+                items: l.items.into_iter().map(Arc::new).collect(),
+                universes: Vec::new(),
+                status: Status::Ready,
+                jobs: HashMap::new(),
+                queue: VecDeque::new(),
+                installed: HashSet::new(),
+                outdated: HashSet::new(),
+                faces: HashSet::new(),
+                origins: HashMap::new(),
+            }),
+            wake: Condvar::new(),
+            generation: AtomicU64::new(1),
+            lib: Library::discover(Some(&dir)),
+            dir: dir.clone(),
+            url: String::new(),
+        };
+        all(&mut c.lock());
+        for _ in 0..2 {
+            // (the second time from the kept hashes)
+            c.look_outdated();
+            assert_eq!(c.outdated(Kind::Char), HashSet::from(["Old".to_string()]));
+        }
+        // a fight asking for it never updates; the page does
+        let item =
+            |c: &Catalog, id: &str| c.lock().items.iter().find(|i| i.id == id).cloned().unwrap();
+        c.fetch(&item(&c, "Old"), true, crate::temp::Origin::Select);
+        c.fetch(&item(&c, "Mine"), true, crate::temp::Origin::Catalog);
+        assert_eq!(c.busy(), 0);
+        c.fetch(&item(&c, "Old"), true, crate::temp::Origin::Catalog);
+        assert_eq!(c.busy(), 1);
+        std::fs::write(chars.join("Old.rgc"), "newer").unwrap();
+        c.look_outdated();
+        assert!(c.outdated(Kind::Char).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -2,6 +2,10 @@
 # Os `{name}` são preenchidos em tempo de execução: mantenha todos.
 
 [catalog]
+n_updates = "{n} COM VERSÃO NOVA"
+newer = "VERSÃO NOVA · {size}"
+update_all = "ATUALIZAR TUDO ({n} · {size})"
+update_one = "ATUALIZAR {name} ({size})"
 keep_one = "MANTER {name}"
 temporary = "TEMPORÁRIO"
 catalog = "CATÁLOGO"

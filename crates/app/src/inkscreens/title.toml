@@ -1,7 +1,7 @@
 # rugen HOME — Shonen Ink theme (UI book P.01). Coordinates are 1280x720.
 # Data: menu[] {id label action desc exit right}, featured {name art present},
 # arenas {name line counts}, vol, ranked {rating line}, profile, keys,
-# update {on line} (a newer release).
+# update {on line action} (a newer release, else newer fighters and stages).
 background = [0.95, 0.94, 0.89, 1.0]
 exit_time = 8
 
@@ -405,6 +405,7 @@ color = [0.07, 0.07, 0.07, 1.0]
 
 
 # a newer release is out (crate::update): the pill opens OPTIONS › UPDATE
+# (or the CATALOGUE, when only fighters or stages have a newer version)
 [[node]]
 kind = "button"
 id = "update_pill"
@@ -422,7 +423,7 @@ scale = 2
 bank = 10
 bank_focus = 11
 angle = -2
-on_press = "update:open"
+on_press = "{update.action}"
 visible = "update.on"
 enter = "fade"
 enter_delay = 12

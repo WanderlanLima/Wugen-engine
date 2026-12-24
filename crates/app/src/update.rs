@@ -109,7 +109,12 @@ pub fn generation() -> u64 {
     snapshot().map_or(0, |s| s.generation)
 }
 
-/// The title pill: `{on, line}`.
+/// Moves whenever [`title_json`] does.
+pub fn notice_generation() -> u64 {
+    (crate::catalog::updates() as u64) << 32 | generation()
+}
+
+/// The title pill: `{on, line, action}`.
 pub fn title_json() -> Value {
     #[cfg(target_os = "android")]
     let version = newer();
@@ -117,9 +122,15 @@ pub fn title_json() -> Value {
     let version = snapshot().and_then(|s| Some(s.newer()?.version.clone()));
     match version {
         Some(v) => {
-            json!({ "on": true, "line": tf("update.update_version_available", &[("version", &v)]) })
+            json!({
+                "on": true,
+                "line": tf("update.update_version_available", &[("version", &v)]),
+                "action": "update:open",
+            })
         }
-        None => json!({ "on": false, "line": "" }),
+        // no newer game: the fighters and stages with a newer version
+        None => crate::catalog::title_json()
+            .unwrap_or_else(|| json!({ "on": false, "line": "", "action": "" })),
     }
 }
 

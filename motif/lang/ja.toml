@@ -5,6 +5,10 @@
 # file: common kanji and kana only, half-width digits, no emoji.
 
 [catalog]
+n_updates = "アップデート {n}"
+newer = "アップデート · {size}"
+update_all = "すべてアップデート ({n} · {size})"
+update_one = "{name} をアップデート ({size})"
 keep_one = "{name}を残す"
 temporary = "一時的"
 catalog = "カタログ"

@@ -2,6 +2,10 @@
 # `{name}` placeholders are filled at run time: keep them all.
 
 [catalog]
+n_updates = "{n} MIT NEUER VERSION"
+newer = "NEUE VERSION · {size}"
+update_all = "ALLES AKTUALISIEREN ({n} · {size})"
+update_one = "{name} AKTUALISIEREN ({size})"
 keep_one = "{name} BEHALTEN"
 temporary = "TEMPORÄR"
 catalog = "KATALOG"

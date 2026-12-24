@@ -2,6 +2,10 @@
 # Pinupunan ang `{name}` habang tumatakbo: panatilihin ang lahat.
 
 [catalog]
+n_updates = "{n} NA MAY BAGONG BERSYON"
+newer = "BAGONG BERSYON · {size}"
+update_all = "I-UPDATE LAHAT ({n} · {size})"
+update_one = "I-UPDATE ang {name} ({size})"
 keep_one = "ITABI SI {name}"
 temporary = "PANSAMANTALA"
 catalog = "KATALOGO"

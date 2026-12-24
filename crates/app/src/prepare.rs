@@ -509,6 +509,26 @@ pub fn fetched(item: &crate::catalog::Item, result: Result<PathBuf, String>) {
     catalog_moved();
 }
 
+/// The file of an entry that was already here is a newer version: described
+/// again before it is used.
+pub fn replaced(item: &crate::catalog::Item, path: &Path) {
+    let Some(p) = PREPARER.get() else { return };
+    {
+        let mut s = p.lock();
+        let stage = item.kind == crate::catalog::Kind::Stage;
+        let Some(i) = Preparer::find(&s, stage, &item.id) else {
+            return;
+        };
+        s.items[i].entry.source = path.to_path_buf();
+        s.items[i].estimate = estimate(&s.items[i].entry);
+        s.items[i].state = State::Queued;
+        s.queue.retain(|&q| q != i);
+        s.queue.push_front(i);
+        p.wake.notify_all();
+    }
+    catalog_moved();
+}
+
 /// A fighter's prepared files: from the preparer when it runs (`None`
 /// while it is still being prepared, after asking for it next), else
 /// prepared and verified on the spot.

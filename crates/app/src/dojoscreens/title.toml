@@ -1,7 +1,7 @@
 # rugen HOME — Dojo theme. Coordinates are 1280x720.
 # Data: menu[] {id label action desc exit right}, featured {name art present},
 # arenas {name line counts}, ranked {title rating line}, profile, keys,
-# update {on line} (a newer release).
+# update {on line action} (a newer release, else newer fighters and stages).
 # Fonts: 6 body (Jersey 30), 2 captions (Jersey 20), 1 / 4 Press Start for
 # key caps and numbers. Banks: 12 sumi, 13 vermilion, 14 washi, 15 brass,
 # 16 muted on lacquer, 17 soft sumi on washi.
@@ -388,6 +388,7 @@ h = 60
 
 
 # a newer release is out (crate::update): the pill opens OPTIONS › UPDATE
+# (or the CATALOGUE, when only fighters or stages have a newer version)
 [[node]]
 kind = "button"
 id = "update_pill"
@@ -403,7 +404,7 @@ text = "{update.line}"
 font = 2
 bank = 14
 bank_focus = 14
-on_press = "update:open"
+on_press = "{update.action}"
 visible = "update.on"
 enter = "fade"
 enter_delay = 12

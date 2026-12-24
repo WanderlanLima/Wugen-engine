@@ -4,6 +4,10 @@
 # every Latin-script language, whatever the translation's own case.
 
 [catalog]
+n_updates = "{n} CON UNA NUOVA VERSIONE"
+newer = "NUOVA VERSIONE · {size}"
+update_all = "AGGIORNA TUTTO ({n} · {size})"
+update_one = "AGGIORNA {name} ({size})"
 keep_one = "TIENI {name}"
 temporary = "TEMPORANEO"
 catalog = "CATALOGO"
