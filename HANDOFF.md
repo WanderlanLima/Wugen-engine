@@ -396,10 +396,10 @@ Tema Beyond (24/12/2026):
 
 **Plano combinado com o usuário:** 1) isto; 2) ABRIR NO WUGEN e CONVIDAR no app, CRIAR MEU SERVIDOR e remover da lista no jogo; 3) backup, restauração e apagar o servidor; 4) versão própria do rugen-server no app (nome, cor, configurar a sala depois de criada, revanche na partida rápida); 5) histórico no celular do jogador; 6) reconexão automática quando o endereço mudar; 7) torneio com bots. Nada muda no servidor oficial. Cada etapa depende de autorização.
 
-### Etapa 2: em andamento (autorizada em 24/12/2026, só commits locais)
+### Etapa 2: feita em commits locais (24/12/2026)
 
-- Etapa 1 na main (`5b9df29`); falta o teste no celular.
-- **Wugen Server** (Kotlin, `dev.ksnexus.rugenhost`: `MainActivity`, `HostService`, `HostSession`, `HostState`): botão ABRIR NO WUGEN (abre `rugen://server/<host>`; sem o jogo instalado, avisa e oferece a página de download) e botão CONVIDAR (compartilha o link e o endereço https).
-- **Jogo:** CRIAR MEU SERVIDOR na tela ONLINE (abre o app do servidor ou a página de download) e botão para remover da lista o servidor escolhido, com confirmação; o oficial não tem esse botão. DEL já faz isso no teclado (`online:remove`).
-- Cópia do servidor: `/root/wugen/server`. O app compila no GitHub (o celular não tem o SDK para isso).
-- Enviar qualquer um dos dois para a main depende de nova autorização.
+- **Jogo:** REMOVER SERVIDOR no cartão do servidor (no ar: `hub_remove`; fora do ar: REMOVER ao lado de REPETIR, `hub_remove_off`), com confirmação; o oficial não tem. CRIAR MEU SERVIDOR na barra de baixo, só com controles de toque (`can_host`): abre `wugenserver://open`; se nenhum app atender, oferece o APK do Wugen Server (`HOST_APP_APK`). No toque a dica DEL some.
+- **Wugen Server 0.1.4** (`/root/wugen/server`): ABRIR NO WUGEN abre `rugen://server/<host>` só no pacote `io.github.wanderlanlima.wugen`; sem ele, oferece o APK do jogo. COMPARTILHAR virou CONVIDAR (mesmo link, que já abre a página de convite). `wugenserver://` não é BROWSABLE; a tela virou `singleTask`, para não abrir dentro da tarefa do jogo.
+- **Verificado:** remover por toque em ink e dojo, diálogo de download, testes, clippy; recursos do app com aapt2 e Kotlin com o compilador do Gradle contra o SDK 23 (só os erros de API antiga que já apareciam antes). **Não verificado:** o APK do servidor completo e a troca entre os dois apps no celular.
+- Ordem de envio: Wugen Server primeiro, para o APK baixado pelo jogo já ter o link.
+- Etapa 1 na main (`5b9df29`); falta o teste no celular. Próxima: etapa 3 (backup, restauração e apagar o servidor), que depende de autorização.

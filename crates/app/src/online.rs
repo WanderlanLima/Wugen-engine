@@ -998,6 +998,20 @@ fn form_choice(dir: &str, n: usize, cur: usize) -> usize {
 /// server keeps a silent member.
 const ROOM_PATIENCE: u32 = 45 * 60;
 
+/// The newest Wugen Server, the Android app that hosts a player's own server.
+const HOST_APP_APK: &str =
+    "https://github.com/WanderlanLima/Wugen-Server/releases/download/apk/Wugen-Server.apk";
+
+/// Bring Wugen Server to the front; false when this device has none (or one
+/// too old to know the link).
+fn open_host_app() -> bool {
+    #[cfg(target_os = "android")]
+    let opened = crate::android::open_url("wugenserver://open");
+    #[cfg(not(target_os = "android"))]
+    let opened = false;
+    opened
+}
+
 /// The server itself said no (the room is gone, we are not in it), so asking
 /// again is no use. A lost connection, or a tunnel's error page, passes.
 fn room_refused(e: &OnlineError) -> bool {
@@ -3525,7 +3539,10 @@ impl OnlineScreen {
         match self.state {
             State::Servers | State::AddServer => {
                 push(enter, t("common.select"));
-                if self.servers.get(self.sel).is_some_and(|r| !r.official) {
+                // phones have the card's button, and need the room
+                if self.servers.get(self.sel).is_some_and(|r| !r.official)
+                    && !crate::touch::enabled()
+                {
                     push(Some("DEL".into()), t("online.remove"));
                 }
                 push(key("profile"), t("title.profile"));
@@ -3769,6 +3786,8 @@ impl OnlineScreen {
             "tier": tier,
             "usable": usable,
             "unusable": !usable,
+            "removable": usable && !r.official && self.pending_action.is_none(),
+            "removable_off": !usable && !r.official && self.pending_action.is_none(),
             "reason": reason,
             "has_reason": !reason.is_empty(),
             "retry": r.error,
@@ -4884,6 +4903,7 @@ impl OnlineScreen {
             "lan_key": self.keys.get("lan").map(|k| k.to_uppercase()).unwrap_or_default(),
             "has_lan_key": self.keys.contains_key("lan"),
             "is_hub": hub,
+            "can_host": hub && crate::touch::enabled(),
             "is_lobby": self.state == State::Lobby,
             "is_create": self.state == State::Create,
             "is_room": self.state == State::Room && !self.in_bracket(),
@@ -5464,6 +5484,23 @@ impl OnlineScreen {
                         ..Default::default()
                     });
                 }
+            }
+            // the player's own server: the Wugen Server app, or where to get it
+            ("online", "host") => {
+                if !open_host_app() {
+                    self.dialog = Some(Dialog {
+                        kicker: t("online.host_mine").into(),
+                        title: t("online.host_get").into(),
+                        body: t("online.host_get_body").into(),
+                        primary: (t("online.host_download").into(), "online:host_get".into()),
+                        secondary: Some((t("online.cancel").into(), "dialog:close".into())),
+                        ..Default::default()
+                    });
+                }
+            }
+            ("online", "host_get") => {
+                self.dialog = None;
+                crate::update::open_url(HOST_APP_APK);
             }
             ("server_remove", i) => {
                 self.dialog = None;
@@ -8249,6 +8286,24 @@ mod tests {
             let text = std::fs::read_to_string(p).unwrap();
             assert_eq!(text.matches("on_press = \"form:go\"").count(), 1, "{theme}");
             assert_eq!(text.matches("on_pick = \"form:").count(), 9, "{theme}");
+        }
+    }
+
+    #[test]
+    fn every_theme_can_remove_and_host_a_server() {
+        for theme in ["ink", "dojo", "beyond"] {
+            let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../motif/themes/{theme}/ui/online.toml"));
+            let text = std::fs::read_to_string(p).unwrap();
+            for (what, n) in [
+                ("on_press = \"online:remove\"", 2),
+                ("visible = \"sel.removable\"", 1),
+                ("visible = \"sel.removable_off\"", 1),
+                ("on_press = \"online:host\"", 1),
+                ("visible = \"can_host\"", 1),
+            ] {
+                assert_eq!(text.matches(what).count(), n, "{theme}: {what}");
+            }
         }
     }
 

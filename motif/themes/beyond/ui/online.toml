@@ -5,12 +5,12 @@
 # alpha 0.72. Errors show as a toast in the footer band (toast.*) or a centred
 # dialog that keeps the focus (dialog.*). Hotkey hints come from the engine
 # (hints.N.key / glyph / label): they only name keys no player binding uses.
-# Data: title sub hints chip has_chip lan_key has_lan_key, is_hub is_lobby
+# Data: can_host title sub hints chip has_chip lan_key has_lan_key, is_hub is_lobby
 # is_create is_room is_join is_queue is_board is_direct is_profile is_matchup
 # not_matchup, servers[] (is_server is_add name tag tag_red tag_amber tag_grey
 # sub ping on off selected action), sel.* (name tag tag_* motd has_motd online
 # rooms ping rank usable unusable reason has_reason retry versions last_result
-# has_last_result busy busy_line), lobby.* (rows[] (name tag has_tag host rules
+# has_last_result busy busy_line removable removable_off), lobby.* (rows[] (name tag has_tag host rules
 # seats watching live on off full open can_watch action) empty loading count),
 # room.* (has code cells[].c name tags[] host_card/chal_card (present name tag
 # you line ping has_ping high_ping) spect waiting can_rematch can_kick watching
@@ -577,10 +577,10 @@ color = [1.0, 1.0, 1.0, 1.0]
     kind = "button"
     id = "hub_retry"
     visible = "sel.retry"
-    anchor = "right"
-    x = 16
+    x = 436
+    y = 7
     w = 120
-    h = 44
+    h = 38
     bank = 10
     bank_focus = 11
     border = 4
@@ -598,10 +598,10 @@ color = [1.0, 1.0, 1.0, 1.0]
     kind = "button"
     id = "hub_why"
     visible = "sel.versions"
-    anchor = "right"
-    x = 16
+    x = 436
+    y = 7
     w = 120
-    h = 44
+    h = 38
     bank = 9
     bank_focus = 11
     border = 4
@@ -613,6 +613,27 @@ color = [1.0, 1.0, 1.0, 1.0]
     on_press = "server:{index}"
     scale = 2
     text = "@online.why"
+    shadow_focus = [6, 6]
+
+    [[node.children.children]]
+    kind = "button"
+    id = "hub_remove_off"
+    visible = "sel.removable_off"
+    x = 436
+    y = 51
+    w = 120
+    h = 38
+    bank = 9
+    bank_focus = 11
+    border = 4
+    border_color = [0.078, 0.071, 0.063, 1.0]
+    border_color_focus = [0.078, 0.071, 0.063, 1.0]
+    color = [1.0, 1.0, 1.0, 1.0]
+    color_focus = [0.784, 0.063, 0.102, 1.0]
+    font = 1
+    on_press = "online:remove"
+    scale = 1
+    text = "@online.remove"
     shadow_focus = [6, 6]
 
   [[node.children]]
@@ -627,6 +648,28 @@ color = [1.0, 1.0, 1.0, 1.0]
   font = 1
   scale = 1
   text = "{sel.busy_line}"
+
+  # off the player's list (never the official server's card)
+  [[node.children]]
+  kind = "button"
+  id = "hub_remove"
+  visible = "sel.removable"
+  x = 30
+  y = 296
+  w = 279
+  h = 40
+  bank = 10
+  bank_focus = 11
+  border = 3
+  border_color = [0.784, 0.063, 0.102, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  scale = 1
+  on_press = "online:remove"
+  text = "@online.remove_server"
+  shadow_focus = [4, 4]
 
   [[node.children]]
   kind = "panel"
@@ -4333,6 +4376,47 @@ shadow_focus = [4, 4]
   font = 1
   scale = 1
   text = "@online.replays"
+
+# ---- HUB: the Wugen Server app (phones)
+[[node]]
+kind = "button"
+id = "host_btn"
+visible = "can_host"
+x = 466
+y = 670
+w = 200
+h = 30
+border = 3
+border_color = [0.078, 0.071, 0.063, 1.0]
+border_color_focus = [0.078, 0.071, 0.063, 1.0]
+color = [0.0, 0.0, 0.0, 0.0]
+color_focus = [0.784, 0.063, 0.102, 1.0]
+on_press = "online:host"
+shadow_focus = [4, 4]
+
+  [[node.children]]
+  kind = "text"
+  when = "blur"
+  x = 0
+  y = 9
+  w = 200
+  align = "center"
+  bank = 9
+  font = 1
+  scale = 1
+  text = "@online.host_mine"
+
+  [[node.children]]
+  kind = "text"
+  when = "focus"
+  x = 0
+  y = 9
+  w = 200
+  align = "center"
+  bank = 11
+  font = 1
+  scale = 1
+  text = "@online.host_mine"
 
 # ---- END HUB REPLAYS
 # ---- PROFILE: one card per server (left), its account (right)
