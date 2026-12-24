@@ -421,4 +421,14 @@ Tema Beyond (24/12/2026):
 - **Jogo:** `poll_room_asks` lê o campo (`None` em servidor que não o manda), `rematch_wanted` decide. O oponente vê o aviso, ouve um som, tem a linha fixa "X QUER REVANCHE" e o botão ACEITAR; quem pediu vê PEDIDA. Os textos do botão são curtos porque o do anfitrião divide a linha com EXPULSAR (uns 12 caracteres em ink).
 - **Medido** com duas cópias do jogo e o servidor alterado: pedido visto em cerca de 1 s, ACEITAR abre a luta nova. Com o servidor sem o patch: sem aviso, a revanche funciona como antes.
 - `workers_can_run_at_a_lower_priority` do rugen-server falha neste ambiente (proot não deixa mudar a prioridade); os outros 164 passam.
-- Próxima: etapa 4 (o resto da versão própria do rugen-server), que depende de autorização.
+- Na main (`92fa421`, Wugen-Server `ea48d2c`); o usuário testou no celular e aprovou.
+
+### Opções da sala depois de criada (24/12/2026)
+
+- **Servidor** (Wugen Server 0.1.7, `patches/0003-room-options.patch`): `POST /room/{código}/options`, só para o host, fora de torneio e enquanto ninguém escolhe lutador. Campo ausente fica como está; `password: ""` tira a senha. A luta em andamento guarda as regras com que começou. Mudar as regras apaga os pedidos de revanche, para ninguém aceitar sob regras antigas. `GET /room/{código}` leva `can_edit`; sem ele (oficial e servidores antigos) o jogo não mostra o botão.
+- **Jogo:** botão OPÇÕES DA SALA (`room_options`) abre a tela de CRIAR SALA preenchida, com SALVAR e sem FORMATO. `Net::editing` guarda o código da sala e `in_room()` mantém a consulta à sala viva nessa tela (o servidor tira quem some por 45 s). Se alguém entra ou aceita a revanche durante a edição, a escolha de lutadores abre e a edição é descartada. A senha atual aparece como `KEPT_PASSWORD` e não é reenviada se não mudar. Quem não é host recebe o aviso O HOST MUDOU AS OPÇÕES.
+- `poll_room_asks` virou `poll_room_extra` (`RoomExtra`: `rematch` e `can_edit`).
+- Consertado junto: para espectador, AGUARDANDO UM DESAFIANTE piscava por cima do desafiante (`waiting` olhava `opponent`, que não vem para quem assiste).
+- **Medido** com o servidor alterado: opções trocadas por toque em ink e dojo chegaram ao servidor; alguém entrando durante a edição abre a escolha de lutadores; o aviso apareceu para um espectador (mesmo código do oponente). Servidor sem o patch: sem botão. **Não verificado:** celular, e o aviso na tela do oponente depois de uma luta de verdade.
+- Já era assim: se o outro desiste durante a escolha de lutadores, essa tela só fecha ao confirmar ou voltar.
+- Próxima: resto da etapa 4 (nome e cor do servidor, revanche na partida rápida), que depende de autorização.

@@ -1651,6 +1651,27 @@ text = "{room.note}"
 wrap = true
 
 [[node]]
+kind = "button"
+id = "room_options"
+visible = "room.can_edit"
+x = 640
+y = 508
+w = 592
+h = 52
+bank = 14
+bank_focus = 14
+font = 6
+image = "ui/plaque9.webp"
+image_focus = "ui/plaque9_lit.webp"
+nine = [8, 8, 8, 10]
+border = 3
+border_color = [0.0, 0.0, 0.0, 0.0]
+border_color_focus = [0.89, 0.702, 0.298, 1.0]
+on_press = "room:options"
+text = "@online.room_options"
+shadow_focus = [6, 6]
+
+[[node]]
 kind = "hbox"
 visible = "is_room"
 x = 640
@@ -2174,7 +2195,7 @@ wrap = true
 
 [[node]]
 kind = "text"
-visible = "is_create"
+visible = "create.can_format"
 x = 900
 y = 466
 bank = 16
@@ -2184,7 +2205,7 @@ text = "@online.format"
 [[node]]
 kind = "choice"
 id = "cr_format"
-visible = "is_create"
+visible = "create.can_format"
 x = 900
 y = 486
 w = 332
@@ -2223,7 +2244,7 @@ bank = 14
 bank_focus = 14
 font = 3
 on_press = "form:go"
-text = "@online.create"
+text = "{create.go}"
 shadow_focus = [6, 6]
 image = "ui/plaque9_dark.webp"
 image_focus = "ui/plaque9_lit.webp"

@@ -354,20 +354,39 @@ impl OnlineClient {
     }
 
     pub fn poll_room(&self, code: &str) -> OnlineResult<RoomInfo> {
-        self.poll_room_asks(code).map(|(r, _)| r)
+        self.poll_room_extra(code).map(|(r, _)| r)
     }
 
-    /// The room, and the accounts that asked for a rematch: `None` from a
-    /// server that does not tell (only Wugen Server's does).
-    pub fn poll_room_asks(&self, code: &str) -> OnlineResult<(RoomInfo, Option<Vec<u64>>)> {
+    /// Host only: change the room. `password`: `None` keeps the one it has,
+    /// an empty one removes it. Only where [`RoomExtra::can_edit`] said so.
+    pub fn set_room_options(
+        &self,
+        code: &str,
+        opts: &RoomOptions,
+        password: Option<&str>,
+    ) -> OnlineResult<RoomInfo> {
+        let mut b = self.with_key(json!({
+            "name": opts.name,
+            "public": opts.public,
+            "rules": opts.rules,
+            "max_spectators": opts.max_spectators,
+        }))?;
+        if let Some(p) = password {
+            b["password"] = json!(p);
+        }
+        Self::decode(self.call("POST", &format!("/room/{}/options", code.trim()), Some(b))?)
+    }
+
+    /// The room, and what only Wugen Server's servers tell about it.
+    pub fn poll_room_extra(&self, code: &str) -> OnlineResult<(RoomInfo, RoomExtra)> {
         let k = self.key()?;
         let v = self.call(
             "GET",
             &format!("/room/{}?key={k}", code.trim().to_ascii_uppercase()),
             None,
         )?;
-        let asks = v.get("rematch").and_then(rematch_asks);
-        Ok((Self::decode(v)?, asks))
+        let extra = RoomExtra::read(&v);
+        Ok((Self::decode(v)?, extra))
     }
 
     /// Enter the ranked (or quick match) queue. `max_ping` = accept only
@@ -1021,9 +1040,25 @@ pub struct Evidence {
     pub rounds: Option<[u8; 2]>,
 }
 
-fn rematch_asks(v: &Value) -> Option<Vec<u64>> {
-    v.as_array()
-        .map(|a| a.iter().filter_map(Value::as_u64).collect())
+/// Fields of a room beside [`RoomInfo`], from Wugen Server's servers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoomExtra {
+    /// Accounts that asked for a rematch (`None`: the server does not tell).
+    pub rematch: Option<Vec<u64>>,
+    /// We host the room and may change its options.
+    pub can_edit: bool,
+}
+
+impl RoomExtra {
+    fn read(v: &Value) -> Self {
+        Self {
+            rematch: v
+                .get("rematch")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_u64).collect()),
+            can_edit: v.get("can_edit").and_then(Value::as_bool) == Some(true),
+        }
+    }
 }
 
 /// A call running on a worker thread; poll with [`Pending::take`].

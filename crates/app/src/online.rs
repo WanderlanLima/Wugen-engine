@@ -41,8 +41,8 @@ use anyhow::Context as _;
 use rugen_content::Library;
 use rugen_net::online::{
     AccountInfo, Evidence, Leaderboard, MatchInfo, OnlineClient, OnlineError, OnlineResult,
-    Pending, Presence, ProfileInfo, QueueStatus, Registered, ResultAck, RoomInfo, RoomOptions,
-    RoomSummary, Rules, ServerInfo, ServerMsg, Session, base_url,
+    Pending, Presence, ProfileInfo, QueueStatus, Registered, ResultAck, RoomExtra, RoomInfo,
+    RoomOptions, RoomSummary, Rules, ServerInfo, ServerMsg, Session, base_url,
 };
 use rugen_render::{Camera, Renderer};
 use rugen_sim::Buttons;
@@ -531,9 +531,11 @@ enum Job {
     /// Creating or joining a room.
     Room(Pending<RoomInfo>),
     /// How the room is now: a failure is not the end of it.
-    RoomPoll(Pending<(RoomInfo, Option<Vec<u64>>)>),
+    RoomPoll(Pending<(RoomInfo, RoomExtra)>),
     /// REMATCH / KICK: a failure leaves us in the room.
     RoomAsk(Pending<RoomInfo>),
+    /// The host's new options for the room.
+    RoomSave(Pending<RoomInfo>),
     /// The search with that number ([`OnlineScreen::search`]).
     Queue(u32, Pending<QueueStatus>),
     Board(Pending<Leaderboard>),
@@ -853,6 +855,10 @@ pub struct OnlineScreen {
     room_lost: Option<u32>,
     /// Accounts of this room that asked for a rematch.
     rematch: Vec<u64>,
+    /// The server lets us change this room.
+    can_edit: bool,
+    /// The room whose options the CREATE screen shows, while we are in it.
+    editing: Option<String>,
     /// Something worth a sound happened since the last tick.
     chime: bool,
     /// The system clipboard works (COPY CODE, paste).
@@ -977,6 +983,20 @@ fn fit(s: &str, max: usize) -> String {
     }
     let head: String = s.chars().take(max.saturating_sub(3)).collect();
     format!("{}...", head.trim_end())
+}
+
+/// What the password field of a locked room shows: left alone, it stays.
+const KEPT_PASSWORD: &str = "********";
+
+/// The room password after the field changed to `v`: the first key typed over
+/// [`KEPT_PASSWORD`] starts a new one, erasing any of it removes the password.
+fn typed_password(old: &str, v: &str) -> String {
+    let v = if old == KEPT_PASSWORD && v != old {
+        v.strip_prefix(old).unwrap_or(v.trim_matches('*'))
+    } else {
+        v
+    };
+    v.chars().take(32).collect()
 }
 
 /// What CREATE ROOM offers, in the order it shows it.
@@ -1250,6 +1270,8 @@ impl OnlineScreen {
             returning: None,
             room_lost: None,
             rematch: Vec::new(),
+            can_edit: false,
+            editing: None,
             chime: false,
             clipboard: crate::clipboard::available(),
             direct_side: 0,
@@ -1304,15 +1326,21 @@ impl OnlineScreen {
         if let Some(code) = code.or_else(|| self.returning.clone()) {
             let c = self.client.clone();
             self.jobs.push(Job::RoomPoll(Pending::spawn(move || {
-                c.poll_room_asks(&code)
+                c.poll_room_extra(&code)
             })));
         }
+    }
+
+    /// Inside a room, on whichever of its screens.
+    fn in_room(&self) -> bool {
+        matches!(self.state, State::Room | State::Matchup)
+            || (self.state == State::Create && self.editing.is_some())
     }
 
     /// The room did not answer: keep asking for a while, unless the server
     /// says there is nothing to come back to.
     fn room_poll_failed(&mut self, e: OnlineError) {
-        if !matches!(self.state, State::Room | State::Matchup) {
+        if !self.in_room() {
             return;
         }
         if !room_refused(&e) {
@@ -3617,6 +3645,7 @@ impl OnlineScreen {
                 push(Some("@left".into()), "");
                 push(Some("@right".into()), t("common.change"));
                 let on = match self.ui.focused() {
+                    Some("cr_go") if self.editing.is_some() => t("options.save"),
                     Some("cr_go") => t("online.create"),
                     _ if self.ui.text_focused() => t("common.ok"),
                     _ => t("common.select"),
@@ -4400,7 +4429,8 @@ impl OnlineScreen {
             "host_card": card(0),
             "chal_card": card(1),
             "spect": spect,
-            "waiting": !opp,
+            // a spectator has no opponent, whoever is seated
+            "waiting": r.members.iter().all(|m| m.role != 1),
             "can_rematch": player && opp,
             // short words: the host's button shares its row with KICK
             "rematch": if wanted {
@@ -4411,6 +4441,7 @@ impl OnlineScreen {
                 t("online.rematch")
             },
             "can_kick": host && opp,
+            "can_edit": host && self.can_edit,
             "watching": !player,
             "copy": self.clipboard,
             "note": if !player {
@@ -4458,6 +4489,7 @@ impl OnlineScreen {
             Some("cr_join") if !f.public => t("online.create_note_code_only"),
             Some("cr_join") => t("online.create_note_anyone"),
             Some("cr_spect") => t("online.create_note_spectators"),
+            Some("cr_pass") if f.password == KEPT_PASSWORD => t("online.create_note_password_kept"),
             Some("cr_pass") => t("online.create_note_password"),
             Some("cr_format") if f.tournament > 0 => t("online.create_note_bracket"),
             Some("cr_format") => t("online.create_note_1_vs_1"),
@@ -4477,6 +4509,9 @@ impl OnlineScreen {
             line.push(t("online.password").into());
         }
         json!({
+            "go": if self.editing.is_some() { t("options.save") } else { t("online.create") },
+            // a room cannot turn into a bracket
+            "can_format": self.editing.is_none(),
             "count": format!("{} / 24", f.name.chars().count()),
             "rounds": FORM_ROUNDS.iter().map(|r| r.to_string()).collect::<Vec<_>>(),
             "rounds_sel": FORM_ROUNDS.iter().position(|r| *r == f.rules.rounds).unwrap_or(1),
@@ -4793,7 +4828,12 @@ impl OnlineScreen {
             }
             State::Lobby => (t("online.rooms").into(), server()),
             State::Create => (
-                t("online.create_room").into(),
+                if self.editing.is_some() {
+                    t("online.room_options")
+                } else {
+                    t("online.create_room")
+                }
+                .into(),
                 fit(&self.server_name().to_uppercase(), 28),
             ),
             State::Join => (
@@ -5672,7 +5712,24 @@ impl OnlineScreen {
                 }
                 self.join(code.to_string(), kind == "watch");
             }
+            ("room", "options") => {
+                let r = self.room.as_ref().filter(|_| self.can_edit)?;
+                self.form = Form {
+                    name: r.name.chars().take(24).collect(),
+                    password: if r.locked { KEPT_PASSWORD } else { "" }.into(),
+                    public: r.public,
+                    rules: r.rules.clone(),
+                    spectators: r.max_spectators,
+                    tournament: 0,
+                };
+                self.editing = Some(r.code.clone());
+                self.state = State::Create;
+                self.ui.set_input("room_name", &self.form.name);
+                self.ui.set_input("cr_pass", &self.form.password);
+                self.pending_focus_key = Some("cr_rounds".into());
+            }
             ("online", "create") => {
+                self.editing = None;
                 self.form = Form {
                     name: fit(
                         &tf("online.someones_room", &[("name", &self.my_name())]),
@@ -5699,7 +5756,7 @@ impl OnlineScreen {
                 self.ui.set_input("room_name", &self.form.name);
             }
             ("room_password", v) => {
-                self.form.password = v.chars().take(32).collect();
+                self.form.password = typed_password(&self.form.password, v);
                 self.ui.set_input("cr_pass", &self.form.password);
             }
             ("form", what) => {
@@ -5751,6 +5808,23 @@ impl OnlineScreen {
                     "format" => {
                         let cur = FORM_FORMATS.iter().position(|t| *t == f.tournament);
                         f.tournament = FORM_FORMATS[pick(FORM_FORMATS.len(), cur.unwrap_or(0))];
+                    }
+                    "go" if self.editing.is_some() => {
+                        let code = self.editing.take().unwrap_or_default();
+                        let opts = RoomOptions {
+                            name: f.name.trim().to_string(),
+                            public: f.public,
+                            rules: f.rules.clone(),
+                            max_spectators: f.spectators,
+                            ..Default::default()
+                        };
+                        let password = (f.password != KEPT_PASSWORD).then(|| f.password.clone());
+                        let c = self.client.clone();
+                        self.state = State::Room;
+                        self.pending_focus_key = Some("room_options".into());
+                        self.jobs.push(Job::RoomSave(Pending::spawn(move || {
+                            c.set_room_options(&code, &opts, password.as_deref())
+                        })));
                     }
                     "go" => {
                         let opts = RoomOptions {
@@ -6660,6 +6734,12 @@ impl OnlineScreen {
             self.ui.set_focus(Some("direct_invite"));
             return;
         }
+        if self.state == State::Create && self.editing.take().is_some() {
+            // back to the room, nothing changed
+            self.state = State::Room;
+            self.pending_focus_key = Some("room_options".into());
+            return;
+        }
         match self.state {
             State::Queue => {
                 let c = self.client.clone();
@@ -6762,7 +6842,7 @@ impl OnlineScreen {
         let now = rematch_wanted(r, &self.rematch, self.my_id());
         if now
             && !before
-            && self.state == State::Room
+            && self.state != State::Matchup
             && let Some(foe) = &r.opponent
         {
             let name = fit(&badge_name(foe), 17);
@@ -6775,6 +6855,19 @@ impl OnlineScreen {
     }
 
     fn room_update(&mut self, r: RoomInfo) {
+        if r.side != 1
+            && self.state == State::Room
+            && let Some(old) = &self.room
+            && old.code == r.code
+            && old.rules != r.rules
+        {
+            // the tags on top already show them
+            self.notice(
+                t("online.the_host_changed_the_options"),
+                &rules_tags(&r.rules).join(" · "),
+            );
+            self.chime = true;
+        }
         let host = r
             .members
             .iter()
@@ -6805,6 +6898,8 @@ impl OnlineScreen {
         {
             log::info!("online: room {} match {} - matchup", r.code, mv.id);
             self.rematch.clear();
+            // somebody joined, or accepted, while we were at the options
+            self.editing = None;
             let (id, code) = (mv.id, r.code.clone());
             self.room = Some(r);
             self.start_matchup(id, [host, chal], false, Some(code));
@@ -6890,9 +6985,7 @@ impl OnlineScreen {
             match m {
                 ServerMsg::Welcome { id, .. } => log::debug!("online: presence as {id}"),
                 ServerMsg::Room { room } => {
-                    if matches!(self.state, State::Room | State::Matchup)
-                        && self.room.as_ref().is_none_or(|r| r.code == room.code)
-                    {
+                    if self.in_room() && self.room.as_ref().is_none_or(|r| r.code == room.code) {
                         self.room_update(room);
                     }
                 }
@@ -7126,16 +7219,17 @@ impl OnlineScreen {
                 },
                 Job::RoomPoll(p) => match p.take() {
                     None => keep.push(j),
-                    Some(Ok((r, asks))) => {
+                    Some(Ok((r, extra))) => {
                         // one room's late answer never replaces another
                         let ours = self.returning.as_ref().map_or_else(
                             || self.room.as_ref().is_some_and(|o| o.code == r.code),
                             |c| *c == r.code,
                         );
-                        if ours && matches!(self.state, State::Room | State::Matchup) {
+                        if ours && self.in_room() {
                             self.returning = None;
                             self.room_lost = None;
-                            if let Some(asks) = asks {
+                            self.can_edit = extra.can_edit;
+                            if let Some(asks) = extra.rematch {
                                 self.rematch_asked(&r, asks);
                             }
                             self.room_update(r);
@@ -7143,10 +7237,28 @@ impl OnlineScreen {
                     }
                     Some(Err(e)) => self.room_poll_failed(e),
                 },
+                Job::RoomSave(p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(r)) => {
+                        if self.in_room() {
+                            self.room_update(r);
+                            self.notice(
+                                t("online.room_options_saved"),
+                                t("online.they_count_from_the_next_match"),
+                            );
+                        }
+                    }
+                    Some(Err(e)) => {
+                        log::warn!("online: room options: {e}");
+                        let (title, body) =
+                            plain_error("room", &self.server_name(), &e.to_string());
+                        self.problem(title, body, None);
+                    }
+                },
                 Job::RoomAsk(p) => match p.take() {
                     None => keep.push(j),
                     Some(Ok(r)) => {
-                        if matches!(self.state, State::Room | State::Matchup) {
+                        if self.in_room() {
                             self.room_update(r);
                         }
                     }
@@ -7506,13 +7618,15 @@ impl OnlineScreen {
         if self.client.server.is_empty() || self.tick % 60 != 0 {
             return;
         }
-        let busy_room = self
-            .jobs
-            .iter()
-            .any(|j| matches!(j, Job::Room(_) | Job::RoomPoll(_) | Job::RoomAsk(_)));
+        let busy_room = self.jobs.iter().any(|j| {
+            matches!(
+                j,
+                Job::Room(_) | Job::RoomPoll(_) | Job::RoomAsk(_) | Job::RoomSave(_)
+            )
+        });
         let busy_queue = self.jobs.iter().any(|j| matches!(j, Job::Queue(..)));
         match self.state {
-            State::Room | State::Matchup if !busy_room => {
+            _ if self.in_room() && !busy_room => {
                 self.poll_room();
             }
             State::Queue if !busy_queue => {
@@ -7927,6 +8041,15 @@ mod tests {
     use crate::lang::tn;
 
     /// The host picks the stage; both sides read the pick (or who makes it).
+    #[test]
+    fn a_kept_room_password_is_replaced_whole() {
+        assert_eq!(typed_password(KEPT_PASSWORD, KEPT_PASSWORD), KEPT_PASSWORD);
+        assert_eq!(typed_password(KEPT_PASSWORD, "********a"), "a");
+        assert_eq!(typed_password(KEPT_PASSWORD, "*******"), "");
+        assert_eq!(typed_password(KEPT_PASSWORD, ""), "");
+        assert_eq!(typed_password("a", "ab"), "ab");
+    }
+
     #[test]
     fn matchup_shows_the_hosts_stage() {
         use rugen_net::online::{FighterCard, FighterDecl, MatchupView};
