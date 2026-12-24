@@ -329,3 +329,23 @@ Tema Beyond (24/12/2026):
 - Seis opções em `[game]` e na aba MECÂNICAS, regras em `stun::Combat`, só offline e gravadas no replay. A recuperação não tem aviso próprio: o TECHNICAL das mensagens de luta já aparece.
 - `change_state` põe o número do estado um tick antes do `movetype`; quem olhar os dois juntos deve aceitar os dois ticks.
 - Sons novos em `fight.rgsnd` (cortados de novo com `scripts/fight_sounds.py`).
+
+## Retomar aqui: segundo pacote de mecânicas (24/12/2026)
+
+**Situação:** o primeiro pacote está na main (`0e31a3f`), com 188 testes da simulação e 269 do app passando. O segundo foi pedido e ainda não tem código.
+
+**Fazer, nesta ordem:** Super/Dream/Meteor Cancel, Rush Chain, Lethal Hit, Baroque, Dramatic Dodge (Y + C). Depois: Break System com Critical Blow. Por último: personagens de apoio e modos 3D.
+
+**Fonte:** `/mnt/sdcard/Download/BEYOND JUMP ULTIMATE STARS/data/add004_zss/vp/modules`. O que já foi lido (conferir os números antes de programar):
+
+- `VP_ZoomCancel.zss`: Super, Dream e Meteor Cancel. Dream pede 2000 de poder gasto (`_vnix_powerused`) com o rival atingido por hyper; Meteor pede 3000. Falta ler a condição do Super Cancel.
+- `VP_RushCancel.zss`: Rush Chain é um golpe não defendido que sai da corrida (estado anterior 100 a 119, ou o do Dash Cancel); mostra "+200" de poder.
+- `VP_Blood.zss`: Lethal Hit vale com vida própria de 50% ou menos; chance `random < 50 + min(450, nível de sangue * 20)`; soma o dano do golpe outra vez; pausa de 10; espera de 180 ticks.
+- `VP_Roman.zss` (perto da linha 768): Baroque gasta a vida vermelha durante um golpe que acertou; bônus de dano `vida vermelha * 0,005`. Falta ler o comando (linhas 768 a 790). O Wugen ainda não tem vida vermelha: decidir como contar.
+- Dramatic Dodge: Y + C logo antes do golpe. Falta achar o módulo e ler. Conferir se Y + C não bate com comando existente (Y + B é a contra-sombra e Y + A a habilidade da classe).
+
+**Onde mexer em cada mecânica:** `sim/src/stun.rs` (`Combat`, `Announce`), motor em `arts.rs` ou `links.rs`, `safety_tests.rs`; `app/src/config.rs`, `play.rs` (`CombatRules` com `serde(default)`, `From`, montagem das regras, texto do aviso), `settings.rs` (linha, `adjust`, `pick`), `sfx.rs` (som e lista do teste). Textos nos 11 idiomas: `fight.<id>`, `options.<id>`, `options.<id>_help`, `mech.<id>_what|_how|_when`. Depois: `scripts/fight_sounds.py` e `rugen sound-pack` se houver som novo, `rugen fontgen --roles`, `rugen ui-gen --theme ink|beyond|dojo`. Só offline, sempre com liga/desliga.
+
+**Conferir:** `cargo test --offline -j4 -p rugen-sim`, depois `-p rugen`, `cargo fmt --all --check`, `scripts/i18n-strings.py check`. Não exportar `RUGEN_TOUCH` ao rodar testes. Fotos com Xvfb e `RUGEN_HARNESS_TOUCH`; cada arraste deve começar num ponto diferente. Para lutas sem desenho, uma cópia temporária do `bench.rs` que ligue as regras e conte os `Announce`.
+
+**Ainda não verificado:** nada do botão "?" nem do primeiro pacote foi testado no aparelho; Wild Counter e recuperação só apareceram nos testes, não nas lutas de CPU.
