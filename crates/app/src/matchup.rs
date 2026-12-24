@@ -46,9 +46,9 @@ pub fn short(fp: &str) -> String {
     fp.chars().take(12).collect()
 }
 
-/// Game version both sides must agree on.
+/// Game version both sides must agree on (see [`rugen_sim::ONLINE_VERSION`]).
 pub fn engine() -> String {
-    format!("rugen {}", env!("CARGO_PKG_VERSION"))
+    format!("rugen {}", rugen_sim::ONLINE_VERSION)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

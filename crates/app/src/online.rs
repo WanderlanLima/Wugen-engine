@@ -1013,6 +1013,21 @@ fn plain_error(what: &str, server: &str, e: &str) -> (String, String) {
             t("online.room_gone_body").into(),
         );
     }
+    // a room of another game version: the server says so in English
+    if let Some((_, rest)) = msg.split_once("HOST RUNS A")
+        && let Some((theirs, _)) = rest.split_once('(').and_then(|(_, v)| v.split_once(')'))
+    {
+        return (
+            t("online.other_version").into(),
+            tf(
+                "online.other_version_body",
+                &[
+                    ("theirs", &theirs),
+                    ("mine", &rugen_sim::ONLINE_VERSION.to_uppercase()),
+                ],
+            ),
+        );
+    }
     let title = match what {
         "room" => t("online.couldnt_open_the_room"),
         "lobby" => t("online.couldnt_load_the_rooms"),
@@ -8089,6 +8104,14 @@ mod tests {
                 super::t("online.room_gone_body")
             )
         );
+        let (title, body) = plain_error(
+            "room",
+            "mg.example",
+            "server: THIS ROOM'S HOST RUNS AN OLDER RUGEN (0.8.0). BOTH PLAYERS NEED THE SAME VERSION.",
+        );
+        assert_eq!(title, super::t("online.other_version"));
+        let mine = rugen_sim::ONLINE_VERSION.to_uppercase();
+        assert!(body.contains("0.8.0 ") && body.contains(&mine), "{body}");
         let (t, b) = plain_error("room", "mg.example", "server: room is full");
         assert_eq!(
             (t.as_str(), b.as_str()),

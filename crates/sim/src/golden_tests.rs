@@ -360,3 +360,82 @@ fn global_life_overrides_every_fighter() {
             .all(|p| p.life == 5000 && p.life_max == 5000)
     );
 }
+
+/// Online matches of [`crate::ONLINE_VERSION`]: two games announcing the same
+/// version must simulate the same. KFM runs with `reference/` fetched (not in CI); the catalogue's fighters
+/// (`chars/`, not in the repo) run where they are, since a change may only
+/// show with them (the stuck-intro fix did, from tick 1830).
+///
+/// A failure means the simulation changed: raise the `-w<N>` of
+/// `ONLINE_VERSION`, then record the new values here. Recording them alone
+/// would let old and new games meet and desync.
+#[test]
+fn online_version_follows_the_simulation() {
+    let root = reference();
+    let stage = root.join("stages/kfm.def");
+    let kfm = root.join("chars/kfm/kfm.def");
+    if !kfm.exists() || !stage.exists() {
+        return;
+    }
+    let chars = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../chars");
+    let mut stale = Vec::new();
+    for &(name, size, want) in ONLINE_GOLDEN {
+        let (file, def) = if name == "kfm" {
+            (kfm.clone(), kfm.clone())
+        } else {
+            let f = chars.join(format!("{name}.rgc"));
+            let def = def_in(&f);
+            (f, def)
+        };
+        // another release of the fighter fights differently by itself
+        if std::fs::metadata(&file).map(|m| m.len()).ok() != Some(size) {
+            eprintln!("{name}: not the recorded file, skipped");
+            continue;
+        }
+        let spec = MatchSpec {
+            life: Some(5000),
+            p1: &def,
+            p2: &def,
+            stage: Some(&stage),
+            data_dir: &root.join("data"),
+            motif: &root.join("data/system.def"),
+            zoom: crate::headless::ONLINE_ZOOM,
+            movement: Movement::default(),
+            round_time: None,
+            ai: [0, 0],
+            fighter_size: Default::default(),
+            seed: crate::headless::online_seed(1),
+        };
+        let mut w = build_world(&spec).expect("world");
+        let got = replay(&mut w, &noise(2700, 0x0717_1e55), None).checksum;
+        if got != want {
+            stale.push(format!("(\"{name}\", {size}, {got:#018x}),"));
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "online matches of {} changed; raise its -w<N> and record:\n{}",
+        crate::ONLINE_VERSION,
+        stale.join("\n")
+    );
+}
+
+/// The `.def` of a packed fighter.
+fn def_in(rgc: &Path) -> PathBuf {
+    rugen_formats::vfs::read_dir(rgc)
+        .into_iter()
+        .find(|(n, dir)| !dir && n.to_ascii_lowercase().ends_with(".def"))
+        .map_or_else(|| rgc.to_path_buf(), |(n, _)| rgc.join(n))
+}
+
+/// Fighter, size of its file, checksum after 2700 ticks (`-w1`).
+const ONLINE_GOLDEN: &[(&str, u64, u64)] = &[
+    ("kfm", 1384, 0x5463ba398820b2a0),
+    ("Arale", 40414977, 0x27d4d0c843a2ff73),
+    ("GokuSSB", 47949763, 0xfb89d3dd8f549fc1),
+    ("Kohaku", 36822831, 0x7b13534415aa65f6),
+    ("Labrys", 51658624, 0x9ad96abfdebcd340),
+    ("Lily", 45899799, 0xfe45afc542151526),
+    ("Shiryu", 38653400, 0x4c6c2fef6ddf682a),
+    ("Yuta", 46889575, 0x5a550fe98a40cc56),
+];

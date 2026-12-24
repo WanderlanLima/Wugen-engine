@@ -375,4 +375,11 @@ Tema Beyond (24/12/2026):
 
 **Não verificado em aparelho:** túnel Cloudflare real e HTTPS, abrir o convite pelo Android (jogo aberto e fechado), o botão COLAR com a área de transferência do celular, atraso em rede móvel.
 
-**Versões do Wugen (proposta, não implementada):** o servidor só junta versões iguais, mas o Wugen se anuncia como 0.8.0, igual ao rugen de PC. A simulação já difere: em 2700 ticks com os mesmos comandos, o KFM ficou igual e os 7 lutadores do catálogo testados divergiram no tick 1830 (conserto da introdução presa). Proposta: anunciar `0.8.0-w<N>`, com N subindo quando a simulação online mudar. Testado no servidor local: a fila e as salas separam `0.8.0`, `0.8.0-w1` e `0.8.0-w2`, e juntam dois `w1`. Custo: sem partidas contra o PC, e disputas de resultado não são simuladas de novo pelo servidor.
+## Versão online do Wugen: `0.8.0-w1` (24/12/2026)
+
+- `rugen_sim::ONLINE_VERSION` vai no `User-Agent` (`crates/net/src/online.rs`) e no relatório de pronto (`matchup.rs::engine`). O servidor só junta versões iguais; `crates/proto` e o servidor não mudaram.
+- **Motivo:** a simulação já não é a do rugen 0.8.0. Em 2700 ticks com os mesmos comandos, o KFM ficou igual e os 7 lutadores do catálogo divergiram no tick 1830 (conserto da introdução presa).
+- **Quando subir o N:** o teste `online_version_follows_the_simulation` (`golden_tests.rs`) falha se uma partida online passar a simular diferente. Subir o `-w<N>` e só então gravar os valores novos. Precisa do KFM em `reference/` e dos 7 `.rgc` do catálogo em `chars/`; nenhum vai para o git, então no CI o teste passa sem conferir nada. **Rodar aqui antes de enviar mudança em `crates/sim` ou `crates/cns`.**
+- **Efeitos:** não joga com o rugen de PC nem com Wugen anterior a isto, e não assiste às partidas deles. O servidor não simula de novo partidas contestadas do Wugen. Contas e ranking seguem iguais. LAN não compara essa versão e continua como era.
+- Sala de outra versão: aviso traduzido com as duas versões (`online.other_version`).
+- **Medido** (rugen-server 0.8.0 local): duas cópias `w1` entraram na mesma sala e a luta conectou; sala aberta como `0.8.0` recusou o Wugen. A trava acusou os 7 lutadores ao desfazer o conserto da introdução. **Não verificado:** servidor oficial e aparelho.
