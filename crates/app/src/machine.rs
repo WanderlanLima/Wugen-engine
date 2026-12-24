@@ -677,7 +677,8 @@ mod tests {
             profile: "desktop".into(),
         };
         let s = m.summary(&Engine::current());
-        let text = s.encode();
+        // the commit's hex digits may spell any number
+        let text = s.encode().replace(&s.commit, "");
         for detail in ["Ryzen", "Radeon", "RADV", "Mesa", "16", "1280", "7.2.9"] {
             assert!(!text.contains(detail), "{detail} in {text}");
         }
