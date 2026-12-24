@@ -412,4 +412,13 @@ Tema Beyond (24/12/2026):
 - O rugen-server abre calado um banco de versão mais nova; por isso a restauração compara a versão do esquema e recusa.
 - Restaurar confere tudo em `rugen.new` antes de trocar as pastas; se o celular desligar no meio da troca, `recover()` devolve os dados. Restaurar e apagar só com o servidor parado; apagar pede para digitar APAGAR.
 - **Verificado com o rugen-server real:** backup com ele ligado, volta das contas e da identidade, 11 arquivos inválidos recusados sem tocar nos dados, troca interrompida, apagar. **Não verificado:** a tela e o seletor de arquivos no celular; o APK completo só compila no GitHub.
-- Próxima: etapa 4 (versão própria do rugen-server), que depende de autorização.
+- Na main (`fa02b2d`).
+
+### Aviso de revanche (24/12/2026)
+
+- O usuário testou no celular e aprovou: remover servidor, criar sala, lutar, convite por link. Defeito achado: o oponente não sabia do pedido de revanche. O rugen-server só guardava `Member::ready` e não contava a ninguém.
+- **Servidor** (Wugen Server 0.1.6, `patches/0002-rematch-asked.patch`): `GET /room/{código}` leva `rematch: [contas]`. É um campo a mais no JSON, fora de `RoomInfo`; `crates/proto` não mudou.
+- **Jogo:** `poll_room_asks` lê o campo (`None` em servidor que não o manda), `rematch_wanted` decide. O oponente vê o aviso, ouve um som, tem a linha fixa "X QUER REVANCHE" e o botão ACEITAR; quem pediu vê PEDIDA. Os textos do botão são curtos porque o do anfitrião divide a linha com EXPULSAR (uns 12 caracteres em ink).
+- **Medido** com duas cópias do jogo e o servidor alterado: pedido visto em cerca de 1 s, ACEITAR abre a luta nova. Com o servidor sem o patch: sem aviso, a revanche funciona como antes.
+- `workers_can_run_at_a_lower_priority` do rugen-server falha neste ambiente (proot não deixa mudar a prioridade); os outros 164 passam.
+- Próxima: etapa 4 (o resto da versão própria do rugen-server), que depende de autorização.

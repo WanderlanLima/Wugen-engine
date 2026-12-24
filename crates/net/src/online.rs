@@ -354,12 +354,20 @@ impl OnlineClient {
     }
 
     pub fn poll_room(&self, code: &str) -> OnlineResult<RoomInfo> {
+        self.poll_room_asks(code).map(|(r, _)| r)
+    }
+
+    /// The room, and the accounts that asked for a rematch: `None` from a
+    /// server that does not tell (only Wugen Server's does).
+    pub fn poll_room_asks(&self, code: &str) -> OnlineResult<(RoomInfo, Option<Vec<u64>>)> {
         let k = self.key()?;
-        Self::decode(self.call(
+        let v = self.call(
             "GET",
             &format!("/room/{}?key={k}", code.trim().to_ascii_uppercase()),
             None,
-        )?)
+        )?;
+        let asks = v.get("rematch").and_then(rematch_asks);
+        Ok((Self::decode(v)?, asks))
     }
 
     /// Enter the ranked (or quick match) queue. `max_ping` = accept only
@@ -1011,6 +1019,11 @@ pub struct Evidence {
     pub ending: Option<rugen_proto::Ending>,
     /// Rounds won by P1 and P2 (tournament brackets show the score).
     pub rounds: Option<[u8; 2]>,
+}
+
+fn rematch_asks(v: &Value) -> Option<Vec<u64>> {
+    v.as_array()
+        .map(|a| a.iter().filter_map(Value::as_u64).collect())
 }
 
 /// A call running on a worker thread; poll with [`Pending::take`].

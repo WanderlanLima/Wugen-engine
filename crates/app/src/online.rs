@@ -531,7 +531,7 @@ enum Job {
     /// Creating or joining a room.
     Room(Pending<RoomInfo>),
     /// How the room is now: a failure is not the end of it.
-    RoomPoll(Pending<RoomInfo>),
+    RoomPoll(Pending<(RoomInfo, Option<Vec<u64>>)>),
     /// REMATCH / KICK: a failure leaves us in the room.
     RoomAsk(Pending<RoomInfo>),
     /// The search with that number ([`OnlineScreen::search`]).
@@ -851,6 +851,10 @@ pub struct OnlineScreen {
     returning: Option<String>,
     /// The tick the room stopped answering at.
     room_lost: Option<u32>,
+    /// Accounts of this room that asked for a rematch.
+    rematch: Vec<u64>,
+    /// Something worth a sound happened since the last tick.
+    chime: bool,
     /// The system clipboard works (COPY CODE, paste).
     clipboard: bool,
 }
@@ -997,6 +1001,11 @@ fn form_choice(dir: &str, n: usize, cur: usize) -> usize {
 /// Ticks a room may stay unreachable before we give it up: as long as the
 /// server keeps a silent member.
 const ROOM_PATIENCE: u32 = 45 * 60;
+
+/// The opponent asked for a rematch and we (`me`) did not answer yet.
+fn rematch_wanted(r: &RoomInfo, asks: &[u64], me: u64) -> bool {
+    r.opponent.as_ref().is_some_and(|o| asks.contains(&o.id)) && !asks.contains(&me)
+}
 
 /// The newest Wugen Server, the Android app that hosts a player's own server.
 const HOST_APP_APK: &str =
@@ -1240,6 +1249,8 @@ impl OnlineScreen {
             locked_room: String::new(),
             returning: None,
             room_lost: None,
+            rematch: Vec::new(),
+            chime: false,
             clipboard: crate::clipboard::available(),
             direct_side: 0,
             lan: None,
@@ -1292,8 +1303,9 @@ impl OnlineScreen {
         let code = self.room.as_ref().map(|r| r.code.clone());
         if let Some(code) = code.or_else(|| self.returning.clone()) {
             let c = self.client.clone();
-            self.jobs
-                .push(Job::RoomPoll(Pending::spawn(move || c.poll_room(&code))));
+            self.jobs.push(Job::RoomPoll(Pending::spawn(move || {
+                c.poll_room_asks(&code)
+            })));
         }
     }
 
@@ -1321,6 +1333,7 @@ impl OnlineScreen {
         }
         self.returning = None;
         self.room_lost = None;
+        self.rematch.clear();
         self.fail("room", e);
     }
 
@@ -4376,6 +4389,8 @@ impl OnlineScreen {
         let host = r.side == 1;
         let player = r.side <= 2;
         let opp = r.opponent.is_some();
+        let wanted = player && rematch_wanted(r, &self.rematch, self.my_id());
+        let sent = player && opp && self.rematch.contains(&self.my_id());
         json!({
             "has": true,
             "code": r.code,
@@ -4387,6 +4402,14 @@ impl OnlineScreen {
             "spect": spect,
             "waiting": !opp,
             "can_rematch": player && opp,
+            // short words: the host's button shares its row with KICK
+            "rematch": if wanted {
+                t("online.rematch_accept")
+            } else if sent {
+                t("online.rematch_sent")
+            } else {
+                t("online.rematch")
+            },
             "can_kick": host && opp,
             "watching": !player,
             "copy": self.clipboard,
@@ -4394,10 +4417,17 @@ impl OnlineScreen {
                 t("online.you_are_watching_next_match_shows_here").to_string()
             } else if !opp {
                 t("online.the_match_starts_when_a_challenger_joins").to_string()
+            } else if let Some(foe) = r.opponent.as_ref().filter(|_| wanted) {
+                tf(
+                    "online.name_wants_a_rematch",
+                    &[("name", &fit(&badge_name(foe), 17))],
+                )
+            } else if sent {
+                t("online.waiting_for_your_opponent_to_accept").to_string()
             } else {
                 String::new()
             },
-            "has_note": !player || !opp,
+            "has_note": !player || !opp || wanted || sent,
         })
     }
 
@@ -5162,6 +5192,7 @@ impl OnlineScreen {
         self.status = tf("online.joining_code", &[("code", &code)]);
         self.returning = None;
         self.room_lost = None;
+        self.rematch.clear();
         if let Ok(mut p) = ROOM_PASSWORD.lock() {
             p.clone_from(&pw);
         }
@@ -5794,6 +5825,10 @@ impl OnlineScreen {
                         t("online.rematch_asked"),
                         t("online.waiting_for_your_opponent_to_accept"),
                     );
+                    let me = self.my_id();
+                    if !self.rematch.contains(&me) {
+                        self.rematch.push(me);
+                    }
                     self.jobs
                         .push(Job::RoomAsk(Pending::spawn(move || c.rematch(&code))));
                 } else if rest == "copy" {
@@ -6660,6 +6695,7 @@ impl OnlineScreen {
         self.room = None;
         self.returning = None;
         self.room_lost = None;
+        self.rematch.clear();
         self.queue = None;
         self.typed.clear();
         self.password.clear();
@@ -6718,6 +6754,26 @@ impl OnlineScreen {
         }
     }
 
+    /// The server's list of who asked for a rematch: a new request from the
+    /// opponent is announced, unless we asked too.
+    fn rematch_asked(&mut self, r: &RoomInfo, asks: Vec<u64>) {
+        let before = rematch_wanted(r, &self.rematch, self.my_id());
+        self.rematch = asks;
+        let now = rematch_wanted(r, &self.rematch, self.my_id());
+        if now
+            && !before
+            && self.state == State::Room
+            && let Some(foe) = &r.opponent
+        {
+            let name = fit(&badge_name(foe), 17);
+            self.notice(
+                &tf("online.name_wants_a_rematch", &[("name", &name)]),
+                t("online.accept_the_rematch"),
+            );
+            self.chime = true;
+        }
+    }
+
     fn room_update(&mut self, r: RoomInfo) {
         let host = r
             .members
@@ -6748,6 +6804,7 @@ impl OnlineScreen {
             && !self.error.starts_with("MATCHUP")
         {
             log::info!("online: room {} match {} - matchup", r.code, mv.id);
+            self.rematch.clear();
             let (id, code) = (mv.id, r.code.clone());
             self.room = Some(r);
             self.start_matchup(id, [host, chal], false, Some(code));
@@ -6782,6 +6839,13 @@ impl OnlineScreen {
                 tf(
                     "online.room_watching_waiting_for_the_next_match",
                     &[("code", &r.code)],
+                )
+            } else if rematch_wanted(&r, &self.rematch, self.my_id())
+                && let Some(foe) = &r.opponent
+            {
+                tf(
+                    "online.name_wants_a_rematch",
+                    &[("name", &fit(&badge_name(foe), 17))],
                 )
             } else {
                 tf("online.room_rematch", &[("code", &r.code)])
@@ -7062,7 +7126,7 @@ impl OnlineScreen {
                 },
                 Job::RoomPoll(p) => match p.take() {
                     None => keep.push(j),
-                    Some(Ok(r)) => {
+                    Some(Ok((r, asks))) => {
                         // one room's late answer never replaces another
                         let ours = self.returning.as_ref().map_or_else(
                             || self.room.as_ref().is_some_and(|o| o.code == r.code),
@@ -7071,6 +7135,9 @@ impl OnlineScreen {
                         if ours && matches!(self.state, State::Room | State::Matchup) {
                             self.returning = None;
                             self.room_lost = None;
+                            if let Some(asks) = asks {
+                                self.rematch_asked(&r, asks);
+                            }
                             self.room_update(r);
                         }
                     }
@@ -7085,6 +7152,8 @@ impl OnlineScreen {
                     }
                     Some(Err(e)) => {
                         // still in the room: its next poll says what is left of it
+                        let me = self.my_id();
+                        self.rematch.retain(|id| *id != me);
                         log::warn!("online: room: {e}");
                         let (title, body) =
                             plain_error("room", &self.server_name(), &e.to_string());
@@ -7473,6 +7542,9 @@ impl OnlineScreen {
     ) -> Option<Transition> {
         self.tick += 1;
         self.poll_jobs();
+        if std::mem::take(&mut self.chime) {
+            sfx(sys.title.done_snd);
+        }
         self.poll_presence();
         self.poll_server();
         self.poll_matchup();
@@ -8305,6 +8377,21 @@ mod tests {
                 assert_eq!(text.matches(what).count(), n, "{theme}: {what}");
             }
         }
+    }
+
+    #[test]
+    fn a_rematch_request_waits_for_the_other_player() {
+        let mut r: RoomInfo = serde_json::from_value(json!({
+            "code": "ABCDE", "side": 1, "ready": false, "p1_char": "", "p2_char": "",
+            "stage": "", "match_id": 0, "opponent": {"id": 7, "name": "x", "avatar": 0,
+            "rating": 1200, "best_rating": 1200, "wins": 0, "losses": 0, "rank": "SILVER"}
+        }))
+        .unwrap();
+        assert!(!rematch_wanted(&r, &[], 5));
+        assert!(rematch_wanted(&r, &[7], 5));
+        assert!(!rematch_wanted(&r, &[5], 5) && !rematch_wanted(&r, &[5, 7], 5));
+        r.opponent = None; // asked and left
+        assert!(!rematch_wanted(&r, &[7], 5));
     }
 
     #[test]

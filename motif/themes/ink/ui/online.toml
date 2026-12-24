@@ -1823,7 +1823,7 @@ justify = "end"
   grow = true
   on_press = "room:rematch"
   scale = 2
-  text = "@online.rematch"
+  text = "{room.rematch}"
   shadow_focus = [6, 6]
 
   [[node.children]]
