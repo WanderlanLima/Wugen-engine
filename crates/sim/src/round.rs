@@ -230,6 +230,7 @@ impl World {
         self.view_zoom = Default::default();
         self.envcolor = Default::default();
         self.arts_new_round();
+        self.supports_reset();
         // helpers go away between rounds
         for p in &mut self.players {
             if p.helper_index > 0 {
@@ -246,75 +247,7 @@ impl World {
             .collect();
         let keep_life = std::mem::take(&mut self.teams.keep_life);
         for i in roots {
-            let data = self.data[self.players[i].data].clone();
-            let (x, facing) = self.start_pos(i);
-            let x = x / self.local_scale(i);
-            let int_persist = data.konst("data.intpersistindex").unwrap_or(60.0) as usize;
-            let float_persist = data.konst("data.floatpersistindex").unwrap_or(40.0) as usize;
-            let p = &mut self.players[i];
-            p.pos = [x, 0.0];
-            p.old_pos = p.pos;
-            p.vel = [0.0, 0.0];
-            p.facing = facing;
-            p.ledge = None;
-            p.ledge_grabs = 0;
-            p.ledge_cool = 0;
-            if !keep_life {
-                p.life = p.life_max;
-            }
-            p.ko = false;
-            p.ctrl = false;
-            p.hitdef = None;
-            p.targets.clear();
-            p.hitdef_targets.clear();
-            p.ghv = Default::default();
-            p.mhv = Default::default();
-            p.mctype = Default::default();
-            p.mctime = 0;
-            p.hit_pause_time = 0;
-            p.gethit = false;
-            p.hittmp = 0;
-            p.hit_count = 0;
-            p.guard_count = 0;
-            p.unhittable_time = 0;
-            p.hitby = Default::default();
-            p.attack_mul = 1.0;
-            p.defence_mul = 1.0;
-            p.fall_defence_mul = 1.0;
-            p.super_defence_mul = 1.0;
-            p.bind = None;
-            p.pause_move_time = 0;
-            p.super_move_time = 0;
-            p.ground = 0.0;
-            p.stocks = self.stage.arena.stocks;
-            p.air_dash_used = false;
-            p.air_dash_time = 0;
-            p.tap_tick = [0, 0];
-            p.tap_pending = [false, false];
-            p.down_tap = 0;
-            p.drop_through = None;
-            p.children.clear();
-            p.pctime = -1;
-            p.state_owner = p.data;
-            p.state_type = StateType::S;
-            p.move_type = MoveType::I;
-            for v in p.vars.iter_mut().take(int_persist) {
-                *v = 0;
-            }
-            for v in p.fvars.iter_mut().take(float_persist) {
-                *v = 0.0;
-            }
-            p.sysvars.iter_mut().for_each(|v| *v = 0);
-            p.sysfvars.iter_mut().for_each(|v| *v = 0.0);
-            p.cmds.reset();
-            p.input = Default::default();
-            p.stun = Default::default();
-            if self.teams.active() && self.teams.mode[p.team as usize] == TeamMode::Tag {
-                self.tag_reset(i);
-            }
-            self.stun_init(i);
-            self.self_state(i, 5900, Some(0), Some(false));
-            self.run_current_pub(i);
+            self.reset_root(i, keep_life);
         }
         if self.combat.round_ready {
             self.recentre_camera();
@@ -322,6 +255,80 @@ impl World {
         self.update_camera();
         let n = self.round.round_no;
         self.events.push(Event::RoundStart(n));
+    }
+
+    /// Root `i` as a round starts: at its place, with nothing left of the
+    /// last one, in its first state.
+    pub(crate) fn reset_root(&mut self, i: usize, keep_life: bool) {
+        let data = self.data[self.players[i].data].clone();
+        let (x, facing) = self.start_pos(i);
+        let x = x / self.local_scale(i);
+        let int_persist = data.konst("data.intpersistindex").unwrap_or(60.0) as usize;
+        let float_persist = data.konst("data.floatpersistindex").unwrap_or(40.0) as usize;
+        let p = &mut self.players[i];
+        p.pos = [x, 0.0];
+        p.old_pos = p.pos;
+        p.vel = [0.0, 0.0];
+        p.facing = facing;
+        p.ledge = None;
+        p.ledge_grabs = 0;
+        p.ledge_cool = 0;
+        if !keep_life {
+            p.life = p.life_max;
+        }
+        p.ko = false;
+        p.ctrl = false;
+        p.hitdef = None;
+        p.targets.clear();
+        p.hitdef_targets.clear();
+        p.ghv = Default::default();
+        p.mhv = Default::default();
+        p.mctype = Default::default();
+        p.mctime = 0;
+        p.hit_pause_time = 0;
+        p.gethit = false;
+        p.hittmp = 0;
+        p.hit_count = 0;
+        p.guard_count = 0;
+        p.unhittable_time = 0;
+        p.hitby = Default::default();
+        p.attack_mul = 1.0;
+        p.defence_mul = 1.0;
+        p.fall_defence_mul = 1.0;
+        p.super_defence_mul = 1.0;
+        p.bind = None;
+        p.pause_move_time = 0;
+        p.super_move_time = 0;
+        p.ground = 0.0;
+        p.stocks = self.stage.arena.stocks;
+        p.air_dash_used = false;
+        p.air_dash_time = 0;
+        p.tap_tick = [0, 0];
+        p.tap_pending = [false, false];
+        p.down_tap = 0;
+        p.drop_through = None;
+        p.children.clear();
+        p.pctime = -1;
+        p.state_owner = p.data;
+        p.state_type = StateType::S;
+        p.move_type = MoveType::I;
+        for v in p.vars.iter_mut().take(int_persist) {
+            *v = 0;
+        }
+        for v in p.fvars.iter_mut().take(float_persist) {
+            *v = 0.0;
+        }
+        p.sysvars.iter_mut().for_each(|v| *v = 0);
+        p.sysfvars.iter_mut().for_each(|v| *v = 0.0);
+        p.cmds.reset();
+        p.input = Default::default();
+        p.stun = Default::default();
+        if self.teams.active() && self.teams.mode[p.team as usize] == TeamMode::Tag {
+            self.tag_reset(i);
+        }
+        self.stun_init(i);
+        self.self_state(i, 5900, Some(0), Some(false));
+        self.run_current_pub(i);
     }
 
     /// The camera back at rest between the two sides' start positions: it
@@ -366,7 +373,7 @@ impl World {
             .players
             .iter()
             .enumerate()
-            .filter(|(_, p)| p.helper_index == 0 && !p.removed)
+            .filter(|(i, p)| p.helper_index == 0 && !p.removed && !self.is_support(*i))
             .map(|(i, _)| i)
             .collect();
         if self.round.intro > cfg.ctrl_time {

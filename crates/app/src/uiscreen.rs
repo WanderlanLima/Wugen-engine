@@ -1273,7 +1273,11 @@ impl UiScreen {
             mouse_px: None,
             pending: None,
             roster: match kind {
-                UiKind::Select(mode) => Some(Roster::new(mode, lib, config.game.ai_level)),
+                UiKind::Select(mode) => {
+                    let mut r = Roster::new(mode, lib, config.game.ai_level);
+                    r.set_supports(config.game.support);
+                    Some(r)
+                }
                 _ => None,
             },
             stages: None,
@@ -3021,9 +3025,9 @@ impl UiScreen {
                         if let Some(t) = self.action(&format!("pick2:{rest}"), sys) {
                             out = Some(t);
                         }
-                    } else if a == "random" {
+                    } else if a == "random" || a == "nosupport" {
                         sfx(sys.title.done_snd);
-                        if let Some(t) = self.action("random2", sys) {
+                        if let Some(t) = self.action(&format!("{a}2"), sys) {
                             out = Some(t);
                         }
                     } else if a == "confirm" || a.starts_with("universe:") {

@@ -139,10 +139,13 @@ impl FightMsgs {
             }
             if !p.alive() && !s.down {
                 s.down = true;
-                let left = w
-                    .players
-                    .iter()
-                    .any(|o| o.helper_index == 0 && !o.removed && o.team == p.team && o.alive());
+                let left = w.players.iter().enumerate().any(|(i, o)| {
+                    o.helper_index == 0
+                        && !o.removed
+                        && o.team == p.team
+                        && o.alive()
+                        && !w.is_support(i)
+                });
                 if left && w.team_mode(side) != TeamMode::Turns {
                     out.push((side, "fight.partner_down"));
                 }

@@ -584,9 +584,7 @@ pub fn waiting_for(setup: &crate::play::FightSetup) -> Vec<(bool, String, f32)> 
         paths.push(s);
     }
     if let Some(t) = &setup.teams {
-        for side in &t.partners {
-            paths.extend(side.iter().map(PathBuf::as_path));
-        }
+        paths.extend(t.others().map(PathBuf::as_path));
     }
     let mut out = Vec::new();
     for p in paths {
@@ -636,10 +634,8 @@ pub fn resolve_pending(setup: &mut crate::play::FightSetup) -> bool {
         }
     }
     if let Some(t) = setup.teams.as_mut() {
-        for side in &mut t.partners {
-            for p in side.iter_mut() {
-                fix(p, None);
-            }
+        for p in t.others_mut() {
+            fix(p, None);
         }
     }
     ok
@@ -655,9 +651,7 @@ pub fn preload(setup: &crate::play::FightSetup, data_dir: &Path) {
         chars.push(setup.p2.clone());
     }
     if let Some(t) = &setup.teams {
-        for side in &t.partners {
-            chars.extend(side.iter().cloned());
-        }
+        chars.extend(t.others().cloned());
     }
     chars.retain(|p| pending_of(p).is_none() && !p.as_os_str().is_empty());
     let stage = setup.stage.clone().filter(|p| pending_of(p).is_none());

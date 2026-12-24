@@ -1348,6 +1348,7 @@ impl Shell {
         let mut run =
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
         run.p1_colours = setup.sim.picked.map_or([0; 4], |c| c[0]);
+        run.p1_support = setup.teams.as_ref().and_then(|t| t.supports[0].clone());
         if mode == Mode::Survival && self.config.game.survival_rpg {
             run.rpg = Some(Default::default());
         }
@@ -1634,6 +1635,7 @@ impl Shell {
             chars[run.next_foe(chars.len())].clone()
         };
         let sim = run.dressed();
+        let mine = run.p1_support.clone();
         let p1 = run.p1.clone();
         let mode = run.mode;
         let rules = run.rules();
@@ -1659,6 +1661,7 @@ impl Shell {
                     .or_else(|| self.lib.default_stage())
             }
         };
+        let teams = crate::play::TeamSetup::with_supports([mine, self.draw_support()]);
         let side = |def: &PathBuf| {
             let (name, img) = char_card(def);
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
@@ -1678,12 +1681,42 @@ impl Shell {
                 fighter_size: None,
                 arena_ai: None,
                 round_time: None,
-                teams: None,
+                teams,
                 run: rules,
                 seed: None,
             },
             [side(&p1), side(&p2)],
         ))
+    }
+
+    /// The computer's support for a fight: any fighter ready to fight (none
+    /// with the option off).
+    fn draw_support(&self) -> Option<PathBuf> {
+        if !self.config.game.support {
+            return None;
+        }
+        let mut dice = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(1, |d| d.subsec_nanos() as usize);
+        let mut chars = self.lib.chars();
+        while !chars.is_empty() {
+            let e = chars.swap_remove(dice % chars.len());
+            dice = dice.rotate_right(7) ^ 0x9e37_79b9;
+            // (a fighter not ready yet is passed over, never waited for)
+            let ready = crate::prepare::get().is_none_or(|p| {
+                matches!(
+                    p.state(false, &e.id),
+                    None | Some(crate::prepare::State::Ready(_))
+                )
+            });
+            if ready
+                && let Some((dir, m)) = crate::prepare::ready_char(&self.lib, &e)
+                && !m.verify.as_ref().is_some_and(|v| v.is_broken())
+            {
+                return Some(m.def_path(&dir));
+            }
+        }
+        None
     }
 
     /// Ask which of `temps` (temporary fighters) stay: the KEEP page, or
@@ -1943,11 +1976,24 @@ impl Shell {
                 .cloned()
                 .or_else(|| self.lib.default_stage())
         });
-        let teams = (team_mode != TeamMode::Single).then(|| crate::play::TeamSetup {
-            mode: [team_mode; 2],
-            partners: [sa.2.clone(), sb.2.clone()],
-            ids: [sa.3.clone(), sb.3.clone()],
-        });
+        let mine = run.p1_support.clone().filter(|_| a == 0);
+        let supports = if matches!(team_mode, TeamMode::Single | TeamMode::Turns) {
+            let drawn = self.draw_support();
+            [if a == 0 { mine } else { self.draw_support() }, drawn]
+        } else {
+            [None, None]
+        };
+        let teams = if team_mode == TeamMode::Single {
+            crate::play::TeamSetup::with_supports(supports)
+        } else {
+            Some(crate::play::TeamSetup {
+                mode: [team_mode; 2],
+                partners: [sa.2.clone(), sb.2.clone()],
+                ids: [sa.3.clone(), sb.3.clone()],
+                supports,
+                ..Default::default()
+            })
+        };
         let side = |me: &Self, def: &PathBuf, id: &str| {
             if crate::prepare::pending_of(def).is_some() {
                 return Portrait::new(me.cup_name(id), None);
@@ -2000,11 +2046,19 @@ impl Shell {
             run.cup_stages.clone()
         };
         let stage = stages.last().cloned().or_else(|| self.lib.default_stage());
-        let teams = (team_mode != TeamMode::Single).then(|| crate::play::TeamSetup {
-            mode: [team_mode, TeamMode::Single],
-            partners: [mine.2.clone(), Vec::new()],
-            ids: [mine.3.clone(), Vec::new()],
-        });
+        // (a support is for Single and Turns: a Tag team has none)
+        let supports = [run.p1_support.clone(), self.draw_support()];
+        let teams = if team_mode == TeamMode::Single {
+            crate::play::TeamSetup::with_supports(supports)
+        } else {
+            Some(crate::play::TeamSetup {
+                mode: [team_mode, TeamMode::Single],
+                partners: [mine.2.clone(), Vec::new()],
+                ids: [mine.3.clone(), Vec::new()],
+                supports,
+                ..Default::default()
+            })
+        };
         let side = |me: &Self, def: &PathBuf, id: &str| {
             if crate::prepare::pending_of(def).is_some() {
                 return Portrait::new(me.cup_name(id), None);

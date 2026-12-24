@@ -240,6 +240,9 @@ pub struct GameCfg {
     pub just_defend: bool,
     /// DOWN + TAG calls a Tag partner in for one move (offline fights).
     pub assist: bool,
+    /// Single and Turns: a support fighter each side, picked after the
+    /// fighter and called with DOWN + TAG (offline fights).
+    pub support: bool,
     /// Tag: "Stardust Style" fighters switch in with their super dash.
     pub tag_dash: bool,
     /// The BEYOND JUMP mechanics in offline fights (`rugen_sim::arts`):
@@ -374,6 +377,7 @@ impl Default for GameCfg {
             guard_break: true,
             just_defend: true,
             assist: true,
+            support: true,
             tag_dash: true,
             burst: true,
             clash: true,

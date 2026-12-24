@@ -511,6 +511,8 @@ pub struct World {
     /// Tag: each side's fighter still off screen in its super dash, and the
     /// power to give back once the state has taken its own.
     pub(crate) tag_dash: [Option<(usize, i32)>; 2],
+    /// Each side's support fighter ([`crate::support`]).
+    pub supports: [Option<crate::support::Support>; 2],
     /// Boons, troubles and the menus between fights.
     pub perks: crate::perks::Perks,
     /// Arena AI plugin for computer fighters on `[Arena]` stages (a match
@@ -572,6 +574,7 @@ impl World {
             combat: Default::default(),
             arts: Default::default(),
             tag_dash: [None; 2],
+            supports: [None; 2],
             perks: Default::default(),
             arena_ai: false,
             teams: Default::default(),
@@ -1317,6 +1320,8 @@ impl World {
         if self.teams.active() {
             self.tag_step();
         }
+        // (support.rs; before the arts, which read the same button)
+        self.support_step();
         // dizzy, guard break, Just Defend (stun.rs)
         self.stun_step();
         // dash gauge, bursts, wall hits (arts.rs)
@@ -4312,6 +4317,9 @@ impl World {
             if p.item_b_last || p.item_b_mask {
                 mix(u64::from(p.item_b_last) << 1 | u64::from(p.item_b_mask));
             }
+        }
+        for s in self.supports.iter().flatten() {
+            mix((s.cool as u64) << 1 | u64::from(s.on));
         }
         if let Some(v) = self.items_checksum() {
             mix(v);

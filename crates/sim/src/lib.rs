@@ -36,6 +36,7 @@ pub mod rush;
 pub mod scale;
 pub mod sctrl;
 pub mod stun;
+pub mod support;
 pub mod team;
 pub mod view;
 pub mod world;

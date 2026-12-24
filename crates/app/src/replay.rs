@@ -76,6 +76,13 @@ pub struct ContentRefs {
     /// Team partners, in the order of `teams.partners`.
     #[serde(default, skip_serializing_if = "no_partners")]
     pub partners: [Vec<ContentRef>; 2],
+    /// Support fighters, as `teams.supports`.
+    #[serde(default, skip_serializing_if = "no_supports")]
+    pub supports: [Option<ContentRef>; 2],
+}
+
+fn no_supports(s: &[Option<ContentRef>; 2]) -> bool {
+    s.iter().all(Option::is_none)
 }
 
 fn no_partners(p: &[Vec<ContentRef>; 2]) -> bool {
@@ -415,6 +422,9 @@ impl Replay {
                 partners: setup.teams.as_ref().map_or_else(Default::default, |t| {
                     [0, 1].map(|s| t.partners[s].iter().map(|p| ContentRef::of(p)).collect())
                 }),
+                supports: setup.teams.as_ref().map_or_else(Default::default, |t| {
+                    [0, 1].map(|s| t.supports[s].as_deref().map(ContentRef::of))
+                }),
             }),
             inputs: Vec::new(),
         }
@@ -442,6 +452,9 @@ impl Replay {
             for side in 0..2 {
                 for (i, p) in t.partners[side].iter_mut().enumerate() {
                     *p = find(p, refs.and_then(|r| r.partners[side].get(i)), false);
+                }
+                if let Some(p) = t.supports[side].as_mut() {
+                    *p = find(p, refs.and_then(|r| r.supports[side].as_ref()), false);
                 }
             }
         }
@@ -574,6 +587,12 @@ impl Replay {
                         format!("{:?} with {}", t.mode[side], names.join(", ")).to_lowercase(),
                     ));
                 }
+                if let Some(p) = &t.supports[side] {
+                    rows.push((
+                        if side == 0 { "p1 helper" } else { "p2 helper" },
+                        content(p, refs.and_then(|r| r.supports[side].as_ref())),
+                    ));
+                }
             }
         }
         let secs = self.inputs.len() / 60;
@@ -637,6 +656,7 @@ impl Replay {
             p2: ContentRef::of(&self.p2),
             stage: self.stage.as_deref().map(ContentRef::of),
             partners: Default::default(),
+            supports: Default::default(),
         });
         r.p1 = private_path(&self.p1, root, &refs.p1.id);
         r.p2 = private_path(&self.p2, root, &refs.p2.id);
@@ -653,6 +673,13 @@ impl Replay {
                 for (i, p) in t.partners[side].iter_mut().enumerate() {
                     let id = refs.partners[side]
                         .get(i)
+                        .map(|r| r.id.clone())
+                        .unwrap_or_else(|| ids_of(p).into_iter().next().unwrap_or_default());
+                    *p = private_path(p, root, &id);
+                }
+                if let Some(p) = t.supports[side].as_mut() {
+                    let id = refs.supports[side]
+                        .as_ref()
                         .map(|r| r.id.clone())
                         .unwrap_or_else(|| ids_of(p).into_iter().next().unwrap_or_default());
                     *p = private_path(p, root, &id);
@@ -809,8 +836,14 @@ mod tests {
             mode: [TeamMode::Turns, TeamMode::Single],
             partners: [vec!["c".into(), "d".into()], vec![]],
             ids: Default::default(),
+            supports: [Some("e".into()), None],
+            quick_supports: true,
         });
         let r = Replay::new(&setup, FighterSize::Normal, false, 60, 1, None);
+        assert_eq!(
+            r.content.as_ref().unwrap().supports[0].as_ref().unwrap().id,
+            "e"
+        );
         let json = serde_json::to_string(&r).unwrap();
         assert!(json.contains(r#""mode":["turns","single"]"#), "{json}");
         let back: Replay = serde_json::from_str(&json).unwrap();
@@ -978,6 +1011,7 @@ mod tests {
             ],
             partners: [vec![root.join("chars/Kakashi.rgc/Kakashi.def")], vec![]],
             ids: Default::default(),
+            ..Default::default()
         });
         let mut r = Replay::new(&setup, FighterSize::None, false, 60, 9, None);
         r.inputs = vec![[1, 2]; 90];

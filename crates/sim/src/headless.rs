@@ -68,15 +68,29 @@ pub struct TeamSpec<'a> {
 
 /// Build the world and start the first round.
 pub fn build_world(spec: &MatchSpec) -> crate::Result<World> {
-    build(spec, None)
+    build(spec, None, [None; 2])
 }
 
 /// [`build_world`] for a team match.
 pub fn build_team_world(spec: &MatchSpec, teams: &TeamSpec) -> crate::Result<World> {
-    build(spec, Some(teams))
+    build(spec, Some(teams), [None; 2])
 }
 
-fn build(spec: &MatchSpec, teams: Option<&TeamSpec>) -> crate::Result<World> {
+/// [`build_world`] / [`build_team_world`] with a support fighter
+/// ([`crate::support`]) for the sides that bring one.
+pub fn build_supported_world(
+    spec: &MatchSpec,
+    teams: Option<&TeamSpec>,
+    supports: [Option<&Path>; 2],
+) -> crate::Result<World> {
+    build(spec, teams, supports)
+}
+
+fn build(
+    spec: &MatchSpec,
+    teams: Option<&TeamSpec>,
+    supports: [Option<&Path>; 2],
+) -> crate::Result<World> {
     let mut stage = match spec.stage {
         Some(p) => Stage::from_def(&rugen_formats::def::Def::open(p)?),
         None => Stage::default(),
@@ -115,15 +129,15 @@ fn build(spec: &MatchSpec, teams: Option<&TeamSpec>) -> crate::Result<World> {
     };
     world.players[0].ai_level = spec.ai[0].clamp(0, 8);
     world.players[1].ai_level = spec.ai[1].clamp(0, 8);
+    let mut loaded: Vec<(&Path, std::sync::Arc<CharData>)> = vec![
+        (spec.p1, world.data[0].clone()),
+        (spec.p2, world.data[1].clone()),
+    ];
+    let mut added = vec![spec.p1, spec.p2];
     if let Some(t) = teams {
         world.set_teams(t.mode);
-        let mut loaded: Vec<(&Path, std::sync::Arc<CharData>)> = vec![
-            (spec.p1, world.data[0].clone()),
-            (spec.p2, world.data[1].clone()),
-        ];
         // Ikemen's player order: P3 / P4 are the second picks, P5 / P6 the third...
         let most = t.partners.iter().map(Vec::len).max().unwrap_or(0);
-        let mut added = vec![spec.p1, spec.p2];
         for m in 0..most {
             for side in 0..2 {
                 let Some(&path) = t.partners[side].get(m) else {
@@ -149,6 +163,17 @@ fn build(spec: &MatchSpec, teams: Option<&TeamSpec>) -> crate::Result<World> {
             }
         }
         world.number_teams();
+    }
+    for (side, path) in supports.into_iter().enumerate() {
+        let Some(path) = path else { continue };
+        let data = match loaded.iter().find(|(p, _)| *p == path) {
+            Some((_, d)) => d.clone(),
+            None => CharData::load_with_data(path, spec.data_dir)?,
+        };
+        loaded.push((path, data.clone()));
+        let pal = added.iter().filter(|p| **p == path).count() as i32 + 1;
+        added.push(path);
+        world.add_support(data, side as u8, pal);
     }
     world.start_round();
     Ok(world)

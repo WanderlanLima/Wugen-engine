@@ -364,7 +364,7 @@ impl StageSel {
             items.retain(StageItem::is_arena);
         }
         // a VS team match never plays on an [Arena] stage
-        if plan.mode == Mode::Versus && plan.setup.teams.is_some() {
+        if plan.mode == Mode::Versus && plan.setup.teams.as_ref().is_some_and(|t| t.is_team()) {
             items.retain(|s| !s.is_arena());
         }
         log::debug!(

@@ -355,7 +355,7 @@ impl World {
         (0..self.players.len())
             .filter(|&i| {
                 let p = &self.players[i];
-                !p.removed && !p.broken && p.helper_index == 0 && p.team < 2
+                !p.removed && !p.broken && p.helper_index == 0 && p.team < 2 && !self.is_support(i)
             })
             .collect()
     }

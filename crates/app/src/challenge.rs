@@ -110,6 +110,8 @@ pub struct Run {
     pub team_mode: rugen_sim::team::TeamMode,
     /// Tournament by teams: P1's partners (defs or pending paths).
     pub p1_partners: Vec<PathBuf>,
+    /// P1's support fighter, the whole run's (a def or a pending path).
+    pub p1_support: Option<PathBuf>,
     /// The colours chosen for P1's fighters (0: none), worn all the run.
     pub p1_colours: [u8; rugen_sim::team::MAX_MEMBERS],
     /// Tournament: the cup's stages (empty: any).
@@ -161,6 +163,7 @@ impl Run {
             cup_teams: Vec::new(),
             team_mode: rugen_sim::team::TeamMode::Single,
             p1_partners: Vec::new(),
+            p1_support: None,
             p1_colours: Default::default(),
             cup_stages: Vec::new(),
             boss: None,

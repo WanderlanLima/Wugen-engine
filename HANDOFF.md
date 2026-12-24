@@ -351,3 +351,13 @@ Tema Beyond (24/12/2026):
 - Lutas de CPU (12000 ticks, vida 1000): 3 quebras por luta somando os dois. Três no mesmo lutador é raro em partidas curtas.
 
 **Falta do BEYOND:** personagens de apoio e modos 3D. **Nada dos três pacotes nem do botão "?" foi testado no aparelho.**
+
+## Personagens de apoio (24/12/2026)
+
+- **O que é:** um lutador instalado por lado que entra, dá um golpe e sai. Só Single e Turns, offline, fora das arenas. Opção `[game] support` (ligada), com o "?".
+- **Escolha:** na seleção, depois do lutador e da cor (`roster.rs`: `asks_support`, `lock_support`). Segue sem apoio no botão ou na casa "X" da grade (o controle não alcança o botão). O da CPU é sorteado mesmo que o jogador siga sem; o boneco do Treino não tem.
+- **Na luta:** `crates/sim/src/support.rs`. Baixo + TAG (reto: na diagonal a tecla é dos itens). Espera de 900 ticks, 30 no Treino; começa vazia e passa de um round para o outro. Fora da chamada o apoio fica `removed`; na tela não conta para KO, tempo, câmera nem como adversário (`is_support`, `assisting`) e não pode ser nocauteado.
+- **Guardado em** `TeamSetup::supports`. Com apoio e sem equipe, `teams` é `Some` mas `is_team()` é falso: a luta continua um 1v1. Replays gravam os dois apoios; desafios e torneio guardam o do jogador em `Run::p1_support`.
+- **Golpe:** `team.rs::assist_move`. O modo `wide` aceita especiais que começam num estado de preparo e, na falta, o primeiro golpe normal (Goku e Arale usam o 200). Também vale para a assistência do Tag (`assist_wide`; replays antigos sem ele).
+- **Teste direto:** `rugen play A B --support1 C --support2 D --training`; em `--script`, `t` é TAG.
+- **Falta:** testar no celular (memória com 4 lutadores carregados). Modos 3D não foram pedidos.

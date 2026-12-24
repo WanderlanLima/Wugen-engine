@@ -449,6 +449,22 @@ bank = 9
 on_press = "confirm"
 visible = "!ready"
 
+# while a support is being chosen: go on without one
+[[node]]
+kind = "button"
+id = "nosupport"
+x = 473
+y = 569
+w = 340
+h = 40
+text = "@select.no_support"
+image = "ui/key9.webp"
+nine = [4, 4, 4, 8]
+font = 2
+bank = 9
+on_press = "nosupport"
+visible = "supporting"
+
 # page keys: ◀ and ▶ turn the roster grid one page (the grid's id is "grid")
 [[node]]
 kind = "button"

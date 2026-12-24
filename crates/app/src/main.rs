@@ -176,6 +176,8 @@ rugen play <char> [char2] [--stage s] [--root dir]           local match (keyboa
   --seed n                                                    match seed (offline; default a fresh one per match)
   --team1 / --team2 turns|simul|tag[:char,char]               team modes (offline): the side's mode and the
                                                               partners after its first fighter
+  --support1 / --support2 char                                a support fighter (offline Single and Turns):
+                                                              DOWN + TAG calls it
   --shot out.png --frames n --script keys --script2 keys     harness: P1 / P2 scripted inputs
   --keys 90:Enter,120:k*40                                    harness: raw key presses at ticks (*n: held)
 rugen list [--root dir]                                       list chars/ and stages/
@@ -310,6 +312,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             let seed = opt("--seed");
             let team1 = opt("--team1");
             let team2 = opt("--team2");
+            let supports = [opt("--support1"), opt("--support2")];
             let consent = opt("--consent");
             let taken = [
                 opt("--mouse"),
@@ -483,34 +486,41 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 });
             let training = training && net_mode.is_none();
             // --team1 turns:goku,kfm : a team mode and the partners after <char>
-            let teams = if team1.is_some() || team2.is_some() {
-                anyhow::ensure!(net_mode.is_none(), "team modes are offline only");
-                let mut t = play::TeamSetup::default();
-                for (side, arg) in [team1, team2].into_iter().enumerate() {
-                    let Some(arg) = arg else { continue };
-                    let (mode, names) = play::TeamSetup::parse_side(&arg).with_context(|| {
+            let teams =
+                if team1.is_some() || team2.is_some() || supports.iter().any(Option::is_some) {
+                    anyhow::ensure!(net_mode.is_none(), "team modes are offline only");
+                    let mut t = play::TeamSetup {
+                        quick_supports: training,
+                        ..Default::default()
+                    };
+                    for (side, n) in supports.iter().enumerate() {
+                        t.supports[side] = n.as_ref().map(|n| resolve(n)).transpose()?;
+                    }
+                    for (side, arg) in [team1, team2].into_iter().enumerate() {
+                        let Some(arg) = arg else { continue };
+                        let (mode, names) = play::TeamSetup::parse_side(&arg).with_context(|| {
                         format!(
                             "--team{} expects single|turns|simul|tag[:char,char], got {arg:?}",
                             side + 1
                         )
                     })?;
-                    t.mode[side] = mode;
-                    for n in names {
-                        t.partners[side].push(resolve(&n)?);
+                        t.mode[side] = mode;
+                        for n in names {
+                            t.partners[side].push(resolve(&n)?);
+                        }
+                        let size = t.partners[side].len() + 1;
+                        anyhow::ensure!(
+                            mode.sizes().contains(&size),
+                            "--team{}: {} needs {:?} fighters, got {size}",
+                            side + 1,
+                            mode.as_str(),
+                            mode.sizes()
+                        );
                     }
-                    let size = t.partners[side].len() + 1;
-                    anyhow::ensure!(
-                        mode.sizes().contains(&size),
-                        "--team{}: {} needs {:?} fighters, got {size}",
-                        side + 1,
-                        mode.as_str(),
-                        mode.sizes()
-                    );
-                }
-                Some(t)
-            } else {
-                None
-            };
+                    Some(t)
+                } else {
+                    None
+                };
             let setup = play::FightSetup {
                 sim: Default::default(),
                 life: None,

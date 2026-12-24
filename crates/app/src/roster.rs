@@ -91,6 +91,8 @@ pub struct Picks {
     pub team: [Team; 2],
     /// The colour chosen for each pick (0: none).
     pub colours: [Vec<u8>; 2],
+    /// The support each side chose: `Some("")` none, `None` not asked.
+    pub support: [Option<String>; 2],
 }
 
 impl Default for Picks {
@@ -99,6 +101,7 @@ impl Default for Picks {
             ids: [Vec::new(), Vec::new()],
             team: [(TeamMode::Single, 1); 2],
             colours: Default::default(),
+            support: Default::default(),
         }
     }
 }
@@ -174,6 +177,11 @@ pub struct Roster {
     team: [Team; 2],
     /// Team modes may be chosen here (VS MODE and WATCH; offline only).
     teams_ok: bool,
+    /// The fights have support fighters ([`rugen_sim::support`]).
+    supports: bool,
+    /// Each player's support: `None` not chosen yet, `Some(None)` goes
+    /// without one, else an index into `cells`.
+    support: [Option<Option<usize>>; 2],
     /// Which side the next pick goes to (2 = everyone picked).
     picking: usize,
     pub query: String,
@@ -346,6 +354,8 @@ impl Roster {
             team: [(TeamMode::Single, 1); 2],
             // a tournament's team comes from its setup
             teams_ok: matches!(mode, Mode::Versus | Mode::Watch | Mode::Tournament),
+            supports: false,
+            support: [None; 2],
             picking: if chooses[0] { 0 } else { 1 },
             query: String::new(),
             sort: Sort::Universe,
@@ -630,9 +640,54 @@ impl Roster {
         changed
     }
 
-    /// `side` has all the fighters its team brings.
+    /// `side` has all the fighters its team brings, and its support.
     fn done(&self, side: usize) -> bool {
+        self.full(side) && (!self.asks_support(side) || self.support[side].is_some())
+    }
+
+    fn full(&self, side: usize) -> bool {
         self.picks[side].len() >= self.team[side].1
+    }
+
+    /// Supports in this mode's fights, or none (`[game] support`).
+    pub fn set_supports(&mut self, on: bool) {
+        self.supports = on
+            && matches!(
+                self.mode,
+                Mode::Versus
+                    | Mode::Watch
+                    | Mode::Training
+                    | Mode::Arcade
+                    | Mode::Survival
+                    | Mode::BossRush
+                    | Mode::TimeAttack
+                    | Mode::Tournament
+            );
+        self.picking = self.next_picking();
+    }
+
+    /// `side` may bring a support: Simul and Tag have partners instead.
+    fn has_support(&self, side: usize) -> bool {
+        self.supports && matches!(self.team[side].0, TeamMode::Single | TeamMode::Turns)
+    }
+
+    /// `side`'s player chooses its support here (the computer's is drawn).
+    fn asks_support(&self, side: usize) -> bool {
+        self.has_support(side) && self.human[side] && self.chooses[side]
+    }
+
+    /// The side choosing its support now.
+    fn supporting(&self, side: Option<usize>) -> Option<usize> {
+        (0..2).find(|&s| {
+            side.is_none_or(|w| w == s) && self.full(s) && self.asks_support(s) && !self.done(s)
+        })
+    }
+
+    /// `side` brings `cell` as its support, or nobody.
+    fn lock_support(&mut self, side: usize, cell: Option<usize>) {
+        self.support[side] = Some(cell);
+        self.picking = self.next_picking();
+        self.arm_ready();
     }
 
     fn all_picked(&self) -> bool {
@@ -681,6 +736,7 @@ impl Roster {
             self.picks[side].truncate(self.team[side].1);
             self.colours[side].truncate(self.team[side].1);
             self.colouring[side] = None;
+            self.support[side] = None;
         }
         self.picking = self.next_picking();
         self.ready_in = None;
@@ -715,6 +771,12 @@ impl Roster {
                 .find(|&s| self.chooses[s] && !self.picks[s].is_empty()),
         };
         match side {
+            // the support first, then the fighter
+            Some(s) if self.support[s].take().is_some() => {
+                self.picking = self.next_picking();
+                self.ready_in = None;
+                true
+            }
             Some(s) => {
                 self.picks[s].pop();
                 self.colours[s].truncate(self.picks[s].len());
@@ -753,6 +815,12 @@ impl Roster {
                 }
             }
         }
+        self.support = [0, 1].map(|s| {
+            let id = picks.support[s].as_ref()?;
+            let cell = self.cells.iter().position(|c| &c.manifest.id == id);
+            // (one that is gone is asked for again)
+            (id.is_empty() || cell.is_some()).then_some(cell)
+        });
         self.picking = self.next_picking();
         self.ready_in = None;
     }
@@ -799,6 +867,15 @@ impl Roster {
         self.colours[side].push(colour);
         self.picking = self.next_picking();
         self.arm_ready();
+    }
+
+    /// RANDOM: `cell` is `side`'s next fighter, or its support.
+    fn lock_random(&mut self, side: usize, cell: Option<usize>) {
+        match cell {
+            Some(_) if self.full(side) => self.lock_support(side, cell),
+            Some(c) => self.lock(side, c, 0),
+            None => {}
+        }
     }
 
     /// `side` chose the fighter `cell`: its colour comes next, when it has
@@ -985,7 +1062,9 @@ impl Roster {
             None if self.picking < 2 => Some(self.picking),
             None => None,
         };
-        if let Some(s) = target {
+        if let Some(s) = target.filter(|&s| self.full(s)) {
+            self.lock_support(s, Some(cell));
+        } else if let Some(s) = target {
             // the same fighter again takes the colour, another starts over
             match &self.colouring[s] {
                 Some(c) if c.cell == cell => self.take_colour(s),
@@ -1070,9 +1149,7 @@ impl Roster {
             "random2" => {
                 if self.dual() && !self.done(1) {
                     let r = self.random_shown();
-                    if let Some(cell) = r {
-                        self.lock(1, cell, 0);
-                    }
+                    self.lock_random(1, r);
                     self.hover2 = r;
                 }
                 Outcome::Refresh
@@ -1080,9 +1157,7 @@ impl Roster {
             "random" if self.dual() => {
                 if !self.done(0) {
                     let r = self.random_shown();
-                    if let Some(cell) = r {
-                        self.lock(0, cell, 0);
-                    }
+                    self.lock_random(0, r);
                     self.hover = r;
                 }
                 Outcome::Refresh
@@ -1090,10 +1165,16 @@ impl Roster {
             "random" => {
                 if self.picking < 2 {
                     let r = self.random_shown();
-                    if let Some(cell) = r {
-                        self.lock(self.picking, cell, 0);
-                    }
+                    self.lock_random(self.picking, r);
                     self.hover = r;
+                }
+                Outcome::Refresh
+            }
+            // the fight goes on without a support
+            "nosupport" | "nosupport2" => {
+                let side = self.dual().then_some(usize::from(head == "nosupport2"));
+                if let Some(s) = self.supporting(side) {
+                    self.lock_support(s, None);
                 }
                 Outcome::Refresh
             }
@@ -1163,8 +1244,8 @@ impl Roster {
             let id = self.cells.get(*self.picks[0].first()?)?.manifest.id.clone();
             return Some(Transition::OnlineFighter(id));
         }
-        let def = |me: &Self, side: usize, k: usize| -> Option<(PathBuf, String)> {
-            let c = me.cells.get(*me.picks[side].get(k)?)?;
+        let of_cell = |me: &Self, cell: usize| -> Option<(PathBuf, String)> {
+            let c = me.cells.get(cell)?;
             // not ready yet: the versus screen waits for it (crate::prepare)
             if c.pending.is_some() {
                 return Some((
@@ -1174,15 +1255,29 @@ impl Roster {
             }
             Some((c.manifest.def_path(&c.dir), c.manifest.id.clone()))
         };
+        let def = |me: &Self, side: usize, k: usize| of_cell(me, *me.picks[side].get(k)?);
         let (p1, id1) = def(self, 0, 0)?;
         let (p2, id2) = match def(self, 1, 0) {
             None if self.mode == Mode::Netplay => (p1.clone(), id1.clone()),
             p2 => p2?,
         };
         // a team on either side: the partners after the first picks
-        let teams = (self.team.iter().any(|t| t.0 != TeamMode::Single)).then(|| {
+        let supports = [0, 1].map(|side| {
+            let cell = if self.asks_support(side) {
+                self.support[side].flatten()
+            } else if self.has_support(side) && self.mode != Mode::Training {
+                self.random_ok()
+            } else {
+                None
+            };
+            Some(of_cell(self, cell?)?.0)
+        });
+        let some = supports.iter().any(Option::is_some);
+        let teams = (some || self.team.iter().any(|t| t.0 != TeamMode::Single)).then(|| {
             let mut t = crate::play::TeamSetup {
                 mode: self.team.map(|t| t.0),
+                supports,
+                quick_supports: some && self.mode == Mode::Training,
                 ..Default::default()
             };
             for side in 0..2 {
@@ -1263,6 +1358,10 @@ impl Roster {
             }),
             team: self.team,
             colours: self.colours.clone(),
+            support: self.support.map(|s| {
+                let id = |c: usize| self.cells.get(c).map(|c| c.manifest.id.clone());
+                s.map(|c| c.and_then(id).unwrap_or_default())
+            }),
         };
         Some(Transition::StageSelect(Box::new(StagePlan {
             mode: self.mode,
@@ -1354,6 +1453,14 @@ impl Roster {
             "index": n, "kind": "random", "press": "random", "name": "RANDOM",
             "face": "", "has_face": false, "warn": false, "broken": false,
         }));
+        // going without a support, in reach of a pad's cursor
+        if self.supporting(None).is_some() {
+            grid.push(json!({
+                "index": n + 1, "kind": "empty", "press": "nosupport", "name": "",
+                "face": "", "has_face": false, "warn": false, "broken": false,
+                "initial": "X", "initials": true,
+            }));
+        }
         let total = grid.len().div_ceil(GRID_PAGE).max(1) * GRID_PAGE;
         while grid.len() < total {
             let i = grid.len();
@@ -1431,6 +1538,7 @@ impl Roster {
         let mut v = self.char_json(cell, profile);
         // a cursor on an empty slot / the random cell: a blank card
         let blank = match (picking, slot) {
+            (true, Slot::Empty) if self.supporting(Some(side)).is_some() => t("select.no_support"),
             (true, Slot::Empty) => "NO FIGHTER",
             (true, Slot::Random) => "RANDOM",
             _ => "",
@@ -1510,6 +1618,14 @@ impl Roster {
                 ),
                 None => (t("select.not_checked").to_string(), true),
             },
+        };
+        // its support, once chosen
+        let (status, ok) = match self.support[side].flatten().and_then(|c| self.cells.get(c)) {
+            Some(s) => {
+                let name = s.manifest.display_name.to_uppercase();
+                (tf("fight.support_is", &[("name", &name)]), true)
+            }
+            None => (status, ok),
         };
         // the official blocklist wins: this fighter is refused online everywhere
         let (status, ok) = match official_block(m) {
@@ -1649,6 +1765,11 @@ impl Roster {
             t("select.bring_your_fighter").to_string()
         } else if let (Some(s), false) = (self.colouring(None), self.dual()) {
             tf("select.pn_choose_the_colour", &[("p", &(s + 1))])
+        } else if let Some(s) = self
+            .supporting(None)
+            .filter(|&s| self.dual() || s == self.picking)
+        {
+            tf("select.pn_choose_the_support", &[("p", &(s + 1))])
         } else if self.all_picked() && self.ready_in.is_some() {
             t("select.ready").to_string()
         } else if self.all_picked() {
@@ -1731,6 +1852,7 @@ impl Roster {
             "team_any": self.team.iter().any(|t| t.0 != TeamMode::Single),
             "team_note": self.team.iter().any(|t| t.0 != TeamMode::Single) && !self.all_picked(),
             "ready": self.all_picked(),
+            "supporting": self.supporting(None).is_some(),
             "dual": self.dual(),
             "query": self.query,
             "universes": self.universes_json(),
@@ -2038,6 +2160,87 @@ mod tests {
             assert!(!a.teams_ok());
             assert!(!a.set_teams([(TeamMode::Turns, 2); 2]));
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// After the fighter, each player's support or none; back undoes one
+    /// step at a time. The computer's is drawn, a sparring partner has none.
+    #[test]
+    fn a_support_is_chosen_after_the_fighter() {
+        let reference =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1");
+        if !reference.join("chars/kfm/kfm.def").exists() {
+            return;
+        }
+        let root =
+            std::env::temp_dir().join(format!("rugen-roster-support-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        copy_dir(&reference.join("chars/kfm"), &root.join("chars/kfm"));
+        copy_dir(&reference.join("data"), &root.join("data"));
+        let lib = Library::discover(Some(&root));
+        let p = Profile::default();
+        let new = |mode| {
+            let mut r = Roster::new(mode, &lib, 4);
+            r.set_supports(true);
+            r
+        };
+        let go = |r: &mut Roster| match r.go() {
+            Outcome::Go(t) => match *t {
+                Transition::StageSelect(plan) => (plan.setup.teams, Some(plan.picks)),
+                Transition::Versus(setup, _) => (setup.teams, None),
+                other => panic!("{other:?}"),
+            },
+            _ => panic!("everyone picked"),
+        };
+        // two players: one brings a support, the other goes without
+        let mut r = new(Mode::Versus);
+        choose(&mut r, "pick:0");
+        choose(&mut r, "pick2:0");
+        assert!(!r.all_picked());
+        assert_eq!(r.data(&p, "")["supporting"], true);
+        let d = r.data(&p, "");
+        assert_eq!(d["grid"][2]["press"], "nosupport", "next to RANDOM");
+        assert_eq!(d["grid"].as_array().unwrap().len(), GRID_PAGE);
+        choose(&mut r, "pick:0");
+        assert!(r.done(0) && !r.done(1));
+        r.action("nosupport2");
+        assert!(r.all_picked());
+        assert_eq!(r.data(&p, "")["grid"][2]["press"], "empty");
+        assert!(r.cancel(Some(0)), "back: the support first");
+        assert_eq!((r.support[0], r.picks[0].len()), (None, 1));
+        choose(&mut r, "random");
+        let (teams, picks) = go(&mut r);
+        let teams = teams.expect("a support");
+        assert!(teams.supports[0].is_some() && teams.supports[1].is_none());
+        assert!(!teams.is_team(), "still a 1v1");
+        let mut again = new(Mode::Versus);
+        again.restore(&picks.unwrap());
+        assert!(again.all_picked());
+        assert_eq!(again.support, r.support);
+        // Tag has partners instead
+        assert!(r.set_teams([(TeamMode::Tag, 2), (TeamMode::Turns, 2)]));
+        assert!(!r.asks_support(0) && r.asks_support(1));
+        // the computer's is drawn, also against a player without one
+        let mut a = new(Mode::Arcade);
+        choose(&mut a, "pick:0");
+        assert!(!a.all_picked());
+        a.action("nosupport");
+        let teams = go(&mut a).0.expect("the computer's");
+        assert!(teams.supports[0].is_none() && teams.supports[1].is_some());
+        // Training: the player's alone, ready at once
+        let mut t = new(Mode::Training);
+        for _ in 0..3 {
+            choose(&mut t, "pick:0");
+        }
+        let teams = go(&mut t).0.expect("the player's");
+        assert!(teams.supports[0].is_some() && teams.supports[1].is_none());
+        assert!(teams.quick_supports);
+        // arenas, online and the option off: nobody is asked
+        for mode in [Mode::Arena, Mode::Online, Mode::Netplay] {
+            assert!(!new(mode).asks_support(0), "{mode:?}");
+        }
+        r.set_supports(false);
+        assert!(!r.asks_support(1));
         let _ = std::fs::remove_dir_all(&root);
     }
 

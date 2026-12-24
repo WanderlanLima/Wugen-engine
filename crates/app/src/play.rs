@@ -362,6 +362,9 @@ pub struct CombatRules {
     /// Tag assists (a recording made before them has none).
     #[serde(default)]
     pub assist: bool,
+    /// Assists that open with a wind-up (a recording made before them: no).
+    #[serde(default)]
+    pub assist_wide: bool,
     /// `BindToTarget` / `AttackDist` (a recording made before them: no).
     #[serde(default)]
     pub more_ctrls: bool,
@@ -448,6 +451,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             guard_break: c.guard_break,
             just_defend: c.just_defend,
             assist: c.assist,
+            assist_wide: c.assist_wide,
             tag_dash: c.tag_dash,
             more_ctrls: c.more_ctrls,
             root_power: c.root_power,
@@ -635,32 +639,76 @@ pub struct TeamSetup {
     /// Cache manifest ids of the partners (per-character stats; may be empty).
     #[serde(default)]
     pub ids: [Vec<String>; 2],
+    /// Each side's support fighter ([`rugen_sim::support`]), Single and
+    /// Turns only. A match with nothing but supports is still a 1v1.
+    #[serde(default, skip_serializing_if = "no_supports")]
+    pub supports: [Option<PathBuf>; 2],
+    /// The supports are ready again almost at once (Training).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub quick_supports: bool,
+}
+
+fn no_supports(s: &[Option<PathBuf>; 2]) -> bool {
+    s.iter().all(Option::is_none)
 }
 
 impl TeamSetup {
-    /// `TURNS · WITH GOKU, KUNG FU MAN`: a side's mode and partners for the
-    /// VS screen (empty for a single fighter).
+    /// A 1v1 with supports; `None` when neither side brings one.
+    pub fn with_supports(supports: [Option<PathBuf>; 2]) -> Option<Self> {
+        (!no_supports(&supports)).then(|| Self {
+            supports,
+            ..Default::default()
+        })
+    }
+
+    /// Either side brings more than one fighter.
+    pub fn is_team(&self) -> bool {
+        self.mode.iter().any(|m| *m != TeamMode::Single)
+    }
+
+    /// Every fighter's def but the first of each side.
+    pub fn others(&self) -> impl Iterator<Item = &PathBuf> {
+        let supports = self.supports.iter().flatten();
+        self.partners.iter().flatten().chain(supports)
+    }
+
+    /// [`others`](Self::others), to change.
+    pub fn others_mut(&mut self) -> impl Iterator<Item = &mut PathBuf> {
+        let supports = self.supports.iter_mut().flatten();
+        self.partners.iter_mut().flatten().chain(supports)
+    }
+
+    /// `TURNS · WITH GOKU, KUNG FU MAN`: a side's mode, partners and support
+    /// for the VS screen (empty for a single fighter).
     pub fn line(&self, side: usize) -> String {
-        if self.mode[side] == TeamMode::Single {
-            return String::new();
-        }
-        let names: Vec<String> = self.partners[side]
-            .iter()
-            .map(|p| match rugen_content::manifest_for(p) {
-                Some((_, m)) => m.display_name.to_uppercase(),
+        let name = |p: &PathBuf| match rugen_content::manifest_for(p) {
+            Some((_, m)) => m.display_name.to_uppercase(),
+            None => match crate::prepare::pending_of(p) {
+                Some((_, id)) => id.replace('_', " ").to_uppercase(),
                 None => p
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_uppercase())
                     .unwrap_or_default(),
-            })
-            .collect();
-        tf(
+            },
+        };
+        let support = self.supports[side]
+            .as_ref()
+            .map(|p| tf("fight.support_is", &[("name", &name(p))]));
+        if self.mode[side] == TeamMode::Single {
+            return support.unwrap_or_default();
+        }
+        let names: Vec<String> = self.partners[side].iter().map(name).collect();
+        let team = tf(
             "fight.mode_with_names",
             &[
                 ("mode", &self.mode[side].as_str().to_uppercase()),
                 ("names", &names.join(", ")),
             ],
-        )
+        );
+        match support {
+            Some(s) => format!("{team} · {s}"),
+            None => team,
+        }
     }
 
     /// `turns:kfm,goku` (a mode, then the partners after the first fighter).
@@ -1378,20 +1426,21 @@ impl Match {
         };
         // team modes are offline only: online stays 1v1
         let teams = setup.teams.as_ref().filter(|_| setup.net.is_none());
+        let supports = [0, 1].map(|s| teams.and_then(|t| t.supports[s].as_deref()));
+        let quick_supports = teams.is_some_and(|t| t.quick_supports);
+        let teams = teams.filter(|t| t.is_team());
         // a replay's recorded partner level, else the options'
         let partner_level = setup.sim.ai_level.unwrap_or(cfg.game.ai_level);
-        let mut world = match teams {
-            None => rugen_sim::headless::build_world(&spec),
-            Some(t) => {
-                let ts = rugen_sim::headless::TeamSpec {
-                    mode: t.mode,
-                    partners: [0, 1].map(|s| t.partners[s].iter().map(PathBuf::as_path).collect()),
-                    partner_ai: partner_ai(setup.ai, partner_level),
-                };
-                rugen_sim::headless::build_team_world(&spec, &ts)
-            }
+        let team = teams.map(|t| rugen_sim::headless::TeamSpec {
+            mode: t.mode,
+            partners: [0, 1].map(|s| t.partners[s].iter().map(PathBuf::as_path).collect()),
+            partner_ai: partner_ai(setup.ai, partner_level),
+        });
+        let mut world = rugen_sim::headless::build_supported_world(&spec, team.as_ref(), supports)
+            .with_context(|| format!("{} vs {}", setup.p1.display(), setup.p2.display()))?;
+        if quick_supports {
+            world.quick_supports();
         }
-        .with_context(|| format!("{} vs {}", setup.p1.display(), setup.p2.display()))?;
         let picked = picked.filter(|_| colours);
         if colours {
             world.set_colours(picked.unwrap_or_default());
@@ -1420,6 +1469,7 @@ impl Match {
                 guard_break: cfg.game.guard_break,
                 just_defend: cfg.game.just_defend,
                 assist: cfg.game.assist,
+                assist_wide: true,
                 tag_dash: cfg.game.tag_dash,
                 more_ctrls: true,
                 root_power: true,
@@ -4340,7 +4390,7 @@ impl Match {
                 .players
                 .iter()
                 .enumerate()
-                .filter(|(_, p)| p.helper_index == 0)
+                .filter(|(i, p)| p.helper_index == 0 && !self.world.is_support(*i))
             {
                 let frac = (p.life.max(0) as f32 / p.life_max.max(1) as f32).clamp(0.0, 1.0);
                 let bar_w = screen_w * 0.4;
@@ -4927,7 +4977,7 @@ fn harness_states(w: &mut World) {
 
 /// Draw centered text with the pixel font; `px` = pixel size in logical units.
 /// `--script`: comma-separated tokens of key letters held for one tick
-/// (`U D L R a b c x y z s`, `.` = nothing) with an optional `*n` repeat,
+/// (`U D L R a b c x y z s t`, `.` = nothing) with an optional `*n` repeat,
 /// e.g. `R*40,.*20,D,DR,R,xy,.*10`.
 pub fn parse_script(s: &str) -> Vec<Buttons> {
     let mut out = Vec::new();
@@ -4954,6 +5004,7 @@ pub fn parse_script(s: &str) -> Vec<Buttons> {
                 'y' => b.y = true,
                 'z' => b.z = true,
                 's' => b.s = true,
+                't' => b.t = true,
                 _ => {}
             }
         }

@@ -345,7 +345,7 @@ impl World {
         (0..self.players.len())
             .filter(|&k| {
                 let o = &self.players[k];
-                o.helper_index == 0 && !o.removed && o.team != team
+                o.helper_index == 0 && !o.removed && o.team != team && !self.is_support(k)
             })
             .collect()
     }
@@ -368,7 +368,7 @@ impl World {
         (x - self.edges(p.facing).0) * p.facing
     }
 
-    fn being_hit(&self, i: usize) -> bool {
+    pub(crate) fn being_hit(&self, i: usize) -> bool {
         let p = &self.players[i];
         p.move_type == rugen_cns::state::MoveType::H
             || p.bind.is_some()
@@ -606,7 +606,7 @@ impl World {
 
     /// `StateTagEnteringScreen`: runs on from behind the back edge to `lx`
     /// (stage units), facing `lf`.
-    fn tag_enter(&mut self, next: usize, lx: f32, lf: f32) {
+    pub(crate) fn tag_enter(&mut self, next: usize, lx: f32, lf: f32) {
         let s = self.local_scale(next);
         let back = self.edges(lf).0 - lf * tag_const::START_BEHIND * self.s240();
         let dist = (lx - back).abs();
@@ -629,6 +629,7 @@ impl World {
     /// Player `i` is on screen (or on its way) for an assist.
     pub fn assisting(&self, i: usize) -> bool {
         self.teams.assist.iter().flatten().any(|a| a.who == i)
+            || self.supports.iter().flatten().any(|s| s.on && s.who == i)
     }
 
     /// The assist under way: over when its move is, or when it was hit out
@@ -693,7 +694,7 @@ impl World {
         if self.players[next].tag != TagPhase::Waiting {
             return true;
         }
-        let Some(state) = self.assist_move(next) else {
+        let Some(state) = self.assist_move(next, self.combat.assist_wide) else {
             return true;
         };
         self.teams.assist[side] = Some(Assist {
@@ -713,8 +714,9 @@ impl World {
     /// The move a partner assists with. BEYOND JUMP sets one per character
     /// in its scripts; here it is the first special its own `[Statedef -1]`
     /// can start from the ground that costs no power, else its strongest
-    /// (last) standing normal.
-    fn assist_move(&mut self, i: usize) -> Option<i32> {
+    /// (last) standing normal. `wide` also takes a special that opens with a
+    /// wind-up, then any standing normal (many fighters have nothing else).
+    pub(crate) fn assist_move(&mut self, i: usize, wide: bool) -> Option<i32> {
         use crate::sctrl::Sctrl;
         use rugen_cns::state::{MoveType, StateType};
         let d = self.data[self.players[i].data].clone();
@@ -728,26 +730,78 @@ impl World {
             }
         }
         moves.sort_unstable();
+        let listed = moves.clone();
         moves.retain(|no| {
-            let Some(st) = d.states.get(no) else {
-                return false;
-            };
-            if st.def.state_type != StateType::S || st.def.move_type != MoveType::A {
-                return false;
-            }
-            let header = st.def.poweradd.as_ref();
-            let spent = st.ctrls.iter().filter_map(|c| match &c.op {
-                Sctrl::PowerAdd { value, .. } => Some(value),
-                _ => None,
-            });
-            !header
-                .into_iter()
-                .chain(spent)
-                .any(|c| self.eval(i, c).to_i() < 0)
+            d.states.get(no).is_some_and(|st| {
+                st.def.state_type == StateType::S && st.def.move_type == MoveType::A
+            }) && self.move_free(i, *no)
         });
         let special = moves.iter().find(|no| (1000..3000).contains(*no));
         let normal = moves.iter().rev().find(|no| (200..400).contains(*no));
-        special.or(normal).copied()
+        let found = special.or(normal).copied();
+        if found.is_some() || !wide {
+            return found;
+        }
+        // specials that open with a wind-up, itself no attack yet
+        listed
+            .into_iter()
+            .find(|no| {
+                (1000..3000).contains(no)
+                    && self.move_free(i, *no)
+                    && self.leads_to_attack(i, *no, 3)
+            })
+            .or_else(|| {
+                let normals = d.states.range(200..400);
+                normals
+                    .filter(|(_, s)| {
+                        s.def.state_type == StateType::S && s.def.move_type == MoveType::A
+                    })
+                    .map(|(no, _)| *no)
+                    .find(|no| self.move_free(i, *no))
+            })
+    }
+
+    /// State `no` costs no power.
+    fn move_free(&mut self, i: usize, no: i32) -> bool {
+        use crate::sctrl::Sctrl;
+        let d = self.data[self.players[i].data].clone();
+        let Some(st) = d.states.get(&no) else {
+            return false;
+        };
+        let spent = st.ctrls.iter().filter_map(|c| match &c.op {
+            Sctrl::PowerAdd { value, .. } => Some(value),
+            _ => None,
+        });
+        !st.def
+            .poweradd
+            .iter()
+            .chain(spent)
+            .any(|c| self.eval(i, c).to_i() < 0)
+    }
+
+    /// Ground state `no` attacks, or goes on to one that does within
+    /// `steps` changes.
+    fn leads_to_attack(&mut self, i: usize, no: i32, steps: u32) -> bool {
+        use crate::sctrl::Sctrl;
+        use rugen_cns::state::{MoveType, StateType};
+        let d = self.data[self.players[i].data].clone();
+        let Some(st) = d.states.get(&no) else {
+            return false;
+        };
+        if st.def.state_type == StateType::A {
+            return false;
+        }
+        if st.def.move_type == MoveType::A {
+            return true;
+        }
+        steps > 0
+            && st.ctrls.iter().any(|c| match &c.op {
+                Sctrl::ChangeState { value, .. } => {
+                    let to = self.eval(i, value).to_i();
+                    to != no && (1000..3000).contains(&to) && self.leads_to_attack(i, to, steps - 1)
+                }
+                _ => false,
+            })
     }
 
     /// The first of `anims` the player has (Ikemen falls back to its own).
@@ -761,7 +815,7 @@ impl World {
     }
 
     /// `tagOut{stateno: StateTagLeavingScreen}`.
-    fn tag_out(&mut self, i: usize) {
+    pub(crate) fn tag_out(&mut self, i: usize) {
         // run away from the fight: turn from the nearest enemy
         let away = match self.nearest_enemy(i) {
             Some(e) => {
@@ -869,7 +923,9 @@ impl World {
                     // round is still on (a KO or time over mid-swap)
                     let fight = self.round.round_state() == 2;
                     let assist = self.teams.assist.iter().flatten().find(|a| a.who == i);
-                    if let Some(no) = assist.filter(|_| fight).map(|a| a.state) {
+                    let support = self.supports.iter().flatten().find(|s| s.who == i);
+                    let state = assist.map(|a| a.state).or(support.map(|s| s.state));
+                    if let Some(no) = state.filter(|_| fight) {
                         // called in for one move: straight into it
                         self.tag_land_in(i, no, false);
                     } else {

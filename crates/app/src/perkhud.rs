@@ -143,6 +143,15 @@ impl Ctx<'_> {
                     lines.push((format!("{mark} {}", t(&format!("items.{id}"))), dark));
                 }
             }
+            if let Some(s) = &w.supports[side] {
+                let name = w.data[w.players[s.who].data].display_name.to_uppercase();
+                if s.cool == 0 && !s.on {
+                    lines.push((format!("v {name}"), [0.05, 0.3, 0.12, 0.85]));
+                } else {
+                    let pct = (s.ready() * 100.0) as i32;
+                    lines.push((format!("v {name} {pct}%"), dark));
+                }
+            }
             if side == 0
                 && let Some(p) = &w.perks.rpg
                 && p.class > 0
