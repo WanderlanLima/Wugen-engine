@@ -349,3 +349,9 @@ Tema Beyond (24/12/2026):
 **Conferir:** `cargo test --offline -j4 -p rugen-sim`, depois `-p rugen`, `cargo fmt --all --check`, `scripts/i18n-strings.py check`. Não exportar `RUGEN_TOUCH` ao rodar testes. Fotos com Xvfb e `RUGEN_HARNESS_TOUCH`; cada arraste deve começar num ponto diferente. Para lutas sem desenho, uma cópia temporária do `bench.rs` que ligue as regras e conte os `Announce`.
 
 **Ainda não verificado:** nada do botão "?" nem do primeiro pacote foi testado no aparelho; Wild Counter e recuperação só apareceram nos testes, não nas lutas de CPU.
+
+Lido depois (condições do segundo pacote):
+
+- Super Cancel: golpe de estado 1000 a 4999 que vira outro de 2000 a 4999 enquanto o rival ainda apanha sem defender e o novo ainda não acertou. Rival em especial (SA/SP/ST): Meteor se o novo gastou 3000 de poder, senão Super Cancel. Rival em hyper (HA/HP/HT): Dream se gastou 2000. É aviso, pausa e efeito; o cancelamento em si é do lutador.
+- Baroque: só no Tag; segurar START + TAG (`inputtime(s)`, `inputtime(D)`) durante um ataque que acertou, com vida vermelha maior que a vida. Bônus `vida vermelha * 0,005`; a vida vermelha cai 1 por tick. No Wugen a vida vermelha seria o que o reserva recupera: conferir `team.rs`.
+- Dramatic Dodge (`VP_Dramatic.zss:108`, comando perto da linha 895): postura curta; nos primeiros 20 ticks (menos 1 a cada esquiva), rival atacando com normal ou especial a menos de 50 de distância = esquiva, +200 da barra de dash e câmera lenta.
