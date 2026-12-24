@@ -330,28 +330,15 @@ Tema Beyond (24/12/2026):
 - `change_state` põe o número do estado um tick antes do `movetype`; quem olhar os dois juntos deve aceitar os dois ticks.
 - Sons novos em `fight.rgsnd` (cortados de novo com `scripts/fight_sounds.py`).
 
-## Retomar aqui: segundo pacote de mecânicas (24/12/2026)
+## Segundo pacote de mecânicas (24/12/2026)
 
-**Situação:** o primeiro pacote está na main (`0e31a3f`), com 188 testes da simulação e 269 do app passando. O segundo foi pedido e ainda não tem código.
+- `crates/sim/src/rush.rs`, com os números dos módulos do BEYOND onde o arquivo não diz "ours". `World::rush_hit` é chamado em `collision.rs` logo depois de `link_hit` e devolve o dano a mais; `rush_step` roda em `arts_step`; o estado é `Art::rush`.
+- **Super Cancel** (uma opção, quatro avisos): poder que cai 500 ou mais num tick, num estado 2000 a 4999 vindo de 1000 a 4999, com o rival ainda apanhando. De especial: Super, ou Meteor com 3000. De hyper: Hyper, ou Dream com 2000. Só avisa; o cancelamento é do lutador.
+- **Rush Chain**: acerto com estado anterior 100 a 119, +200 de poder, uma vez por corrida.
+- **Lethal Hit**: vida em 50% ou menos, dano dobrado, espera de 180 ticks. Chance de 5% mais 2% por golpe levado no round (o módulo conta o sangue derramado), com no máximo 45% a mais.
+- **Baroque** (só Tag): START segurado + TAG num golpe que acertou. Bônus de 0,5% por ponto de vida vermelha (em 1000), no máximo o dobro do dano, nos 5 primeiros golpes, menos hyper e agarrão. A vida vermelha cai 1 por tick; ao acabar, apanhar ou sair, termina.
+- **Dramatic Dodge**: Y + C no chão, com até 4 ticks entre os botões. `Hold::Dodge` dura 20 ticks; `arts_absorb` chama `dodged`. Só desvia de NA e SA do corpo. Diferente do módulo: quem desvia volta ao controle (lá o motor escolhe um golpe) e um desvio no vazio espera 30 ticks.
+- Cinco opções na aba MECÂNICAS, só offline, gravadas no replay. Sons novos: 7,27 a 7,30, 2,31, 100,17 e 100,34.
+- Lutas de CPU simuladas (12000 ticks): Rush Chain 2 a 9 vezes, Baroque 2 (Tag), Dramatic Dodge até 1. Lethal Hit só com vida baixa: 3 a 14 em 9000 ticks. O CPU não faz Super Cancel; há um teste com golpes reais do KFM.
 
-**Fazer, nesta ordem:** Super/Dream/Meteor Cancel, Rush Chain, Lethal Hit, Baroque, Dramatic Dodge (Y + C). Depois: Break System com Critical Blow. Por último: personagens de apoio e modos 3D.
-
-**Fonte:** `/mnt/sdcard/Download/BEYOND JUMP ULTIMATE STARS/data/add004_zss/vp/modules`. O que já foi lido (conferir os números antes de programar):
-
-- `VP_ZoomCancel.zss`: Super, Dream e Meteor Cancel. Dream pede 2000 de poder gasto (`_vnix_powerused`) com o rival atingido por hyper; Meteor pede 3000. Falta ler a condição do Super Cancel.
-- `VP_RushCancel.zss`: Rush Chain é um golpe não defendido que sai da corrida (estado anterior 100 a 119, ou o do Dash Cancel); mostra "+200" de poder.
-- `VP_Blood.zss`: Lethal Hit vale com vida própria de 50% ou menos; chance `random < 50 + min(450, nível de sangue * 20)`; soma o dano do golpe outra vez; pausa de 10; espera de 180 ticks.
-- `VP_Roman.zss` (perto da linha 768): Baroque gasta a vida vermelha durante um golpe que acertou; bônus de dano `vida vermelha * 0,005`. Falta ler o comando (linhas 768 a 790). O Wugen ainda não tem vida vermelha: decidir como contar.
-- Dramatic Dodge: Y + C logo antes do golpe. Falta achar o módulo e ler. Conferir se Y + C não bate com comando existente (Y + B é a contra-sombra e Y + A a habilidade da classe).
-
-**Onde mexer em cada mecânica:** `sim/src/stun.rs` (`Combat`, `Announce`), motor em `arts.rs` ou `links.rs`, `safety_tests.rs`; `app/src/config.rs`, `play.rs` (`CombatRules` com `serde(default)`, `From`, montagem das regras, texto do aviso), `settings.rs` (linha, `adjust`, `pick`), `sfx.rs` (som e lista do teste). Textos nos 11 idiomas: `fight.<id>`, `options.<id>`, `options.<id>_help`, `mech.<id>_what|_how|_when`. Depois: `scripts/fight_sounds.py` e `rugen sound-pack` se houver som novo, `rugen fontgen --roles`, `rugen ui-gen --theme ink|beyond|dojo`. Só offline, sempre com liga/desliga.
-
-**Conferir:** `cargo test --offline -j4 -p rugen-sim`, depois `-p rugen`, `cargo fmt --all --check`, `scripts/i18n-strings.py check`. Não exportar `RUGEN_TOUCH` ao rodar testes. Fotos com Xvfb e `RUGEN_HARNESS_TOUCH`; cada arraste deve começar num ponto diferente. Para lutas sem desenho, uma cópia temporária do `bench.rs` que ligue as regras e conte os `Announce`.
-
-**Ainda não verificado:** nada do botão "?" nem do primeiro pacote foi testado no aparelho; Wild Counter e recuperação só apareceram nos testes, não nas lutas de CPU.
-
-Lido depois (condições do segundo pacote):
-
-- Super Cancel: golpe de estado 1000 a 4999 que vira outro de 2000 a 4999 enquanto o rival ainda apanha sem defender e o novo ainda não acertou. Rival em especial (SA/SP/ST): Meteor se o novo gastou 3000 de poder, senão Super Cancel. Rival em hyper (HA/HP/HT): Dream se gastou 2000. É aviso, pausa e efeito; o cancelamento em si é do lutador.
-- Baroque: só no Tag; segurar START + TAG (`inputtime(s)`, `inputtime(D)`) durante um ataque que acertou, com vida vermelha maior que a vida. Bônus `vida vermelha * 0,005`; a vida vermelha cai 1 por tick. No Wugen a vida vermelha seria o que o reserva recupera: conferir `team.rs`.
-- Dramatic Dodge (`VP_Dramatic.zss:108`, comando perto da linha 895): postura curta; nos primeiros 20 ticks (menos 1 a cada esquiva), rival atacando com normal ou especial a menos de 50 de distância = esquiva, +200 da barra de dash e câmera lenta.
+**Falta do BEYOND:** Break System com Critical Blow; depois, personagens de apoio e modos 3D. **Nada dos dois pacotes nem do botão "?" foi testado no aparelho.**

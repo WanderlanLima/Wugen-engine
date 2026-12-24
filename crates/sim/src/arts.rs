@@ -141,6 +141,8 @@ pub enum Hold {
     Parried,
     /// Stepping back from an escaped throw.
     ThrowOut,
+    /// The Dramatic Dodge ([`crate::rush`]).
+    Dodge,
 }
 
 impl Hold {
@@ -203,6 +205,7 @@ pub struct Art {
     perfect: bool,
     /// Its running combo ([`crate::links`]).
     pub(crate) links: crate::links::Links,
+    pub(crate) rush: crate::rush::Rush,
 }
 
 impl Default for Art {
@@ -241,6 +244,7 @@ impl Default for Art {
             ai_parry: 0,
             perfect: false,
             links: Default::default(),
+            rush: Default::default(),
         }
     }
 }
@@ -261,6 +265,11 @@ pub struct Arts {
 impl Arts {
     pub fn get(&self, i: usize) -> Art {
         self.list.get(i).copied().unwrap_or_default()
+    }
+
+    pub(crate) fn begin(&mut self, i: usize, hold: Hold) {
+        let a = self.at(i);
+        (a.hold, a.time) = (hold, 0);
     }
 
     fn at(&mut self, i: usize) -> &mut Art {
@@ -353,6 +362,10 @@ impl World {
         a.gauge = (a.gauge + gauge).min(GAUGE_MAX);
     }
 
+    pub(crate) fn rush_of(&mut self, i: usize) -> &mut crate::rush::Rush {
+        &mut self.arts.at(i).rush
+    }
+
     pub(crate) fn links_of(&mut self, i: usize) -> &mut crate::links::Links {
         &mut self.arts.at(i).links
     }
@@ -428,6 +441,9 @@ impl World {
             }
             if c.links() {
                 self.link_step(i);
+            }
+            if c.rush() {
+                self.rush_step(i);
             }
             if c.dash_cancel {
                 self.dash_step(i);
@@ -773,6 +789,7 @@ impl World {
             Hold::WallBounce => self.wall_bounce_hold(i),
             Hold::Parry | Hold::Parried => self.parry_hold(i, t, hold == Hold::Parried),
             Hold::ThrowOut => self.throw_out_hold(i, t),
+            Hold::Dodge => self.dodge_hold(i, t),
         }
         true
     }
@@ -784,7 +801,7 @@ impl World {
         }
     }
 
-    fn release(&mut self, i: usize, state: i32, ctrl: bool) {
+    pub(crate) fn release(&mut self, i: usize, state: i32, ctrl: bool) {
         self.arts.at(i).hold = Hold::None;
         self.self_state(i, state, None, Some(ctrl));
         self.run_current_pub(i);
@@ -1046,7 +1063,7 @@ impl World {
     }
 
     /// Which opponent the attack of `i` has just hit, if any.
-    fn hit_target(&self, i: usize) -> Option<usize> {
+    pub(crate) fn hit_target(&self, i: usize) -> Option<usize> {
         let p = &self.players[i];
         self.enemy_roots(i).into_iter().find(|&e| {
             let o = &self.players[e];
@@ -1698,6 +1715,9 @@ impl World {
         let a = self.arts.get(g);
         let throw = hd.attr & attr::AT_AT != 0;
         let stance = matches!(a.hold, Hold::Parry | Hold::Parried);
+        if body && !throw && a.hold == Hold::Dodge && self.dodged(g, hd.attr, a.time) {
+            return Some(0);
+        }
         if body && !stance && self.perk_dodge(g, hd.attr) {
             return Some(0);
         }

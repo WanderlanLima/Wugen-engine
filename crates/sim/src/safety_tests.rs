@@ -291,6 +291,11 @@ fn fuzzed_controllers_never_panic() {
         w.combat.chain_link = true;
         w.combat.wild_counter = true;
         w.combat.recovery = true;
+        w.combat.super_cancel = true;
+        w.combat.rush_chain = true;
+        w.combat.lethal_hit = true;
+        w.combat.baroque = true;
+        w.combat.dramatic_dodge = true;
         w.start_round();
         for t in 0..600u32 {
             let a = Buttons::from_bits((rng.next_u64() & 0x7ff) as u16);

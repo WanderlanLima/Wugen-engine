@@ -293,6 +293,16 @@ pub struct GameCfg {
     pub wild_counter: bool,
     /// Out of a fall in time: some dash gauge.
     pub recovery: bool,
+    /// A special or hyper turned into a hyper in mid combo is named (`rugen_sim::rush`).
+    pub super_cancel: bool,
+    /// A hit straight out of a run: some power.
+    pub rush_chain: bool,
+    /// At half life or less a hit now and then does double damage.
+    pub lethal_hit: bool,
+    /// Tag: START + TAG in a hit burns the red life for damage.
+    pub baroque: bool,
+    /// Y + C right before a hit: out of its way.
+    pub dramatic_dodge: bool,
     /// Survival with a class, levels and upgrades.
     pub survival_rpg: bool,
     /// FIRST ATTACK, COUNTER HIT, DANGER ... under the life bars.
@@ -378,6 +388,11 @@ impl Default for GameCfg {
             chain_link: true,
             wild_counter: true,
             recovery: true,
+            super_cancel: true,
+            rush_chain: true,
+            lethal_hit: true,
+            baroque: true,
+            dramatic_dodge: true,
             limbs: true,
             power_break: true,
             shadow: true,

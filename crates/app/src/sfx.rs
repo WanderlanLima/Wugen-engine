@@ -131,6 +131,14 @@ fn effects(kind: Announce) -> &'static [Key] {
         Announce::ReverseBeat => &[(2, 34)],
         Announce::ChainLink => &[(2, 35)],
         Announce::WildCounter => &[(100, 4)],
+        Announce::SuperCancel => &[(7, 29)],
+        Announce::HyperCancel => &[(7, 28)],
+        Announce::DreamCancel => &[(7, 30)],
+        Announce::MeteorCancel => &[(7, 27)],
+        Announce::RushChain => &[(100, 34)],
+        Announce::LethalHit => &[(2, 31)],
+        Announce::Baroque => &[(100, 17)],
+        Announce::DramaticDodge => &[(100, 44)],
     }
 }
 
@@ -291,6 +299,14 @@ mod tests {
             Announce::ReverseBeat,
             Announce::ChainLink,
             Announce::WildCounter,
+            Announce::SuperCancel,
+            Announce::HyperCancel,
+            Announce::DreamCancel,
+            Announce::MeteorCancel,
+            Announce::RushChain,
+            Announce::LethalHit,
+            Announce::Baroque,
+            Announce::DramaticDodge,
         ];
         kinds.extend((0..=18).map(Announce::Item));
         kinds.extend((0..=8).map(Announce::World));

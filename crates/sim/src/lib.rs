@@ -31,6 +31,7 @@ pub mod perks;
 pub mod player;
 pub mod projectile;
 pub mod round;
+pub mod rush;
 pub mod scale;
 pub mod sctrl;
 pub mod stun;

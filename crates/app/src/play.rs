@@ -429,6 +429,11 @@ pub struct CombatRules {
     pub wild_counter: bool,
     #[serde(default)]
     pub recovery: bool,
+    pub super_cancel: bool,
+    pub rush_chain: bool,
+    pub lethal_hit: bool,
+    pub baroque: bool,
+    pub dramatic_dodge: bool,
     /// The camera and the pause of a new round (older recordings: neither).
     #[serde(default)]
     pub round_ready: bool,
@@ -471,6 +476,11 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             chain_link: c.chain_link,
             wild_counter: c.wild_counter,
             recovery: c.recovery,
+            super_cancel: c.super_cancel,
+            rush_chain: c.rush_chain,
+            lethal_hit: c.lethal_hit,
+            baroque: c.baroque,
+            dramatic_dodge: c.dramatic_dodge,
             round_ready: c.round_ready,
             // (a run's rules bring it)
             rpg: false,
@@ -1436,6 +1446,11 @@ impl Match {
                 chain_link: cfg.game.chain_link,
                 wild_counter: cfg.game.wild_counter,
                 recovery: cfg.game.recovery,
+                super_cancel: cfg.game.super_cancel,
+                rush_chain: cfg.game.rush_chain,
+                lethal_hit: cfg.game.lethal_hit,
+                baroque: cfg.game.baroque,
+                dramatic_dodge: cfg.game.dramatic_dodge,
                 round_ready: true,
             }
         };
@@ -3416,6 +3431,14 @@ impl Match {
                         Announce::ReverseBeat => "fight.reverse_beat",
                         Announce::ChainLink => "fight.chain_link",
                         Announce::WildCounter => "fight.wild_counter",
+                        Announce::SuperCancel => "fight.super_cancel",
+                        Announce::HyperCancel => "fight.hyper_cancel",
+                        Announce::DreamCancel => "fight.dream_cancel",
+                        Announce::MeteorCancel => "fight.meteor_cancel",
+                        Announce::RushChain => "fight.rush_chain",
+                        Announce::LethalHit => "fight.lethal_hit",
+                        Announce::Baroque => "fight.baroque",
+                        Announce::DramaticDodge => "fight.dramatic_dodge",
                         // (said above)
                         _ => continue,
                     };

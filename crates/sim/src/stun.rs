@@ -89,6 +89,12 @@ pub struct Combat {
     pub chain_link: bool,
     pub wild_counter: bool,
     pub recovery: bool,
+    /// Cancels, the run and the last half of the life ([`crate::rush`]).
+    pub super_cancel: bool,
+    pub rush_chain: bool,
+    pub lethal_hit: bool,
+    pub baroque: bool,
+    pub dramatic_dodge: bool,
     /// Every round opens with the camera back between the fighters, and the
     /// ones after the first give their ROUND n time before FIGHT.
     pub round_ready: bool,
@@ -116,6 +122,7 @@ impl Combat {
             || self.duel
             || self.throw_escape
             || self.links()
+            || self.rush()
             || self.perks()
     }
 
@@ -125,6 +132,7 @@ impl Combat {
             || self.dash_cancel
             || self.roman_cancel
             || self.parry
+            || self.dramatic_dodge
             || self.shadow
             || self.items
             || self.meta
@@ -139,6 +147,15 @@ impl Combat {
             || self.chain_link
             || self.wild_counter
             || self.recovery
+    }
+
+    /// A rule of [`crate::rush`].
+    pub fn rush(&self) -> bool {
+        self.super_cancel
+            || self.rush_chain
+            || self.lethal_hit
+            || self.baroque
+            || self.dramatic_dodge
     }
 
     /// A rule of [`crate::perks`].
@@ -221,6 +238,14 @@ pub enum Announce {
     ReverseBeat,
     ChainLink,
     WildCounter,
+    SuperCancel,
+    HyperCancel,
+    DreamCancel,
+    MeteorCancel,
+    RushChain,
+    LethalHit,
+    Baroque,
+    DramaticDodge,
 }
 
 /// A fighter's points and timers.
