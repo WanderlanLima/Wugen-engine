@@ -416,6 +416,9 @@ pub struct CombatRules {
     pub seasons: bool,
     #[serde(default)]
     pub turns_bonus: bool,
+    /// The camera and the pause of a new round (older recordings: neither).
+    #[serde(default)]
+    pub round_ready: bool,
 }
 
 impl From<CombatRules> for rugen_sim::stun::Combat {
@@ -449,6 +452,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             meta: c.meta,
             seasons: c.seasons,
             turns_bonus: c.turns_bonus,
+            round_ready: c.round_ready,
             // (a run's rules bring it)
             rpg: false,
         }
@@ -1407,6 +1411,7 @@ impl Match {
                 meta: cfg.game.meta,
                 seasons: cfg.game.seasons,
                 turns_bonus: cfg.game.turns_bonus,
+                round_ready: true,
             }
         };
         world.combat = combat.into();
@@ -4188,7 +4193,26 @@ impl Match {
                 [0.0, 0.0, 0.0, 1.0 - brightness],
             );
         }
-        if self.hud_hidden || no_bars {
+        // from one round to the next through black, under the bars and ROUND n
+        let dark = round_fade(&self.world);
+        if dark > 0.0 {
+            r.rect([-8000.0, -8000.0], [8000.0, 8000.0], [0.0, 0.0, 0.0, dark]);
+        }
+        if self.hud_hidden {
+        } else if no_bars {
+            // many fighters hide the bars until the fight starts, and with
+            // them ROUND n and FIGHT never showed (the first round's name
+            // stays under the intros)
+            let round = &self.world.round;
+            let calling = round.finish == rugen_sim::round::Finish::NotYet
+                && (round.round_no > 1 || round.intro <= round.config.ctrl_time);
+            if calling && let Some(lb) = lifebar.as_mut() {
+                let lc = lb.localcoord;
+                let ratio = (screen_h / lc[1].max(1.0)).min(screen_w / lc[0].max(1.0));
+                let x_off = (screen_w - lc[0] * ratio) / 2.0;
+                let lb_hud = |x: f32, y: f32| hud(x * ratio + x_off, y * ratio);
+                lb.draw_shown(r, &lb_hud, u * ratio);
+            }
         } else if let Some(lb) = lifebar.as_mut() {
             // fight.def space (usually 320x240) scaled to the stage height and centred
             let lc = lb.localcoord;
@@ -5077,6 +5101,29 @@ pub fn write_png(path: &Path, w: u32, h: u32, rgba: &[u8]) -> anyhow::Result<()>
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(rgba)?;
     Ok(())
+}
+
+/// Ticks of the fade out of a round, and of the fade into the next.
+const ROUND_FADE: i32 = 18;
+
+/// How black the stage is between two rounds (0..=1): the fighters go back
+/// to their places behind it. Not after the match's last round, which stays
+/// for the winner's screen.
+fn round_fade(w: &World) -> f32 {
+    let r = &w.round;
+    let left = if r.intro > 0 {
+        let since = w.round_opened() - r.intro;
+        if r.round_no <= 1 { ROUND_FADE } else { since }
+    } else {
+        let last = (0..2).any(|s| r.wins[s] >= w.wins_needed(s))
+            || (r.config.max_drawgames >= 0 && r.draws > r.config.max_drawgames);
+        if r.finish == rugen_sim::round::Finish::NotYet || last {
+            ROUND_FADE
+        } else {
+            r.intro + r.config.over_waittime + r.config.over_time
+        }
+    };
+    1.0 - (left as f32 / ROUND_FADE as f32).clamp(0.0, 1.0)
 }
 
 /// The camera as drawn: no closer than `most`. A server match's camera is

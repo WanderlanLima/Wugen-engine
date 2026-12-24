@@ -70,6 +70,11 @@ impl RoundConfig {
 /// longest whole intro of the 493 BEYOND JUMP fighters lasts 19 s).
 const INTRO_STUCK: i32 = 30 * 60;
 
+/// Ticks from ROUND n to FIGHT after the first round, at least
+/// ([`crate::stun::Combat::round_ready`]): nobody plays an intro there, so
+/// `start.waittime` (30 by default) was all there was.
+const READY_TIME: i32 = 75;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Finish {
     #[default]
@@ -192,10 +197,17 @@ impl World {
         }
     }
 
+    /// [`RoundState::intro`] as this round started.
+    pub fn round_opened(&self) -> i32 {
+        let cfg = &self.round.config;
+        let ready = self.combat.round_ready && self.round.round_no > 1;
+        cfg.start_waittime.max(if ready { READY_TIME } else { 0 }) + cfg.ctrl_time + 1
+    }
+
     /// Reset players and timers for round `round.round_no` and run the 5900 init state.
     pub fn start_round(&mut self) {
         let cfg = self.round.config.clone();
-        self.round.intro = cfg.start_waittime + cfg.ctrl_time + 1;
+        self.round.intro = self.round_opened();
         self.round.time_left = if cfg.round_time > 0 {
             cfg.round_time * cfg.frames_per_count
         } else {
@@ -304,9 +316,23 @@ impl World {
             self.self_state(i, 5900, Some(0), Some(false));
             self.run_current_pub(i);
         }
+        if self.combat.round_ready {
+            self.recentre_camera();
+        }
         self.update_camera();
         let n = self.round.round_no;
         self.events.push(Event::RoundStart(n));
+    }
+
+    /// The camera back at rest between the two sides' start positions: it
+    /// only follows a fighter near a screen edge, so it stayed where the
+    /// last round ended and the fighters started off centre.
+    fn recentre_camera(&mut self) {
+        let st = &self.stage;
+        self.cam_x = ((st.p1_start_x + st.p2_start_x) / 2.0)
+            .clamp(st.bound_left, st.bound_right.max(st.bound_left));
+        self.cam_y = 0.0;
+        self.cam_zoom = st.zoom_in.min(1.0).max(st.zoom_out);
     }
 
     /// An intro that sits in one state for [`INTRO_STUCK`] never ends by

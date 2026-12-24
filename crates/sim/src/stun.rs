@@ -82,6 +82,9 @@ pub struct Combat {
     pub power_break: bool,
     /// Turns: the winner of a round picks a bonus.
     pub turns_bonus: bool,
+    /// Every round opens with the camera back between the fighters, and the
+    /// ones after the first give their ROUND n time before FIGHT.
+    pub round_ready: bool,
     /// Survival with a character sheet ([`World::rpg_begin`] sets it).
     ///
     /// [`World::rpg_begin`]: crate::World::rpg_begin

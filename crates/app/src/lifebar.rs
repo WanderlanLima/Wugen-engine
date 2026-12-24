@@ -293,6 +293,10 @@ impl Combo {
     }
 }
 
+/// Top of a run's strip (720 lines): under the clock and its round tag, clear
+/// of the fighters, the START key and the commentary at the bottom.
+const RUN_STRIP_TOP: f32 = 122.0;
+
 /// A transient announcement being shown.
 #[derive(Clone, Debug)]
 enum Shown {
@@ -739,6 +743,8 @@ impl Lifebar {
                 self.shown.push((Shown::Text { text: t, line }, time));
             }
             Event::Fight => {
+                // (a short `start.waittime` calls it with ROUND n still up)
+                self.shown.clear();
                 if self.fight.present() {
                     let mut e = self.fight.clone();
                     if let Some(a) = e.anim.as_mut() {
@@ -775,6 +781,8 @@ impl Lifebar {
                 self.shown.push((Shown::Text { text: t, line }, time));
             }
             Event::RoundWon(team) => {
+                // in the place of the K.O. or TIME OVER, not over it
+                self.shown.clear();
                 let name = w
                     .side_leader(*team as usize)
                     .map(|i| w.data[w.players[i].data].display_name.clone())
@@ -1647,7 +1655,7 @@ impl Lifebar {
         }
     }
 
-    /// A CHALLENGE run's strip, bottom centre: `left` and `right` in a small
+    /// A CHALLENGE run's strip, under the clock: `left` and `right` in a small
     /// box with a hard shadow, in the arena clock's colours (`[ArenaHUD]
     /// clock.color / clock.shadow / clock.bank`).
     pub fn draw_run_strip(
@@ -1666,24 +1674,24 @@ impl Lifebar {
         let Some(f) = self.fonts.get_mut(&1) else {
             return;
         };
-        let (pad, gap, bh) = (16.0, 40.0, 38.0);
-        let bw = f.width(left, 2.0) + f.width(right, 2.0) + gap + 2.0 * pad;
-        let (bx, by) = (640.0 - bw / 2.0, 720.0 - 22.0 - bh);
+        let (size, pad, gap, bh) = (1.25, 12.0, 26.0, 26.0);
+        let bw = f.width(left, size) + f.width(right, size) + gap + 2.0 * pad;
+        let (bx, by) = (640.0 - bw / 2.0, RUN_STRIP_TOP);
         r.rect(
-            at(bx + 5.0, by + 5.0),
-            at(bx + bw + 5.0, by + bh + 5.0),
+            at(bx + 3.0, by + 3.0),
+            at(bx + bw + 3.0, by + bh + 3.0),
             st.clock_shadow,
         );
         r.rect(at(bx, by), at(bx + bw, by + bh), st.clock);
-        let base = by + bh / 2.0 + 9.0;
-        f.draw(r, left, at(bx + pad, base), st.clock_bank, 1, 2.0 * us);
+        let base = by + bh / 2.0 + 6.0;
+        f.draw(r, left, at(bx + pad, base), st.clock_bank, 1, size * us);
         f.draw(
             r,
             right,
             at(bx + bw - pad, base),
             st.clock_bank,
             -1,
-            2.0 * us,
+            size * us,
         );
     }
 
@@ -1729,6 +1737,24 @@ impl Lifebar {
             0,
             1.5 * u * k * ts,
         );
+    }
+
+    /// The announcements alone (ROUND n, FIGHT, K.O.): also for a fighter
+    /// that hides the bars before the fight.
+    pub fn draw_shown(&mut self, r: &mut Renderer, hud: &dyn Fn(f32, f32) -> [f32; 2], u: f32) {
+        let shown = self.shown.clone();
+        for (s, _) in &shown {
+            match s {
+                Shown::Text { text, line } => {
+                    let base = hud(text.offset[0], text.offset[1]);
+                    self.text(r, text.font, line, base, u * self.text_scale);
+                }
+                Shown::Anim { elem, pos } => {
+                    let base = hud(pos[0], pos[1]);
+                    self.draw_elem(r, elem, base, u, None);
+                }
+            }
+        }
     }
 
     /// Draw everything. `hud(x, y)` maps fight.def coordinates to world
@@ -2011,20 +2037,7 @@ impl Lifebar {
                 }
             }
         }
-        // announcements
-        let shown = self.shown.clone();
-        for (s, _) in &shown {
-            match s {
-                Shown::Text { text, line } => {
-                    let base = hud(text.offset[0], text.offset[1]);
-                    self.text(r, text.font, line, base, u * self.text_scale);
-                }
-                Shown::Anim { elem, pos } => {
-                    let base = hud(pos[0], pos[1]);
-                    self.draw_elem(r, elem, base, u, None);
-                }
-            }
-        }
+        self.draw_shown(r, hud, u);
         let _ = self.round_offset_time;
     }
 }
@@ -2072,6 +2085,20 @@ mod tests {
         // no [ArenaHUD]: the ink defaults
         assert_eq!(lb.arena.num_bank, [10, 9]);
         assert!(lb.winicon_label[0].1.is_empty());
+    }
+
+    /// The K.O. stays up longer than the winner's line takes to come, and
+    /// both stand in the same place: they were drawn one over the other.
+    #[test]
+    fn the_winner_takes_the_place_of_the_ko() {
+        let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes/ink");
+        let mut lb = Lifebar::load(&motif, &motif).expect("ink fight.def loads");
+        let w = World::new(rugen_sim::Stage::default(), 1);
+        lb.event(&w, &Event::KO);
+        assert_eq!(lb.shown.len(), 1);
+        lb.event(&w, &Event::RoundWon(0));
+        assert_eq!(lb.shown.len(), 1);
+        assert!(matches!(&lb.shown[0].0, Shown::Text { line, .. } if line.contains("WINS")));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use crate::explod::{PosType, Space};
 use crate::headless::{MatchSpec, build_world};
 use crate::scale::FighterSize;
-use crate::world::{Movement, Stage, World};
+use crate::world::{Event, Movement, Stage, World};
 use crate::{Buttons, CharData};
 
 fn reference() -> PathBuf {
@@ -962,4 +962,44 @@ fn stuck_intro_gives_way_to_the_fight() {
     run(&mut w, 10 * 60);
     assert_eq!(w.round.round_state(), 2);
     assert!(w.players[0].ctrl && w.players[0].state_no != 191);
+}
+
+/// Owner report: "when the round changes there is no ROUND n and then FIGHT,
+/// and they do not start centred". The camera stayed where the last round
+/// ended, and FIGHT came half a second after ROUND 2.
+#[test]
+fn a_new_round_starts_centred_and_gives_its_name_time() {
+    // (camera, ticks from ROUND 2 to FIGHT)
+    let second = |ready: bool| {
+        let mut w = kfm_world(FighterSize::None)?;
+        w.combat.round_ready = ready;
+        // the round ends by the right edge of the stage
+        let edge = w.stage.bound_right + 100.0;
+        w.players[0].pos[0] = edge - 60.0;
+        w.players[1].pos[0] = edge;
+        run(&mut w, 5);
+        assert!(w.cam_x > 50.0, "{}", w.cam_x);
+        w.players[1].life = 0;
+        let mut guard = 0;
+        while w.round.round_no == 1 && guard < 2000 {
+            run(&mut w, 1);
+            guard += 1;
+        }
+        assert_eq!(w.round.round_no, 2);
+        let cam = w.cam_x;
+        let mut ticks = 0;
+        while !w.events.iter().any(|e| matches!(e, Event::Fight)) && ticks < 500 {
+            run(&mut w, 1);
+            ticks += 1;
+        }
+        Some((cam, ticks))
+    };
+    let (Some(new), Some(old)) = (second(true), second(false)) else {
+        return;
+    };
+    assert_eq!(new.0, 0.0);
+    assert!((70..=80).contains(&new.1), "{}", new.1);
+    // online and older recordings: as they were
+    assert!(old.0 > 1.0, "{}", old.0);
+    assert!((25..=35).contains(&old.1), "{}", old.1);
 }

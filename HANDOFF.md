@@ -302,3 +302,16 @@ Tema Beyond (24/12/2026):
 - `crates/app/src/beyondgen.rs` (`rugen ui-gen --theme beyond`): o tema Ink com outros fundos, arte e movimento, inspirado no BEYOND JUMP. As telas são as do Ink reescritas por `restyle`; mudou `inkscreens`, gere os dois. Nada foi copiado do jogo original (a colagem de lá usa mangás reais): a colagem é desenhada pelo código e quem atravessa o título é o lutador em destaque do jogador.
 - `crates/ui`: `drift` (fundo repetido que anda), `pass` (atravessa a tela), `pulse` (respira) e, na tela, `wipe` (cortina: imagem com um furo, abre na entrada e fecha em `exit_time`). Servem a qualquer tema, inclusive os de jogador.
 - Não verificado no aparelho: fluidez do fundo em movimento e da cortina.
+
+## Tela dos modos do DESAFIO (24/12/2026)
+
+- A faixa da corrida (`Lifebar::draw_run_strip`) saiu do rodapé e fica menor, debaixo do relógio (`RUN_STRIP_TOP`): cobria os lutadores e o START.
+- `Framing::ground_level`: numa tela mais larga que o cenário, a linha do chão guarda 5 % da altura do cenário abaixo dela. Os cortes `cuthigh / cutlow` do VP_Randragon punham o chão em 147 de 144 em 20:9. É só desenho, a simulação não muda.
+- O nome do vencedor entra no lugar do K.O. (`Lifebar::event`), não por cima.
+- Em aberto: cenários feitos sem zoom mostram o fim da arte (preto) nos cantos, porque a câmera do celular abre até 0,6.
+
+## Troca de round (24/12/2026)
+
+- `Combat::round_ready` (só offline; gravado no replay, os antigos ficam como eram): a câmera volta ao meio das posições iniciais em cada round e, do segundo em diante, passam 75 ticks entre ROUND n e FIGHT (`READY_TIME`). Online e LAN seguem com os tempos e a câmera de antes: as duas pontas e o servidor simulam igual.
+- `Lifebar::draw_shown`: ROUND n e FIGHT aparecem mesmo com `nobardisplay` ligado. Os lutadores do BEYOND JUMP escondem as barras antes da luta, e o anúncio sumia junto.
+- `round_fade`: a tela escurece e clareia entre dois rounds. Só desenho.

@@ -189,7 +189,9 @@ impl Framing {
     /// the screen's (MUGEN, Ikemen GO): a screen shorter than the stage
     /// cuts `cuthigh` / `cutlow` from its top and bottom in proportion, a
     /// taller one shows up to `overdrawlow` below the stage and the rest
-    /// above (Ikemen GO `Camera.aspectcorrection`).
+    /// above (Ikemen GO `Camera.aspectcorrection`). Cuts written for a 4:3
+    /// or 16:9 screen can leave the floor under the edge of a phone's: it
+    /// keeps the room MUGEN's own guess leaves below it (5 % of the stage).
     pub fn ground_level(&self, screen_h: f32) -> f32 {
         let diff = self.height - screen_h;
         let correction = if diff < 0.0 {
@@ -208,7 +210,16 @@ impl Framing {
         } else {
             0.0
         };
-        self.zoffset - correction
+        let ground = self.zoffset - correction;
+        if diff <= 0.0 {
+            return ground;
+        }
+        let guess = self.height * 0.05;
+        // no more than the stage has under its floor, so nothing below its
+        // picture shows (a floor under the stage itself has none to keep)
+        let below = self.height - self.zoffset;
+        let room = if below > 0.0 { guess.min(below) } else { guess };
+        ground.min(screen_h - room)
     }
 }
 
@@ -1820,5 +1831,38 @@ mod tests {
         assert_eq!(f.ground_level(180.0), 200.0 - (60.0 - 28.0));
         // taller screen: 10 below the stage, the rest above
         assert_eq!(f.ground_level(300.0), 200.0 + 50.0);
+    }
+
+    /// The cuts of Randragon Outskirts put its floor under the edge of a
+    /// 20:9 phone (147 of 144): the fighters' feet were off the screen in
+    /// the challenge runs, which pick the stage themselves.
+    #[test]
+    fn the_floor_stays_on_a_wide_screen() {
+        let f = Framing {
+            zoffset: 218.0,
+            height: 240.0,
+            cut_high: 35.0,
+            cut_low: Some(25.0),
+            overdraw_low: 50.0,
+        };
+        assert_eq!(f.ground_level(144.0), 132.0);
+        assert_eq!(f.ground_level(180.0), 168.0);
+        // its own shape is left as written
+        assert_eq!(f.ground_level(240.0), 218.0);
+        // a floor below the stage's own height (3D stages)
+        let deep = Framing {
+            zoffset: 660.0,
+            height: 480.0,
+            cut_high: 0.0,
+            cut_low: Some(0.0),
+            overdraw_low: 120.0,
+        };
+        assert_eq!(deep.ground_level(288.0), 264.0);
+        // one with little under its floor keeps what it has
+        let low = Framing {
+            zoffset: 235.0,
+            ..f
+        };
+        assert_eq!(low.ground_level(144.0), 139.0);
     }
 }
