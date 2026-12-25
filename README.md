@@ -34,7 +34,7 @@ e **Ikemen GO** sem conversão manual. Você traz o conteúdo, ele cuida do rest
 | **Clash** | **Clash, tela de prática** |
 | ![Tela de título no tema Clash](docs/img/tema-clash.jpg) | ![Tela de prática no tema Clash](docs/img/tema-clash-pratica.jpg) |
 
-O Clash muda também a luta: barras, avisos e os botões da tela. Troque em
+O Clash é o tema de quem instala o jogo agora. Ele muda também a luta: barras, avisos e os botões da tela. Troque em
 **Opções › Interface**. Os menus estão em português e em outros idiomas.
 
 ## Comece em três passos

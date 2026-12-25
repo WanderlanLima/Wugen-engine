@@ -927,7 +927,7 @@ impl Default for Video {
             width: 1280,
             height: 720,
             fullscreen: false,
-            theme: "ink".into(),
+            theme: "clash".into(),
             low_latency: true,
             profile: "auto".into(),
             render_scale: "auto".into(),
@@ -1272,6 +1272,15 @@ mod tests {
         assert_eq!(back.input.p1.up, "z");
         assert_eq!(back.net.port, 7000);
         assert!(back.update.check);
+    }
+
+    /// New installs open in Clash; a saved theme stays.
+    #[test]
+    fn clash_is_the_default_theme() {
+        let c: Config = toml::from_str("[video]\nfullscreen = true\n").unwrap();
+        assert_eq!(c.video.theme, "clash");
+        let c: Config = toml::from_str("[video]\ntheme = \"ink\"\n").unwrap();
+        assert_eq!(c.video.theme, "ink");
     }
 
     #[test]

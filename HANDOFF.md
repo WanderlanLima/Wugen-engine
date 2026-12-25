@@ -499,4 +499,4 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - O servidor confia no resultado que o celular manda. Os outros não assistem à luta contra bot.
 - **Medido** com um jogo de verdade no Clash e o segundo jogador por script: sorteio, lutas ao mesmo tempo, fim por tempo, desistência pela pausa e volta à sala. Telas vistas em Clash, Dojo e Ink. **Não verificado:** celular, dois jogos de verdade até a final, modo ARENA e bracket de 16 no jogo.
 - Etapa 7 completa: era a última do plano do Wugen Server.
-- O tema principal agora é o **Clash**: desenhe e confira telas novas nele primeiro. O padrão de `[video] theme` ainda é o ink.
+- O tema principal agora é o **Clash**: desenhe e confira telas novas nele primeiro. É também o padrão de `[video] theme`, só em instalações novas: o `rugen.toml` guarda o tema desde a primeira abertura, então quem já tinha o jogo continua no que está gravado (até o ink que nunca escolheu).
