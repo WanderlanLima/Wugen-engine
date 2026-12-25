@@ -398,6 +398,28 @@ const HOTKEYS: &[(&str, &[&str])] = &[
     ("retry", &["r", "t"]),
 ];
 
+/// Ticks without a press that end [`AfterFight`], and how long it can last.
+const CALM: u32 = 30;
+const CALM_MAX: u32 = 600;
+
+/// Back from a fight with a button still being hit: the presses meant for
+/// the fight do nothing here (LEAVE of a host closes the room for all)
+/// until the room is on screen and the hands rest. BACK and Esc always work.
+#[derive(Debug, Default)]
+struct AfterFight {
+    calm: u32,
+    ticks: u32,
+}
+
+impl AfterFight {
+    /// One tick; false once over (its press counts).
+    fn holds(&mut self, pressed: bool, loading: bool) -> bool {
+        self.ticks += 1;
+        self.calm = if pressed || loading { 0 } else { self.calm + 1 };
+        self.calm < CALM && self.ticks < CALM_MAX
+    }
+}
+
 /// Ticks a notice / an error toast stays up.
 /// Longest text the ADD SERVER box takes (a whole message).
 const ADDR_TEXT: usize = 400;
@@ -891,6 +913,13 @@ pub struct OnlineScreen {
     locked_room: String,
     /// Back from a match, before that room answered: its code.
     returning: Option<String>,
+    after_fight: Option<AfterFight>,
+    /// A tap or click since the last tick, while `after_fight` lasts.
+    tapped: bool,
+    /// The player moved to a button of the matchup page.
+    mx_aimed: bool,
+    /// CHANGE FIGHTER was visible last refresh.
+    change_focused: bool,
     /// The tick the room stopped answering at.
     room_lost: Option<u32>,
     /// Accounts of this room that asked for a rematch.
@@ -1356,6 +1385,10 @@ impl OnlineScreen {
             code_bad: None,
             locked_room: String::new(),
             returning: None,
+            after_fight: None,
+            tapped: false,
+            mx_aimed: false,
+            change_focused: false,
             room_lost: None,
             rematch: Vec::new(),
             can_edit: false,
@@ -1404,6 +1437,7 @@ impl OnlineScreen {
                 s.state = State::Room;
                 s.status = tf("online.room_n", &[("code", &code)]);
                 s.returning = Some(code);
+                s.after_fight = Some(AfterFight::default());
                 s.poll_room();
             }
         }
@@ -2306,6 +2340,8 @@ impl OnlineScreen {
             "online: matchup {id} ({})",
             if ranked { "ranked" } else { "casual" }
         );
+        self.mx_aimed = false;
+        self.change_focused = false;
         let driver = Driver::start(
             self.client.clone(),
             self.lib.clone(),
@@ -5554,6 +5590,12 @@ impl OnlineScreen {
             self.ui.set_focus(Some("mx_confirm"));
         }
         self.confirm_focused = can_confirm;
+        // before it, CHANGE FIGHTER: never LEAVE by accident
+        let can_change = data["mx"]["can_change"].as_bool() == Some(true);
+        if can_change && !self.change_focused && !can_confirm && !self.mx_aimed {
+            self.ui.set_focus(Some("mx_change"));
+        }
+        self.change_focused = can_change;
         // REMATCH too (ENTER REMATCH, never LEAVE by accident)
         let can_rematch = data["room"]["can_rematch"].as_bool() == Some(true);
         if can_rematch && !self.rematch_focused {
@@ -5763,6 +5805,7 @@ impl OnlineScreen {
                 self.mouse_px = None;
                 self.ui.mouse_move(None);
             }
+            MouseEvent::Button(true) if self.after_fight.is_some() => self.tapped = true,
             MouseEvent::Button(down) => self.ui.mouse_button(down),
             MouseEvent::Wheel(lines) => self.ui.mouse_wheel(lines),
         }
@@ -8287,7 +8330,7 @@ impl OnlineScreen {
             self.ui
                 .mouse_move(Some(rugen_ui::window_to_virtual(self.window, px, py)));
         }
-        let nav = if self.capturing() {
+        let mut nav = if self.capturing() {
             Nav::default()
         } else {
             let any = |f: fn(&Buttons) -> bool| pressed.iter().any(f);
@@ -8300,6 +8343,24 @@ impl OnlineScreen {
                 back: any(|b| b.b),
             }
         };
+        let tapped = std::mem::take(&mut self.tapped);
+        if let Some(g) = self.after_fight.as_mut() {
+            let loading = self.room.is_none() && self.returning.is_some();
+            let any = nav.accept || nav.back || tapped;
+            if g.holds(any, loading) {
+                nav.accept = false;
+                nav.back = false;
+            } else {
+                self.after_fight = None;
+            }
+        }
+        if self.state == State::Matchup {
+            self.mx_aimed |= nav.up || nav.down || nav.left || nav.right;
+            // LEAVE has the focus when nothing else can be pressed yet
+            if !self.mx_aimed && self.ui.focused() == Some("mx_leave") {
+                nav.accept = false;
+            }
+        }
         if let Some(k) = self.pending_focus_key.take() {
             // lay out the screen the focus belongs to first (a state change
             // from the shell's Esc has not refreshed the data yet)
@@ -8672,6 +8733,26 @@ mod tests {
     use crate::lang::tn;
 
     /// The host picks the stage; both sides read the pick (or who makes it).
+    /// Presses left over from a fight do nothing until the room is there
+    /// and the hands rest; it never lasts for ever.
+    #[test]
+    fn a_press_left_over_from_a_fight_does_nothing() {
+        let mut g = AfterFight::default();
+        assert!((0..100).all(|i| g.holds(i % 7 == 0, true)), "still loading");
+        assert!(
+            (0..100).all(|i| g.holds(i % 7 == 0, false)),
+            "still hitting"
+        );
+        let rest = (0..CALM + 1).take_while(|_| g.holds(false, false)).count();
+        assert!(rest < CALM as usize);
+        assert!(!g.holds(false, false));
+        let mut g = AfterFight::default();
+        let held = (0..2 * CALM_MAX)
+            .take_while(|_| g.holds(true, true))
+            .count();
+        assert_eq!(held as u32, CALM_MAX - 1);
+    }
+
     #[test]
     fn no_server_can_choose_the_official_colour() {
         for name in ["red", "official", OFFICIAL_COLOR, "#2f6fde", "", "Blue"] {
