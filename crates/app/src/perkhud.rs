@@ -2,11 +2,12 @@
 //! World, what is on a fighter, and the menu that waits between fights.
 //! Reads the [`World`] only.
 
+use crate::hud::Ask;
 use crate::lang::{t, tf};
 use crate::lifebar::Lifebar;
 use rugen_render::Renderer;
 use rugen_sim::World;
-use rugen_sim::perks::{ITEMS, META_TIME, Menu, MenuKind, Perk};
+use rugen_sim::perks::{ITEMS, META_TIME, MenuKind, Perk};
 use rugen_sim::stun::Announce;
 
 /// The call-out of an [`Announce`] of the perks.
@@ -75,6 +76,114 @@ fn status(k: &Perk, armor: i32) -> Vec<String> {
     out
 }
 
+/// What a line under the bars is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    /// Something on the fighter: a boost, a broken leg.
+    Status,
+    /// A Meta World that runs, one that can be opened.
+    World,
+    WorldReady,
+    Item,
+    Support,
+    SupportReady,
+    /// The class and the level of the player's own fighter.
+    Class,
+}
+
+pub struct Line {
+    pub kind: LineKind,
+    pub text: String,
+    /// How far it is or how much is left, after the text.
+    pub tail: String,
+    /// The direction that uses it: `left`, `right` or `down`.
+    pub mark: &'static str,
+}
+
+/// Items, world, support and status of a side, in the order they show.
+pub fn lines(w: &World, side: usize) -> Vec<Line> {
+    let Some(i) = w.side_leader(side) else {
+        return Vec::new();
+    };
+    let k = w.perks.get(i);
+    let mut out: Vec<Line> = Vec::new();
+    let mut add = |kind, mark, text, tail| {
+        out.push(Line {
+            kind,
+            text,
+            tail,
+            mark,
+        });
+    };
+    let none = String::new;
+    for s in status(&k, w.arts.get(i).armor) {
+        add(LineKind::Status, "", s, none());
+    }
+    if k.world_time > 0 {
+        let left = (META_TIME - k.world_time + 59) / 60;
+        add(LineKind::World, "", world_name(k.world), left.to_string());
+    } else if k.worlds_left > 0 && w.players[i].power >= 1000 {
+        let times = format!("x{}", k.worlds_left);
+        add(LineKind::WorldReady, "", world_name(k.world), times);
+    }
+    for (n, mark) in ["left", "right"].into_iter().enumerate() {
+        if k.item_left[n] {
+            let id = if n == 1 && k.item[1] == 0 {
+                ITEMS
+            } else {
+                usize::from(k.item[n])
+            };
+            let name = t(&format!("items.{id}")).to_string();
+            add(LineKind::Item, mark, name, none());
+        }
+    }
+    if let Some(s) = &w.supports[side] {
+        let name = w.data[w.players[s.who].data].display_name.to_uppercase();
+        if s.cool == 0 && !s.on {
+            add(LineKind::SupportReady, "down", name, none());
+        } else {
+            let pct = (s.ready() * 100.0) as i32;
+            add(LineKind::Support, "down", name, format!("{pct}%"));
+        }
+    }
+    if side == 0
+        && let Some(p) = &w.perks.rpg
+        && p.class > 0
+    {
+        let class = t(&format!("classes.{}", p.class));
+        let text = tf("perk.level", &[("class", &class), ("n", &p.level)]);
+        add(LineKind::Class, "", text, none());
+    }
+    out
+}
+
+/// The menu that waits between fights.
+pub fn ask(w: &World) -> Option<Ask> {
+    let m = w.perks.menu.as_ref()?;
+    let title = match m.kind {
+        MenuKind::Class => t("perk.pick_class"),
+        MenuKind::Upgrade => t("perk.pick_upgrade"),
+        MenuKind::Bonus => t("perk.pick_bonus"),
+    };
+    let row = |n: &u8| {
+        let (name, help) = match m.kind {
+            MenuKind::Class => (t(&format!("classes.{n}")), t(&format!("class_help.{n}"))),
+            MenuKind::Upgrade => (t(&format!("upgrades.{n}")), ""),
+            MenuKind::Bonus => (t(&format!("bonus.{n}")), ""),
+        };
+        [name.to_string(), help.to_string()]
+    };
+    // the bonus kept from the last time
+    let saved = m.kind == MenuKind::Bonus && w.perks.saved[m.side.min(1)];
+    Some(Ask {
+        title: title.into(),
+        rows: m.lines.iter().take(m.count).map(row).collect(),
+        at: m.at,
+        note: if saved { t("perk.bonus_saved") } else { "" }.into(),
+        ..Default::default()
+    })
+}
+
 pub struct Ctx<'a> {
     /// Shares of the screen's size to pixels.
     pub hud: &'a dyn Fn(f32, f32) -> [f32; 2],
@@ -113,53 +222,30 @@ impl Ctx<'_> {
         tall + h * 0.004
     }
 
-    /// Items, world and status of both sides, from the bars upwards.
+    /// Items, world and status of both sides, from the bars upwards, and the
+    /// menu between fights.
     pub fn draw(&self, r: &mut Renderer, lb: &mut Lifebar, w: &World) {
-        let dark = [0.05, 0.05, 0.07, 0.72];
         for side in 0..2 {
-            let Some(i) = w.side_leader(side) else {
-                continue;
-            };
-            let k = w.perks.get(i);
-            let mut lines: Vec<(String, [f32; 4])> = Vec::new();
-            for s in status(&k, w.arts.get(i).armor) {
-                lines.push((s, [0.32, 0.12, 0.05, 0.8]));
-            }
-            if k.world_time > 0 {
-                let left = (META_TIME - k.world_time + 59) / 60;
-                let text = format!("{} {left}", world_name(k.world));
-                lines.push((text, [0.28, 0.08, 0.42, 0.9]));
-            } else if k.worlds_left > 0 && w.players[i].power >= 1000 {
-                let text = format!("{} x{}", world_name(k.world), k.worlds_left);
-                lines.push((text, dark));
-            }
-            for (n, mark) in ["<", ">"].into_iter().enumerate() {
-                if k.item_left[n] {
-                    let id = if n == 1 && k.item[1] == 0 {
-                        ITEMS
-                    } else {
-                        usize::from(k.item[n])
+            let lines: Vec<(String, [f32; 4])> = lines(w, side)
+                .into_iter()
+                .map(|l| {
+                    let back = match l.kind {
+                        LineKind::Status => [0.32, 0.12, 0.05, 0.8],
+                        LineKind::World => [0.28, 0.08, 0.42, 0.9],
+                        LineKind::SupportReady => [0.05, 0.3, 0.12, 0.85],
+                        LineKind::Class => [0.05, 0.2, 0.32, 0.85],
+                        _ => [0.05, 0.05, 0.07, 0.72],
                     };
-                    lines.push((format!("{mark} {}", t(&format!("items.{id}"))), dark));
-                }
-            }
-            if let Some(s) = &w.supports[side] {
-                let name = w.data[w.players[s.who].data].display_name.to_uppercase();
-                if s.cool == 0 && !s.on {
-                    lines.push((format!("v {name}"), [0.05, 0.3, 0.12, 0.85]));
-                } else {
-                    let pct = (s.ready() * 100.0) as i32;
-                    lines.push((format!("v {name} {pct}%"), dark));
-                }
-            }
-            if side == 0
-                && let Some(p) = &w.perks.rpg
-                && p.class > 0
-            {
-                let class = t(&format!("classes.{}", p.class));
-                let text = tf("perk.level", &[("class", &class), ("n", &p.level)]);
-                lines.push((text, [0.05, 0.2, 0.32, 0.85]));
-            }
+                    let mark = match l.mark {
+                        "left" => "< ",
+                        "right" => "> ",
+                        "down" => "v ",
+                        _ => "",
+                    };
+                    let text = format!("{mark}{} {}", l.text, l.tail);
+                    (text.trim_end().to_string(), back)
+                })
+                .collect();
             // the last line ends right over the gauges
             let foot = if w.combat.break_system { 0.862 } else { 0.885 };
             let step = 11.0 * self.scale * self.size[0] / 320.0 * 0.62 + self.size[1] * 0.004;
@@ -169,40 +255,27 @@ impl Ctx<'_> {
                 y += step;
             }
         }
-        if let Some(m) = &w.perks.menu {
-            self.menu(r, lb, w, m);
+        if let Some(m) = ask(w) {
+            self.menu(r, lb, &m);
         }
     }
 
-    fn menu(&self, r: &mut Renderer, lb: &mut Lifebar, w: &World, m: &Menu) {
+    fn menu(&self, r: &mut Renderer, lb: &mut Lifebar, m: &Ask) {
         let [sw, sh] = self.size;
         let hud = self.hud;
         r.rect(hud(0.0, 0.0), hud(sw, sh), [0.0, 0.0, 0.0, 0.55]);
-        let (title, line): (&str, fn(u8) -> String) = match m.kind {
-            MenuKind::Class => (t("perk.pick_class"), |n| {
-                format!(
-                    "{} · {}",
-                    t(&format!("classes.{n}")),
-                    t(&format!("class_help.{n}"))
-                )
-            }),
-            MenuKind::Upgrade => (t("perk.pick_upgrade"), |n| {
-                t(&format!("upgrades.{n}")).into()
-            }),
-            MenuKind::Bonus => (t("perk.pick_bonus"), |n| t(&format!("bonus.{n}")).into()),
-        };
         let (ink, paper, bank) = lb.card_colors();
         let row = sh * 0.085;
         let (cx, wide) = (sw / 2.0, (sw * 0.31).min(sh * 0.62));
-        let top = sh * 0.5 - row * (m.count as f32 + 1.0) / 2.0;
+        let top = sh * 0.5 - row * (m.rows.len() as f32 + 1.0) / 2.0;
         let mut text = |r: &mut Renderer, y: f32, line: &str, bank: i32, big: f32| {
             if let Some([tw, th]) = lb.text_size(1, line) {
                 let s = (sh / 240.0 * 0.8 * big).min(wide * 1.88 / tw.max(1.0));
                 lb.text_at(r, 1, line, hud(cx, y + th * s * 0.45), bank, 0, s * self.u);
             }
         };
-        text(r, top, title, 0, 1.2);
-        for n in 0..m.count {
+        text(r, top, &m.title, 0, 1.2);
+        for (n, [name, help]) in m.rows.iter().enumerate() {
             let y = top + row * (n as f32 + 1.0);
             let (on, half) = (n == m.at, row * 0.42);
             if on {
@@ -215,12 +288,16 @@ impl Ctx<'_> {
             }
             let back = if on { paper } else { [0.08, 0.08, 0.1, 0.92] };
             r.rect(hud(cx - wide, y - half), hud(cx + wide, y + half), back);
-            text(r, y, &line(m.lines[n]), if on { bank } else { 0 }, 1.0);
+            let line = if help.is_empty() {
+                name.clone()
+            } else {
+                format!("{name} · {help}")
+            };
+            text(r, y, &line, if on { bank } else { 0 }, 1.0);
         }
-        // the bonus kept from the last time
-        if m.kind == MenuKind::Bonus && w.perks.saved[m.side.min(1)] {
-            let y = top + row * (m.count as f32 + 1.0);
-            text(r, y, t("perk.bonus_saved"), 0, 0.8);
+        if !m.note.is_empty() {
+            let y = top + row * (m.rows.len() as f32 + 1.0);
+            text(r, y, &m.note, 0, 0.8);
         }
     }
 }

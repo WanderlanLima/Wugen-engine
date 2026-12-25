@@ -1,0 +1,30 @@
+# Clash: the controls on the glass (crates/app/src/touch.rs draws them). Where
+# they are and how strongly they show is the player's choice (OPTIONS ->
+# CONTROLS); this file is their look. Colours are red, green, blue, alpha.
+
+# the body of a control nobody holds, at its top and foot
+face = [[0.09, 0.115, 0.21, 0.72], [0.02, 0.026, 0.055, 0.8]]
+
+# the stick: its rim, the knob while it is pushed, the marks of the directions
+[stick]
+rim = [0.75, 0.82, 1.0, 0.75]
+lit = [[0.9, 0.93, 1.0, 1.0], [0.55, 0.63, 0.9, 1.0]]
+ink = [1.0, 1.0, 1.0, 1.0]
+
+# X Y Z
+[punches]
+rim = [1.0, 0.24, 0.16, 0.95]
+lit = [[1.0, 0.52, 0.2, 1.0], [1.0, 0.24, 0.16, 1.0]]
+ink = [1.0, 1.0, 1.0, 1.0]
+
+# A B C
+[kicks]
+rim = [0.2, 0.58, 1.0, 0.95]
+lit = [[0.22, 0.78, 1.0, 1.0], [0.18, 0.44, 1.0, 1.0]]
+ink = [1.0, 1.0, 1.0, 1.0]
+
+# S, START, TAG, the macros, BACK and IMPORT in the menus, the editor's buttons
+[others]
+rim = [0.75, 0.82, 1.0, 0.75]
+lit = [[1.0, 0.74, 0.22, 1.0], [0.88, 0.42, 0.08, 1.0]]
+ink = [1.0, 1.0, 1.0, 1.0]

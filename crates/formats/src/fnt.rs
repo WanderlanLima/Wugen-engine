@@ -21,7 +21,7 @@ pub struct Glyph {
     pub pixels: Vec<u8>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Font {
     pub name: String,
     pub size: [u16; 2],
@@ -30,9 +30,40 @@ pub struct Font {
     pub glyphs: HashMap<char, Glyph>,
     /// One palette per colour bank.
     pub banks: Vec<Palette>,
+    /// rugen, `Distance = n`: the pixels are not palette indices but the
+    /// distance to the glyph's edge (128 on it, more inside, `n` pixels at
+    /// the ends), and a bank holds the look of the text. 0: ordinary pixels.
+    pub distance: u16,
+    /// rugen, `Density = n`: pixels of the font per unit it is drawn at.
+    /// Sizes, spacing and offset count in those pixels.
+    pub density: f32,
+}
+
+impl Default for Font {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            size: [0; 2],
+            spacing: [0; 2],
+            offset: [0; 2],
+            glyphs: HashMap::new(),
+            banks: Vec::new(),
+            distance: 0,
+            density: 1.0,
+        }
+    }
 }
 
 impl Font {
+    /// The pixel belongs to the letter.
+    fn inked(&self, px: u8) -> bool {
+        if self.distance > 0 {
+            px >= 128
+        } else {
+            px != 0
+        }
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
         let data = crate::vfs::read(path)?;
@@ -52,43 +83,49 @@ impl Font {
             }
             w += self.char_width(c);
         }
-        w
+        // (the cells of a distance field reach out of the letters: only the
+        // overlap between two of them is in the spacing)
+        if w > 0 {
+            w - 2 * i32::from(self.distance)
+        } else {
+            w
+        }
+    }
+
+    /// First and last rows of `g` that hold ink.
+    fn rows_of(&self, g: &Glyph) -> Option<(u16, u16)> {
+        let w = g.width as usize;
+        let inked = |y: &u16| {
+            let row = &g.pixels[*y as usize * w..(*y as usize + 1) * w];
+            row.iter().any(|&px| self.inked(px))
+        };
+        let first = (0..g.height).find(inked)?;
+        Some((first, (0..g.height).rev().find(inked)?))
+    }
+
+    /// The rows of one flat capital: `H`, else `E`, `T`, `0`.
+    fn cap_rows(&self) -> Option<(u16, u16)> {
+        let flat = ['H', 'E', 'T', '0'];
+        self.rows_of(flat.iter().find_map(|c| self.glyphs.get(c))?)
     }
 
     /// First and last glyph rows holding ink over capitals and digits: the
     /// visible band a label centres on (cells often pad above or below it).
+    /// Of a smooth face those of a flat capital: its `Q` and `J` hang lower.
     pub fn ink_rows(&self) -> Option<(u16, u16)> {
-        let mut band: Option<(u16, u16)> = None;
-        for c in ('A'..='Z').chain('0'..='9') {
-            let Some(g) = self.glyphs.get(&c) else {
-                continue;
-            };
-            let w = g.width as usize;
-            for y in 0..g.height {
-                let row = &g.pixels[y as usize * w..(y as usize + 1) * w];
-                if row.iter().any(|&px| px != 0) {
-                    band = Some(band.map_or((y, y), |(t, b)| (t.min(y), b.max(y))));
-                }
-            }
+        if self.distance > 0 {
+            return self.cap_rows();
         }
-        band
+        ('A'..='Z')
+            .chain('0'..='9')
+            .filter_map(|c| self.rows_of(self.glyphs.get(&c)?))
+            .reduce(|(t, b), (u, c)| (t.min(u), b.max(c)))
     }
 
-    /// Rows of ink of one flat capital (`H`, else `E`, `T`, `0`): the
-    /// capital height without descending `J` / `Q` tails.
+    /// Rows of ink of one flat capital: the capital height without
+    /// descending `J` / `Q` tails.
     pub fn cap_height(&self) -> Option<u16> {
-        let g = ['H', 'E', 'T', '0']
-            .iter()
-            .find_map(|c| self.glyphs.get(c))?;
-        let w = g.width as usize;
-        let mut band: Option<(u16, u16)> = None;
-        for y in 0..g.height {
-            let row = &g.pixels[y as usize * w..(y as usize + 1) * w];
-            if row.iter().any(|&px| px != 0) {
-                band = Some(band.map_or((y, y), |(t, b)| (t.min(y), b.max(y))));
-            }
-        }
-        band.map(|(t, b)| b - t + 1)
+        self.cap_rows().map(|(t, b)| b - t + 1)
     }
 
     pub fn char_width(&self, c: char) -> i32 {
@@ -291,6 +328,8 @@ impl Font {
             size: [size[0].max(0) as u16, size[1].max(0) as u16],
             spacing: pair("spacing", 0, 0),
             offset: pair("offset", 0, 0),
+            distance: d.i32("distance").unwrap_or(0).clamp(0, 64) as u16,
+            density: d.f32("density").filter(|n| *n > 0.0).unwrap_or(1.0),
             ..Default::default()
         };
         let file = d

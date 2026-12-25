@@ -111,23 +111,24 @@ mod tests {
         assert_eq!(label("deck"), "STEAM DECK");
     }
 
-    /// Both themes give the Deck its bigger text and every screen parses
-    /// with the Deck's overrides laid over it.
+    /// The pixel themes give the Deck its bigger text (smooth lettering reads
+    /// at any size) and every screen parses with the Deck's overrides laid
+    /// over it.
     #[test]
     fn themes_carry_the_deck_text() {
         let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes");
-        for t in ["ink", "dojo", "beyond"] {
+        for t in ["ink", "dojo", "beyond", "clash"] {
             let dir = themes.join(t);
             let def = std::fs::read_to_string(dir.join("system.def")).unwrap();
-            for slot in [1, 2] {
+            for slot in [1, 2].into_iter().filter(|_| t != "clash") {
                 let want = format!("font{slot}.deck = font/{}.def", crate::fontgen::DECK_FONT);
                 assert!(def.lines().any(|l| l.trim() == want), "{t}: no {want}");
+                assert!(
+                    dir.join("font")
+                        .join(format!("{}.sff", crate::fontgen::DECK_FONT))
+                        .exists()
+                );
             }
-            assert!(
-                dir.join("font")
-                    .join(format!("{}.sff", crate::fontgen::DECK_FONT))
-                    .exists()
-            );
             let mut n = 0;
             for e in std::fs::read_dir(dir.join("ui")).unwrap() {
                 let p = e.unwrap().path();

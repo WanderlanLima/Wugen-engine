@@ -1,6 +1,7 @@
 Fonts in motif/font/src/ (each under the SIL Open Font License 1.1, full
 text next to it). `rugen fontgen --roles` and `rugen ui-gen` cut them into
-the bitmap role fonts of motif/font/ and motif/themes/*/font/.
+the role fonts of motif/font/ and motif/themes/*/font/ (bitmaps, or distance
+fields for the smooth ones).
 
 - Press Start 2P (PressStart2P-Regular.ttf, OFL-PressStart2P.txt):
   Copyright 2012 The Press Start 2P Project Authors (cody@zone38.net),
@@ -17,3 +18,12 @@ the bitmap role fonts of motif/font/ and motif/themes/*/font/.
   The Japanese text font (rugen-ja, rugen-ja2): kana plus the kanji
   motif/lang/ja.toml uses. From google/fonts, sha256
   3ad9af88726d42b40f7f365f0dcac785af73cf20ea6f1d5b44e57cc21150b8f1.
+- Kanit (Kanit-BlackItalic.ttf, OFL-Kanit.txt): Copyright 2020 The Kanit
+  Project Authors (https://github.com/cadsondemak/kanit). Labels, numbers and
+  titles of the Clash theme and the lettering of its touch controls. From
+  google/fonts, sha256
+  7fe3f1d87e33e165eae2d664e42a31faf542d24e431a2e7da36f4e4eee5f8529.
+- Barlow Semi Condensed (BarlowSemiCondensed-SemiBold.ttf, OFL-Barlow.txt):
+  Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
+  Text and room codes of the Clash theme. From google/fonts, sha256
+  bd299f4bc5b44d30be8d42e9bad3a5df7d66af1cd55d0ed72a8b8916360a1424.

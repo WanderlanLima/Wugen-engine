@@ -1,0 +1,373 @@
+# rugen KEEP — Shonen Ink theme: which temporary fighters stay.
+# Coordinates are 1280x720. Shown at QUIT, at launch (the last session's) and
+# when a tournament ends (its fillers). A tap ticks a fighter; KEEP ALL, KEEP
+# TICKED, KEEP NONE; DO NOT ASK AGAIN. The top right corner stays free.
+# Data: title line items[] {name face has_face no_face initial on off action}
+#   marked_label dont_on dont_off dont_label paged.
+background = [0.031, 0.039, 0.078, 1.0]
+exit_time = 14
+focus_time = 7
+radius = 5
+blades = [[1.0, 0.24, 0.16, 1.0], [0.18, 0.44, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "clash"
+w = "100%"
+h = "100%"
+color = [1.0, 0.24, 0.16, 1.0]
+color2 = [0.18, 0.44, 1.0, 1.0]
+n = [0.5, 0.3, 0.2, 0.42]
+
+[[node]]
+kind = "text"
+text = "{title}"
+x = 48
+y = 26
+w = 840
+h = 56
+font = 3
+scale = 1.68
+bank = 19
+enter = "down"
+enter_time = 12
+
+[[node]]
+kind = "text"
+text = "{line}"
+x = 48
+y = 88
+w = 1100
+h = 48
+wrap = true
+max_lines = 2
+font = 2
+bank = 9
+scale = 0.95
+line_gap = 10.35
+
+# 6 x 2 fighters a page; a ticked one stays
+[[node]]
+kind = "grid"
+id = "items"
+x = 48
+y = 148
+w = 1184
+h = 396
+columns = 6
+cell_w = 190
+cell_h = 192
+gap = 8
+paged = true
+bleed = 8
+items = "items"
+enter = "fade"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "tick"
+  w = 190
+  h = 192
+  color = [0.33, 0.07, 0.08, 0.95]
+  color_focus = [1.0, 0.24, 0.16, 0.62]
+  border = 2
+  border_color = [1.0, 0.52, 0.2, 1.0]
+  border_color_focus = [1.0, 0.88, 0.74, 1.0]
+  bank = 9
+  text = ""
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "{item.action}"
+  visible = "item.on"
+  color_to = [0.13, 0.035, 0.075, 0.95]
+  radius = 7
+  across = true
+  color_to_focus = [1.0, 0.24, 0.16, 0.06]
+  glow_focus = [1.0, 0.24, 0.16, 0.65]
+  glow_w = 18
+
+  [[node.children]]
+  kind = "button"
+  id = "untick"
+  w = 190
+  h = 192
+  color = [0.031, 0.039, 0.078, 0.6]
+  color_focus = [1.0, 0.24, 0.16, 0.62]
+  border = 1
+  border_color = [0.27, 0.34, 0.56, 0.55]
+  border_color_focus = [1.0, 0.88, 0.74, 1.0]
+  bank = 9
+  text = ""
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "{item.action}"
+  visible = "item.off"
+  color_to = [0.031, 0.039, 0.078, 0.6]
+  radius = 7
+  across = true
+  color_to_focus = [1.0, 0.24, 0.16, 0.06]
+  glow_focus = [1.0, 0.24, 0.16, 0.65]
+  glow_w = 18
+
+  [[node.children]]
+  kind = "image"
+  image = "{item.face}"
+  x = 35
+  y = 16
+  w = 120
+  h = 120
+  fit = "cover"
+  fit_y = 0.12
+  visible = "item.has_face"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.initial}"
+  x = 35
+  y = 46
+  w = 120
+  h = 60
+  align = "center"
+  font = 3
+  scale = 1.68
+  bank = 19
+  visible = "item.no_face"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.name}"
+  x = 10
+  y = 146
+  w = 170
+  h = 30
+  align = "center"
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  font = 2
+  scale = 0.86
+  bank = 9
+  line_gap = -1.978
+
+  [[node.children]]
+  kind = "panel"
+  x = 8
+  y = 8
+  w = 28
+  h = 28
+  color = [1.0, 0.24, 0.16, 1.0]
+  visible = "item.on"
+  radius = 5
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 8
+  y = 8
+  w = 28
+  h = 28
+  color = [0.031, 0.039, 0.078, 0.95]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  visible = "item.off"
+  color_to = [0.07, 0.09, 0.17, 0.95]
+  radius = 7
+
+[[node]]
+kind = "button"
+id = "page_prev"
+x = 1080
+y = 566
+w = 60
+h = 44
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "◀"
+font = 2
+scale = 1.5
+align = "center"
+on_press = "page:items:-1"
+visible = "paged"
+radius = 4
+skew = 7.48
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "button"
+id = "page_next"
+x = 1156
+y = 566
+w = 60
+h = 44
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "▶"
+font = 2
+scale = 1.5
+align = "center"
+on_press = "page:items:1"
+visible = "paged"
+radius = 4
+skew = 7.48
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+# DO NOT ASK AGAIN (OPTIONS turns the question back on)
+[[node]]
+kind = "button"
+id = "dont_on"
+x = 48
+y = 566
+w = 560
+h = 44
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "[X]  {dont_label}"
+font = 2
+scale = 0.86
+align = "center"
+on_press = "keep:dont"
+visible = "dont_on"
+radius = 4
+skew = 7.48
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "button"
+id = "dont_off"
+x = 48
+y = 566
+w = 560
+h = 44
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "[  ]  {dont_label}"
+font = 2
+scale = 0.86
+align = "center"
+on_press = "keep:dont"
+visible = "dont_off"
+radius = 4
+skew = 7.48
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "hbox"
+x = 48
+y = 630
+w = 1184
+h = 56
+gap = 16
+justify = "end"
+
+  [[node.children]]
+  kind = "button"
+  id = "all"
+  w = 300
+  h = 56
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  bank = 11
+  text = "@keep.keep_all"
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "keep:all"
+  radius = 4
+  skew = 9
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  glow = [1.0, 0.24, 0.16, 0.35]
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
+
+  [[node.children]]
+  kind = "button"
+  id = "marked"
+  w = 340
+  h = 56
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  bank = 11
+  text = "{marked_label}"
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "keep:marked"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
+
+  [[node.children]]
+  kind = "button"
+  id = "none"
+  w = 340
+  h = 56
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  bank = 11
+  text = "@keep.keep_none"
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "keep:none"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21

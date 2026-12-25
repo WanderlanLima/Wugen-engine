@@ -1,0 +1,622 @@
+# Clash: STAGE SELECT. Coordinates are 1280x720.
+# Fighter select, STAGE SELECT, versus, fight. Player 1 picks: left / right
+# (held: repeats, then faster), X or S / Z (pad L1 / R1) or Page Up / Down a
+# strip-width, Home / End, a letter jumps by name; A / Enter fights, B / Esc
+# goes back to the fighters.
+# Data: title, sub, go, p1, p2, cur {name author has_author tags[] {t} music
+# has_music width has_width random note}, preview_ready, preview_wait,
+# strip[] {x index name thumb has_thumb placeholder random sel idle} (only the
+# tiles on screen: the strip is virtualised), pos, track {x w scrolls}, keys.
+# `stage_preview` is a slot: the stage under the cursor, live, drawn by rugen.
+background = [0.031, 0.039, 0.078, 1.0]
+exit_time = 14
+focus_time = 7
+radius = 5
+blades = [[1.0, 0.24, 0.16, 1.0], [0.18, 0.44, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "clash"
+w = "100%"
+h = "100%"
+color = [1.0, 0.24, 0.16, 1.0]
+color2 = [0.18, 0.44, 1.0, 1.0]
+n = [0.5, 0.3, 0.3, 0.6]
+
+# ---- header: STAGE, who picks, the matchup
+[[node]]
+kind = "panel"
+dock = "top"
+x = 0
+y = 0
+w = "100%"
+h = 54
+radius = 0
+color = [0.031, 0.039, 0.078, 0.9]
+color_to = [0.031, 0.039, 0.078, 0.3]
+enter = "down"
+enter_time = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{title}"
+  x = 48
+  y = 8
+  h = 36
+  font = 3
+  scale = 1.35
+  bank = 19
+
+[[node]]
+kind = "text"
+text = "{sub}"
+font = 2
+scale = 0.9
+bank = 12
+x = 250
+y = 9
+w = 400
+h = 36
+
+[[node]]
+kind = "hbox"
+x = 640
+y = 10
+w = 592
+h = 34
+gap = 14
+justify = "end"
+align = "center"
+enter = "down"
+enter_time = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1}"
+  h = 32
+  pad = 16
+  skew = 8
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  glow = [1.0, 0.24, 0.16, 0.4]
+  glow_w = 14
+  font = 1
+  scale = 1.4
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.vs"
+  font = 3
+  scale = 0.8
+  bank = 19
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2}"
+  h = 32
+  pad = 16
+  skew = 8
+  color = [0.18, 0.44, 1.0, 1.0]
+  color_to = [0.22, 0.78, 1.0, 1.0]
+  across = true
+  glow = [0.18, 0.44, 1.0, 0.4]
+  glow_w = 14
+  font = 1
+  scale = 1.4
+  bank = 11
+
+# ---- the stage under the cursor, live
+[[node]]
+kind = "panel"
+x = 48
+y = 72
+w = 820
+h = 404
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 820
+  h = 404
+  radius = 8
+  color = [0.031, 0.039, 0.078, 1.0]
+
+  [[node.children]]
+  kind = "slot"
+  id = "stage_preview"
+  x = 4
+  y = 4
+  w = 812
+  h = 396
+  visible = "preview_ready"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "veil"
+  x = 4
+  y = 250
+  w = 812
+  h = 150
+  color = [0.031, 0.039, 0.078, 0.9]
+  n = [0.0, 1.0, 0.0, 0.0]
+  visible = "preview_ready"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "random"
+  x = 340
+  y = 112
+  w = 140
+  h = 140
+  color = [0.22, 0.78, 1.0, 1.0]
+  visible = "cur.random"
+  sway = [0, 8, 160]
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.loading"
+  font = 2
+  scale = 1.1
+  bank = 12
+  w = 820
+  h = 404
+  align = "center"
+  visible = "preview_wait"
+
+  [[node.children]]
+  kind = "text"
+  text = "{cur.remote_line}"
+  font = 2
+  scale = 1.1
+  bank = 12
+  w = 820
+  h = 404
+  align = "center"
+  visible = "cur.remote"
+
+  [[node.children]]
+  kind = "text"
+  text = "{cur.name}"
+  x = 28
+  y = 334
+  w = 764
+  h = 52
+  font = 3
+  scale = 1.75
+  bank = 19
+  pop = "cur.name"
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.live_preview"
+  x = 20
+  y = 18
+  h = 26
+  pad = 12
+  skew = 6
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  font = 1
+  scale = 1.05
+  bank = 11
+  visible = "preview_ready"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 820
+  h = 404
+  radius = 8
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 0.92]
+  light = "left"
+  glow = [1.0, 0.24, 0.16, 0.55]
+  glow_w = 26
+
+# ---- what is known about it
+[[node]]
+kind = "panel"
+x = 888
+y = 72
+w = 344
+h = 404
+radius = 8
+skew = 0
+color = [0.07, 0.09, 0.17, 0.88]
+color_to = [0.031, 0.039, 0.078, 0.88]
+border = 1.5
+border_color = [0.22, 0.78, 1.0, 0.7]
+light = "right"
+glow = [0.18, 0.44, 1.0, 0.3]
+glow_w = 22
+enter = "right"
+enter_time = 16
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.by_author"
+  font = 2
+  scale = 1.0
+  bank = 11
+  x = 24
+  y = 20
+  w = 296
+  ellipsis = true
+  visible = "cur.has_author"
+
+  [[node.children]]
+  kind = "hbox"
+  x = 22
+  y = 52
+  w = 300
+  h = 26
+  gap = 8
+  items = "cur.tags"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.t}"
+    h = 26
+    pad = 11
+    skew = 5
+    color = [0.18, 0.44, 1.0, 0.95]
+    font = 1
+    scale = 1.0
+    bank = 11
+
+  [[node.children]]
+  kind = "panel"
+  x = 24
+  y = 96
+  w = 296
+  h = 1.5
+  radius = 0
+  color = [1.0, 1.0, 1.0, 0.18]
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.music"
+  font = 2
+  scale = 0.9
+  bank = 13
+  x = 24
+  y = 114
+  visible = "cur.has_music"
+
+  [[node.children]]
+  kind = "text"
+  text = "{cur.music}"
+  font = 2
+  scale = 0.9
+  bank = 9
+  x = 122
+  y = 114
+  w = 200
+  ellipsis = true
+  visible = "cur.has_music"
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.width"
+  font = 2
+  scale = 0.9
+  bank = 13
+  x = 24
+  y = 144
+  visible = "cur.has_width"
+
+  [[node.children]]
+  kind = "text"
+  text = "{cur.width}"
+  font = 2
+  scale = 0.9
+  bank = 9
+  x = 122
+  y = 144
+  w = 200
+  visible = "cur.has_width"
+
+  [[node.children]]
+  kind = "text"
+  text = "{cur.note}"
+  font = 2
+  scale = 0.88
+  bank = 12
+  x = 24
+  y = 300
+  w = 296
+  h = 84
+  wrap = true
+  line_h = 21
+
+# ---- the strip: RANDOM first, the selection kept near the middle
+# (the mouse: hover selects, a click on the selection picks)
+[[node]]
+kind = "panel"
+id = "strip"
+x = 48
+y = 494
+w = 1184
+h = 130
+radius = 0
+cut = [0, 0, 0, 0]
+items = "strip"
+enter = "up"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = "{item.x}"
+  y = 6
+  w = 184
+  h = 118
+  focus = true
+  on_press = "tile:{item.index}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 184
+    h = 118
+    radius = 6
+    color = [0.07, 0.09, 0.17, 0.95]
+    color_to = [0.031, 0.039, 0.078, 0.95]
+    border = 1.5
+    border_color = [0.27, 0.34, 0.56, 0.8]
+    light = "top"
+    visible = "item.idle"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.thumb}"
+    x = 5
+    y = 5
+    w = 174
+    h = 80
+    fit = "cover"
+    visible = "item.has_thumb"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 152
+    y = 9
+    w = 24
+    h = 24
+    radius = 5
+    color = [0.18, 0.44, 1.0, 1.0]
+    visible = "item.remote"
+
+      [[node.children.children.children]]
+      kind = "icon"
+      glyph = "catalog"
+      x = 4
+      y = 4
+      w = 16
+      h = 16
+      color = [1.0, 1.0, 1.0, 1.0]
+
+    # not decoded yet (or no thumbnail)
+    [[node.children.children]]
+    kind = "panel"
+    x = 5
+    y = 5
+    w = 174
+    h = 80
+    radius = 4
+    color = [0.12, 0.15, 0.27, 1.0]
+    color_to = [0.07, 0.09, 0.17, 1.0]
+    visible = "item.placeholder"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 5
+    y = 5
+    w = 174
+    h = 80
+    radius = 4
+    color = [0.18, 0.44, 1.0, 0.35]
+    color_to = [0.031, 0.039, 0.078, 1.0]
+    visible = "item.random"
+
+      [[node.children.children.children]]
+      kind = "icon"
+      glyph = "random"
+      x = 66
+      y = 19
+      w = 42
+      h = 42
+      color = [0.22, 0.78, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    font = 2
+    scale = 0.88
+    bank = 12
+    x = 12
+    y = 88
+    w = 160
+    h = 26
+    ellipsis = true
+    visible = "item.idle"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -2
+    y = 84
+    w = 188
+    h = 36
+    radius = 6
+    color = [1.0, 0.24, 0.16, 1.0]
+    color_to = [1.0, 0.52, 0.2, 1.0]
+    across = true
+    visible = "item.sel"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    font = 2
+    scale = 0.88
+    bank = 11
+    x = 12
+    y = 88
+    w = 160
+    h = 26
+    ellipsis = true
+    visible = "item.sel"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -3
+    y = -3
+    w = 190
+    h = 124
+    radius = 8
+    border = 3.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    glow = [1.0, 0.52, 0.2, 0.95]
+    glow_w = 20
+    visible = "item.sel"
+    top = true
+
+# where in the list
+[[node]]
+kind = "panel"
+x = 48
+y = 634
+w = 1184
+h = 5
+radius = 2
+color = [1.0, 1.0, 1.0, 0.14]
+visible = "track.scrolls"
+
+  [[node.children]]
+  kind = "panel"
+  x = "{track.x}"
+  y = 0
+  w = "{track.w}"
+  h = 5
+  radius = 2
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  glow = [1.0, 0.24, 0.16, 0.6]
+  glow_w = 8
+
+[[node]]
+kind = "text"
+text = "{pos}"
+x = 48
+y = 656
+h = 32
+font = 1
+scale = 1.4
+bank = 12
+
+[[node]]
+kind = "hbox"
+x = 560
+y = 654
+w = 672
+h = 36
+gap = 9
+justify = "end"
+align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "◀ ▶"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.12, 0.15, 0.27, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.stage  "
+  font = 2
+  scale = 0.9
+  bank = 12
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.ok}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 15
+
+  [[node.children]]
+  kind = "text"
+  text = "{go}  "
+  font = 2
+  scale = 0.9
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.back}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.12, 0.15, 0.27, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "@stages.back_to_fighters"
+  font = 2
+  scale = 0.9
+  bank = 12
+  visible = "!hint.touch"
+
+# fighters and stages still converting in the background (crate::prepare)
+[[node]]
+kind = "panel"
+x = 1040
+y = 58
+w = 226
+h = 30
+skew = 7
+color = [0.031, 0.039, 0.078, 0.86]
+visible = "preparing.on"
+dock = "right"
+
+  [[node.children]]
+  kind = "ring"
+  x = 12
+  y = 5
+  w = 20
+  h = 20
+  value = "preparing.progress"
+  border = 4
+  color = [1.0, 1.0, 1.0, 0.2]
+  color2 = [0.22, 0.78, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{preparing.line}"
+  font = 2
+  scale = 0.86
+  bank = 11
+  x = 40
+  y = 7

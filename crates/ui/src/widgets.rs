@@ -9,7 +9,7 @@
 
 use serde_json::Value;
 
-use crate::{Ctx, NodeDef, Painter, Rect, Scope, interpolate, value_num, value_text};
+use crate::{BoxLook, Ctx, NodeDef, Painter, Rect, Scope, interpolate, value_num, value_text};
 
 pub(crate) const INK: [f32; 4] = [0.067, 0.067, 0.067, 1.0];
 pub(crate) const WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -52,6 +52,9 @@ pub fn draw_glyph(
     alpha: f32,
     clip: Option<Rect>,
 ) {
+    if p.draw_symbol(name, r, fade(color, alpha), clip) {
+        return;
+    }
     let Some(bits) = glyph_bits(name) else {
         return;
     };
@@ -103,30 +106,57 @@ pub fn draw_border(
     if t <= 0.0 && depth <= 0.0 {
         return;
     }
-    let c = [color[0], color[1], color[2], color[3] * alpha];
+    for side in sides(r, t, depth) {
+        p.draw_rect(side, fade(color, alpha), 0.0, clip);
+    }
+}
+
+/// The four edges of [`draw_border`]: top, bottom, left, right.
+pub(crate) fn sides(r: Rect, t: f32, depth: f32) -> [Rect; 4] {
     let bottom = t + depth;
-    p.draw_rect(Rect { h: t, ..r }, c, 0.0, clip);
-    p.draw_rect(
+    [
+        Rect { h: t, ..r },
         Rect {
             y: r.y + r.h - bottom,
             h: bottom,
             ..r
         },
-        c,
-        0.0,
-        clip,
-    );
-    p.draw_rect(Rect { w: t, ..r }, c, 0.0, clip);
-    p.draw_rect(
+        Rect { w: t, ..r },
         Rect {
             x: r.x + r.w - t,
             w: t,
             ..r
         },
-        c,
-        0.0,
-        clip,
-    );
+    ]
+}
+
+/// The box of a widget: a fill and a border `b` thick (its bottom edge
+/// `depth` more), round and smooth when the screen's boxes are.
+#[allow(clippy::too_many_arguments)]
+fn plate(
+    p: &mut dyn Painter,
+    r: Rect,
+    fill: [f32; 4],
+    b: f32,
+    depth: f32,
+    edge: [f32; 4],
+    round: Option<f32>,
+    alpha: f32,
+    clip: Option<Rect>,
+) {
+    let Some(radius) = round else {
+        p.draw_rect(r, fade(fill, alpha), 0.0, clip);
+        draw_border(p, r, b, depth, edge, alpha, clip);
+        return;
+    };
+    let look = BoxLook {
+        radius: radius.min(r.h * 0.5),
+        fill: [fade(fill, alpha); 2],
+        edge: fade(edge, alpha),
+        edge_w: b,
+        ..Default::default()
+    };
+    p.draw_box(r, &look, clip);
 }
 
 fn fade(c: [f32; 4], alpha: f32) -> [f32; 4] {
@@ -311,6 +341,7 @@ pub(crate) fn draw_pips(
     n: &NodeDef,
     ctx: &Ctx,
     r: Rect,
+    round: Option<f32>,
     alpha: f32,
     clip: Option<Rect>,
 ) {
@@ -336,8 +367,7 @@ pub(crate) fn draw_pips(
         } else {
             n.color.unwrap_or(WHITE)
         };
-        p.draw_rect(cell, fade(fill, alpha), 0.0, clip);
-        draw_border(p, cell, b, 0.0, edge, alpha, clip);
+        plate(p, cell, fill, b, 0.0, edge, round, alpha, clip);
     }
 }
 
@@ -394,6 +424,7 @@ pub(crate) fn draw_choice(
     ctx: &Ctx,
     r: Rect,
     lit: bool,
+    round: Option<f32>,
     alpha: f32,
     clip: Option<Rect>,
 ) {
@@ -436,8 +467,7 @@ pub(crate) fn draw_choice(
         } else {
             n.color.unwrap_or(WHITE)
         };
-        p.draw_rect(cell, fade(fill, alpha), 0.0, clip);
-        draw_border(p, cell, edge_b, 0.0, edge, alpha, clip);
+        plate(p, cell, fill, edge_b, 0.0, edge, round, alpha, clip);
         let (bank, gc) = if on {
             (
                 n.bank_focus.or(n.bank).unwrap_or(0),
@@ -460,6 +490,7 @@ pub(crate) fn draw_keycap(
     text: Option<&str>,
     r: Rect,
     lit: bool,
+    round: Option<f32>,
     alpha: f32,
     clip: Option<Rect>,
 ) {
@@ -477,8 +508,7 @@ pub(crate) fn draw_keycap(
     .unwrap_or(INK);
     let b = n.border.unwrap_or(3.0);
     let depth = n.depth.unwrap_or(3.0);
-    p.draw_rect(r, fade(face, alpha), 0.0, clip);
-    draw_border(p, r, b, depth, edge, alpha, clip);
+    plate(p, r, face, b, depth, edge, round, alpha, clip);
     let inner = Rect {
         x: r.x + b,
         y: r.y + b,
@@ -550,19 +580,24 @@ pub(crate) fn draw_slider(
     frac: f32,
     r: Rect,
     lit: bool,
+    round: Option<f32>,
     alpha: f32,
     clip: Option<Rect>,
 ) {
     let b = n.border.unwrap_or(3.0);
     let edge = n.border_color.unwrap_or(INK);
-    p.draw_rect(r, fade(n.track_color.unwrap_or(WHITE), alpha), 0.0, clip);
-    p.draw_rect(
-        Rect { w: r.w * frac, ..r },
-        fade(n.color2.unwrap_or(INK), alpha),
-        0.0,
-        clip,
-    );
-    draw_border(p, r, b, 0.0, edge, alpha, clip);
+    let track = n.track_color.unwrap_or(WHITE);
+    let filled = Rect { w: r.w * frac, ..r };
+    let on = n.color2.unwrap_or(INK);
+    if round.is_some() {
+        plate(p, r, track, b, 0.0, edge, round, alpha, clip);
+        let none = [0.0; 4];
+        plate(p, filled, on, 0.0, 0.0, none, round, alpha, clip);
+    } else {
+        p.draw_rect(r, fade(track, alpha), 0.0, clip);
+        p.draw_rect(filled, fade(on, alpha), 0.0, clip);
+        draw_border(p, r, b, 0.0, edge, alpha, clip);
+    }
     let [kw, kh] = n.knob.unwrap_or([20.0, r.h * 2.0]);
     let knob = Rect {
         x: r.x + r.w * frac - kw / 2.0,
@@ -576,8 +611,7 @@ pub(crate) fn draw_slider(
         n.knob_color
     }
     .unwrap_or(RED);
-    p.draw_rect(knob, fade(kc, alpha), 0.0, clip);
-    draw_border(p, knob, b, 0.0, edge, alpha, clip);
+    plate(p, knob, kc, b, 0.0, edge, round, alpha, clip);
 }
 
 /// Greedy word wrap of `text` into lines at most `width` wide.

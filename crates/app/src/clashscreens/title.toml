@@ -1,0 +1,709 @@
+# Clash: HOME. Coordinates are 1280x720.
+# P1's heat holds the left, the cold the right; the seam burns between the
+# menu and the featured fighter.
+# Data: menu[] {id label action desc exit right}, featured {name art present},
+# arenas {name line counts}, vol, ranked {rating line}, profile, keys,
+# update {on line action} (a newer release, else newer fighters and stages).
+background = [0.031, 0.039, 0.078, 1.0]
+exit_time = 14
+focus_time = 7
+radius = 4
+blades = [[1.0, 0.24, 0.16, 1.0], [0.18, 0.44, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "clash"
+w = "100%"
+h = "100%"
+color = [1.0, 0.24, 0.16, 1.0]
+color2 = [0.18, 0.44, 1.0, 1.0]
+n = [0.5, 0.3, 0.62, 1.0]
+
+# halftone rising from the left, falling from the right
+[[node]]
+kind = "fx"
+fx = "dots"
+dock = "left bottom"
+x = 0
+y = 380
+w = 700
+h = 340
+color = [1.0, 0.62, 0.36, 0.15]
+n = [18, 0.0, 0.66, 0]
+speed = 0
+
+[[node]]
+kind = "fx"
+fx = "dots"
+dock = "right top"
+x = 660
+y = 0
+w = 620
+h = 720
+color = [0.4, 0.78, 1.0, 0.13]
+n = [18, 0.0, 0.62, 1]
+speed = 0
+
+# sparks thrown off the seam
+[[node]]
+kind = "particles"
+x = 60
+y = 0
+w = 580
+h = 720
+count = 30
+speed = 2.4
+size = 3
+trail = 34
+drift = [-1.0, -0.3]
+color = [1.0, 0.8, 0.5, 0.95]
+color2 = [1.0, 0.4, 0.22, 0.7]
+
+[[node]]
+kind = "particles"
+x = 640
+y = 0
+w = 700
+h = 720
+count = 34
+speed = 2.4
+size = 3
+trail = 34
+drift = [1.0, -0.3]
+color = [0.72, 0.94, 1.0, 0.9]
+color2 = [0.32, 0.6, 1.0, 0.65]
+
+# ---- the featured fighter: a cold ghost behind, the fighter in front
+[[node]]
+kind = "panel"
+dock = "right"
+x = 660
+y = 0
+w = 620
+h = 660
+enter = "right"
+enter_time = 24
+
+  [[node.children]]
+  kind = "fx"
+  fx = "burst"
+  x = -30
+  y = 0
+  w = 680
+  h = 600
+  color = [0.42, 0.74, 1.0, 0.4]
+  color2 = [0.2, 0.4, 1.0, 0.0]
+  n = [30, 0.16, 0.01, 0]
+  blend = "add"
+  visible = "featured.present"
+
+  # (no fighter yet: a question mark in their place)
+  [[node.children]]
+  kind = "fx"
+  fx = "burst"
+  x = -30
+  y = -60
+  w = 680
+  h = 600
+  color = [0.42, 0.74, 1.0, 0.3]
+  color2 = [0.2, 0.4, 1.0, 0.0]
+  n = [30, 0.24, 0.01, 0]
+  blend = "add"
+  visible = "!featured.present"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "random"
+  x = 200
+  y = 130
+  w = 220
+  h = 220
+  color = [0.3, 0.78, 1.0, 0.8]
+  pulse = [0.05, 150]
+  visible = "!featured.present"
+
+  [[node.children]]
+  kind = "image"
+  image = "{featured.art}"
+  x = 58
+  y = 24
+  w = 560
+  h = 636
+  fit = "contain"
+  fit_y = 1
+  tint = [0.14, 0.48, 1.0, 0.6]
+  sway = [10, 6, 280]
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "image"
+  image = "{featured.art}"
+  x = 24
+  y = 24
+  w = 560
+  h = 636
+  fit = "contain"
+  fit_y = 1
+  visible = "featured.present"
+
+# (the art sinks into the dark behind its name and the cards)
+[[node]]
+kind = "fx"
+fx = "veil"
+dock = "right"
+x = 560
+y = 250
+w = 760
+h = 412
+color = [0.03, 0.045, 0.11, 0.95]
+n = [0.0, 0.72, 0.16, 0.0]
+visible = "featured.present"
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 660
+y = 0
+w = 620
+h = 660
+enter = "right"
+enter_time = 24
+
+  [[node.children]]
+  kind = "text"
+  text = "@title.featured"
+  x = 54
+  y = 394
+  h = 26
+  pad = 13
+  skew = 7
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.1
+  bank = 21
+  shine = [240, 20]
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "text"
+  text = "{featured.name}"
+  x = 42
+  y = 424
+  w = 560
+  h = 56
+  ellipsis = true
+  font = 3
+  scale = 2.1
+  bank = 18
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "text"
+  text = "@title.press_to_try"
+  x = 46
+  y = 482
+  font = 2
+  scale = 0.95
+  bank = 13
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.drop}"
+  x = 46
+  y = 420
+  w = 528
+  h = 60
+  align = "center"
+  wrap = true
+  font = 2
+  bank = 9
+  visible = "!featured.present"
+
+# ---- the wordmark
+[[node]]
+kind = "image"
+dock = "left"
+image = "ui/logo@2x.webp"
+x = 30
+y = 8
+w = 460
+h = 150
+enter = "zoom"
+enter_time = 16
+ease = "back"
+
+[[node]]
+kind = "hbox"
+dock = "left"
+x = 58
+y = 150
+h = 24
+gap = 12
+align = "center"
+hug = true
+enter = "fade"
+enter_delay = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "{vol}"
+  h = 24
+  pad = 11
+  skew = 6
+  color = [0.03, 0.04, 0.08, 0.82]
+  font = 1
+  bank = 14
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.counts}"
+  font = 2
+  bank = 11
+
+# ---- menu: the focused entry is a white blade with its line under it
+[[node]]
+kind = "vbox"
+dock = "left"
+id = "menu"
+x = 0
+y = 186
+w = 620
+gap = 4
+items = "menu"
+stagger = 2
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "button"
+  id = "slab"
+  x = -30
+  w = 420
+  h = 32
+  w_focus = 560
+  h_focus = 60
+  skew = 10
+  radius = 3
+  color = [0.03, 0.03, 0.07, 0.55]
+  color_to = [0.05, 0.03, 0.07, 0.3]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  color_to_focus = [1.0, 0.86, 0.72, 1.0]
+  across = true
+  glow = [1.0, 0.3, 0.1, 0.0]
+  glow_focus = [1.0, 0.42, 0.16, 0.75]
+  glow_w = 26
+  shine = [130, 34]
+  on_press = "{item.action}"
+  on_right = "{item.right}"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "{item.id}"
+  x = 58
+  y = 6
+  w = 20
+  h = 20
+  color = [1.0, 0.8, 0.66, 0.95]
+  when = "blur"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.label}"
+  x = 92
+  y = 5
+  font = 3
+  scale = 0.86
+  bank = 11
+  when = "blur"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "{item.id}"
+  x = 52
+  y = 11
+  w = 38
+  h = 38
+  color = [0.86, 0.1, 0.12, 1.0]
+  when = "focus"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.label}"
+  x = 106
+  y = 6
+  font = 3
+  scale = 1.24
+  bank = 21
+  when = "focus"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.desc}"
+  x = 108
+  y = 36
+  w = 390
+  font = 2
+  scale = 0.86
+  bank = 15
+  ellipsis = true
+  when = "focus"
+  visible = "!item.exit"
+
+  [[node.children]]
+  kind = "button"
+  id = "exit"
+  x = -30
+  w = 220
+  h = 28
+  w_focus = 280
+  h_focus = 36
+  skew = 9
+  radius = 3
+  color = [0.03, 0.03, 0.07, 0.35]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_focus = [1.0, 0.42, 0.16, 0.6]
+  on_press = "{item.action}"
+  visible = "item.exit"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "exit"
+  x = 60
+  y = 6
+  w = 16
+  h = 16
+  color = [1.0, 0.8, 0.66, 0.8]
+  when = "blur"
+  visible = "item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.label}"
+  x = 92
+  y = 6
+  font = 1
+  scale = 1.2
+  bank = 11
+  when = "blur"
+  visible = "item.exit"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "exit"
+  x = 56
+  y = 8
+  w = 20
+  h = 20
+  color = [0.86, 0.1, 0.12, 1.0]
+  when = "focus"
+  visible = "item.exit"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.label}"
+  x = 92
+  y = 8
+  font = 1
+  scale = 1.5
+  bank = 21
+  when = "focus"
+  visible = "item.exit"
+
+# ---- arenas and rank: two cold cards
+[[node]]
+kind = "panel"
+dock = "right"
+x = 694
+y = 516
+w = 276
+h = 122
+skew = 14
+radius = 6
+color = [0.05, 0.09, 0.2, 0.78]
+color_to = [0.03, 0.05, 0.12, 0.9]
+border = 1.5
+border_color = [0.44, 0.78, 1.0, 0.8]
+light = "top"
+glow = [0.1, 0.4, 1.0, 0.22]
+glow_w = 20
+enter = "up"
+enter_time = 18
+enter_delay = 6
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "arena"
+  x = 28
+  y = 16
+  w = 18
+  h = 18
+  color = [0.42, 0.82, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@title.arenas"
+  x = 54
+  y = 15
+  font = 1
+  scale = 1.2
+  bank = 13
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.name}"
+  x = 24
+  y = 44
+  w = 216
+  h = 48
+  wrap = true
+  line_h = 25
+  max_lines = 2
+  font = 1
+  scale = 1.6
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.line}"
+  x = 130
+  y = 98
+  w = 116
+  align = "right"
+  font = 2
+  scale = 0.9
+  bank = 12
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 984
+y = 516
+w = 276
+h = 122
+skew = 14
+radius = 6
+color = [0.12, 0.34, 1.0, 0.95]
+color_to = [0.06, 0.18, 0.72, 0.95]
+border = 1.5
+border_color = [0.75, 0.92, 1.0, 0.9]
+light = "top"
+glow = [0.1, 0.4, 1.0, 0.5]
+glow_w = 26
+shine = [300, 40]
+enter = "up"
+enter_time = 18
+enter_delay = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.title}"
+  x = 30
+  y = 14
+  font = 1
+  scale = 1.2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.rating}"
+  x = 24
+  y = 36
+  font = 3
+  scale = 1.9
+  bank = 19
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.line}"
+  x = 22
+  y = 96
+  w = 240
+  ellipsis = true
+  font = 2
+  scale = 0.9
+  bank = 11
+
+# ---- footer
+[[node]]
+kind = "panel"
+dock = "bottom"
+x = 0
+y = 660
+w = "100%"
+h = 60
+radius = 0
+color = [0.03, 0.04, 0.08, 0.72]
+color_to = [0.03, 0.04, 0.08, 0.96]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "100%"
+  h = 2
+  radius = 0
+  color = [1.0, 0.36, 0.2, 1.0]
+  color_to = [0.24, 0.56, 1.0, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "image"
+  image = "{profile.avatar}"
+  x = 28
+  y = 10
+  w = 40
+  h = 40
+  outline = [1.0, 0.36, 0.2, 1.0]
+  outline_w = 2
+
+  [[node.children]]
+  kind = "text"
+  text = "{profile.name}"
+  x = 82
+  y = 9
+  font = 1
+  scale = 1.5
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{profile.record}"
+  x = 82
+  y = 33
+  font = 2
+  scale = 0.86
+  bank = 12
+
+  [[node.children]]
+  kind = "hbox"
+  dock = "right"
+  x = 560
+  y = 13
+  w = 696
+  h = 34
+  gap = 9
+  justify = "end"
+  align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{hint.ok}"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [1.0, 1.0, 1.0, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 15
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.select  "
+    font = 2
+    scale = 0.9
+    bank = 12
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{hint.back}"
+    visible = "!hint.touch"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [0.16, 0.2, 0.34, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.back  "
+    visible = "!hint.touch"
+    font = 2
+    scale = 0.9
+    bank = 12
+
+    [[node.children.children]]
+    kind = "text"
+    text = "F11"
+    visible = "!hint.touch"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [0.16, 0.2, 0.34, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@title.fullscreen"
+    visible = "!hint.touch"
+    font = 2
+    scale = 0.9
+    bank = 12
+
+# a newer release is out (crate::update): the pill opens OPTIONS > UPDATE
+# (or the CATALOGUE, when only fighters or stages have a newer version)
+[[node]]
+kind = "button"
+id = "update_pill"
+x = 500
+y = 12
+w = 330
+h = 32
+pad = 14
+skew = 8
+color = [1.0, 0.79, 0.29, 1.0]
+color_to = [1.0, 0.62, 0.16, 1.0]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+glow = [1.0, 0.7, 0.2, 0.4]
+glow_focus = [1.0, 0.8, 0.4, 0.9]
+text = "{update.line}"
+font = 1
+scale = 1.2
+bank = 15
+bank_focus = 21
+shine = [160, 26]
+on_press = "{update.action}"
+visible = "update.on"
+enter = "fade"
+enter_delay = 12
+
+# fighters and stages still converting in the background (crate::prepare)
+[[node]]
+kind = "panel"
+dock = "right"
+x = 1030
+y = 8
+w = 236
+h = 30
+skew = 8
+color = [0.03, 0.04, 0.08, 0.86]
+visible = "preparing.on"
+
+  [[node.children]]
+  kind = "ring"
+  x = 14
+  y = 5
+  w = 20
+  h = 20
+  value = "preparing.progress"
+  border = 4
+  color = [1.0, 1.0, 1.0, 0.2]
+  color2 = [0.22, 0.78, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{preparing.line}"
+  x = 42
+  y = 7
+  font = 2
+  scale = 0.86
+  bank = 11

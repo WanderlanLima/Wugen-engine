@@ -1,36 +1,41 @@
 # rugen art direction
 
-rugen ships two UI themes, picked in OPTIONS → INTERFACE or with
-`[video] theme = "ink" | "dojo"` in `rugen.toml`:
+rugen ships four UI themes, picked in OPTIONS → INTERFACE or with
+`[video] theme = "ink" | "dojo" | "beyond" | "clash"` in `rugen.toml`:
 
 - **Shonen Ink** (`themes/ink/`, the default): a manga page.
 - **Dojo** (`themes/dojo/`): a training hall at night.
+- **Beyond** (`themes/beyond/`): Ink with a wall of moving panels behind it.
+- **Clash** (`themes/clash/`): two energies meeting, smooth instead of pixels.
 
-Both are pixel art drawn in code and share the same screens, data and
-behaviour; only the skin differs. The fight HUD (`fight.def`) and the
-screenpack (`system.def`) come with each theme.
+All are drawn in code and share the same data and behaviour; only the skin
+differs. The fight HUD (`fight.def`) and the screenpack (`system.def`) come
+with each theme.
 
 ## Shared rules
 
-- **Canvas.** Screens are laid out in a 1280x720 virtual space. Art is drawn
-  at half resolution (640x360) and doubled with nearest neighbour, so a
-  pixel is 2x2 on screen. No anti-aliasing, no soft glows, no smooth
-  gradients: dithering or screentone, hard highlights, dark outlines.
-- **Generated, then editable.** `rugen ui-gen --theme ink` and
-  `rugen ui-gen --theme dojo` draw every WebP, write the fonts, the
-  screenpack and copy the screen TOMLs into `motif/themes/<theme>/`. The
-  sources are `crates/app/src/inkgen.rs` / `dojogen.rs` (art) and
-  `crates/app/src/inkscreens/` / `dojoscreens/` (screens); the options and
-  controls pages come from `crates/app/src/settings_gen.rs`. Hand-edit the
-  output if you like, but a regeneration overwrites it: change the source.
+- **Canvas.** Screens are laid out in a 1280x720 virtual space. In the pixel
+  themes (all but Clash) art is drawn at half resolution (640x360) and
+  doubled with nearest neighbour, so a pixel is 2x2 on screen. No
+  anti-aliasing, no soft glows, no smooth gradients: dithering or screentone,
+  hard highlights, dark outlines.
+- **Generated, then editable.** `rugen ui-gen --theme ink` (`dojo`, `beyond`,
+  `clash`) draws every WebP, writes the fonts and the screenpack and copies
+  the screen TOMLs into `motif/themes/<theme>/`. The sources are
+  `crates/app/src/inkgen.rs` / `dojogen.rs` / `beyondgen.rs` / `clashgen.rs`
+  (art) and `crates/app/src/inkscreens/` / `dojoscreens/` / `clashscreens/`
+  (screens; Beyond's and part of Clash's are Ink's, dressed again); the
+  options and controls pages of Ink and Dojo come from
+  `crates/app/src/settings_gen.rs`. Hand-edit the output if you like, but a
+  regeneration overwrites it: change the source.
   The output is reproducible: `generated_themes_match_the_committed_files`
   (`cargo test -p rugen`) fails when a generator change lands without its
-  regenerated files (both themes and the flat `motif/font/`).
-- **Fonts.** `font/src/` holds the three OFL pixel fonts (Press Start 2P,
-  Jersey 10 and Pixelify Sans, see `font/NOTICE`); `rugen fontgen` cuts them
-  into role fonts (title, menu, small, numbers, code, deck) with one colour
-  bank per ink of each theme, always at a whole multiple of the face's own
-  pixel grid. Every text font carries Latin-1 and Latin Extended-A for the
+  regenerated files (every theme and the flat `motif/font/`).
+- **Fonts.** `font/src/` holds the OFL pixel fonts (Press Start 2P,
+  Jersey 10 and Pixelify Sans) and Clash's smooth ones (Kanit, Barlow), see
+  `font/NOTICE`; `rugen fontgen` cuts the pixel fonts into role fonts (title,
+  menu, small, numbers, code, deck) with one colour bank per ink of each
+  theme, always at a whole multiple of the face's own pixel grid. Every text font carries Latin-1 and Latin Extended-A for the
   translations to come. Banks are listed in each theme's `README.md`.
 - **Steam Deck.** Under the `deck` profile, text drawn 1:1 in fonts 1 and 2
   uses `rugen-deck` (Pixelify Sans at 2x: 14 px capitals, 10 px x-height) so
@@ -92,6 +97,37 @@ palette is `themes/dojo/palette.gpl` (written from `dojogen.rs`):
 - Font banks: 12 sumi, 13 vermilion, 14 washi, 15 brass, 16 muted on
   lacquer, 17 soft sumi on washi. Body text uses Jersey (fonts 2, 3, 6),
   tags and numbers Press Start (1, 4).
+
+## Clash
+
+A lit seam splits the screen: hot on the left, P1; cold on the right, P2. The
+colour of a thing always says whose it is, so nothing neutral is red or blue
+by accident.
+
+| colour | RGB | use |
+|---|---|---|
+| hot | 255 61 41 | P1, the main action |
+| ember | 255 133 51 | the lit end of hot, focus glow |
+| cold | 46 112 255 | P2 |
+| ice | 56 199 255 | the lit end of cold, links |
+| gold | 255 201 74 | values, power, victory |
+| green | 61 219 150 | ready, saved, good connection |
+| night / panel | 8 10 20 / 18 23 43 | ground and glass |
+
+- **Smooth, computed.** Boxes (`color_to`, `radius`, `glow`, `light`), effects
+  (`kind = "fx"`) and lettering (distance fields, `crates/app/src/fieldfont.rs`)
+  come from the shader: no picture of a panel, nothing to scale. Pictures are
+  the wordmark, the avatar and the theme's card (`@2x.webp`: two texels a
+  unit).
+- **Focus is white-hot.** The focused slab turns white with red letters, grows
+  and glows; what is only selected stays in its side's colour.
+- **Motion has a cause.** The seam drifts, sparks rise, a slab eases to its new
+  size, a counter jumps when it counts. Pages change behind two blades
+  (`blades`), one per side.
+- **The HUD is a screen** (`ui/hud.toml`), and everything needed is at its top:
+  on a phone the pad covers the bottom corners. What a side does (call-outs,
+  combos, bubbles, the super's band) comes in from that side.
+- Its `README.md` lists the banks, the files and the node properties.
 
 ## Hero art
 

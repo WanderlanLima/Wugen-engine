@@ -1357,7 +1357,7 @@ mod tests {
     #[test]
     fn theme_screens_only_use_images_the_theme_has() {
         let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
-        for theme in ["ink", "dojo", "beyond"] {
+        for theme in ["ink", "dojo", "beyond", "clash"] {
             let ui = motif.join("themes").join(theme).join("ui");
             for entry in std::fs::read_dir(&ui).expect("theme ui folder") {
                 let path = entry.expect("entry").path();
@@ -1374,8 +1374,10 @@ mod tests {
                     if name.contains('{') {
                         continue;
                     }
+                    // (smooth art stands in for the name the engine uses)
+                    let twice = format!("{}@2x.webp", name.trim_end_matches(".webp"));
                     assert!(
-                        ui.join(name).exists(),
+                        ui.join(name).exists() || ui.join(twice).exists(),
                         "{}: image ui/{name} is not in themes/{theme}/ui",
                         path.display()
                     );
@@ -1392,7 +1394,12 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("rugen-themegen-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         type Gen = fn(&Path, &Path, Option<&[u8]>) -> anyhow::Result<()>;
-        let gens: [(&str, PathBuf, Gen); 4] = [
+        let gens: [(&str, PathBuf, Gen); 5] = [
+            (
+                "themes/clash",
+                motif.join("themes/clash"),
+                |flat, out, _| crate::clashgen::generate(flat, out),
+            ),
             (
                 "themes/beyond",
                 motif.join("themes/beyond"),
@@ -1430,7 +1437,7 @@ mod tests {
         assert!(
             stale.is_empty(),
             "generated output differs from the committed files; run \
-             `rugen ui-gen --theme ink`, `dojo`, `beyond` and \
+             `rugen ui-gen --theme ink`, `dojo`, `beyond`, `clash` and \
              `rugen fontgen --roles`, check the result and commit it:\n  {}",
             stale.join("\n  ")
         );

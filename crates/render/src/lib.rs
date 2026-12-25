@@ -196,10 +196,16 @@ pub struct PaletteId(usize);
 enum Kind {
     Indexed {
         view: wgpu::TextureView,
+        /// Texels are distances to a glyph's edge ([`Renderer::add_field`]).
+        field: bool,
     },
     Rgba {
         bind: wgpu::BindGroup,
     },
+    /// No texture: [`Renderer::shape`] and [`Renderer::fx`] compute their
+    /// pixels.
+    Shapes,
+    Effects,
     /// Freed slot, reused by the next upload; draws with it are skipped.
     Free,
 }
@@ -242,6 +248,19 @@ pub struct Draw {
     /// it, so the pixels match a standalone texture exactly while every
     /// glyph of a page shares one draw call. Unlike `src`, which trims `uv`.
     pub rect: Option<[u32; 4]>,
+    /// Which part of a distance-field glyph to draw ([`Renderer::add_field`]).
+    pub layer: Layer,
+}
+
+/// The parts of a distance-field glyph. A line of text whose outline or glow
+/// reaches the next letter draws every `Back` first, then every `Face`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layer {
+    #[default]
+    Whole,
+    /// The outline and the glow.
+    Back,
+    Face,
 }
 
 impl Draw {
@@ -263,8 +282,87 @@ impl Draw {
             skew: 0.0,
             clip_local: false,
             rect: None,
+            layer: Layer::Whole,
         }
     }
+}
+
+/// Where the edge of a [`Shape`] is lit from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Light {
+    #[default]
+    Even,
+    Top,
+    Left,
+    Right,
+}
+
+/// How a box computed on the GPU sits on screen: its corners, lean and turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    pub min: [f32; 2],
+    pub max: [f32; 2],
+    /// The top edge is shifted right by this much.
+    pub skew: f32,
+    /// Degrees counter-clockwise around `pivot`.
+    pub angle: f32,
+    pub pivot: [f32; 2],
+    /// `[min x, min y, max x, max y]`, before the turn.
+    pub clip: Option<[f32; 4]>,
+}
+
+/// A box with round corners, a blend of two colours, an edge and a glow
+/// around it: smooth at any size, no texture. A colour with no alpha leaves
+/// that part out.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shape {
+    pub radius: f32,
+    /// The fill at its top and bottom (`across`: left and right).
+    pub fill: [[f32; 4]; 2],
+    pub across: bool,
+    pub edge: [f32; 4],
+    pub edge_w: f32,
+    pub light: Light,
+    pub glow: [f32; 4],
+    /// How far the glow reaches out of the box.
+    pub glow_w: f32,
+    /// Added to what is behind instead of covering it (the glow too).
+    pub add: bool,
+}
+
+/// What [`Renderer::fx`] paints (see `shader.wgsl` for their numbers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Two energies meeting: `[where, lean, colour, light]`.
+    Clash,
+    /// Energy running along a bar: `[speed, strength, length of a streak]`.
+    Flow,
+    /// Rays: `[count, clear middle, turns a second, ..]`.
+    Burst,
+    /// A ring running outwards: `[progress, ..]`.
+    Ring,
+    /// Colour from the edges: `[reach, side, ..]`.
+    Edges,
+    /// A band of light: `[where, width, radius, ..]`.
+    Sheen,
+    /// Growing dots: `[pitch, from, to, across]`.
+    Dots,
+    /// Nothing at the top, the colour at the foot, soft at the sides:
+    /// `[starts, full, sides, ..]`.
+    Veil,
+}
+
+/// An [`Effect`] and its look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fx {
+    pub effect: Effect,
+    /// The first colour; its alpha is the strength of the whole.
+    pub a: [f32; 4],
+    pub b: [f32; 3],
+    /// Seconds.
+    pub time: f32,
+    pub n: [f32; 4],
+    pub add: bool,
 }
 
 /// A textured quad with free corners (MUGEN background elements: parallax
@@ -387,7 +485,14 @@ pub struct Renderer {
     /// Per blend mode (see [`Blend::pipe_index`]).
     indexed_pipes: [wgpu::RenderPipeline; 3],
     rgba_pipes: [wgpu::RenderPipeline; 3],
+    /// Distance-field glyphs, shapes and effects: one blend state serves
+    /// both covering and adding (their shaders write the alpha for it).
+    field_pipe: wgpu::RenderPipeline,
+    shape_pipe: wgpu::RenderPipeline,
+    fx_pipe: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
+    /// Blends between texels: art drawn smooth ([`Renderer::add_smooth`]).
+    smooth: wgpu::Sampler,
     textures: Vec<Tex>,
     /// Palette views; freed slots ([`Renderer::free_palette`]) are reused.
     palettes: Slots<wgpu::TextureView>,
@@ -396,6 +501,8 @@ pub struct Renderer {
     /// texture drops its bind groups in one lookup.
     indexed_binds: std::collections::HashMap<usize, Vec<(usize, wgpu::BindGroup)>>,
     white: TextureId,
+    shapes: TextureId,
+    effects: TextureId,
     verts: Vec<Vertex>,
     runs: Vec<Run>,
     /// The frame's vertices, kept from frame to frame and rewritten in place
@@ -745,10 +852,11 @@ impl Renderer {
                 },
             },
         ];
-        let make_pipe = |label, bgl: &wgpu::BindGroupLayout, fs, blend| {
+        let make_pipe = |label, bgl: Option<&wgpu::BindGroupLayout>, fs, blend| {
+            let groups: Vec<_> = std::iter::once(&cam_layout).chain(bgl).collect();
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
-                bind_group_layouts: &[&cam_layout, bgl],
+                bind_group_layouts: &groups,
                 push_constant_ranges: &[],
             });
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -777,9 +885,14 @@ impl Renderer {
                 cache: None,
             })
         };
-        let indexed_pipes = blends.map(|b| make_pipe("indexed", &indexed_layout, "fs_indexed", b));
-        let rgba_pipes = blends.map(|b| make_pipe("rgba", &rgba_layout, "fs_rgba", b));
-        let blit_pipe = make_pipe("blit", &rgba_layout, "fs_blit", wgpu::BlendState::REPLACE);
+        let indexed = Some(&indexed_layout);
+        let rgba = Some(&rgba_layout);
+        let indexed_pipes = blends.map(|b| make_pipe("indexed", indexed, "fs_indexed", b));
+        let rgba_pipes = blends.map(|b| make_pipe("rgba", rgba, "fs_rgba", b));
+        let field_pipe = make_pipe("field", indexed, "fs_sdf", blends[0]);
+        let shape_pipe = make_pipe("shape", None, "fs_shape", blends[0]);
+        let fx_pipe = make_pipe("fx", None, "fs_fx", blends[0]);
+        let blit_pipe = make_pipe("blit", rgba, "fs_blit", wgpu::BlendState::REPLACE);
         // the blit's camera: a [-1, 1] quad lands on the whole target
         let blit_cam_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("blit camera"),
@@ -824,6 +937,11 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
+        let smooth = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
 
         let (vbuf, ibuf) = Self::make_buffers(&device, &queue, INITIAL_QUADS);
         let mut r = Self {
@@ -840,11 +958,17 @@ impl Renderer {
             rgba_layout,
             indexed_pipes,
             rgba_pipes,
+            field_pipe,
+            shape_pipe,
+            fx_pipe,
             sampler,
+            smooth,
             textures: Vec::new(),
             palettes: Slots::default(),
             indexed_binds: Default::default(),
             white: TextureId(0),
+            shapes: TextureId(0),
+            effects: TextureId(0),
             verts: Vec::new(),
             runs: Vec::new(),
             vbuf,
@@ -865,6 +989,13 @@ impl Renderer {
             blit_vbuf,
         };
         r.white = r.add_rgba(1, 1, &[255, 255, 255, 255]);
+        let computed = |kind| Tex {
+            kind,
+            width: 1,
+            height: 1,
+        };
+        r.shapes = r.store(computed(Kind::Shapes));
+        r.effects = r.store(computed(Kind::Effects));
         Ok(r)
     }
 
@@ -1176,13 +1307,23 @@ impl Renderer {
 
     /// Upload 8-bit indices (`w*h` bytes).
     pub fn add_indexed(&mut self, w: u32, h: u32, indices: &[u8]) -> TextureId {
+        self.add_bytes(w, h, indices, false)
+    }
+
+    /// Upload glyphs as distances to their edges (128 = on it, more inside);
+    /// their palette says how the text looks (`fs_sdf` in `shader.wgsl`).
+    pub fn add_field(&mut self, w: u32, h: u32, distances: &[u8]) -> TextureId {
+        self.add_bytes(w, h, distances, true)
+    }
+
+    fn add_bytes(&mut self, w: u32, h: u32, indices: &[u8], field: bool) -> TextureId {
         if !self.fits(w, h) {
             return self.white;
         }
         let tex = self.make_texture(w, h, wgpu::TextureFormat::R8Uint, 1, indices);
         let view = tex.create_view(&Default::default());
         self.store(Tex {
-            kind: Kind::Indexed { view },
+            kind: Kind::Indexed { view, field },
             width: w,
             height: h,
         })
@@ -1205,7 +1346,7 @@ impl Renderer {
     /// Release a texture's GPU memory; its id may be handed out again by the
     /// next upload, so the caller must forget it.
     pub fn free_texture(&mut self, id: TextureId) {
-        if id == self.white
+        if [self.white, self.shapes, self.effects].contains(&id)
             || matches!(
                 self.textures.get(id.0).map(|t| &t.kind),
                 None | Some(Kind::Free)
@@ -1232,11 +1373,22 @@ impl Renderer {
 
     /// Upload straight RGBA8 (`w*h*4` bytes).
     pub fn add_rgba(&mut self, w: u32, h: u32, rgba: &[u8]) -> TextureId {
+        self.add_picture(w, h, rgba, false)
+    }
+
+    /// [`add_rgba`](Self::add_rgba) drawn with its texels blended: smooth art
+    /// at any scale instead of sharp pixels.
+    pub fn add_smooth(&mut self, w: u32, h: u32, rgba: &[u8]) -> TextureId {
+        self.add_picture(w, h, rgba, true)
+    }
+
+    fn add_picture(&mut self, w: u32, h: u32, rgba: &[u8], smooth: bool) -> TextureId {
         if !self.fits(w, h) {
             return self.white;
         }
         let tex = self.make_texture(w, h, wgpu::TextureFormat::Rgba8Unorm, 4, rgba);
         let view = tex.create_view(&Default::default());
+        let sampler = if smooth { &self.smooth } else { &self.sampler };
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.rgba_layout,
@@ -1247,7 +1399,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    resource: wgpu::BindingResource::Sampler(sampler),
                 },
             ],
         });
@@ -1403,11 +1555,19 @@ impl Renderer {
         let rect = d
             .rect
             .map_or(WHOLE, |rc| rc.map(|v| v.min(u16::MAX as u32) as u16));
+        // a distance-field glyph takes no tint: its layer goes there
+        let tint = match self.textures[d.tex.0].kind {
+            Kind::Indexed { field: true, .. } => Tint {
+                mul: [d.layer as u8 as f32, 0.0, 0.0],
+                ..Default::default()
+            },
+            _ => d.tint,
+        };
         self.push_quad(
             corners,
             [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
             color,
-            d.tint,
+            tint,
             d.tex,
             d.pal,
             d.blend,
@@ -1458,6 +1618,130 @@ impl Renderer {
                 );
                 k2 += 2;
             }
+        }
+    }
+
+    /// Queue a [`Shape`]: its glow, then the box.
+    pub fn shape(&mut self, f: &Frame, s: &Shape) {
+        let size = [f.max[0] - f.min[0], f.max[1] - f.min[1]];
+        if size[0] <= 0.0 || size[1] <= 0.0 {
+            return;
+        }
+        let units = |v: f32, k: f32, max: u16| (v * k + 0.5).clamp(0.0, f32::from(max)) as u16;
+        let radius = s.radius.clamp(0.0, size[0].min(size[1]) / 2.0);
+        let boxed = |flags: u16, width: f32| {
+            [
+                units(size[0], 8.0, u16::MAX),
+                units(size[1], 8.0, u16::MAX),
+                units(radius, 8.0, u16::MAX),
+                (flags | if s.add { 16 } else { 0 }) << 8 | units(width, 4.0, 255),
+            ]
+        };
+        if s.glow[3] > 0.0 && s.glow_w > 0.0 {
+            let look = [s.glow, [0.0; 4], [0.0; 4]];
+            self.push_box(f, s.glow_w, self.shapes, look, boxed(8, s.glow_w));
+        }
+        let drawn = s.fill[0][3] > 0.0 || s.fill[1][3] > 0.0;
+        let edged = s.edge[3] > 0.0 && s.edge_w > 0.0;
+        if drawn || edged {
+            let light = match s.light {
+                Light::Even => 0,
+                Light::Top => 1,
+                Light::Left => 2,
+                Light::Right => 3,
+            };
+            let edge = if edged { s.edge } else { [0.0; 4] };
+            let look = [s.fill[0], s.fill[1], edge];
+            let flags = u16::from(s.across) | light << 1;
+            // a little room for the smoothed rim
+            self.push_box(f, 1.0, self.shapes, look, boxed(flags, s.edge_w));
+        }
+    }
+
+    /// Queue an [`Fx`] filling the frame.
+    pub fn fx(&mut self, f: &Frame, x: &Fx) {
+        let size = [f.max[0] - f.min[0], f.max[1] - f.min[1]];
+        if size[0] <= 0.0 || size[1] <= 0.0 || x.a[3] <= 0.0 {
+            return;
+        }
+        let units = |v: f32| (v * 4.0 + 0.5).clamp(1.0, 65535.0) as u16;
+        let kind = match x.effect {
+            Effect::Clash => 0,
+            Effect::Flow => 1,
+            Effect::Burst => 2,
+            Effect::Ring => 3,
+            Effect::Edges => 4,
+            Effect::Sheen => 5,
+            Effect::Dots => 6,
+            Effect::Veil => 7,
+        };
+        let look = [x.a, [x.b[0], x.b[1], x.b[2], x.time], x.n];
+        let rect = [units(size[0]), units(size[1]), kind, u16::from(x.add)];
+        self.push_box(f, 0.0, self.effects, look, rect);
+    }
+
+    /// The quad of a computed box, `grow` units bigger on every side, with
+    /// the distance from the box's corner as its texture coordinate.
+    fn push_box(
+        &mut self,
+        f: &Frame,
+        grow: f32,
+        tex: TextureId,
+        [color, mul, add]: [[f32; 4]; 3],
+        rect: [u16; 4],
+    ) {
+        let (w, h) = (f.max[0] - f.min[0], f.max[1] - f.min[1]);
+        let corner = |x: f32, y: f32| {
+            let lean = f.skew * (1.0 - y / h);
+            ([f.min[0] + x + lean, f.min[1] + y], [x, y])
+        };
+        let (x0, y0, x1, y1) = (-grow, -grow, w + grow, h + grow);
+        let mut poly = Poly::quad([
+            corner(x0, y0),
+            corner(x1, y0),
+            corner(x1, y1),
+            corner(x0, y1),
+        ]);
+        if let Some(c) = f.clip {
+            poly = clip_polygon(poly, c);
+        }
+        if f.angle != 0.0 {
+            let rad = f.angle * (std::f32::consts::PI / 180.0);
+            let (sn, cs) = (libm::sinf(rad), libm::cosf(rad));
+            for (p, _) in &mut poly.pts[..poly.n] {
+                let (dx, dy) = (p[0] - f.pivot[0], p[1] - f.pivot[1]);
+                *p = [
+                    f.pivot[0] + dx * cs + dy * sn,
+                    f.pivot[1] - dx * sn + dy * cs,
+                ];
+            }
+        }
+        let start = (self.verts.len() / QUAD_VERTS) as u32;
+        let pts = poly.as_slice();
+        let mut k = 1;
+        while k + 1 < pts.len() {
+            let last = pts[(k + 2).min(pts.len() - 1)];
+            for (pos, uv) in [pts[0], pts[k], pts[k + 1], last] {
+                self.verts.push(Vertex {
+                    pos,
+                    uv,
+                    color,
+                    fx_mul: mul,
+                    fx_add: add,
+                    rect,
+                });
+            }
+            k += 2;
+        }
+        if self.verts.len() / QUAD_VERTS > start as usize
+            && self.runs.last().is_none_or(|r| r.tex != tex.0)
+        {
+            self.runs.push(Run {
+                tex: tex.0,
+                pal: None,
+                blend: Blend::Alpha,
+                start,
+            });
         }
     }
 
@@ -1593,7 +1877,7 @@ impl Renderer {
         }
         for r in &self.runs {
             let (t, p) = (r.tex, r.pal);
-            if let (Kind::Indexed { view }, Some(p)) = (&self.textures[t].kind, p)
+            if let (Kind::Indexed { view, .. }, Some(p)) = (&self.textures[t].kind, p)
                 && let Some(pal) = self.palettes.get(p)
                 && self.indexed_bind(t, p).is_none()
             {
@@ -1663,29 +1947,38 @@ impl Renderer {
         let total = (self.verts.len() / QUAD_VERTS) as u32;
         // the pipeline rarely changes between runs (indexed sprites, alpha
         // blend): set it only when it does
-        let mut pipe: Option<(bool, usize)> = None;
+        let mut pipe: Option<(u8, usize)> = None;
         for (i, r) in self.runs.iter().enumerate() {
             let (t, p, start) = (r.tex, r.pal, r.start);
             let end = self.runs.get(i + 1).map_or(total, |r| r.start);
-            let bi = r.blend.pipe_index();
-            let (indexed, bind) = match (&self.textures[t].kind, p) {
+            let mut bi = r.blend.pipe_index();
+            let (kind, bind) = match (&self.textures[t].kind, p) {
                 // a freed palette has no bind group: skip the draw
-                (Kind::Indexed { .. }, Some(p)) => match self.indexed_bind(t, p) {
-                    Some(b) => (true, b),
+                (Kind::Indexed { field, .. }, Some(p)) => match self.indexed_bind(t, p) {
+                    Some(b) => (if *field { 2 } else { 1 }, Some(b)),
                     None => continue,
                 },
-                (Kind::Rgba { bind }, _) => (false, bind),
+                (Kind::Rgba { bind }, _) => (0, Some(bind)),
+                (Kind::Shapes, _) => (3, None),
+                (Kind::Effects, _) => (4, None),
                 (Kind::Indexed { .. }, None) | (Kind::Free, _) => continue,
             };
-            if pipe != Some((indexed, bi)) {
-                pipe = Some((indexed, bi));
-                pass.set_pipeline(if indexed {
-                    &self.indexed_pipes[bi]
-                } else {
-                    &self.rgba_pipes[bi]
+            if kind >= 2 {
+                bi = 0;
+            }
+            if pipe != Some((kind, bi)) {
+                pipe = Some((kind, bi));
+                pass.set_pipeline(match kind {
+                    0 => &self.rgba_pipes[bi],
+                    1 => &self.indexed_pipes[bi],
+                    2 => &self.field_pipe,
+                    3 => &self.shape_pipe,
+                    _ => &self.fx_pipe,
                 });
             }
-            pass.set_bind_group(1, bind, &[]);
+            if let Some(b) = bind {
+                pass.set_bind_group(1, b, &[]);
+            }
             let n = QUAD_INDICES as u32;
             pass.draw_indexed(start * n..end * n, 0, 0..1);
         }

@@ -659,7 +659,7 @@ impl StoryScreen {
                 && let Some(font) = self.fonts.get_mut(&l.font[0])
             {
                 let text = l.text_at(t);
-                let step = f32::from(font.font.size[1]) + font.font.spacing[1] as f32;
+                let step = font.height() + font.font.spacing[1] as f32;
                 for (i, line) in text.split('\n').enumerate() {
                     font.draw_clipped(
                         r,

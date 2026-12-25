@@ -1498,6 +1498,8 @@ impl UiScreen {
                             None => json!({ "name": "", "art": "", "has_art": false }),
                         },
                         "draw": w.is_none(),
+                        "hot": w == Some(0),
+                        "cold": w == Some(1),
                         "menu": result_menu(r),
                     })
                 }
@@ -1612,6 +1614,8 @@ impl UiScreen {
                     "dummy": training.map_or(json!([]), |t| t.cfg.dummy_json()),
                     "rec": training.map_or(json!({}), TrainingInfo::rec_json),
                     "who": who,
+                    "hot": info.is_none_or(|p| p.side == 0),
+                    "cold": info.is_some_and(|p| p.side == 1),
                     "name": name,
                     // the header shrinks for long names so it never reaches the page count
                     "title_big": title.chars().count() <= 20,
@@ -3379,6 +3383,20 @@ fn stage_card(def: &Path) -> (String, String) {
     (name, thumb)
 }
 
+/// The file of the picture `key`, and whether it is smooth art: two texels a
+/// unit, blended (`name@2x.webp`; it also stands in for a missing `name.webp`,
+/// so a smooth theme can draw the pictures the engine names).
+fn art_file(motif: &Path, key: &str) -> (std::path::PathBuf, bool) {
+    if let Some(path) = motif_file(motif, key) {
+        return (path, key.contains("@2x."));
+    }
+    let twice = key.strip_suffix(".webp").map(|k| format!("{k}@2x.webp"));
+    match twice.and_then(|k| motif_file(motif, &k)) {
+        Some(path) => (path, true),
+        None => (motif.join(key), false),
+    }
+}
+
 /// Painter over the renderer, motif fonts and the system sprite sheet.
 pub(crate) struct Host<'a> {
     pub(crate) r: &'a mut Renderer,
@@ -3428,8 +3446,12 @@ impl Host<'_> {
                 .get(self.r, g, n)
                 .map(|p| (p.tex, p.size[0] as u32, p.size[1] as u32, p.pal))
         } else {
-            let path = motif_file(self.motif, key).unwrap_or_else(|| self.motif.join(key));
+            let (path, smooth) = art_file(self.motif, key);
             match load_image(&path) {
+                Ok((w, h, rgba)) if smooth => {
+                    let tex = self.r.add_smooth(w, h, &rgba);
+                    Some((tex, w.div_ceil(2), h.div_ceil(2), None))
+                }
                 Ok((w, h, rgba)) => Some((self.r.add_rgba(w, h, &rgba), w, h, None)),
                 Err(e) => {
                     log::warn!("ui asset {key}: {e}");
@@ -3465,6 +3487,22 @@ impl Host<'_> {
             y: y0,
             w: x1 - x0,
             h: y1 - y0,
+        }
+    }
+
+    /// `dst` as the renderer places a computed box (upright ones on whole
+    /// window pixels, like the pictures).
+    fn frame(&self, dst: Rect, skew: f32, clip: Option<Rect>) -> rugen_render::Frame {
+        let still = self.rot.is_none() && skew == 0.0;
+        let dst = if still { self.snap(dst) } else { dst };
+        let (angle, pivot) = self.rot.map_or((0.0, [0.0; 2]), |r| (-r.deg, [r.cx, r.cy]));
+        rugen_render::Frame {
+            min: [dst.x, dst.y],
+            max: [dst.x + dst.w, dst.y + dst.h],
+            skew,
+            angle,
+            pivot,
+            clip: Self::clip_of(clip),
         }
     }
 
@@ -3513,6 +3551,8 @@ impl Painter for Host<'_> {
             alpha,
             flip: false,
             grey: false,
+            tint: None,
+            add: false,
         };
         self.draw_image_fx(key, src, dst, &fx, clip);
     }
@@ -3539,9 +3579,19 @@ impl Painter for Host<'_> {
             (dst, clip)
         };
         let mut d = Draw::new(tex, pal, [dst.x, dst.y], [0.0, 0.0]);
-        d.src = src;
-        d.scale = [dst.w / sw as f32, dst.h / sh as f32];
+        // (texels of the file: two a unit in smooth art)
+        let k = if self.r.texture_size(tex).0 > w { 2 } else { 1 };
+        d.src = src.map(|s| s.map(|v| v * k));
+        d.scale = [dst.w / (sw * k) as f32, dst.h / (sh * k) as f32];
         d.color = [1.0, 1.0, 1.0, fx.alpha];
+        if fx.add {
+            d.blend = rugen_render::Blend::Add { src: 255, dst: 255 };
+        }
+        if let Some(c) = fx.tint {
+            // white everywhere, then the colour: only the shape is left
+            d.tint.add = [1.0; 3];
+            d.color = [c[0], c[1], c[2], c[3] * fx.alpha];
+        }
         d.skew = fx.skew;
         d.clip = Self::clip_of(clip);
         if fx.flip {
@@ -3584,6 +3634,68 @@ impl Painter for Host<'_> {
         self.r.draw(d);
     }
 
+    fn draw_box(&mut self, dst: Rect, look: &rugen_ui::BoxLook, clip: Option<Rect>) {
+        let shape = rugen_render::Shape {
+            radius: look.radius,
+            fill: look.fill,
+            across: look.across,
+            edge: look.edge,
+            edge_w: look.edge_w,
+            light: match look.light {
+                rugen_ui::Light::Even => rugen_render::Light::Even,
+                rugen_ui::Light::Top => rugen_render::Light::Top,
+                rugen_ui::Light::Left => rugen_render::Light::Left,
+                rugen_ui::Light::Right => rugen_render::Light::Right,
+            },
+            glow: look.glow,
+            glow_w: look.glow_w,
+            add: look.add,
+        };
+        let frame = self.frame(dst, look.skew, clip);
+        self.r.shape(&frame, &shape);
+    }
+
+    fn draw_fx(&mut self, dst: Rect, fx: &rugen_ui::FxLook, clip: Option<Rect>) {
+        use rugen_render::Effect;
+        let effect = match fx.name {
+            "clash" => Effect::Clash,
+            "flow" => Effect::Flow,
+            "burst" => Effect::Burst,
+            "ring" => Effect::Ring,
+            "edges" => Effect::Edges,
+            "sheen" => Effect::Sheen,
+            "dots" => Effect::Dots,
+            "veil" => Effect::Veil,
+            _ => return,
+        };
+        let frame = self.frame(dst, fx.skew, clip);
+        let look = rugen_render::Fx {
+            effect,
+            a: fx.a,
+            b: [fx.b[0], fx.b[1], fx.b[2]],
+            time: fx.time,
+            n: fx.n,
+            add: fx.add,
+        };
+        self.r.fx(&frame, &look);
+    }
+
+    fn draw_symbol(&mut self, name: &str, r: Rect, color: [f32; 4], clip: Option<Rect>) -> bool {
+        let Some(c) = crate::fieldfont::icon(name) else {
+            return false;
+        };
+        let turn = self.rot.map(|t| (-t.deg, [t.cx, t.cy]));
+        let (x, y) = r.center();
+        let side = r.w.min(r.h);
+        self.fonts.get_mut(&1).is_some_and(|f| {
+            f.smooth() && f.draw_icon(self.r, c, [x, y], side, color, Self::clip_of(clip), turn)
+        })
+    }
+
+    fn smooth_font(&mut self, font: i32) -> bool {
+        self.fonts.get(&font).is_some_and(FontGpu::smooth)
+    }
+
     fn text_width(&mut self, font: i32, text: &str, scale: f32) -> f32 {
         let ja = self.ja_slot(font);
         let font = self.slot(font, scale);
@@ -3600,7 +3712,7 @@ impl Painter for Host<'_> {
         let font = self.slot(font, scale);
         self.fonts
             .get(&font)
-            .map_or(12.0 * scale, |f| f.font.size[1] as f32 * scale)
+            .map_or(12.0 * scale, |f| f.height() * scale)
     }
 
     fn text_box_height(&mut self, font: i32, scale: f32) -> f32 {
@@ -3608,7 +3720,7 @@ impl Painter for Host<'_> {
         // keep their rows and the bigger text is centred on them
         self.fonts
             .get(&font)
-            .map_or(12.0 * scale, |f| f.font.size[1] as f32 * scale)
+            .map_or(12.0 * scale, |f| f.height() * scale)
     }
 
     fn text_center_dy(&mut self, font: i32, scale: f32) -> f32 {
@@ -3756,7 +3868,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rugen-close-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&root);
         let config = Config::default();
-        for theme in ["ink", "dojo", "beyond"] {
+        for theme in ["ink", "dojo", "beyond", "clash"] {
             let motif = lib.motif_dir_for(theme);
             let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
                 return; // no MUGEN data (reference/ not fetched)
@@ -3796,7 +3908,7 @@ mod tests {
             .iter()
             .position(|t| t.0 == "mechanics")
             .unwrap();
-        for theme in ["ink", "dojo", "beyond"] {
+        for theme in ["ink", "dojo", "beyond", "clash"] {
             let motif = lib.motif_dir_for(theme);
             let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
                 return; // no MUGEN data (reference/ not fetched)

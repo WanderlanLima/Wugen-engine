@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use rugen_formats::air::{Air, Blend as AirBlend, Frame};
 use rugen_formats::fnt::Font;
 use rugen_formats::sff::{Pixels, Sff, Sprite};
-use rugen_render::{Blend, Draw, PaletteId, Renderer, TextureId};
+use rugen_render::{Blend, Draw, Layer, PaletteId, Renderer, TextureId};
 use rugen_sim::anim::AnimState;
 
 /// Texture plus the SFF palette slot it was authored with.
@@ -476,7 +476,12 @@ fn glyph_atlas(r: &mut Renderer, font: &Font) -> Option<(TextureId, HashMap<char
             pixels[at..at + w as usize].copy_from_slice(src);
         }
     }
-    Some((r.add_indexed(width, height, &pixels), places))
+    let page = if font.distance > 0 {
+        r.add_field(width, height, &pixels)
+    } else {
+        r.add_indexed(width, height, &pixels)
+    };
+    Some((page, places))
 }
 
 /// A bitmap font uploaded to the GPU.
@@ -491,12 +496,18 @@ pub struct FontGpu {
     /// Window pixels per drawing unit: upright glyphs start on whole window
     /// pixels so a fractionally scaled pixel font keeps even pixel columns.
     pub snap: Option<[f32; 2]>,
+    /// Multiplies the bank's colours (white: as they are).
+    pub ink: [f32; 3],
     /// Font pixels the ink band sits below the cell centre when a label is
     /// centred on `size[1]` (see [`FontGpu::center_dy`]).
     ink_dy: f32,
     /// Height of the capitals' ink band in font pixels (the line height
     /// when the font has no capitals).
     cap_px: f32,
+    /// First and last rows of the capitals and digits (`Font::ink_rows`).
+    pub band: Option<(u16, u16)>,
+    /// Banks with an outline or a glow, which reach under the next letter.
+    backed: Vec<bool>,
 }
 
 impl FontGpu {
@@ -512,21 +523,37 @@ impl FontGpu {
             .cap_height()
             .map_or_else(|| band.map_or(h, |(t, b)| (b - t + 1) as f32), f32::from)
             .max(1.0);
+        let (ink_dy, cap_px) = (ink_dy / font.density, cap_px / font.density);
+        let backed = font
+            .banks
+            .iter()
+            .map(|p| {
+                font.distance > 0 && [3, 4].iter().any(|&i| p.get(i).is_some_and(|c| c[3] > 0))
+            })
+            .collect();
         Self {
             font,
             atlas: None,
             glyphs: HashMap::new(),
             banks: Vec::new(),
             snap: None,
+            ink: [1.0; 3],
             ink_dy,
             cap_px,
+            band,
+            backed,
         }
+    }
+
+    /// Height of a line at scale 1.
+    pub fn height(&self) -> f32 {
+        self.font.size[1] as f32 / self.font.density
     }
 
     /// Where the middle of the capitals lands below the line `pos.y` a
     /// draw call names, at `scale` (negative: above it).
     fn ink_centre(&self, scale: f32) -> f32 {
-        (self.ink_dy - self.font.size[1] as f32 / 2.0) * scale
+        (self.ink_dy - self.height() / 2.0) * scale
     }
 
     /// How far below a box's centre the visible text lands when centred on
@@ -547,7 +574,7 @@ impl FontGpu {
     }
 
     pub fn width(&self, text: &str, scale: f32) -> f32 {
-        self.font.text_width(text) as f32 * scale
+        self.font.text_width(text) as f32 * scale / self.font.density
     }
 
     /// Give back the glyph textures and bank palettes (the font goes away).
@@ -557,10 +584,57 @@ impl FontGpu {
         r.free_palettes(self.banks.drain(..));
     }
 
+    /// A smooth font: sharp at any scale.
+    pub fn smooth(&self) -> bool {
+        self.font.distance > 0
+    }
+
+    /// Draw the glyph `c` as a picture: its square (the glyph without the
+    /// reach of its field) `side` units big around `mid`, in `color`. Uses the
+    /// last bank, which the smooth themes keep white. `false`: no such glyph.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_icon(
+        &mut self,
+        r: &mut Renderer,
+        c: char,
+        mid: [f32; 2],
+        side: f32,
+        color: [f32; 4],
+        clip: Option<[f32; 4]>,
+        turn: Option<(f32, [f32; 2])>,
+    ) -> bool {
+        self.init(r);
+        let (Some(g), Some((page, places))) = (self.font.glyphs.get(&c), &self.atlas) else {
+            return false;
+        };
+        let (w, h) = (f32::from(g.width), f32::from(g.height));
+        let k = side / (w - 2.0 * f32::from(self.font.distance)).max(1.0);
+        let bank = self.banks[self.banks.len() - 1];
+        let mut d = Draw::new(*page, Some(bank), mid, [w / 2.0, h / 2.0]);
+        d.rect = places.get(&c).copied();
+        d.scale = [k, k];
+        d.color = color;
+        d.clip = clip;
+        if let Some((angle, pivot)) = turn {
+            d.axis = [
+                w / 2.0 + (pivot[0] - mid[0]) / k,
+                h / 2.0 + (pivot[1] - mid[1]) / k,
+            ];
+            d.pos = pivot;
+            d.angle = angle;
+            d.clip_local = true;
+        }
+        r.draw(d);
+        true
+    }
+
     /// The scale the Japanese face `ja` draws at next to this font at
     /// `scale`: its capitals at least as tall as this font's, in half
     /// steps (never below 1: the 16 px kana stand in for an 8 px face).
     pub fn companion_scale(&self, ja: &FontGpu, scale: f32) -> f32 {
+        if ja.font.distance > 0 {
+            return self.cap_px * scale / ja.cap_px;
+        }
         (libm::ceilf(self.cap_px * scale / ja.cap_px * 2.0 - 0.1) / 2.0).max(1.0)
     }
 
@@ -633,8 +707,35 @@ impl FontGpu {
         xf: Option<(f32, [f32; 2])>,
     ) {
         self.init(r);
-        let bank = self.banks[(bank.max(0) as usize).min(self.banks.len() - 1)];
+        let bank = (bank.max(0) as usize).min(self.banks.len() - 1);
+        let layers: &[Layer] = if self.backed.get(bank) == Some(&true) {
+            &[Layer::Back, Layer::Face]
+        } else {
+            &[Layer::Whole]
+        };
+        for layer in layers {
+            self.draw_layer(r, text, pos, bank, align, scale, clip, alpha, xf, *layer);
+        }
+    }
+
+    /// One [`Layer`] of a line (the whole of it, for a pixel font).
+    #[allow(clippy::too_many_arguments)]
+    fn draw_layer(
+        &mut self,
+        r: &mut Renderer,
+        text: &str,
+        pos: [f32; 2],
+        bank: usize,
+        align: i32,
+        scale: f32,
+        clip: Option<[f32; 4]>,
+        alpha: f32,
+        xf: Option<(f32, [f32; 2])>,
+        layer: Layer,
+    ) {
+        let bank = self.banks[bank];
         let total = self.width(text, scale);
+        let scale = scale / self.font.density;
         let mut x = match align {
             a if a > 0 => pos[0],
             0 => pos[0] - total / 2.0,
@@ -650,14 +751,25 @@ impl FontGpu {
                     Some((page, places)) => (*page, places.get(&c).copied()),
                     None => (
                         *self.glyphs.entry(c).or_insert_with(|| {
-                            r.add_indexed(g.width as u32, g.height as u32, &g.pixels)
+                            let (w, h) = (g.width as u32, g.height as u32);
+                            if self.font.distance > 0 {
+                                r.add_field(w, h, &g.pixels)
+                            } else {
+                                r.add_indexed(w, h, &g.pixels)
+                            }
                         }),
                         None,
                     ),
                 };
                 let at = match self.snap {
                     Some([kx, ky]) if xf.is_none() && kx > 0.0 && ky > 0.0 => {
-                        [libm::roundf(x * kx) / kx, libm::roundf(y * ky) / ky]
+                        // (smooth letters keep their spacing)
+                        let x = if self.font.distance > 0 {
+                            x
+                        } else {
+                            libm::roundf(x * kx) / kx
+                        };
+                        [x, libm::roundf(y * ky) / ky]
                     }
                     _ => [x, y],
                 };
@@ -671,7 +783,8 @@ impl FontGpu {
                     d.angle = angle;
                     d.clip_local = true;
                 }
-                d.color = [1.0, 1.0, 1.0, alpha];
+                d.color = [self.ink[0], self.ink[1], self.ink[2], alpha];
+                d.layer = layer;
                 r.draw(d);
             }
             x += (w + self.font.spacing[0] as f32) * scale;

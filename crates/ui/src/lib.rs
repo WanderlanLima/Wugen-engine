@@ -48,6 +48,18 @@
 //! the screen, `pulse` makes it breathe; a screen's `wipe` image is a curtain
 //! that opens and closes with it.
 //!
+//! Smooth looks (a theme that is not pixel art): `radius` rounds a box, its
+//! fill blends from `color` to `color_to`, `glow` lights what is around it,
+//! `light` picks the side its border is lit from and `shine` sends a band of
+//! light across it. `kind = "fx"` paints an effect of the host (`fx = "clash"`,
+//! ...), `blend = "add"` adds a node to what is behind it, `tint` turns an
+//! image into its flat silhouette. `sway` and `spin` move a node, `pop` makes it
+//! jump when a value changes, `once` shows it a single time (a flash, a shock
+//! wave), `alpha_from` / `scale_from` bind its strength and size, `inside`
+//! keeps it in the window. A screen's `focus_time` eases every change of focus,
+//! its `radius` is the default of all its boxes and its `blades` are a curtain
+//! of two halves that meet in the middle.
+//!
 //! Responsive screens: screens are designed in 1280x720 but the layout root is
 //! the real viewport ([`viewport`]: 720 high, wider on wide windows, taller on
 //! narrow ones). Top-level nodes sit in the 1280x720 design frame, centred,
@@ -213,6 +225,10 @@ pub enum Kind {
     /// A progress ring filling clockwise from the top: `value` (0..1) of
     /// it in `color2` over a `color` track, `border` thick.
     Ring,
+    /// An effect the host paints ([`Painter::draw_fx`]): `fx` names it,
+    /// `color` / `color2` colour it, `n` are its numbers (`value` binds the
+    /// first), `speed` multiplies its clock.
+    Fx,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -397,6 +413,9 @@ pub struct NodeDef {
     pub line_h: Option<f32>,
     /// Draw the node and its subtree after everything else (cursor overlays).
     pub top: bool,
+    /// Moves into the window, this far from its sides, where it would stick
+    /// out of it (what follows something that moves).
+    pub inside: Option<f32>,
     /// Vertical nudge of the node's text in virtual pixels (negative = up).
     pub text_dy: Option<f32>,
     /// Text / button: a line wider than the node ends in `...` instead of
@@ -413,6 +432,45 @@ pub struct NodeDef {
     /// Box without `items` and without `w` (hbox) / `h` (vbox): as long as
     /// its shown children and gaps (plus `pad`), not the parent's size.
     pub hug: bool,
+    // ---- smooth looks: boxes, effects and motion
+    /// Round corners of the node's box, virtual pixels (default the
+    /// screen's `radius`).
+    pub radius: Option<f32>,
+    /// The fill blends from `color` to this one, downwards.
+    pub color_to: Option<[f32; 4]>,
+    pub color_to_focus: Option<[f32; 4]>,
+    /// ... or from left to right.
+    pub across: bool,
+    /// Light around the box, `glow_w` pixels wide (default 18).
+    pub glow: Option<[f32; 4]>,
+    pub glow_focus: Option<[f32; 4]>,
+    pub glow_w: Option<f32>,
+    /// The side the border is lit from: `top`, `left` or `right`.
+    pub light: Option<String>,
+    /// `add`: the box, image or effect is added to what is behind it.
+    pub blend: Option<String>,
+    /// Image: its shape in this flat colour.
+    pub tint: Option<[f32; 4]>,
+    /// `[ticks, width]`: a band of light crosses the box every so many ticks
+    /// (while it is focused, for a node that can be).
+    pub shine: Option<[f32; 2]>,
+    /// `fx` nodes: the effect and its numbers.
+    pub fx: Option<String>,
+    pub n: Option<[f32; 4]>,
+    /// Floats around its place: `[dx, dy, ticks]`.
+    pub sway: Option<[f32; 3]>,
+    /// Turns this many degrees every tick (the node alone, not its children).
+    pub spin: Option<f32>,
+    /// Bind path: the node jumps when the value there changes.
+    pub pop: Option<String>,
+    /// Shows once, for this many ticks after its `enter_delay`: an effect's
+    /// first number runs from 0 to 1, anything else fades out.
+    pub once: Option<f32>,
+    /// Bind paths of a 0..1 strength and of a size factor.
+    pub alpha_from: Option<String>,
+    pub scale_from: Option<String>,
+    /// Particles: the length of each one along its way (`drift`).
+    pub trail: Option<f32>,
     pub children: Vec<NodeDef>,
 }
 
@@ -427,6 +485,13 @@ pub struct ScreenDef {
     /// middle. The hole opens as the screen comes in and closes as it
     /// leaves (over `exit_time`).
     pub wipe: Option<String>,
+    /// A curtain without an image: two leaning halves, `[left, right]` colours
+    /// of their edges, that meet in the middle and part again.
+    pub blades: Option<[[f32; 4]; 2]>,
+    /// Ticks a change of focus takes: sizes, colours and glows ease over.
+    pub focus_time: Option<f32>,
+    /// Round corners of every box that does not name its own.
+    pub radius: Option<f32>,
     pub node: Vec<NodeDef>,
 }
 
@@ -495,6 +560,16 @@ impl Rect {
             h: (y1 - y0).max(0.0),
         }
     }
+    /// `k` (0..1) of the way from this rectangle to `o`.
+    fn towards(&self, o: &Rect, k: f32) -> Rect {
+        let mix = |a: f32, b: f32| a + (b - a) * k;
+        Rect {
+            x: mix(self.x, o.x),
+            y: mix(self.y, o.y),
+            w: mix(self.w, o.w),
+            h: mix(self.h, o.h),
+        }
+    }
     fn scaled(&self, s: f32) -> Rect {
         let (cx, cy) = self.center();
         Rect {
@@ -523,6 +598,50 @@ pub struct ImageFx {
     pub flip: bool,
     /// Greyscale.
     pub grey: bool,
+    /// The image's shape in this colour instead of the image.
+    pub tint: Option<[f32; 4]>,
+    /// Added to what is behind.
+    pub add: bool,
+}
+
+/// Where a box's border is lit from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Light {
+    #[default]
+    Even,
+    Top,
+    Left,
+    Right,
+}
+
+/// A box as [`Painter::draw_box`] draws it. Alphas are final.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoxLook {
+    pub radius: f32,
+    pub skew: f32,
+    /// The fill at its start and end, downwards or (`across`) to the right.
+    pub fill: [[f32; 4]; 2],
+    pub across: bool,
+    pub edge: [f32; 4],
+    pub edge_w: f32,
+    pub light: Light,
+    pub glow: [f32; 4],
+    pub glow_w: f32,
+    pub add: bool,
+}
+
+/// An effect as [`Painter::draw_fx`] paints it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FxLook<'a> {
+    pub name: &'a str,
+    /// The first colour (its alpha is the strength of the whole).
+    pub a: [f32; 4],
+    pub b: [f32; 4],
+    /// Seconds.
+    pub time: f32,
+    pub n: [f32; 4],
+    pub skew: f32,
+    pub add: bool,
 }
 
 /// A slanted clip region: left and right edges are straight lines from `y0` to `y1`.
@@ -641,6 +760,22 @@ impl Painter for CutPainter<'_> {
             self.inner.draw_rect(dst, color, skew, Some(c));
         }
     }
+    fn draw_box(&mut self, dst: Rect, look: &BoxLook, clip: Option<Rect>) {
+        for c in self.strips(self.quad.bounds(), clip) {
+            self.inner.draw_box(dst, look, Some(c));
+        }
+    }
+    fn draw_fx(&mut self, dst: Rect, fx: &FxLook, clip: Option<Rect>) {
+        for c in self.strips(dst, clip) {
+            self.inner.draw_fx(dst, fx, Some(c));
+        }
+    }
+    fn draw_symbol(&mut self, name: &str, r: Rect, color: [f32; 4], clip: Option<Rect>) -> bool {
+        self.inner.draw_symbol(name, r, color, clip)
+    }
+    fn smooth_font(&mut self, font: i32) -> bool {
+        self.inner.smooth_font(font)
+    }
     fn text_width(&mut self, font: i32, text: &str, scale: f32) -> f32 {
         self.inner.text_width(font, text, scale)
     }
@@ -703,6 +838,36 @@ pub trait Painter {
         clip: Option<Rect>,
     );
     fn draw_rect(&mut self, dst: Rect, color: [f32; 4], skew: f32, clip: Option<Rect>);
+    /// A box with round corners, a blend, a lit border and a glow. A host
+    /// that cannot draws it square and flat.
+    fn draw_box(&mut self, dst: Rect, look: &BoxLook, clip: Option<Rect>) {
+        if look.fill[0][3] > 0.0 {
+            self.draw_rect(dst, look.fill[0], look.skew, clip);
+        }
+        if look.edge[3] > 0.0 && look.edge_w > 0.0 {
+            for r in widgets::sides(dst, look.edge_w, 0.0) {
+                self.draw_rect(r, look.edge, 0.0, clip);
+            }
+        }
+    }
+    /// An `fx` node (nothing on a host without effects).
+    fn draw_fx(&mut self, _dst: Rect, _fx: &FxLook, _clip: Option<Rect>) {}
+    /// A built-in glyph drawn smooth, centred in `r`; `false`: the host has
+    /// none and the pixel one is drawn.
+    fn draw_symbol(
+        &mut self,
+        _name: &str,
+        _r: Rect,
+        _color: [f32; 4],
+        _clip: Option<Rect>,
+    ) -> bool {
+        false
+    }
+    /// `font` is sharp at any scale: labels shrink to the width they have
+    /// instead of the next whole scale.
+    fn smooth_font(&mut self, _font: i32) -> bool {
+        false
+    }
     /// A `slot` node: whatever the host draws under that name.
     fn draw_slot(&mut self, _id: &str, _dst: Rect, _alpha: f32, _clip: Option<Rect>) {}
     fn text_width(&mut self, font: i32, text: &str, scale: f32) -> f32;
@@ -812,6 +977,8 @@ struct Instance {
     top: bool,
     /// Inside a `modal` subtree.
     modal: bool,
+    /// How focused it looks, 0..1 (see [`ScreenDef::focus_time`]).
+    lit: f32,
 }
 
 pub struct Ui {
@@ -866,6 +1033,12 @@ pub struct Ui {
     cur_extra: (f32, f32),
     /// Laying out the top-level nodes.
     cur_root: bool,
+    /// How focused nodes look on their way to or from the focus, by key.
+    lights: HashMap<String, f32>,
+    /// The first layout of a tick moves them.
+    lights_move: bool,
+    /// `pop` nodes by key: the value last seen and when it changed.
+    pops: HashMap<String, (String, f32)>,
 }
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -958,6 +1131,20 @@ impl Scope for Ctx {
 
 fn bind_path(expr: &str) -> &str {
     expr.trim().trim_matches(['{', '}'])
+}
+
+/// The colour a node has `k` (0..1) of the way into its focus: a side that is
+/// missing fades in or out.
+fn blend(idle: Option<[f32; 4]>, focus: Option<[f32; 4]>, k: f32) -> Option<[f32; 4]> {
+    let to = focus.or(idle)?;
+    if k >= 1.0 {
+        return Some(to);
+    }
+    if k <= 0.0 {
+        return idle;
+    }
+    let from = idle.unwrap_or([to[0], to[1], to[2], 0.0]);
+    Some(std::array::from_fn(|i| from[i] + (to[i] - from[i]) * k))
 }
 
 /// `"#rrggbb"`, opaque.
@@ -1104,6 +1291,9 @@ fn fit_scale(p: &mut dyn Painter, font: i32, scale: f32, text: &str, width: f32)
     if w <= width {
         return scale;
     }
+    if p.smooth_font(font) {
+        return (scale * width / w).max(scale * 0.25);
+    }
     let mut s = libm::floorf(scale) - 1.0;
     while s >= 1.0 {
         if p.text_width(font, text, s) <= width {
@@ -1241,6 +1431,9 @@ impl Ui {
             size: (VIRTUAL_W, VIRTUAL_H),
             cur_extra: (0.0, 0.0),
             cur_root: false,
+            lights: HashMap::new(),
+            lights_move: false,
+            pops: HashMap::new(),
         }
     }
 
@@ -1593,8 +1786,10 @@ impl Ui {
                 && (self.scope_focused(self.focus.as_deref(), &key, key_prefix)
                     || self.ancestor_focused(&key)
                     || n.selected.as_ref().is_some_and(|v| visible(ctx, v)));
+            let near = self.light(n, &key, lit, ctx);
             let shown = match n.when.as_deref() {
                 None => true,
+                Some("focus") if self.def.focus_time.is_some() => near > 0.02,
                 Some("focus") => lit,
                 Some("focus2") => {
                     self.dual && self.scope_focused(self.focus2.as_deref(), &key, key_prefix)
@@ -1606,6 +1801,8 @@ impl Ui {
                 continue;
             }
             let sized;
+            let eased = self.def.focus_time.is_some();
+            let (plain, lit) = (n, if eased { near > 0.0 } else { lit });
             let n =
                 if lit && (n.w_focus.is_some() || n.h_focus.is_some() || n.scale_focus.is_some()) {
                     let mut c = n.clone();
@@ -1619,6 +1816,11 @@ impl Ui {
                 };
             let (frame, extra, grow) = self.dock_frame(n, parent);
             let mut rect = Self::node_rect(n, frame, ctx, p);
+            if eased && near < 1.0 && (n.w_focus.is_some() || n.h_focus.is_some()) {
+                // on its way between the two sizes
+                let from = Self::node_rect(plain, frame, ctx, p);
+                rect = from.towards(&rect, near);
+            }
             rect.w += grow.0;
             rect.h += grow.1;
             let before = self.instances.len();
@@ -1627,9 +1829,45 @@ impl Ui {
             self.cur_root = false;
             self.place(n, def_idx, key, rect, ctx, clip, delay, cursor, subtree, p);
             (self.cur_extra, self.cur_root) = saved;
-            if lit && let Some(inst) = self.instances.get_mut(before) {
-                inst.scope_lit = true;
+            if let Some(inst) = self.instances.get_mut(before) {
+                inst.scope_lit |= lit;
+                inst.lit = near;
             }
+        }
+    }
+
+    /// How focused the node `key` looks, 0..1: at once, or eased over the
+    /// screen's `focus_time`. `lit`: its focus scope is focused.
+    fn light(&mut self, n: &NodeDef, key: &str, lit: bool, ctx: &Ctx) -> f32 {
+        let on = lit
+            || self.focus.as_deref() == Some(key)
+            || n.selected.as_ref().is_some_and(|v| visible(ctx, v))
+            || (n.inherit_focus && self.ancestor_focused(key));
+        let goal = f32::from(u8::from(on));
+        let Some(ticks) = self.def.focus_time else {
+            return goal;
+        };
+        match self.lights.get_mut(key) {
+            Some(at) => {
+                if self.lights_move {
+                    let step = 1.0 / ticks.max(1.0);
+                    *at = if goal > *at {
+                        (*at + step).min(goal)
+                    } else {
+                        (*at - step).max(goal)
+                    };
+                }
+                let k = *at;
+                if !on && k <= 0.0 {
+                    self.lights.remove(key);
+                }
+                k * k * (3.0 - 2.0 * k)
+            }
+            None if on => {
+                self.lights.insert(key.to_string(), 0.0);
+                0.0
+            }
+            None => 0.0,
         }
     }
 
@@ -1871,11 +2109,14 @@ impl Ui {
         p: &mut dyn Painter,
     ) {
         let ((ox, oy), _) = self.anim(n, delay);
-        let rect = Rect {
+        let mut rect = Rect {
             x: rect.x + ox,
             y: rect.y + oy,
             ..rect
         };
+        if let Some(m) = n.inside {
+            rect.x = rect.x.min(self.size.0 - m - rect.w).max(m);
+        }
         let (saved_quad, saved_rot, saved_top) = (self.cur_quad, self.cur_rot, self.cur_top);
         let saved_modal = self.cur_modal;
         self.cur_top |= n.top;
@@ -1964,6 +2205,7 @@ impl Ui {
             offpage: false,
             top: self.cur_top,
             modal: self.cur_modal,
+            lit: 0.0,
         });
         let me = self.instances.len() - 1;
         if n.children.is_empty() {
@@ -2363,7 +2605,10 @@ impl Ui {
         if let Some(t) = self.leaving.as_mut() {
             *t += 1.0;
         }
+        self.lights_move = true;
         self.layout(p);
+        self.lights_move = false;
+        self.watch_pops();
         if let Some((id, dir)) = self.page_jump.take() {
             self.jump_page(&id, dir, p);
         }
@@ -2637,6 +2882,34 @@ impl Ui {
         Some(events)
     }
 
+    /// Notice the `pop` values that changed since the last tick.
+    fn watch_pops(&mut self) {
+        for i in &self.instances {
+            let Some(path) = &self.defs[i.def].pop else {
+                continue;
+            };
+            let now = i.ctx.bound(bind_path(path)).map(value_text);
+            let now = now.unwrap_or_default();
+            match self.pops.get_mut(&i.key) {
+                Some((seen, at)) if *seen != now => (*seen, *at) = (now, self.time),
+                Some(_) => {}
+                None => {
+                    self.pops.insert(i.key.clone(), (now, self.time));
+                }
+            }
+        }
+    }
+
+    /// The size factor of a node that jumps: big at the change, back to its
+    /// size in a quarter of a second.
+    fn pop_scale(&self, key: &str) -> f32 {
+        const TICKS: f32 = 14.0;
+        self.pops.get(key).map_or(1.0, |(_, at)| {
+            let k = (1.0 - (self.time - at) / TICKS).clamp(0.0, 1.0);
+            1.0 + 0.45 * k * k * k
+        })
+    }
+
     fn slider_value(&self, i: &Instance) -> f32 {
         let n = &self.defs[i.def];
         n.value
@@ -2761,6 +3034,9 @@ impl Ui {
 
     /// The `wipe` over everything: its image around the hole, black beyond.
     fn draw_wipe(&self, p: &mut dyn Painter) {
+        if let (Some(edges), Some(open)) = (self.def.blades, self.curtain()) {
+            self.draw_blades(p, edges, open);
+        }
         let (Some(key), Some(open)) = (&self.def.wipe, self.curtain()) else {
             return;
         };
@@ -2796,6 +3072,72 @@ impl Ui {
             }
         }
         p.set_transform(None);
+    }
+
+    /// Two leaning halves that slam together in the middle (`open` 0) with a
+    /// flash and slide apart (1).
+    fn draw_blades(&self, p: &mut dyn Painter, edges: [[f32; 4]; 2], open: f32) {
+        let (w, h) = self.size;
+        let lean = h * 0.22;
+        // out fast, in with a run-up
+        let away = if self.leaving.is_some() {
+            open
+        } else {
+            1.0 - (1.0 - open) * (1.0 - open) * (1.0 - open)
+        };
+        let gap = away * (w / 2.0 + lean);
+        let mid = w / 2.0 - lean / 2.0;
+        let reach = w + 2.0 * lean;
+        let dark = [0.027, 0.035, 0.071, 1.0];
+        for (n, edge) in edges.into_iter().enumerate() {
+            let dir = if n == 0 { -1.0 } else { 1.0 };
+            let at = mid + dir * gap;
+            // the half itself, its band of colour and the bright rim
+            for (from, to, a, b) in [
+                (0.0, reach, dark, dark),
+                (0.0, 150.0, edge, [edge[0], edge[1], edge[2], 0.0]),
+                (0.0, 5.0, [1.0, 0.96, 0.9, 1.0], [1.0, 0.96, 0.9, 1.0]),
+            ] {
+                let (x0, x1) = if n == 0 {
+                    (at - to, at - from)
+                } else {
+                    (at + from, at + to)
+                };
+                let look = BoxLook {
+                    skew: lean,
+                    fill: if n == 0 { [b, a] } else { [a, b] },
+                    across: true,
+                    ..Default::default()
+                };
+                let r = Rect {
+                    x: x0,
+                    y: -1.0,
+                    w: x1 - x0,
+                    h: h + 2.0,
+                };
+                p.draw_box(r, &look, None);
+            }
+        }
+        // where they hit
+        let hit = (1.0 - open * 3.0).clamp(0.0, 1.0);
+        if hit > 0.0 {
+            let look = BoxLook {
+                skew: lean,
+                radius: 3.0,
+                fill: [[1.0, 0.97, 0.92, hit]; 2],
+                glow: [1.0, 0.8, 0.6, 0.55 * hit],
+                glow_w: 60.0,
+                add: true,
+                ..Default::default()
+            };
+            let r = Rect {
+                x: mid - 3.0,
+                y: -70.0,
+                w: 6.0,
+                h: h + 140.0,
+            };
+            p.draw_box(r, &look, None);
+        }
     }
 
     pub fn draw(&mut self, p: &mut dyn Painter) {
@@ -2937,9 +3279,63 @@ impl Ui {
         let lit = focused || selected;
         let mut rect = inst.rect;
         let (_, t) = self.anim(n, inst.delay);
-        let alpha = n.alpha.unwrap_or(1.0) * t;
-        if focused && let Some(hs) = n.hover_scale {
-            rect = rect.scaled(hs);
+        let mut alpha = n.alpha.unwrap_or(1.0) * t;
+        let eased = self.def.focus_time.is_some();
+        if eased && n.when.as_deref() == Some("focus") {
+            alpha *= inst.lit;
+        }
+        // how far a node that shows once got
+        let ran = n.once.map(|ticks| {
+            let start = inst.delay + n.enter_delay.unwrap_or(0.0);
+            (self.time - start) / ticks.max(1.0)
+        });
+        if let Some(k) = ran {
+            if !(0.0..1.0).contains(&k) {
+                return;
+            }
+            alpha = n.alpha.unwrap_or(1.0);
+            if n.kind != Kind::Fx {
+                alpha *= (1.0 - k) * (1.0 - k);
+            }
+        }
+        if let Some(path) = &n.alpha_from {
+            alpha *= value_num(inst.ctx.bound(bind_path(path))).clamp(0.0, 1.0);
+        }
+        if alpha <= 0.0 {
+            return;
+        }
+        if let Some(hs) = n.hover_scale {
+            if eased {
+                rect = rect.scaled(1.0 + (hs - 1.0) * inst.lit);
+            } else if focused {
+                rect = rect.scaled(hs);
+            }
+        }
+        // the size factor of a jump, a bound size or a zoom into the screen
+        let mut size = 1.0;
+        if n.pop.is_some() {
+            size *= self.pop_scale(&inst.key);
+        }
+        if let Some(path) = &n.scale_from {
+            size *= value_num(inst.ctx.bound(bind_path(path))).max(0.0);
+        }
+        if n.enter.as_deref() == Some("zoom") {
+            size *= 1.0 + 0.7 * (1.0 - t);
+        }
+        // (letters without a box grow from where they start)
+        let bare = n.kind == Kind::Text && n.color.is_none() && n.image.is_none();
+        if size != 1.0 && !bare {
+            rect = rect.scaled(size);
+        }
+        if let Some([dx, dy, ticks]) = n.sway {
+            let turn = self.time / ticks.max(1.0) * std::f32::consts::TAU;
+            rect.x += dx * libm::sinf(turn);
+            rect.y += dy * libm::cosf(turn * 0.73);
+        }
+        if let Some(step) = n.spin {
+            let (cx, cy) = rect.center();
+            let deg = inst.rot.map_or(0.0, |r| r.deg) + step * self.time;
+            p.set_transform(Some(Rot { deg, cx, cy }));
         }
         if let Some(ticks) = n.pass {
             let done = self.time / ticks.max(1.0);
@@ -2960,6 +3356,27 @@ impl Ui {
             self.particles(p, n, rect, alpha, clip);
             return;
         }
+        let add = n.blend.as_deref() == Some("add");
+        if n.kind == Kind::Fx {
+            let mut nums = n.n.unwrap_or_default();
+            if let Some(v) = &n.value {
+                nums[0] = value_num(inst.ctx.bound(bind_path(v)));
+            } else if let Some(k) = ran {
+                nums[0] = k;
+            }
+            let a = n.color.unwrap_or(widgets::WHITE);
+            let fx = FxLook {
+                name: n.fx.as_deref().unwrap_or(""),
+                a: [a[0], a[1], a[2], a[3] * alpha],
+                b: n.color2.unwrap_or(a),
+                time: self.time / 60.0 * n.speed.unwrap_or(1.0),
+                n: nums,
+                skew,
+                add,
+            };
+            p.draw_fx(rect, &fx, clip);
+            return;
+        }
         let inside = self.ancestor_focused(&inst.key);
         if let Some(period) = n.blink
             && period > 0.0
@@ -2968,6 +3385,14 @@ impl Ui {
             return;
         }
         let lit = lit || (n.inherit_focus && inside);
+        // how far the focus visuals are in
+        let near = if eased {
+            inst.lit
+        } else {
+            f32::from(u8::from(lit))
+        };
+        let lit = if eased { near > 0.5 } else { lit };
+        let round = n.radius.or(self.def.radius);
         if lit
             && n.kind != Kind::Choice
             && let Some([dx, dy]) = n.shadow_focus
@@ -2982,7 +3407,7 @@ impl Ui {
         }
         match n.kind {
             Kind::Pips => {
-                widgets::draw_pips(p, n, &inst.ctx, rect, alpha, clip);
+                widgets::draw_pips(p, n, &inst.ctx, rect, round, alpha, clip);
                 return;
             }
             Kind::Ring => {
@@ -2990,7 +3415,7 @@ impl Ui {
                 return;
             }
             Kind::Choice => {
-                widgets::draw_choice(p, n, &inst.ctx, rect, lit, alpha, clip);
+                widgets::draw_choice(p, n, &inst.ctx, rect, lit, round, alpha, clip);
                 return;
             }
             Kind::Keycap => {
@@ -3001,6 +3426,7 @@ impl Ui {
                     inst.text.as_deref(),
                     rect,
                     lit,
+                    round,
                     alpha,
                     clip,
                 );
@@ -3020,22 +3446,53 @@ impl Ui {
                 } else {
                     0.0
                 };
-                widgets::draw_slider(p, n, frac, rect, lit, alpha, clip);
+                widgets::draw_slider(p, n, frac, rect, lit, round, alpha, clip);
                 return;
             }
             _ => {}
         }
-        let color = if lit {
-            n.color_focus.or(n.color)
-        } else {
-            n.color
-        };
+        let color = blend(n.color, n.color_focus, near);
         let bound = n
             .color_from
             .as_ref()
             .and_then(|b| hex_color(inst.ctx.bound(bind_path(b))?.as_str()?));
-        if let Some(c) = bound.or(color) {
-            p.draw_rect(rect, [c[0], c[1], c[2], c[3] * alpha], skew, clip);
+        let fill = bound.or(color);
+        let glow = blend(n.glow, n.glow_focus, near).filter(|g| g[3] > 0.0);
+        // a smooth box: fill, border and glow in one go
+        let smooth = round.is_some() || n.color_to.is_some() || glow.is_some() || add;
+        let edge_w = n.border.map(|b| {
+            let wide = n.border_focus.unwrap_or(b);
+            b + (wide - b) * near
+        });
+        let edge = blend(n.border_color, n.border_color_focus, near).unwrap_or(widgets::INK);
+        let fade = |c: [f32; 4]| [c[0], c[1], c[2], c[3] * alpha];
+        let looks = BoxLook {
+            radius: round.unwrap_or(0.0),
+            skew,
+            across: n.across,
+            light: match n.light.as_deref() {
+                Some("top") => Light::Top,
+                Some("left") => Light::Left,
+                Some("right") => Light::Right,
+                _ => Light::Even,
+            },
+            add,
+            ..Default::default()
+        };
+        if smooth {
+            let to = blend(n.color_to, n.color_to_focus, near).or(fill);
+            let border = edge_w.filter(|_| n.image.is_none());
+            let look = BoxLook {
+                fill: [fill, to].map(|c| fade(c.unwrap_or_default())),
+                edge: border.map_or([0.0; 4], |_| fade(edge)),
+                edge_w: border.unwrap_or(0.0),
+                glow: fade(glow.unwrap_or_default()),
+                glow_w: n.glow_w.unwrap_or(18.0),
+                ..looks
+            };
+            p.draw_box(rect, &look, clip);
+        } else if let Some(c) = fill {
+            p.draw_rect(rect, fade(c), skew, clip);
         }
         let on = n
             .value
@@ -3066,40 +3523,56 @@ impl Ui {
                         alpha,
                         flip: n.flip,
                         grey: n.grey,
+                        tint: n.tint,
+                        add,
                     };
                     let (src, dst) = Self::fit_image(p, &key, n, rect);
                     p.draw_image_fx(&key, src, dst, &fx, clip);
                 }
             }
         }
-        if let Some(b) = n.border {
-            let b = if lit { n.border_focus.unwrap_or(b) } else { b };
-            let edge = if lit {
-                n.border_color_focus.or(n.border_color)
-            } else {
-                n.border_color
+        if let Some(b) = edge_w {
+            if !smooth {
+                widgets::draw_border(p, rect, b, n.depth.unwrap_or(0.0), edge, alpha, clip);
+            } else if n.image.is_some() {
+                let look = BoxLook {
+                    edge: fade(edge),
+                    edge_w: b,
+                    ..looks
+                };
+                p.draw_box(rect, &look, clip);
             }
-            .unwrap_or(widgets::INK);
-            widgets::draw_border(p, rect, b, n.depth.unwrap_or(0.0), edge, alpha, clip);
         }
         if let Some(c) = n.outline {
             let t = n.outline_w.unwrap_or(3.0);
-            let c = [c[0], c[1], c[2], c[3] * alpha];
-            for r in [
-                Rect { h: t, ..rect },
-                Rect {
-                    y: rect.y + rect.h - t,
-                    h: t,
-                    ..rect
-                },
-                Rect { w: t, ..rect },
-                Rect {
-                    x: rect.x + rect.w - t,
-                    w: t,
-                    ..rect
-                },
-            ] {
-                p.draw_rect(r, c, 0.0, clip);
+            if smooth {
+                let look = BoxLook {
+                    edge: fade(c),
+                    edge_w: t,
+                    ..looks
+                };
+                p.draw_box(rect, &look, clip);
+            } else {
+                for r in widgets::sides(rect, t, 0.0) {
+                    p.draw_rect(r, fade(c), 0.0, clip);
+                }
+            }
+        }
+        // a band of light runs over it, half a second every so often
+        if let Some([every, width]) = n.shine {
+            let at = self.time % every.max(1.0) / 30.0;
+            let shown = if inst.focusable { near } else { 1.0 };
+            if at < 1.0 && shown > 0.0 {
+                let fx = FxLook {
+                    name: "sheen",
+                    a: [1.0, 1.0, 1.0, 0.5 * alpha * shown],
+                    b: [1.0; 4],
+                    time: 0.0,
+                    n: [at * 1.3 - 0.15, width, looks.radius, 0.0],
+                    skew,
+                    add: true,
+                };
+                p.draw_fx(rect, &fx, clip);
             }
         }
         // the second player's focus tints over the image
@@ -3176,8 +3649,6 @@ impl Ui {
                 clip,
             );
         }
-        // a placeholder reads as a hint, not as typed text
-        let mut alpha = alpha;
         let text = match n.kind {
             Kind::Input => {
                 let id = n.id.clone().unwrap_or_else(|| inst.key.clone());
@@ -3209,12 +3680,15 @@ impl Ui {
             && !text.is_empty()
         {
             let font = n.font.unwrap_or(1);
-            let scale = if lit || inst.scope_lit {
-                n.scale_focus.or(n.scale)
+            let scale = if eased {
+                let idle = n.scale.unwrap_or(1.0);
+                idle + (n.scale_focus.unwrap_or(idle) - idle) * near
+            } else if lit || inst.scope_lit {
+                n.scale_focus.or(n.scale).unwrap_or(1.0)
             } else {
-                n.scale
-            }
-            .unwrap_or(1.0);
+                n.scale.unwrap_or(1.0)
+            };
+            let scale = scale * size;
             let bank = if focused2 && n.bank_focus2.is_some() {
                 n.bank_focus2
             } else if lit {
@@ -3240,10 +3714,13 @@ impl Ui {
                 // a substitute font taller than the one the layout used
                 // (the Steam Deck's) keeps its full height
                 let grow = (th - p.text_box_height(font, scale)).max(0.0) / 2.0;
+                // outlines and glows of a smooth font reach out of its lines
+                let out = if p.smooth_font(font) { th * 0.6 } else { 0.0 };
                 let r = Rect {
-                    y: rect.y - grow,
-                    h: rect.h + 2.0 * grow,
-                    ..rect
+                    x: rect.x - out,
+                    y: rect.y - grow - out,
+                    w: rect.w + 2.0 * out,
+                    h: rect.h + 2.0 * (grow + out),
                 };
                 Some(clip.map_or(r, |c| c.intersect(&r)))
             } else {
@@ -3354,6 +3831,7 @@ impl Ui {
         let size = n.size.unwrap_or(2.0);
         let c1 = n.color.unwrap_or([1.0, 0.6, 0.2, 0.8]);
         let c2 = n.color2.unwrap_or(c1);
+        let soft = n.radius.is_some() || n.trail.is_some();
         for i in 0..count {
             let (h1, h2, h3, h4) = (
                 hash01(i),
@@ -3375,6 +3853,39 @@ impl Ui {
                 (c1[3] + (c2[3] - c1[3]) * mix) * alpha * flicker,
             ];
             let s = size * (0.5 + h3);
+            if soft {
+                // a glowing spark on its way along `drift` (default up)
+                let [dx, dy] = n.drift.unwrap_or([0.0, -1.0]);
+                let far = libm::hypotf(dx, dy).max(0.001);
+                let (ux, uy) = (dx / far, dy / far);
+                let long = n.trail.unwrap_or(s) * (0.5 + h3);
+                let go = self.time * speed * (0.4 + h3);
+                let wrap = |v: f32, size: f32| v - libm::floorf(v / size) * size;
+                let (rw, rh) = (rect.w + 2.0 * long, rect.h + 2.0 * long);
+                let x = rect.x - long + wrap(h1 * rw + ux * go + wobble * uy, rw);
+                let y = rect.y - long + wrap(h2 * rh + uy * go - wobble * ux, rh);
+                let deg = libm::atan2f(uy, ux) * 180.0 / std::f32::consts::PI;
+                p.set_transform(Some(Rot { deg, cx: x, cy: y }));
+                // (the glow of a long one would draw its whole outline)
+                let halo = if n.trail.is_some() { 0.0 } else { 0.4 };
+                let look = BoxLook {
+                    radius: s / 2.0,
+                    fill: [[col[0], col[1], col[2], 0.0], col],
+                    across: true,
+                    glow: [col[0], col[1], col[2], col[3] * halo],
+                    glow_w: s * 2.0,
+                    add: true,
+                    ..Default::default()
+                };
+                let r = Rect {
+                    x: x - long / 2.0,
+                    y: y - s / 2.0,
+                    w: long.max(s),
+                    h: s,
+                };
+                p.draw_box(r, &look, clip);
+                continue;
+            }
             let r = Rect {
                 x: libm::floorf(x / s) * s,
                 y: libm::floorf(y / s) * s,
@@ -3385,6 +3896,9 @@ impl Ui {
                 continue;
             }
             p.draw_rect(r, col, 0.0, clip);
+        }
+        if soft {
+            p.set_transform(None);
         }
     }
 
@@ -5212,5 +5726,310 @@ deck = { h = 60 }
         );
         assert!(matches!(hi.y, Some(Dim::Px(v)) if v == 4.0));
         assert_eq!(deck.node[0].children[1].visible.as_deref(), Some("!never"));
+    }
+}
+
+#[cfg(test)]
+mod smooth_tests {
+    use super::*;
+
+    /// A host that can draw smooth boxes and effects, and remembers them.
+    #[derive(Default)]
+    struct Host {
+        boxes: Vec<(Rect, BoxLook)>,
+        fx: Vec<(String, [f32; 4], [f32; 4])>,
+        plain: Vec<Rect>,
+    }
+    impl Painter for Host {
+        fn image_size(&mut self, _: &str) -> Option<(u32, u32)> {
+            None
+        }
+        fn draw_image(
+            &mut self,
+            _: &str,
+            _: Option<[u32; 4]>,
+            _: Rect,
+            _: f32,
+            _: f32,
+            _: Option<Rect>,
+        ) {
+        }
+        fn draw_rect(&mut self, d: Rect, _: [f32; 4], _: f32, _: Option<Rect>) {
+            self.plain.push(d);
+        }
+        fn draw_box(&mut self, d: Rect, look: &BoxLook, _: Option<Rect>) {
+            self.boxes.push((d, *look));
+        }
+        fn draw_fx(&mut self, _: Rect, fx: &FxLook, _: Option<Rect>) {
+            self.fx.push((fx.name.into(), fx.a, fx.n));
+        }
+        fn text_width(&mut self, _: i32, t: &str, s: f32) -> f32 {
+            t.len() as f32 * 8.0 * s
+        }
+        fn text_height(&mut self, _: i32, s: f32) -> f32 {
+            12.0 * s
+        }
+        #[allow(clippy::too_many_arguments)]
+        fn draw_text(
+            &mut self,
+            _: i32,
+            _: &str,
+            _: f32,
+            _: f32,
+            _: i32,
+            _: i32,
+            _: f32,
+            _: f32,
+            _: Option<Rect>,
+        ) {
+        }
+    }
+
+    fn ui(text: &str, data: Value) -> Ui {
+        Ui::new(ScreenDef::parse(text).unwrap(), data)
+    }
+
+    /// One tick and what it draws.
+    fn frame(ui: &mut Ui, nav: Nav) -> Host {
+        let mut p = Host::default();
+        ui.tick(nav, &mut p);
+        p = Host::default();
+        ui.draw(&mut p);
+        p
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    /// With a `focus_time` a slab grows and changes colour on its way into
+    /// the focus; without one it is there at once.
+    #[test]
+    fn the_focus_eases_over_the_screen_s_time() {
+        let slabs = |time: &str| {
+            let text = format!(
+                r#"
+{time}
+[[node]]
+kind = "vbox"
+id = "menu"
+w = 400
+h = 300
+[[node.children]]
+kind = "button"
+id = "a"
+w = 100
+w_focus = 200
+h = 40
+radius = 4
+color = [0.0, 0.0, 0.0, 1.0]
+color_focus = [1.0, 0.0, 0.0, 1.0]
+on_press = "a"
+[[node.children]]
+kind = "button"
+id = "b"
+w = 100
+w_focus = 200
+h = 40
+radius = 4
+color = [0.0, 0.0, 0.0, 1.0]
+color_focus = [1.0, 0.0, 0.0, 1.0]
+on_press = "b"
+"#
+            );
+            ui(&text, Value::Null)
+        };
+        let down = Nav {
+            down: true,
+            ..Default::default()
+        };
+        let second = |h: &Host| (h.boxes[1].0.w, h.boxes[1].1.fill[0][0]);
+        let mut at_once = slabs("");
+        frame(&mut at_once, Nav::default());
+        frame(&mut at_once, down);
+        let (w, red) = second(&frame(&mut at_once, Nav::default()));
+        assert!(close(w, 200.0) && close(red, 1.0), "{w} {red}");
+
+        let mut eased = slabs("focus_time = 8");
+        for _ in 0..12 {
+            frame(&mut eased, Nav::default());
+        }
+        frame(&mut eased, down);
+        let mut last = 0.0;
+        let mut between = 0;
+        for _ in 0..12 {
+            let (w, red) = second(&frame(&mut eased, Nav::default()));
+            assert!(w >= last, "it only grows");
+            between += usize::from(red > 0.05 && red < 0.95);
+            last = w;
+        }
+        assert!(between >= 4, "{between} steps on the way");
+        assert!(close(last, 200.0));
+    }
+
+    /// `once`: an effect runs its first number from 0 to 1 and is gone;
+    /// anything else fades out. `value` binds that number instead.
+    #[test]
+    fn once_is_once() {
+        let text = r#"
+[[node]]
+kind = "fx"
+fx = "ring"
+w = 100
+h = 100
+once = 10
+enter_delay = 2
+[[node]]
+kind = "fx"
+fx = "sheen"
+w = 100
+h = 100
+value = "at"
+"#;
+        let mut u = ui(text, serde_json::json!({ "at": 0.25 }));
+        let mut ring = Vec::new();
+        for _ in 0..20 {
+            let h = frame(&mut u, Nav::default());
+            ring.extend(h.fx.iter().filter(|f| f.0 == "ring").map(|f| f.2[0]));
+            let sheen = h.fx.iter().find(|f| f.0 == "sheen").unwrap();
+            assert!(close(sheen.2[0], 0.25));
+        }
+        assert_eq!(ring.len(), 10, "{ring:?}");
+        assert!(ring.windows(2).all(|w| w[1] > w[0]) && ring[0] < 0.15);
+    }
+
+    /// A counter jumps when it counts, a bound strength fades a node and a
+    /// bound size scales it.
+    #[test]
+    fn values_move_nodes() {
+        let text = r#"
+[[node]]
+kind = "panel"
+x = 100
+y = 100
+w = 100
+h = 40
+radius = 4
+color = [1.0, 1.0, 1.0, 1.0]
+pop = "hits"
+alpha_from = "strong"
+scale_from = "size"
+"#;
+        let data = |hits: i32, strong: f32, size: f32| serde_json::json!({ "hits": hits, "strong": strong, "size": size });
+        let mut u = ui(text, data(1, 1.0, 1.0));
+        for _ in 0..30 {
+            frame(&mut u, Nav::default());
+        }
+        let w = |u: &mut Ui| frame(u, Nav::default()).boxes[0].0.w;
+        assert!(close(w(&mut u), 100.0), "at rest");
+        u.set_data(data(2, 1.0, 1.0));
+        assert!(w(&mut u) > 120.0, "it jumps");
+        for _ in 0..20 {
+            frame(&mut u, Nav::default());
+        }
+        assert!(close(w(&mut u), 100.0), "and comes back");
+        u.set_data(data(2, 0.5, 2.0));
+        let (r, look) = frame(&mut u, Nav::default()).boxes[0];
+        assert!(close(r.w, 200.0) && close(look.fill[0][3], 0.5));
+        assert!(close(r.center().0, 150.0), "around its middle");
+        u.set_data(data(2, 0.0, 2.0));
+        assert!(frame(&mut u, Nav::default()).boxes.is_empty());
+    }
+
+    /// What follows something that moves stays in the window.
+    #[test]
+    fn inside_keeps_a_node_in_the_window() {
+        let text = r#"
+[[node]]
+kind = "panel"
+x = "{x}"
+y = 10
+w = 1
+h = 1
+[[node.children]]
+kind = "panel"
+id = "bubble"
+anchor = "top"
+w = 200
+h = 30
+inside = 12
+"#;
+        for (x, want) in [(-50.0, 12.0), (640.0, 540.5), (1300.0, 1068.0)] {
+            let mut u = ui(text, serde_json::json!({ "x": x }));
+            frame(&mut u, Nav::default());
+            let r = u.rect_of("bubble").unwrap();
+            assert!(close(r.x, want), "{x}: {}", r.x);
+        }
+    }
+
+    /// The blades are open while a screen is up, and a host without smooth
+    /// boxes still gets a flat fill and a border.
+    #[test]
+    fn blades_open_and_plain_hosts_get_plain_boxes() {
+        let text = r#"
+blades = [[1.0, 0.2, 0.1, 1.0], [0.1, 0.4, 1.0, 1.0]]
+exit_time = 10
+"#;
+        let mut u = ui(text, Value::Null);
+        assert!(!frame(&mut u, Nav::default()).boxes.is_empty(), "opening");
+        for _ in 0..60 {
+            frame(&mut u, Nav::default());
+        }
+        assert!(frame(&mut u, Nav::default()).boxes.is_empty(), "open");
+
+        struct Plain(Vec<Rect>);
+        impl Painter for Plain {
+            fn image_size(&mut self, _: &str) -> Option<(u32, u32)> {
+                None
+            }
+            fn draw_image(
+                &mut self,
+                _: &str,
+                _: Option<[u32; 4]>,
+                _: Rect,
+                _: f32,
+                _: f32,
+                _: Option<Rect>,
+            ) {
+            }
+            fn draw_rect(&mut self, d: Rect, _: [f32; 4], _: f32, _: Option<Rect>) {
+                self.0.push(d);
+            }
+            fn text_width(&mut self, _: i32, _: &str, _: f32) -> f32 {
+                0.0
+            }
+            fn text_height(&mut self, _: i32, _: f32) -> f32 {
+                0.0
+            }
+            #[allow(clippy::too_many_arguments)]
+            fn draw_text(
+                &mut self,
+                _: i32,
+                _: &str,
+                _: f32,
+                _: f32,
+                _: i32,
+                _: i32,
+                _: f32,
+                _: f32,
+                _: Option<Rect>,
+            ) {
+            }
+        }
+        let look = BoxLook {
+            fill: [[1.0; 4]; 2],
+            edge: [1.0; 4],
+            edge_w: 2.0,
+            ..Default::default()
+        };
+        let mut p = Plain(Vec::new());
+        let r = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 50.0,
+            h: 20.0,
+        };
+        p.draw_box(r, &look, None);
+        assert_eq!(p.0.len(), 5, "the fill and four sides");
     }
 }

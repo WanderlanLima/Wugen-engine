@@ -889,12 +889,26 @@ impl Training {
         self.draw_recorder(r, hud);
     }
 
-    /// While recording or playing: a tag under the clock.
-    fn draw_recorder(&self, r: &mut Renderer, hud: &Hud) {
-        let k = (hud.screen_h / 240.0).max(0.5);
+    /// The displays the settings ask for, for a HUD screen.
+    pub fn drill(&self) -> crate::hud::Drill {
+        crate::hud::Drill {
+            recorder: self.recorder(),
+            inputs: [0, 1].map(|side| {
+                if self.cfg.inputs {
+                    self.input_rows(side)
+                } else {
+                    Vec::new()
+                }
+            }),
+            meters: [0, 1].map(|side| self.cfg.frame_data.then(|| self.meter(side))),
+        }
+    }
+
+    /// The recorder's line while it runs, and whether it records.
+    fn recorder(&self) -> Option<(String, bool)> {
         let slot = self.cfg.slot.min(SLOTS - 1);
-        let (text, color) = match self.rec {
-            Rec::Idle => return,
+        Some(match self.rec {
+            Rec::Idle => return None,
             Rec::Recording => (
                 tf(
                     "training.rec_slot_secs_key_stops",
@@ -914,7 +928,7 @@ impl Training {
                         ),
                     ],
                 ),
-                [1.0, 0.25, 0.25, 1.0],
+                true,
             ),
             Rec::Playing { looping, .. } => (
                 tf(
@@ -927,8 +941,54 @@ impl Training {
                         ("slot", &(slot + 1)),
                     ],
                 ),
-                [0.5, 1.0, 0.6, 1.0],
+                false,
             ),
+        })
+    }
+
+    /// A side's INPUT DISPLAY, newest first: frames held, direction, keys.
+    fn input_rows(&self, side: usize) -> Vec<(String, u8, String)> {
+        let labels = &self.labels[side];
+        let row = |h: &Held| {
+            let keys: Vec<&str> = h
+                .buttons
+                .iter()
+                .zip(labels)
+                .filter(|(on, _)| **on)
+                .map(|(_, l)| l.as_str())
+                .collect();
+            (format!("{:>3}", h.frames.min(999)), h.dir, keys.join(" "))
+        };
+        self.inputs[side].lines.iter().map(row).collect()
+    }
+
+    /// A side's FRAME DATA: what was measured, and its two lines.
+    fn meter(&self, side: usize) -> [String; 3] {
+        let p = side + 1;
+        match &self.meters[side].last {
+            Some(fd) => {
+                let [moves, contact] = fd.lines();
+                let title = tf("training.pn_state_n", &[("p", &p), ("state", &fd.state)]);
+                [title, moves, contact]
+            }
+            None => [
+                tf("training.pn_frame_data", &[("p", &p)]),
+                t("training.attack_to_measure_a_move").to_string(),
+                String::new(),
+            ],
+        }
+    }
+
+    /// While recording or playing: a tag under the clock.
+    fn draw_recorder(&self, r: &mut Renderer, hud: &Hud) {
+        let k = (hud.screen_h / 240.0).max(0.5);
+        let Some((text, recording)) = self.recorder() else {
+            return;
+        };
+        let color = if recording {
+            [1.0, 0.25, 0.25, 1.0]
+        } else {
+            [0.5, 1.0, 0.6, 1.0]
         };
         let px = k;
         let w = text.chars().count() as f32 * 4.0 * px + 14.0 * k;
@@ -958,22 +1018,7 @@ impl Training {
         // under the combo counter and the frame data panel, above the power bars
         let top = 108.0 * k;
         for side in 0..2 {
-            let log = &self.inputs[side];
-            let labels = &self.labels[side];
-            let rows: Vec<(String, u8, String)> = log
-                .lines
-                .iter()
-                .map(|h| {
-                    let keys: Vec<&str> = h
-                        .buttons
-                        .iter()
-                        .zip(labels)
-                        .filter(|(on, _)| **on)
-                        .map(|(_, l)| l.as_str())
-                        .collect();
-                    (format!("{:>3}", h.frames.min(999)), h.dir, keys.join(" "))
-                })
-                .collect();
+            let rows = self.input_rows(side);
             let widest = rows
                 .iter()
                 .map(|(_, _, keys)| keys.chars().count())
@@ -1013,29 +1058,8 @@ impl Training {
         let line = 7.0 * k;
         let pad = 3.0 * k;
         for side in 0..2 {
-            let m = &self.meters[side];
-            let (title, lines) = match &m.last {
-                Some(fd) => (
-                    tf(
-                        "training.pn_state_n",
-                        &[("p", &(side + 1)), ("state", &fd.state)],
-                    ),
-                    fd.lines(),
-                ),
-                None => (
-                    tf("training.pn_frame_data", &[("p", &(side + 1))]),
-                    [
-                        t("training.attack_to_measure_a_move").to_string(),
-                        String::new(),
-                    ],
-                ),
-            };
-            let chars = lines
-                .iter()
-                .chain(std::iter::once(&title))
-                .map(|l| l.chars().count())
-                .max()
-                .unwrap_or(0) as f32;
+            let lines = self.meter(side);
+            let chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
             let w = chars * 4.0 * px + 2.0 * pad;
             let h = 3.0 * line + 2.0 * pad - 2.0 * k;
             let top = 50.0 * k;
@@ -1050,9 +1074,9 @@ impl Training {
                 let p = (hud.at)(if side == 0 { x0 + pad } else { x1 - pad }, y);
                 text_at(r, t, p[0], p[1], px * hud.u, side == 1, c);
             };
-            tx(r, &title, 0.0, DIM);
-            tx(r, &lines[0], 1.0, INK);
-            tx(r, &lines[1], 2.0, INK);
+            tx(r, &lines[0], 0.0, DIM);
+            tx(r, &lines[1], 1.0, INK);
+            tx(r, &lines[2], 2.0, INK);
         }
     }
 }

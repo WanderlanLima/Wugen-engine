@@ -26,14 +26,16 @@ e **Ikemen GO** sem conversão manual. Você traz o conteúdo, ele cuida do rest
 | **Desafios**: Survival, Boss Rush e Time Attack | **Equipes**: Turns, Simul e Tag | **Depurador**: quadros, estados e caixas de colisão |
 | **Arena**: plataformas, vidas e itens | **Online**: partidas com rollback | **Replays**: reveja suas lutas |
 
-## Dois visuais
+## Visuais
 
 | Shonen Ink | Dojo |
 |---|---|
 | ![Tela de título no tema Shonen Ink](docs/img/tema-ink.png) | ![Tela de título no tema Dojo](docs/img/tema-dojo.png) |
+| **Clash** | **Clash, tela de prática** |
+| ![Tela de título no tema Clash](docs/img/tema-clash.jpg) | ![Tela de prática no tema Clash](docs/img/tema-clash-pratica.jpg) |
 
-Troque em **Opções › Interface**. Os menus estão em português e em outros
-idiomas.
+O Clash muda também a luta: barras, avisos e os botões da tela. Troque em
+**Opções › Interface**. Os menus estão em português e em outros idiomas.
 
 ## Comece em três passos
 

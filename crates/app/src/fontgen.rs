@@ -1167,6 +1167,38 @@ pub fn write_roles(
     Ok(())
 }
 
+/// Write the Japanese font as `<name>.def` / `.sff` with banks of `[face,
+/// outline]` colours of its own (a theme whose banks are not [`BANKS`]).
+pub fn write_ja(
+    motif: &Path,
+    out_dir: &Path,
+    name: &str,
+    banks: &[[[u8; 4]; 2]],
+) -> anyhow::Result<()> {
+    let role = ja_role();
+    let bytes = role_ttf(motif, &role, None)?;
+    let mut g = Generator::new(&bytes, role.style)?
+        .ascii_only()
+        .with_chars(ja_chars(motif));
+    if let Some(unit) = role.grid {
+        g = g.snapped(unit);
+    }
+    let (def, mut sff) = g.build(name, &format!("{name}.sff"));
+    sff.palettes.clear();
+    sff.palette_keys.clear();
+    for (b, [face, line]) in banks.iter().enumerate() {
+        let mut pal = vec![[0u8; 4]; 256];
+        pal[IDX_FACE as usize] = *face;
+        pal[IDX_HI as usize] = *face;
+        pal[IDX_OUTLINE as usize] = *line;
+        sff.push_palette((0, b as u16), pal);
+    }
+    std::fs::create_dir_all(out_dir)?;
+    std::fs::write(out_dir.join(format!("{name}.def")), def)?;
+    std::fs::write(out_dir.join(format!("{name}.sff")), sff.write_v2())?;
+    Ok(())
+}
+
 /// A bold (preferably condensed) sans TTF from the system when none is given.
 pub fn default_ttf() -> Option<std::path::PathBuf> {
     [
@@ -1243,8 +1275,14 @@ mod tests {
     #[test]
     fn every_theme_has_the_code_font_slot() {
         let themes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes");
-        let want = format!("font{CODE_FONT_SLOT} = font/{CODE_FONT}.def");
-        for t in ["ink", "dojo", "beyond"] {
+        let themes_and_faces = [
+            ("ink", CODE_FONT),
+            ("dojo", CODE_FONT),
+            ("beyond", CODE_FONT),
+            ("clash", "clash-code"),
+        ];
+        for (t, face) in themes_and_faces {
+            let want = format!("font{CODE_FONT_SLOT} = font/{face}.def");
             let def = std::fs::read_to_string(themes.join(t).join("system.def")).unwrap();
             assert!(def.lines().any(|l| l.trim() == want), "{t}: no {want}");
         }

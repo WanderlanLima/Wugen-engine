@@ -589,6 +589,8 @@ impl Shell {
         let motif_dir = lib.motif_dir_for(&config.video.theme);
         let lang_watch = crate::themes::Watch::new(&crate::lang::dir(&lib.assets));
         let config_fullscreen = config.video.fullscreen;
+        let mut touch = crate::touch::Touch::default();
+        touch.dress(&motif_dir);
         let system = match SystemData::load(&motif_dir, &data_dir) {
             Ok(s) => Some(s),
             Err(e) => {
@@ -656,7 +658,7 @@ impl Shell {
             key_releases: Vec::new(),
             mouse: crate::mouse::MouseGate::default(),
             mouse_releases: Vec::new(),
-            touch: crate::touch::Touch::default(),
+            touch,
             touch_pad: false,
             touch_edit: None,
             #[cfg(target_os = "android")]
@@ -1272,6 +1274,7 @@ impl Shell {
         }
         self.theme_watch = crate::themes::is_user(&self.motif_dir)
             .then(|| crate::themes::Watch::new(&self.motif_dir));
+        self.touch.dress(&self.motif_dir);
         log::info!("ui theme: {}", self.motif_dir.display());
     }
 
@@ -1279,6 +1282,7 @@ impl Shell {
     /// sprites) and the screens on display in place.
     fn live_reload_theme(&mut self) {
         log::info!("theme: {} changed, reloading", self.motif_dir.display());
+        self.touch.dress(&self.motif_dir);
         match SystemData::load(&self.motif_dir, &self.data_dir) {
             Ok(s) => self.system = Some(s),
             Err(e) => log::warn!("theme: system.def not loaded: {e:#}"),

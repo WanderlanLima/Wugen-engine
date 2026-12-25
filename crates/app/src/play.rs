@@ -2495,8 +2495,50 @@ impl Match {
     }
 
     /// The online menu (RESUME / FLEE, then the question) or the victory
-    /// over a fight the other player left. fight.def fonts when it has
-    /// them, else the built-in 3x5 font.
+    /// over a fight the other player left.
+    fn online_menu(&self) -> Option<crate::hud::Ask> {
+        use crate::hud::Ask;
+        if let Some((e @ EarlyEnd::PeerGone(_), ticks)) = self.early {
+            let key = tf("fight.press_key", &[("key", &self.start_label)]);
+            return Some(Ask {
+                title: t("fight.you_win").into(),
+                line: e.message().into(),
+                note: if ticks > 60 { key } else { String::new() },
+                won: true,
+                ..Default::default()
+            });
+        }
+        let menu = self.flee_menu?;
+        let (title, rows, note) = if menu.confirm {
+            let note = match self.ranked {
+                Some(true) => t("fight.ranked_you_lose_rating"),
+                Some(false) => t("fight.casual_recorded_as_a_flee"),
+                None => t("fight.it_counts_as_a_loss"),
+            };
+            (
+                t("fight.flee_the_match"),
+                [t("common.no"), t("fight.yes_flee")],
+                note,
+            )
+        } else {
+            (
+                t("fight.match_menu"),
+                [t("pause.resume"), t("fight.flee")],
+                t("fight.the_fight_goes_on"),
+            )
+        };
+        Some(Ask {
+            title: title.into(),
+            rows: rows.map(|row| [row.into(), String::new()]).to_vec(),
+            at: menu.sel as usize,
+            note: note.into(),
+            warn: menu.confirm,
+            ..Default::default()
+        })
+    }
+
+    /// [`Match::online_menu`] with the fight.def's fonts when it has them,
+    /// else the built-in 3x5 font.
     fn draw_flee_overlay(
         &self,
         r: &mut Renderer,
@@ -2506,15 +2548,11 @@ impl Match {
         screen_h: f32,
         mut lifebar: Option<&mut crate::lifebar::Lifebar>,
     ) {
-        let won = match self.early {
-            Some((e @ EarlyEnd::PeerGone(_), _)) => Some(e),
-            _ => None,
-        };
-        if self.flee_menu.is_none() && won.is_none() {
+        let Some(menu) = self.online_menu() else {
             return;
-        }
+        };
         let cx = screen_w / 2.0;
-        let (w, h) = (210.0, if won.is_some() { 76.0 } else { 92.0 });
+        let (w, h) = (210.0, if menu.won { 76.0 } else { 92.0 });
         let top = screen_h * 0.5 - h / 2.0;
         // one line centred on `y` (HUD units), shrunk to fit the panel
         let mut text = |r: &mut Renderer, line: &str, y: f32, kind: usize, col: [f32; 4]| {
@@ -2553,48 +2591,23 @@ impl Match {
         let white = [1.0, 1.0, 1.0, 1.0];
         let grey = [0.7, 0.7, 0.72, 1.0];
         let red = [1.0, 0.3, 0.25, 1.0];
-        if let Some(e) = won {
-            text(r, t("fight.you_win"), top + 20.0, 0, [1.0, 0.85, 0.3, 1.0]);
-            text(r, e.message(), top + 42.0, 1, white);
-            if self.early.is_some_and(|(_, t)| t > 60) {
-                text(
-                    r,
-                    &tf("fight.press_key", &[("key", &self.start_label)]),
-                    top + 62.0,
-                    2,
-                    grey,
-                );
+        if menu.won {
+            text(r, &menu.title, top + 20.0, 0, [1.0, 0.85, 0.3, 1.0]);
+            text(r, &menu.line, top + 42.0, 1, white);
+            if !menu.note.is_empty() {
+                text(r, &menu.note, top + 62.0, 2, grey);
             }
             return;
         }
-        let Some(menu) = self.flee_menu else { return };
-        let (title, rows, note) = if menu.confirm {
-            let note = match self.ranked {
-                Some(true) => t("fight.ranked_you_lose_rating"),
-                Some(false) => t("fight.casual_recorded_as_a_flee"),
-                None => t("fight.it_counts_as_a_loss"),
-            };
-            (
-                t("fight.flee_the_match"),
-                [t("common.no"), t("fight.yes_flee")],
-                note,
-            )
-        } else {
-            (
-                t("fight.match_menu"),
-                [t("pause.resume"), t("fight.flee")],
-                t("fight.the_fight_goes_on"),
-            )
-        };
-        text(r, title, top + 15.0, 1, white);
+        text(r, &menu.title, top + 15.0, 1, white);
         r.rect(
             hud(cx - w / 2.0 + 10.0, top + 26.0),
             hud(cx + w / 2.0 - 10.0, top + 27.0),
             [0.95, 0.94, 0.89, 0.5],
         );
-        for (i, row) in rows.iter().enumerate() {
+        for (i, [row, _]) in menu.rows.iter().enumerate() {
             let y = top + 41.0 + i as f32 * 18.0;
-            let on = menu.sel as usize == i;
+            let on = menu.at == i;
             if on {
                 r.rect(
                     hud(cx - 64.0, y - 8.0),
@@ -2604,13 +2617,8 @@ impl Match {
             }
             text(r, row, y, 1, if on { white } else { grey });
         }
-        text(
-            r,
-            note,
-            top + h - 11.0,
-            2,
-            if menu.confirm { red } else { grey },
-        );
+        let col = if menu.warn { red } else { grey };
+        text(r, &menu.note, top + h - 11.0, 2, col);
     }
 
     /// Put a call-out up on a side: at most [`CALL_OUTS`] at once, the
@@ -2707,13 +2715,8 @@ impl Match {
     ) {
         let s = self.text_size.call_out() * w / 320.0;
         let (ink, paper, bank) = lb.card_colors();
-        let fade = |c: &crate::show::Caption| {
-            (c.shown as f32 / 8.0)
-                .min(c.left as f32 / 10.0)
-                .clamp(0.0, 1.0)
-        };
-        if let Some(c) = &self.show.caption {
-            let k = fade(c);
+        if let Some(c) = self.show.caption.as_ref() {
+            let k = c.fade();
             if let Some([tw, th]) = lb.text_size(1, &c.text) {
                 // never wider than the room between the power bars
                 let s = s.min(w * 0.42 / tw.max(1.0));
@@ -2741,17 +2744,9 @@ impl Match {
             let Some([tw, th]) = lb.text_size(1, &c.text) else {
                 continue;
             };
-            let k = fade(c);
-            let ds = self.world.data_scale(p.data);
-            // over the head: a standing sprite is taller than `size.height`
-            let data = &self.world.data[p.data];
-            let tall = data.konst("size.height").unwrap_or(60.0).abs() * 1.7;
-            let head_y = data.konst("size.head.pos.y").unwrap_or(0.0).abs() + 18.0;
-            let tall = tall.max(head_y);
-            let head = [
-                (p.pos[0] * ds - origin[0]) / u,
-                (floor + (p.pos[1] - tall) * ds - origin[1]) / u,
-            ];
+            let k = c.fade();
+            let head = self.over_head(p, floor);
+            let head = [(head[0] - origin[0]) / u, (head[1] - origin[1]) / u];
             let (hw, hh) = ((tw / 2.0 + 6.0) * s, 7.0 * s);
             let cx = head[0].clamp(hw + 2.0 * s, (w - hw - 2.0 * s).max(hw + 2.0 * s));
             // (the two of a close fight, one over the other)
@@ -2796,8 +2791,20 @@ impl Match {
         }
     }
 
+    /// The spot over a fighter's head, in the world as it is drawn.
+    fn over_head(&self, p: &rugen_sim::player::Player, floor: f32) -> [f32; 2] {
+        let ds = self.world.data_scale(p.data);
+        // a standing sprite is taller than `size.height`
+        let data = &self.world.data[p.data];
+        let tall = data.konst("size.height").unwrap_or(60.0).abs() * 1.7;
+        let head_y = data.konst("size.head.pos.y").unwrap_or(0.0).abs() + 18.0;
+        let tall = tall.max(head_y);
+        [p.pos[0] * ds, floor + (p.pos[1] - tall) * ds]
+    }
+
     /// Behind the fighters while a super starts: a dark band with its owner's
-    /// big portrait sliding in from its side.
+    /// big portrait sliding in from its side. How much of the super's own
+    /// dimming it takes over (a theme's band darkens the stage itself).
     fn draw_super_card(
         &mut self,
         r: &mut Renderer,
@@ -2805,17 +2812,26 @@ impl Match {
         hud: &dyn Fn(f32, f32) -> [f32; 2],
         u: f32,
         [w, h]: [f32; 2],
-    ) {
+        lifebar: Option<&mut crate::lifebar::Lifebar>,
+    ) -> f32 {
         let Some((side, data)) = self
             .world
             .players
             .get(c.who)
             .map(|p| (p.team as usize, p.data))
         else {
-            return;
+            return 0.0;
         };
         let palmap = self.world.drawn_palmap(c.who).clone();
         let k = c.amount.clamp(0.0, 1.0);
+        let art = self.sprite_from(r, Some(data), 9000, 1, &palmap);
+        if let Some(lb) = lifebar {
+            let ([left, top], [right, bottom]) = (hud(0.0, 0.0), hud(w, h));
+            let name = self.world.data[data].display_name.to_uppercase();
+            if lb.draw_super(r, side, &name, art, k, [left, top, right, bottom]) {
+                return 0.8 * k;
+            }
+        }
         let (mid, half) = (h * 0.45, h * 0.24 * k);
         let red = [0.78, 0.06, 0.1, 0.9 * k];
         r.rect(
@@ -2826,12 +2842,12 @@ impl Match {
         let line = h * 0.008;
         r.rect(hud(0.0, mid - half - line), hud(w, mid - half), red);
         r.rect(hud(0.0, mid + half), hud(w, mid + half + line), red);
-        let Some((tex, pal, _)) = self.sprite_from(r, Some(data), 9000, 1, &palmap) else {
-            return;
+        let Some((tex, pal, _)) = art else {
+            return 0.0;
         };
         let (tw, th) = r.texture_size(tex);
         if tw < 40 || th < 40 || k < 0.05 {
-            return;
+            return 0.0;
         }
         let (tw, th) = (tw as f32, th as f32);
         // the whole portrait's width fits a third of the screen; the band
@@ -2846,6 +2862,7 @@ impl Match {
         d.hflip = side == 1;
         d.color[3] = 0.9 * k;
         r.draw(d);
+        0.0
     }
 
     /// The call-outs (DIZZY!, FIRST ATTACK, DANGER ...) under each side's
@@ -2912,20 +2929,9 @@ impl Match {
     /// Watching: a LIVE tag with both players over the fight, "CATCHING
     /// UP" with the progress while fast-forwarding, a wait line while the
     /// players are ahead of the stream.
-    fn draw_watch_overlay(
-        &self,
-        r: &mut Renderer,
-        hud: &dyn Fn(f32, f32) -> [f32; 2],
-        u: f32,
-        screen_w: f32,
-        screen_h: f32,
-        mut lifebar: Option<&mut crate::lifebar::Lifebar>,
-    ) {
-        let Some((feed, cursor, started)) = self.stream.as_ref() else {
-            return;
-        };
+    fn watching(&self) -> Option<crate::hud::Watch> {
+        let (feed, cursor, started) = self.stream.as_ref()?;
         let (have, complete) = feed.status();
-        let cx = screen_w / 2.0;
         let names = feed
             .header()
             .map(|h| {
@@ -2938,10 +2944,9 @@ impl Match {
                 )
             })
             .unwrap_or_default();
-        // the tag under the HUD: LIVE (a running match) or REPLAY
-        let tag = if complete && !self.catching {
-            tf("fight.replay_names", &[("names", &names)])
-        } else {
+        // LIVE (a running match) or REPLAY
+        let live = !complete || self.catching;
+        let tag = if live {
             let behind = have.saturating_sub(*cursor) as f32 / 60.0;
             tf(
                 "fight.live_names_secs_behind",
@@ -2950,7 +2955,34 @@ impl Match {
                     ("secs", &format!("{:.0}", behind.max(0.0))),
                 ],
             )
+        } else {
+            tf("fight.replay_names", &[("names", &names)])
         };
+        let wait = if self.catching {
+            let done = (*cursor as f32 / have.max(1) as f32).clamp(0.0, 1.0);
+            Some((t("fight.catching_up").to_string(), Some(done)))
+        } else if !*started || (have <= *cursor && !complete) {
+            Some((t("fight.waiting_for_the_players").to_string(), None))
+        } else {
+            None
+        };
+        Some(crate::hud::Watch { tag, live, wait })
+    }
+
+    /// [`Match::watching`] over a fight whose HUD is not a screen.
+    fn draw_watch_overlay(
+        &self,
+        r: &mut Renderer,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        screen_w: f32,
+        screen_h: f32,
+        mut lifebar: Option<&mut crate::lifebar::Lifebar>,
+    ) {
+        let Some(crate::hud::Watch { tag, wait, .. }) = self.watching() else {
+            return;
+        };
+        let cx = screen_w / 2.0;
         // a red strip under the clock, in the HUD's small font, kept narrow
         let y = 46.0;
         let raw = lifebar
@@ -2981,10 +3013,9 @@ impl Match {
             }
             draw_text(r, line, hud(cx, y - 2.5 * px), px * u, col);
         };
-        let waiting = !*started || (have <= *cursor && !complete);
-        if !self.catching && !waiting {
+        let Some((line, done)) = wait else {
             return;
-        }
+        };
         let (w, h) = (210.0, 54.0);
         let top = screen_h * 0.5 - h / 2.0;
         r.rect(
@@ -3003,9 +3034,8 @@ impl Match {
             [0.04, 0.04, 0.05, 0.96],
         );
         let white = [1.0, 1.0, 1.0, 1.0];
-        if self.catching {
-            text(r, t("fight.catching_up"), top + 18.0, 1, white);
-            let frac = (*cursor as f32 / have.max(1) as f32).clamp(0.0, 1.0);
+        if let Some(frac) = done {
+            text(r, &line, top + 18.0, 1, white);
             r.rect(
                 hud(cx - 80.0, top + 34.0),
                 hud(cx + 80.0, top + 40.0),
@@ -3017,12 +3047,23 @@ impl Match {
                 [0.86, 0.12, 0.12, 1.0],
             );
         } else {
-            text(r, t("fight.waiting_for_the_players"), top + 22.0, 1, white);
+            text(r, &line, top + 22.0, 1, white);
         }
     }
 
-    /// Tiny connection indicator for online matches: 1-4 bars from the
-    /// ping and a warning while the connection is unstable.
+    /// The connection of an online match: 1-4 bars from the ping, its type,
+    /// ping and input delay (e.g. "DIRECT 182 MS D1").
+    fn link(&self) -> Option<crate::hud::Link> {
+        let st = self.net.as_ref().filter(|n| !n.is_synctest())?.stats();
+        st.synchronized.then(|| crate::hud::Link {
+            bars: st.bars(),
+            label: format!("{} {} MS D{}", st.path.label(), st.ping_ms, st.input_delay),
+            unstable: st.unstable,
+        })
+    }
+
+    /// Tiny connection indicator for online matches, and a warning while the
+    /// connection is unstable.
     fn draw_net_quality(
         &self,
         r: &mut Renderer,
@@ -3030,14 +3071,14 @@ impl Match {
         u: f32,
         screen_w: f32,
     ) {
-        let Some(net) = self.net.as_ref().filter(|n| !n.is_synctest()) else {
+        let Some(crate::hud::Link {
+            bars,
+            label,
+            unstable,
+        }) = self.link()
+        else {
             return;
         };
-        let st = net.stats();
-        if !st.synchronized {
-            return;
-        }
-        let bars = st.bars();
         let color = match bars {
             4 => [0.3, 0.9, 0.4, 0.9],
             3 => [0.7, 0.9, 0.3, 0.9],
@@ -3061,8 +3102,6 @@ impl Match {
             };
             r.rect(hud(x, y1 - h), hud(x + 3.0, y1), c);
         }
-        // connection type, ping and input delay (e.g. "DIRECT 182 MS D1")
-        let label = format!("{} {} MS D{}", st.path.label(), st.ping_ms, st.input_delay);
         draw_text(
             r,
             &label,
@@ -3070,7 +3109,7 @@ impl Match {
             0.7 * u,
             [0.9, 0.9, 0.9, 0.8],
         );
-        if st.unstable {
+        if unstable {
             draw_text(
                 r,
                 t("fight.connection_unstable"),
@@ -3962,7 +4001,6 @@ impl Match {
         );
         let items = self.collect_items(r);
         let show_boxes = self.show_boxes || self.training.as_ref().is_some_and(|t| t.cfg.hitboxes);
-        let brightness = self.world.superbrightness;
         // the fighters' own Zoom (supers, intros, wins); an arena stage keeps
         // its wide view, where the pit and the platforms matter
         let arena = self.is_arena();
@@ -4098,8 +4136,11 @@ impl Match {
                 [0.35, 0.35, 0.35, 1.0],
             ),
         }
+        let mut brightness = self.world.superbrightness;
         if let Some(c) = close.filter(|_| !no_bg) {
-            self.draw_super_card(r, c, &hud, u, [screen_w, screen_h]);
+            let size = [screen_w, screen_h];
+            let taken = self.draw_super_card(r, c, &hud, u, size, lifebar.as_mut());
+            brightness += (1.0 - brightness) * taken;
         }
         let floor = ground - cam_y;
         let fx_unit = stage_w / 320.0;
@@ -4223,7 +4264,10 @@ impl Match {
         if self.overlay {
             self.draw_overlay(r, &hud, u, screen_w);
         }
-        if let Some(t) = self.training.as_ref().filter(|_| !self.hud_hidden) {
+        // a theme that draws its HUD as a screen has everything there
+        let on_screen = !self.hud_hidden && lifebar.as_ref().is_some_and(|lb| lb.has_screen());
+        let coded = !self.hud_hidden && !on_screen;
+        if let Some(t) = self.training.as_ref().filter(|_| coded) {
             t.draw(
                 r,
                 &crate::training::Hud {
@@ -4234,7 +4278,7 @@ impl Match {
                 },
             );
         }
-        if let Some(t) = self.tutorial.as_ref() {
+        if let Some(t) = self.tutorial.as_ref().filter(|_| !on_screen) {
             let lines = t.text();
             // screenpack fonts when the fight.def has them, else the built-in
             // 3x5 font; lines stack by their real height so a big title
@@ -4274,18 +4318,20 @@ impl Match {
                 }
             }
         }
-        self.draw_flee_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
-        self.draw_watch_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
-        self.draw_announce(r, &hud, u, screen_w, lifebar.as_mut());
+        if !on_screen {
+            self.draw_flee_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
+            self.draw_watch_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
+            self.draw_announce(r, &hud, u, screen_w, lifebar.as_mut());
+        }
         if !self.hud_hidden && self.training.is_none() && self.tutorial.is_none() {
             let size = [screen_w, screen_h];
-            if let Some(lb) = lifebar.as_mut() {
+            if let Some(lb) = lifebar.as_mut().filter(|_| !on_screen) {
                 self.draw_intro_cards(r, &hud, u, size, lb);
                 self.draw_talk(r, &hud, u, size, floor, lb);
             }
             self.show.draw(r, &hud, size);
         }
-        if !self.hud_hidden
+        if coded
             && let Some(lb) = lifebar.as_mut()
             && self.world.combat.perks()
         {
@@ -4309,15 +4355,26 @@ impl Match {
         if dark > 0.0 {
             r.rect([-8000.0, -8000.0], [8000.0, 8000.0], [0.0, 0.0, 0.0, dark]);
         }
+        // many fighters hide the bars until the fight starts, and with
+        // them ROUND n and FIGHT never showed (the first round's name
+        // stays under the intros)
+        let round = &self.world.round;
+        let calling = round.finish == rugen_sim::round::Finish::NotYet
+            && (round.round_no > 1 || round.intro <= round.config.ctrl_time);
         if self.hud_hidden {
+        } else if let Some(lb) = lifebar.as_mut().filter(|_| on_screen) {
+            let ([left, top], [right, bottom]) = (hud(0.0, 0.0), hud(screen_w, screen_h));
+            let view = [left, top, right, bottom];
+            let more = self.hud_extras(r, view, floor);
+            let shown = [!no_bars, !no_bars || calling];
+            lb.draw_screen(r, &self.world, view, &portraits, shown, &more);
+            if arena && !no_bars {
+                let anchor = hud(screen_w / 2.0, 140.0 * screen_h / 720.0);
+                let px = u * screen_h / lb.localcoord[1].max(1.0);
+                self.draw_arena_hints(r, lb, px, [ground, cam_y, hud_top], anchor);
+            }
         } else if no_bars {
-            // many fighters hide the bars until the fight starts, and with
-            // them ROUND n and FIGHT never showed (the first round's name
-            // stays under the intros)
-            let round = &self.world.round;
-            let calling = round.finish == rugen_sim::round::Finish::NotYet
-                && (round.round_no > 1 || round.intro <= round.config.ctrl_time);
-            if calling && let Some(lb) = lifebar.as_mut() {
+            if let Some(lb) = lifebar.as_mut().filter(|_| calling) {
                 let lc = lb.localcoord;
                 let ratio = (screen_h / lc[1].max(1.0)).min(screen_w / lc[0].max(1.0));
                 let x_off = (screen_w - lc[0] * ratio) / 2.0;
@@ -4332,12 +4389,7 @@ impl Match {
             let x_off = (screen_w - lc[0] * ratio) / 2.0;
             let lb_hud = |x: f32, y: f32| hud(x * ratio + x_off, y * ratio);
             // wider than the fight.def: each side's bars move out to its edge
-            let arena = self.is_arena();
-            // Tag teams a player drives: the TAG key by the power bar
-            let tag_keys = [0, 1].map(|s| {
-                (self.world.team_mode(s) == TeamMode::Tag && self.setup.ai[s] == 0)
-                    .then(|| self.tag_labels[s].clone())
-            });
+            let tag_keys = self.tag_keys();
             lb.draw(
                 r,
                 &self.world,
@@ -4348,40 +4400,16 @@ impl Match {
                 arena,
                 &tag_keys,
             );
-            if let Some((left, right)) = self.run_hud.as_ref() {
+            if let Some((left, right)) = &self.run_hud {
                 lb.draw_run_strip(r, &lb_hud, u * ratio, left, right);
             }
-            // VS MODE against the computer: CPU under that side's bars
-            if self.setup.mode == Some(crate::game::Mode::Versus) && !arena {
-                for side in 0..2 {
-                    if self.setup.ai[side] > 0 {
-                        lb.draw_side_tag(
-                            r,
-                            &lb_hud,
-                            u * ratio,
-                            x_off / ratio,
-                            side,
-                            t("common.cpu"),
-                        );
-                    }
-                }
+            let cpu = self.cpu_sides();
+            for side in (0..2).filter(|&s| cpu[s]) {
+                lb.draw_side_tag(r, &lb_hud, u * ratio, x_off / ratio, side, t("common.cpu"));
             }
             if arena {
-                let design = u * ratio * lc[1] / 720.0;
-                for (anchor, mut hint) in self.arena_hints(ground, cam_y) {
-                    // no room over it (the top of the view): under it
-                    let mut anchor = anchor;
-                    if anchor[1] - hint.design_height() * design < hud_top {
-                        hint.below = true;
-                        anchor[1] += 12.0;
-                    }
-                    lb.draw_hint(r, anchor, u * ratio, &hint);
-                }
-                // a gust coming or blowing: a tag under the clock
-                if let Some(hint) = wind_hint(rugen_sim::hazards::wind(&self.world)) {
-                    let anchor = lb_hud(lc[0] / 2.0, 140.0 * lc[1] / 720.0);
-                    lb.draw_hint(r, anchor, u * ratio, &hint);
-                }
+                let anchor = lb_hud(lc[0] / 2.0, 140.0 * lc[1] / 720.0);
+                self.draw_arena_hints(r, lb, u * ratio, [ground, cam_y, hud_top], anchor);
             }
         } else {
             // life bars (screen units via `hud`)
@@ -4463,7 +4491,9 @@ impl Match {
                 );
             }
         }
-        self.draw_net_quality(r, &hud, u, screen_w);
+        if !on_screen {
+            self.draw_net_quality(r, &hud, u, screen_w);
+        }
         let _ = hud_w;
         let cam = Camera {
             screen: [screen_w, screen_h],
@@ -4480,6 +4510,113 @@ impl Match {
 }
 
 impl Match {
+    /// Tag teams a player drives: the TAG key, for the power bar's side.
+    fn tag_keys(&self) -> [Option<String>; 2] {
+        [0, 1].map(|s| {
+            (self.world.team_mode(s) == TeamMode::Tag && self.setup.ai[s] == 0)
+                .then(|| self.tag_labels[s].clone())
+        })
+    }
+
+    /// VS MODE against the computer: the sides that say CPU.
+    fn cpu_sides(&self) -> [bool; 2] {
+        let versus = self.setup.mode == Some(crate::game::Mode::Versus) && !self.is_arena();
+        [0, 1].map(|s| versus && self.setup.ai[s] > 0)
+    }
+
+    /// An arena's tags: over fighters and platforms, and `wind_at` a gust
+    /// that comes or blows. `px`: world units a HUD pixel.
+    fn draw_arena_hints(
+        &self,
+        r: &mut Renderer,
+        lb: &mut crate::lifebar::Lifebar,
+        px: f32,
+        [ground, cam_y, view_top]: [f32; 3],
+        wind_at: [f32; 2],
+    ) {
+        let design = px * lb.localcoord[1] / 720.0;
+        for (mut anchor, mut hint) in self.arena_hints(ground, cam_y) {
+            // no room over it (the top of the view): under it
+            if anchor[1] - hint.design_height() * design < view_top {
+                hint.below = true;
+                anchor[1] += 12.0;
+            }
+            lb.draw_hint(r, anchor, px, &hint);
+        }
+        if let Some(hint) = wind_hint(rugen_sim::hazards::wind(&self.world)) {
+            lb.draw_hint(r, wind_at, px, &hint);
+        }
+    }
+
+    /// What a HUD screen shows beyond the fight itself. `view`: the window's
+    /// corners in the world, `floor` the ground's height there.
+    fn hud_extras(
+        &mut self,
+        r: &mut Renderer,
+        [left, top, right, bottom]: [f32; 4],
+        floor: f32,
+    ) -> crate::hud::Extras {
+        let quiet = self.training.is_some() || self.tutorial.is_some();
+        let cards = if quiet { 0.0 } else { self.show.cards() };
+        let mut big = [None, None];
+        for (side, art) in big.iter_mut().enumerate().filter(|_| cards > 0.0) {
+            let Some(i) = self.world.side_leader(side) else {
+                continue;
+            };
+            let p = &self.world.players[i];
+            let (data, palmap) = (p.data, p.palmap.clone());
+            *art = self
+                .sprite_from(r, Some(data), 9000, 1, &palmap)
+                .or_else(|| self.sprite_from(r, Some(data), 9000, 0, &palmap));
+        }
+        let perks = self.world.combat.perks();
+        let caption = self.show.caption.as_ref().filter(|_| !quiet);
+        let say = |side: usize| {
+            let c = self.show.bubbles[side].as_ref().filter(|_| !quiet)?;
+            let p = &self.world.players[self.world.side_leader(side)?];
+            let [x, y] = self.over_head(p, floor);
+            Some(crate::hud::Say {
+                text: c.text.clone(),
+                alpha: c.fade(),
+                head: [(x - left) / (right - left), (y - top) / (bottom - top)],
+            })
+        };
+        crate::hud::Extras {
+            arena: self.is_arena(),
+            say: [say(0), say(1)],
+            ask: self
+                .online_menu()
+                .or_else(|| perks.then(|| crate::perkhud::ask(&self.world)).flatten()),
+            watch: self.watching(),
+            link: self.link(),
+            lesson: self.tutorial.as_ref().map(|t| t.text()),
+            drill: self
+                .training
+                .as_ref()
+                .map(|t| t.drill())
+                .unwrap_or_default(),
+            cards,
+            big,
+            perks: [0, 1].map(|s| {
+                if perks {
+                    crate::perkhud::lines(&self.world, s)
+                } else {
+                    Vec::new()
+                }
+            }),
+            cpu: self.cpu_sides(),
+            tag_keys: self.tag_keys(),
+            calls: [0, 1].map(|s| {
+                let calls = self.announce[s].iter();
+                calls
+                    .map(|(text, left)| (text.clone(), ANNOUNCE_TICKS - left, *left))
+                    .collect()
+            }),
+            strip: self.run_hud.clone(),
+            caption: caption.map(|c| (c.text.clone(), c.fade())),
+        }
+    }
+
     /// Fighters' shadows (subtractive, black) or reflections (additive) on
     /// the floor, MUGEN `[Shadow]` / `[Reflection]`: each body's picture
     /// flipped about the ground line, squashed by `yscale`, sheared by

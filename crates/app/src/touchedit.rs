@@ -510,8 +510,15 @@ impl Editor {
                 (true, _) => [0.85, 0.13, 0.13, 1.0],
                 _ => [0.2, 0.2, 0.26, 1.0],
             };
-            fill(r, cam, i.at, color);
-            let ink = if held { [0.0, 0.0, 0.0, 1.0] } else { white };
+            let skinned = touch.draw_plate(r, cam, i.at, i.on, held);
+            if !skinned {
+                fill(r, cam, i.at, color);
+            }
+            let ink = if held && !skinned {
+                [0.0, 0.0, 0.0, 1.0]
+            } else {
+                white
+            };
             touch.draw_word(r, cam, &i.text, inset(i.at, 0.24), ink);
         }
     }

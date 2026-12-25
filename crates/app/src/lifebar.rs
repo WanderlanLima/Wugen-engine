@@ -69,6 +69,7 @@ use rugen_sim::World;
 use rugen_sim::round::Finish;
 use rugen_sim::world::Event;
 
+use crate::hud::{CallKind, Extras, Hud, Kit};
 use crate::lang::{t, tf};
 use crate::sprites::{Anim, FontGpu, FontRef, SpriteSheet};
 
@@ -538,9 +539,101 @@ pub struct Lifebar {
     combo: [Combo; 2],
     /// Per team: hits shown and ticks left to keep showing them.
     combo_state: [(i32, i32); 2],
+    /// A theme that draws its HUD as a screen (`ui/hud.toml`): it takes the
+    /// place of the sprites above and of the arena's cards.
+    screen: Option<Hud>,
 }
 
 impl Lifebar {
+    /// The HUD is a screen of the theme: it shows everything there is over a
+    /// fight, call-outs, menus and tags too.
+    pub fn has_screen(&self) -> bool {
+        self.screen.is_some()
+    }
+
+    /// Draw the theme's HUD screen into `view` (the window's corners in the
+    /// world: left, top, right, bottom). `shown`: the bars, the announcements.
+    pub fn draw_screen(
+        &mut self,
+        r: &mut Renderer,
+        w: &World,
+        view: [f32; 4],
+        portraits: &[Option<Portrait>],
+        shown: [bool; 2],
+        more: &Extras,
+    ) {
+        if let Some(screen) = self.screen.as_mut() {
+            let size = self.text_scale;
+            let mut kit = Kit {
+                r,
+                fonts: &mut self.fonts,
+                sheet: &mut self.sheet,
+                view,
+            };
+            screen.draw(&mut kit, w, portraits, size, shown, more);
+        }
+    }
+
+    /// The theme's band behind the fighters while `side` starts a super,
+    /// `amount` 0..1 of the way in; false when the theme has none.
+    pub fn draw_super(
+        &mut self,
+        r: &mut Renderer,
+        side: usize,
+        name: &str,
+        art: Option<Portrait>,
+        amount: f32,
+        view: [f32; 4],
+    ) -> bool {
+        let mut kit = Kit {
+            r,
+            fonts: &mut self.fonts,
+            sheet: &mut self.sheet,
+            view,
+        };
+        self.screen
+            .as_mut()
+            .is_some_and(|s| s.draw_super(&mut kit, side, name, art, amount))
+    }
+
+    /// Tell the HUD screen what to announce.
+    fn announce(&mut self, w: &World, e: &Event) {
+        let Some(screen) = self.screen.as_mut() else {
+            return;
+        };
+        match e {
+            Event::RoundStart(n) => {
+                let line = tf("fight.round_n", &[("n", n)]);
+                screen.call(CallKind::Round, &line, self.round_text.displaytime);
+            }
+            Event::Fight => {
+                screen.call(
+                    CallKind::Fight,
+                    t("fight.fight"),
+                    self.fight_text.displaytime,
+                );
+            }
+            Event::KO if w.round.finish == Finish::DoubleKO => {
+                screen.call(CallKind::Over, &self.dko.text, self.dko.displaytime);
+            }
+            Event::KO => screen.call(CallKind::Ko, t("fight.ko"), self.ko_text.displaytime),
+            Event::TimeOver => {
+                screen.call(CallKind::Over, t("fight.time_over"), self.to.displaytime);
+            }
+            Event::RoundWon(team) => {
+                let side = *team as usize;
+                let leader = w.side_leader(side);
+                let name = leader.map(|i| w.data[w.players[i].data].display_name.to_uppercase());
+                let line = tf("fight.name_wins", &[("name", &name.unwrap_or_default())]);
+                screen.call(CallKind::Win(side), &line, self.win.displaytime);
+            }
+            Event::MatchOver(team) if *team < 0 => {
+                screen.call(CallKind::Draw, t("result.draw"), self.draw.displaytime);
+            }
+            _ => {}
+        }
+    }
+
     /// Upload the HUD's sprites ahead of the first fight frame, as far as
     /// `budget` goes this call.
     pub fn warm(&mut self, r: &mut Renderer, budget: &mut crate::sprites::Budget) {
@@ -552,6 +645,9 @@ impl Lifebar {
         self.sheet.free_gpu(r);
         for f in self.fonts.values_mut() {
             f.free_gpu(r);
+        }
+        if let Some(h) = self.screen.as_mut() {
+            h.release_gpu(r);
         }
     }
 
@@ -570,8 +666,15 @@ impl Lifebar {
             .with_context(|| spr.to_string())?;
         let mut fonts = HashMap::new();
         let root = data_dir.parent().unwrap_or(data_dir);
-        for i in 1..=10 {
-            let Some(name) = files.raw(&format!("font{i}")) else {
+        // `fontN` and, for a HUD screen in Japanese, its companion `fontN.ja`
+        // (see [`crate::system`])
+        let ja = rugen_ui::lang::code().starts_with("ja");
+        let companion = (1..=10)
+            .filter(|_| ja)
+            .map(|i| (i + crate::lang::JA_FONT_SLOT, format!("font{i}.ja")));
+        let keys = (1..=10).map(|i| (i, format!("font{i}"))).chain(companion);
+        for (i, key) in keys {
+            let Some(name) = files.raw(&key) else {
                 continue;
             };
             let name = name.trim();
@@ -583,7 +686,7 @@ impl Lifebar {
             candidates.push(root.join("font").join(name));
             candidates.push(root.join(name));
             let Some(path) = candidates.iter().find(|p| p.exists()) else {
-                log::warn!("fight.def: font{i} = {name} not found");
+                log::warn!("fight.def: {key} = {name} not found");
                 continue;
             };
             match Font::open(path) {
@@ -727,11 +830,13 @@ impl Lifebar {
                 Combo::parse(sec("combo"), "team2"),
             ],
             combo_state: [(0, 0); 2],
+            screen: Hud::load(motif, &chain),
         })
     }
 
     /// React to round events: queue announcements.
     pub fn event(&mut self, w: &World, e: &Event) {
+        self.announce(w, e);
         match e {
             Event::RoundStart(n) => {
                 // a new round clears the last one's lines ("X WINS" ran on
@@ -807,6 +912,9 @@ impl Lifebar {
 
     pub fn step(&mut self) {
         self.tick += 1;
+        if let Some(h) = self.screen.as_mut() {
+            h.step();
+        }
         for (trail, hold, life) in &mut self.trail {
             if *life >= *trail {
                 *trail = *life;
@@ -877,14 +985,12 @@ impl Lifebar {
     pub fn text_ink(&self, index: i32, line: &str) -> Option<[f32; 3]> {
         let f = self.fonts.get(&index)?;
         let cell_top = 1.0 + f.font.offset[1] as f32 - f32::from(f.font.size[1]);
-        let (t, b) = f
-            .font
-            .ink_rows()
-            .unwrap_or((0, f.font.size[1].saturating_sub(1)));
+        let (t, b) = f.band.unwrap_or((0, f.font.size[1].saturating_sub(1)));
+        let k = f.font.density;
         Some([
             f.width(line, 1.0),
-            cell_top + f32::from(t),
-            cell_top + f32::from(b) + 1.0,
+            (cell_top + f32::from(t)) / k,
+            (cell_top + f32::from(b) + 1.0) / k,
         ])
     }
 
@@ -906,7 +1012,7 @@ impl Lifebar {
     /// Unscaled width and height of `line` in fight.def font `index`.
     pub fn text_size(&self, index: i32, line: &str) -> Option<[f32; 2]> {
         let f = self.fonts.get(&index)?;
-        Some([f.width(line, 1.0), f32::from(f.font.size[1])])
+        Some([f.width(line, 1.0), f.height()])
     }
 
     fn draw_elem(

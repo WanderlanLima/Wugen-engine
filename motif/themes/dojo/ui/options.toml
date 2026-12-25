@@ -504,12 +504,12 @@ enter_time = 14
   x = 30
   y = "{themes_grid_y_dojo}"
   w = 840
-  h = 308
-  columns = 4
-  cell_w = 198
-  cell_h = 146
-  deck = { h = 324, cell_h = 162 }
-  gap = 16
+  h = 259
+  columns = 5
+  cell_w = 156
+  cell_h = 122
+  deck = { h = 287, cell_h = 136 }
+  gap = 15
   bleed = 12
   items = "themes"
   group = "themes"
@@ -518,27 +518,27 @@ enter_time = 14
     [[node.children.children]]
     kind = "button"
     id = "card"
-    w = 198
-    h = 146
-    deck = { h = 162 }
+    w = 156
+    h = 122
+    deck = { h = 136 }
     on_press = "{item.press}"
 
       [[node.children.children.children]]
       kind = "panel"
       image = "ui/sheet9_lit.webp"
       nine = [12, 12, 12, 12]
-      w = 198
-      h = 110
-      deck = { h = 96 }
+      w = 156
+      h = 88
+      deck = { h = 78 }
       when = "focus"
 
       [[node.children.children.children]]
       kind = "panel"
       image = "ui/lacq9.webp"
       nine = [12, 12, 12, 12]
-      w = 198
-      h = 110
-      deck = { h = 96 }
+      w = 156
+      h = 88
+      deck = { h = 78 }
       when = "idle"
 
       [[node.children.children.children]]
@@ -547,9 +547,9 @@ enter_time = 14
       fit = "contain"
       x = 6
       y = 6
-      w = 186
-      h = 98
-      deck = { h = 84 }
+      w = 144
+      h = 76
+      deck = { h = 66 }
       visible = "item.has_preview"
 
       [[node.children.children.children]]
@@ -557,12 +557,13 @@ enter_time = 14
       text = "{item.name}"
       x = 6
       y = 6
-      w = 186
-      h = 98
-      deck = { h = 84 }
+      w = 144
+      h = 76
+      deck = { h = 66 }
       align = "center"
       font = 6
       bank = 14
+      ellipsis = true
       visible = "item.show_name"
       when = "idle"
 
@@ -571,12 +572,13 @@ enter_time = 14
       text = "{item.name}"
       x = 6
       y = 6
-      w = 186
-      h = 98
-      deck = { h = 84 }
+      w = 144
+      h = 76
+      deck = { h = 66 }
       align = "center"
       font = 6
       bank = 12
+      ellipsis = true
       visible = "item.show_name"
       when = "focus"
 
@@ -585,12 +587,12 @@ enter_time = 14
       kind = "panel"
       x = 6
       y = 6
-      w = 186
-      h = 98
+      w = 144
+      h = 76
       color = [0.925, 0.878, 0.776, 1.0]
       outline = [0.545, 0.427, 0.302, 1.0]
       outline_w = 3
-      deck = { h = 84 }
+      deck = { h = 66 }
       visible = "item.is_add"
 
       [[node.children.children.children]]
@@ -598,9 +600,9 @@ enter_time = 14
       text = "+"
       x = 6
       y = 6
-      w = 186
-      h = 98
-      deck = { h = 84 }
+      w = 144
+      h = 76
+      deck = { h = 66 }
       align = "center"
       font = 6
       bank = 12
@@ -609,11 +611,11 @@ enter_time = 14
 
       [[node.children.children.children]]
       kind = "panel"
-      x = 106
+      x = 64
       y = 12
       w = 80
       h = 22
-      deck = { x = 78, w = 112 }
+      deck = { x = 36, w = 112 }
       color = [0.706, 0.188, 0.102, 1.0]
       visible = "item.active"
 
@@ -636,19 +638,19 @@ enter_time = 14
 
       [[node.children.children.children]]
       kind = "panel"
-      y = 112
-      w = 198
-      h = 34
-      deck = { y = 98, h = 64 }
+      y = 90
+      w = 156
+      h = 32
+      deck = { y = 80, h = 56 }
       color = [0.976, 0.945, 0.871, 1.0]
       when = "focus"
 
       [[node.children.children.children]]
       kind = "panel"
-      y = 112
+      y = 90
       w = 5
-      h = 34
-      deck = { y = 98, h = 64 }
+      h = 32
+      deck = { y = 80, h = 56 }
       color = [0.706, 0.188, 0.102, 1.0]
       when = "focus"
 
@@ -656,9 +658,9 @@ enter_time = 14
       kind = "text"
       text = "{item.label}"
       x = 12
-      y = 113
-      deck = { y = 98 }
-      w = 180
+      y = 91
+      deck = { y = 80 }
+      w = 138
       font = 2
       bank = 12
       ellipsis = true
@@ -666,10 +668,10 @@ enter_time = 14
       [[node.children.children.children]]
       kind = "panel"
       x = 12
-      y = 134
+      y = 111
       w = 7
       h = 7
-      deck = { y = 140 }
+      deck = { y = 120 }
       color = [0.102, 0.498, 0.216, 1.0]
       visible = "item.user"
 
@@ -677,9 +679,9 @@ enter_time = 14
       kind = "text"
       text = "{item.sub}"
       x = 12
-      y = 131
-      deck = { y = 127 }
-      w = 180
+      y = 108
+      deck = { y = 107 }
+      w = 138
       font = 2
       bank = 17
       ellipsis = true
@@ -689,9 +691,9 @@ enter_time = 14
       kind = "text"
       text = "{item.sub}"
       x = 24
-      y = 131
-      deck = { y = 127 }
-      w = 168
+      y = 108
+      deck = { y = 107 }
+      w = 126
       font = 2
       bank = 17
       ellipsis = true
@@ -701,7 +703,7 @@ enter_time = 14
   kind = "text"
   text = "@options.applied_at_once_save_to_keep"
   x = 30
-  y = 418
+  y = 425
   deck = { y = 444, w = 836, h = 62, wrap = true, line_gap = 1 }
   font = 2
   bank = 17

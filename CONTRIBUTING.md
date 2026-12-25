@@ -33,8 +33,10 @@ them (`motif/font/src/OFL-*.txt`, `motif/kit/`).
   all state in the snapshot. A change to what the simulation computes needs
   a regression test and a note in the pull request: it changes replays and
   online matches.
-- UI changes go into both themes (Shonen Ink and Dojo; see
-  `motif/STYLE.md`), with a screenshot of each.
+- UI changes go into every theme (Shonen Ink and Dojo; Beyond is made from
+  Ink's screens, and so are Clash's online pages, while its other screens are
+  its own, in `crates/app/src/clashscreens/`; see `motif/STYLE.md`), with a
+  screenshot of each.
 
 ## Commits
 
@@ -70,6 +72,6 @@ Screens can be checked without a person at the keyboard: `rugen --frames N
 ## Pull requests
 
 Fill in the template: what changed and why, how you tested it, screenshots
-for UI work (both themes), and whether the simulation or the online
+for UI work (every theme), and whether the simulation or the online
 protocol changed. Keep pull requests focused; a refactor and a feature are
 easier to review apart.

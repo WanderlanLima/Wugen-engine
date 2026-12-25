@@ -40,7 +40,7 @@
 //!   (play refuses `broken` characters unless --force)
 //! rugen storyboard <file.def>                                 play a MUGEN storyboard (cutscene)
 //! rugen debug <char> [char2] [--stage s] [--ai n]               fighter debugger: step frames, states, vars, controllers
-//! rugen theme new <name> [--from ink|dojo] [--root dir]        start a user theme in themes/<name>
+//! rugen theme new <name> [--from ink|dojo|beyond|clash] [--root dir]  start a user theme in themes/<name>
 //! rugen update [--check] [--root dir]                           install the latest release (--check: only say)
 //! rugen replay <file.json> [--info]                             play back a recorded match (--info: its header)
 //! rugen replay --list [--root dir]                              saved replays, newest first
@@ -68,6 +68,8 @@ mod catalog;
 mod catalogitem;
 mod catalogscreen;
 mod challenge;
+mod clashgen;
+mod clashskin;
 mod clipboard;
 mod config;
 mod cups;
@@ -75,6 +77,7 @@ mod cupscreen;
 mod debugger;
 mod deck;
 mod dojogen;
+mod fieldfont;
 mod fightfx;
 mod fightmsg;
 mod fitting;
@@ -83,6 +86,7 @@ mod framestats;
 mod game;
 mod gpu;
 mod history;
+mod hud;
 mod inkgen;
 mod inkscreens;
 mod input;
@@ -192,7 +196,7 @@ rugen bench [--root dir] [--chars A,B] [--convert src] [--out f.md]  sim / rollb
   (play refuses `broken` characters unless --force)
 rugen storyboard <file.def>                                   play a MUGEN storyboard (cutscene)
 rugen debug <char> [char2] [--stage s] [--ai n]               fighter debugger: step frames, states, vars, controllers
-rugen theme new <name> [--from ink|dojo] [--root dir]         start a user theme in themes/<name>
+rugen theme new <name> [--from ink|dojo|beyond|clash] [--root dir]  start a user theme in themes/<name>
 rugen update [--check] [--root dir]                           install the latest release (--check: only say)
 rugen replay <file.json> [--info]                             play back a recorded match (--info: its header)
 rugen replay --list [--root dir]                              saved replays, newest first
@@ -636,6 +640,10 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                     )?;
                     println!("wrote the Beyond theme to {out}/");
                 }
+                Some("clash") => {
+                    clashgen::generate(std::path::Path::new(&motif), std::path::Path::new(&out))?;
+                    println!("wrote the Clash theme to {out}/");
+                }
                 Some("dojo") | None => {
                     dojogen::generate(
                         std::path::Path::new(&motif),
@@ -646,7 +654,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 }
                 Some(other) => {
                     anyhow::bail!(
-                        "unknown theme {other:?}: ui-gen knows `ink`, `dojo` and `beyond`"
+                        "unknown theme {other:?}: ui-gen knows `ink`, `dojo`, `beyond` and `clash`"
                     )
                 }
             }
@@ -886,7 +894,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             .run()
         }
         Some("theme") => {
-            let usage = "usage: rugen theme new <name> [--from ink|dojo] [--root dir]";
+            let usage = "usage: rugen theme new <name> [--from ink|dojo|beyond|clash] [--root dir]";
             let opt = |name: &str| {
                 args.iter()
                     .position(|a| a == name)

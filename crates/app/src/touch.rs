@@ -10,11 +10,17 @@
 //! Positions are window pixels, y down. On with Android, or with
 //! `RUGEN_TOUCH=1` on a desktop (touch laptops, the harness).
 //!
+//! The controls are grey discs with pixel letters. A theme gives them its own
+//! look with a `pad.toml` ([`Skin`]); where they are and how strongly they
+//! show stays the player's choice.
+//!
 //! [`PadKind::Touch`]: crate::input::PadKind::Touch
 //! [`Buttons`]: rugen_sim::Buttons
 
+use std::path::Path;
+
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
-use rugen_render::{Camera, Draw, Renderer, TextureId};
+use rugen_render::{Camera, Draw, Frame, Light, Renderer, Shape, TextureId};
 
 use crate::config::{TouchCfg, TouchMacro, TouchPlace};
 
@@ -584,6 +590,57 @@ impl Gesture {
     }
 }
 
+/// The colours of one kind of control in a [`Skin`].
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Tone {
+    /// The rim, and the light around it while it is held.
+    pub rim: [f32; 4],
+    /// The body while it is held, at its top and foot.
+    pub lit: [[f32; 4]; 2],
+    pub ink: [f32; 4],
+}
+
+/// How a theme draws the controls: its `pad.toml`.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Skin {
+    /// The body of a control nobody holds, at its top and foot.
+    pub face: [[f32; 4]; 2],
+    pub stick: Tone,
+    /// X Y Z.
+    pub punches: Tone,
+    /// A B C.
+    pub kicks: Tone,
+    /// S, START, TAG, the macros and the menus' own button.
+    pub others: Tone,
+}
+
+impl Skin {
+    /// The skin of the theme `motif`, if it (or what it builds on) has one.
+    pub fn load(motif: &Path) -> Option<Self> {
+        let path = crate::uiscreen::motif_file(motif, "pad.toml")?;
+        let read = std::fs::read_to_string(&path).map_err(anyhow::Error::from);
+        match read.and_then(|text| toml::from_str(&text).map_err(anyhow::Error::from)) {
+            Ok(skin) => Some(skin),
+            Err(e) => {
+                log::warn!("{}: {e:#}", path.display());
+                None
+            }
+        }
+    }
+
+    /// The colours of the control that says `label`.
+    fn tone(&self, label: &str) -> &Tone {
+        match label {
+            "" => &self.stick,
+            "X" | "Y" | "Z" => &self.punches,
+            "A" | "B" | "C" => &self.kicks,
+            _ => &self.others,
+        }
+    }
+}
+
 /// Textures of the controls, made on first use.
 struct Art {
     disc: TextureId,
@@ -592,11 +649,17 @@ struct Art {
 
 impl Art {
     /// The texture of `text` (lines apart by `\n`), made on first use.
-    fn label(&mut self, r: &mut Renderer, text: &str, px: f32) -> (TextureId, (u32, u32)) {
+    fn label(
+        &mut self,
+        r: &mut Renderer,
+        text: &str,
+        px: f32,
+        smooth: bool,
+    ) -> (TextureId, (u32, u32)) {
         // the same words small in the editor and large on a button
-        let key = format!("{px}:{text}");
+        let key = format!("{px}:{smooth}:{text}");
         *self.labels.entry(key).or_insert_with(|| {
-            let (w, h, rgba) = label_image(text, px);
+            let (w, h, rgba) = label_image(text, px, smooth);
             (r.add_rgba(w, h, &rgba), (w, h))
         })
     }
@@ -614,6 +677,7 @@ pub struct Touch {
     pub gesture: Gesture,
     pub macros: Macros,
     art: Option<Art>,
+    skin: Option<Skin>,
 }
 
 impl Touch {
@@ -622,6 +686,11 @@ impl Touch {
         self.pad = Pad::default();
         self.gesture = Gesture::default();
         self.macros = Macros::default();
+    }
+
+    /// Take on the look of the theme `motif`.
+    pub fn dress(&mut self, motif: &Path) {
+        self.skin = Skin::load(motif);
     }
 
     fn art(&mut self, r: &mut Renderer) -> &mut Art {
@@ -647,14 +716,35 @@ impl Touch {
         let held = self.pad.macros(&l);
         let knob = self.pad.knob(&l);
         let a = cfg.opacity.clamp(0.1, 1.0);
-        let art = self.art(r);
-        disc(r, cam, art, l.stick, a * 0.6, "");
-        let on = if mask & 15 != 0 { 1.5 } else { 1.0 };
         let k = Disc {
             x: knob.0,
             y: knob.1,
             r: l.stick.r * 0.45,
         };
+        if let Some(skin) = self.skin {
+            let art = self.art(r);
+            let mark = r.vertex_mark();
+            // (a finger's button is lit whatever the opacity)
+            let strong = |on: bool| if on { 1.0 } else { (a * 1.5).min(1.0) };
+            stick(r, &skin, l.stick, k, mask, strong(false));
+            for (i, (d, (slot, label))) in l.buttons.iter().zip(BUTTONS).enumerate() {
+                if !l.hidden[i] {
+                    let on = mask & (1 << slot) != 0;
+                    dressed(r, art, &skin, *d, strong(on), on, label);
+                }
+            }
+            for (i, (d, m)) in l.macros.iter().zip(&cfg.macros).enumerate() {
+                if macro_steps(m).len() < 2 || sequences {
+                    let on = held & (1 << i) != 0;
+                    dressed(r, art, &skin, *d, strong(on), on, &macro_label(m));
+                }
+            }
+            place(r, cam, mark);
+            return;
+        }
+        let art = self.art(r);
+        disc(r, cam, art, l.stick, a * 0.6, "");
+        let on = if mask & 15 != 0 { 1.5 } else { 1.0 };
         disc(r, cam, art, k, a * on, "");
         for (i, (d, (slot, label))) in l.buttons.iter().zip(BUTTONS).enumerate() {
             if l.hidden[i] {
@@ -674,8 +764,48 @@ impl Touch {
 
     /// One control in the editor.
     pub fn draw_disc(&mut self, r: &mut Renderer, cam: &Camera, d: Disc, alpha: f32, label: &str) {
+        let skin = self.skin;
         let art = self.art(r);
-        disc(r, cam, art, d, alpha, label);
+        match skin {
+            Some(skin) => {
+                let mark = r.vertex_mark();
+                dressed(r, art, &skin, d, alpha, false, label);
+                place(r, cam, mark);
+            }
+            None => disc(r, cam, art, d, alpha, label),
+        }
+    }
+
+    /// The box `[x, y, w, h]` (window pixels) of an editor's button in the
+    /// theme's look; false when the theme has none for the controls.
+    pub fn draw_plate(
+        &mut self,
+        r: &mut Renderer,
+        cam: &Camera,
+        [x, y, w, h]: [f32; 4],
+        on: bool,
+        held: bool,
+    ) -> bool {
+        let Some(skin) = self.skin else {
+            return false;
+        };
+        let (fill, edge) = match (held, on) {
+            (true, _) => (skin.others.lit, skin.others.ink),
+            (_, true) => (skin.punches.lit, skin.punches.ink),
+            _ => (skin.face, skin.others.rim),
+        };
+        let look = Shape {
+            radius: h * 0.2,
+            fill,
+            edge,
+            edge_w: (h * 0.035).max(1.5),
+            light: Light::Top,
+            ..Default::default()
+        };
+        let mark = r.vertex_mark();
+        r.shape(&boxed((x + w / 2.0, y + h / 2.0), w, h, 0.0), &look);
+        place(r, cam, mark);
+        true
     }
 
     /// `text` centred in `[x, y, w, h]` (window pixels), shrunk to fit it.
@@ -690,7 +820,8 @@ impl Touch {
         if text.is_empty() {
             return;
         }
-        let (tex, size) = self.art(r).label(r, text, WORD_PX);
+        let smooth = self.skin.is_some();
+        let (tex, size) = self.art(r).label(r, text, WORD_PX, smooth);
         let k = (at[3] / size.1 as f32).min(at[2] / size.0 as f32);
         let c = (at[0] + at[2] / 2.0, at[1] + at[3] / 2.0);
         sprite(r, cam, tex, size, c, k, color);
@@ -700,11 +831,25 @@ impl Touch {
     pub fn draw_corner(&mut self, r: &mut Renderer, cam: &Camera, menu: Menu) {
         let (w, h) = r.size();
         let (act, d) = corner(w as f32, h as f32, menu);
-        let a = if self.gesture.corner == Some(act) {
-            1.0
-        } else {
-            0.8
-        };
+        let held = self.gesture.corner == Some(act);
+        if let Some(skin) = self.skin {
+            let art = self.art(r);
+            let mark = r.vertex_mark();
+            dressed(r, art, &skin, d, 1.0, held, " ");
+            let ink = skin.others.ink;
+            if act == MenuAct::Import {
+                bar(r, (d.x, d.y), d.r * 0.92, d.r * 0.2, 0.0, ink);
+                bar(r, (d.x, d.y), d.r * 0.92, d.r * 0.2, 90.0, ink);
+            } else {
+                // a chevron: two bars that meet at its left
+                let (x, y) = (d.x - d.r * 0.06, d.r * 0.21);
+                bar(r, (x, d.y - y), d.r * 0.68, d.r * 0.2, 45.0, ink);
+                bar(r, (x, d.y + y), d.r * 0.68, d.r * 0.2, -45.0, ink);
+            }
+            place(r, cam, mark);
+            return;
+        }
+        let a = if held { 1.0 } else { 0.8 };
         let art = self.art(r);
         disc(
             r,
@@ -724,11 +869,140 @@ fn disc(r: &mut Renderer, cam: &Camera, art: &mut Art, d: Disc, alpha: f32, labe
     let k = d.r * 2.0 / DISC as f32;
     sprite(r, cam, art.disc, (DISC, DISC), (d.x, d.y), k, white);
     if !label.is_empty() {
-        let (tex, size) = art.label(r, label, LABEL_PX);
+        let (tex, size) = art.label(r, label, LABEL_PX, false);
         // the height of one letter, or whatever fits a word inside the rim
         let k = (d.r * 1.15 / size.1 as f32).min(d.r * 1.5 / size.0 as f32);
         sprite(r, cam, tex, size, (d.x, d.y), k, white);
     }
+}
+
+/// The camera of what is drawn in window pixels.
+fn glass(r: &Renderer) -> Camera {
+    let (w, h) = r.size();
+    let (w, h) = (w as f32, h as f32);
+    Camera {
+        screen: [w, h],
+        center: [w / 2.0, h / 2.0],
+        zoom: 1.0,
+    }
+}
+
+/// Move what was drawn in window pixels since `mark` into `cam`'s view.
+fn place(r: &mut Renderer, cam: &Camera, mark: usize) {
+    let from = glass(r);
+    let ([x, y], px) = view(r, cam);
+    let [w, h] = from.screen;
+    r.remap_since(mark, &from, [x, y, x + w * px[0], y + h * px[1]]);
+}
+
+fn faded(c: [f32; 4], alpha: f32) -> [f32; 4] {
+    [c[0], c[1], c[2], c[3] * alpha.min(1.0)]
+}
+
+/// A box of `w` by `h` window pixels turned around its middle.
+fn boxed((x, y): (f32, f32), w: f32, h: f32, angle: f32) -> Frame {
+    Frame {
+        min: [x - w / 2.0, y - h / 2.0],
+        max: [x + w / 2.0, y + h / 2.0],
+        skew: 0.0,
+        angle,
+        pivot: [x, y],
+        clip: None,
+    }
+}
+
+/// A round-ended bar.
+fn bar(r: &mut Renderer, at: (f32, f32), len: f32, thick: f32, angle: f32, color: [f32; 4]) {
+    let look = Shape {
+        radius: thick / 2.0,
+        fill: [color; 2],
+        ..Default::default()
+    };
+    r.shape(&boxed(at, len, thick, angle), &look);
+}
+
+/// One control in a theme's look, in window pixels.
+fn dressed(
+    r: &mut Renderer,
+    art: &mut Art,
+    skin: &Skin,
+    d: Disc,
+    alpha: f32,
+    held: bool,
+    label: &str,
+) {
+    let tone = skin.tone(label);
+    let fill = if held { tone.lit } else { skin.face };
+    let look = Shape {
+        radius: d.r,
+        fill: fill.map(|c| faded(c, alpha)),
+        edge: faded(if held { tone.ink } else { tone.rim }, alpha),
+        edge_w: (d.r * 0.055).max(1.5),
+        light: Light::Top,
+        glow: if held { tone.rim } else { [0.0; 4] },
+        glow_w: d.r * 0.5,
+        ..Default::default()
+    };
+    r.shape(&boxed((d.x, d.y), d.r * 2.0, d.r * 2.0, 0.0), &look);
+    if !label.trim().is_empty() {
+        // cut at the size it shows, a word's letters smaller than a single one
+        let long = label.lines().map(|l| l.chars().count()).max().unwrap_or(1);
+        let px = d.r * if long > 1 { 0.9 } else { 1.5 };
+        let (tex, size) = art.label(r, label, libm::roundf(px), true);
+        let k = (d.r * 1.15 / size.1 as f32)
+            .min(d.r * 1.45 / size.0 as f32)
+            .min(1.0);
+        let from = glass(r);
+        sprite(r, &from, tex, size, (d.x, d.y), k, faded(tone.ink, alpha));
+    }
+}
+
+/// The stick in a theme's look: its rim, a mark for each direction, lit while
+/// it is held, and the knob.
+fn stick(r: &mut Renderer, skin: &Skin, rim: Disc, knob: Disc, mask: u16, alpha: f32) {
+    let tone = &skin.stick;
+    let base = Shape {
+        radius: rim.r,
+        fill: skin.face.map(|c| faded(c, alpha * 0.55)),
+        edge: faded(tone.rim, alpha * 0.8),
+        edge_w: rim.r * 0.03,
+        light: Light::Top,
+        ..Default::default()
+    };
+    let size = rim.r * 2.0;
+    r.shape(&boxed((rim.x, rim.y), size, size, 0.0), &base);
+    for (bit, (x, y)) in [(0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let on = mask & (1 << bit) != 0;
+        let side = rim.r * 0.13;
+        let look = Shape {
+            radius: side * 0.2,
+            fill: [faded(tone.ink, if on { 1.0 } else { alpha * 0.45 }); 2],
+            glow: if on { tone.rim } else { [0.0; 4] },
+            glow_w: side,
+            ..Default::default()
+        };
+        let far = rim.r * 0.78;
+        r.shape(
+            &boxed((rim.x + x * far, rim.y + y * far), side, side, 45.0),
+            &look,
+        );
+    }
+    let on = mask & 15 != 0;
+    let look = Shape {
+        radius: knob.r,
+        fill: if on { tone.lit } else { skin.face }.map(|c| faded(c, alpha)),
+        edge: faded(if on { tone.ink } else { tone.rim }, alpha),
+        edge_w: knob.r * 0.06,
+        light: Light::Top,
+        glow: if on { tone.rim } else { [0.0; 4] },
+        glow_w: knob.r * 0.4,
+        ..Default::default()
+    };
+    let size = knob.r * 2.0;
+    r.shape(&boxed((knob.x, knob.y), size, size, 0.0), &look);
 }
 
 /// Window pixels as the coordinates of `cam`'s view: the view's corner and
@@ -780,11 +1054,14 @@ fn disc_image() -> Vec<u8> {
 }
 
 /// `text` in white on transparent, cropped to its ink; its lines centred.
-fn label_image(text: &str, px: f32) -> (u32, u32, Vec<u8>) {
-    const FONT: &[u8] = include_bytes!("../../../motif/font/src/Jersey10-Regular.ttf");
+/// `smooth`: the lettering of a [`Skin`], not the pixel one.
+fn label_image(text: &str, px: f32, smooth: bool) -> (u32, u32, Vec<u8>) {
+    const PIXEL: &[u8] = include_bytes!("../../../motif/font/src/Jersey10-Regular.ttf");
+    const SMOOTH: &[u8] = include_bytes!("../../../motif/font/src/Kanit-BlackItalic.ttf");
     // arrows and Japanese
     const WIDE: &[u8] = include_bytes!("../../../motif/font/src/DotGothic16-Regular.ttf");
-    let fonts = [FONT, WIDE].map(|f| FontRef::try_from_slice(f).expect("the bundled font parses"));
+    let first = if smooth { SMOOTH } else { PIXEL };
+    let fonts = [first, WIDE].map(|f| FontRef::try_from_slice(f).expect("the bundled font parses"));
     let scale = PxScale::from(px);
     let base = fonts[0].as_scaled(scale).ascent();
     let mut glyphs = Vec::new();
@@ -1112,12 +1389,29 @@ mod tests {
         );
     }
 
+    /// A theme's `pad.toml` dresses the controls by kind; one without the
+    /// file keeps the grey discs.
+    #[test]
+    fn a_theme_dresses_the_pad() {
+        let themes = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes");
+        let skin = Skin::load(&themes.join("clash")).expect("clash has a pad.toml");
+        assert_eq!(skin.tone("X"), skin.tone("Z"));
+        assert_eq!(skin.tone("START"), skin.tone("A+B"));
+        assert_ne!(skin.tone("X"), skin.tone("A"));
+        assert_ne!(skin.tone(""), skin.tone("A"));
+        for theme in ["ink", "dojo", "beyond"] {
+            assert!(Skin::load(&themes.join(theme)).is_none(), "{theme}");
+        }
+    }
+
     #[test]
     fn labels_have_ink_and_scripts_parse() {
         for (_, l) in BUTTONS {
-            let (w, h, px) = label_image(l, LABEL_PX);
-            assert_eq!(px.len(), (w * h * 4) as usize);
-            assert!(px.chunks_exact(4).any(|p| p[3] > 200), "{l}");
+            for smooth in [false, true] {
+                let (w, h, px) = label_image(l, LABEL_PX, smooth);
+                assert_eq!(px.len(), (w * h * 4) as usize);
+                assert!(px.chunks_exact(4).any(|p| p[3] > 200), "{l}");
+            }
         }
         assert_eq!(
             parse_script("90:down:0:640:360, 95:up:0:640:360,junk"),

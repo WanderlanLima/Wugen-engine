@@ -1,0 +1,279 @@
+# Clash: behind the fighters while a super starts (crates/app/src/hud.rs draws
+# it and documents its data): energy from the side whose super it is, and its
+# fighter's big portrait in a slanted window.
+background = [0.031, 0.039, 0.078, 0.0]
+radius = 5
+
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.02, 0.026, 0.055, 0.55]
+alpha_from = "k"
+
+# ---- P1's
+[[node]]
+kind = "panel"
+dock = "fill-x"
+x = 0
+y = 164
+w = "100%"
+h = 330
+radius = 0
+alpha_from = "k"
+visible = "hot"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 330
+  radius = 0
+  color = [1.0, 0.24, 0.16, 0.95]
+  color_to = [0.16, 0.01, 0.03, 0.86]
+  across = true
+
+  [[node.children]]
+  kind = "fx"
+  fx = "flow"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 330
+  color = [1.0, 0.52, 0.2, 0.9]
+  color2 = [1.0, 0.9, 0.7, 1.0]
+  n = [-1.6, 0.75, 9.0, 0.0]
+  blend = "add"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "dots"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 330
+  color = [0.02, 0.026, 0.055, 0.3]
+  n = [16.0, 0.0, 0.8, 0.0]
+  speed = 0.0
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 5
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  glow = [1.0, 0.52, 0.2, 0.95]
+  glow_w = 22
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 325
+  w = "{band}%"
+  h = 5
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  glow = [1.0, 0.52, 0.2, 0.95]
+  glow_w = 22
+
+  [[node.children]]
+  kind = "text"
+  text = "{name}"
+  x = 520
+  y = 214
+  w = 700
+  h = 110
+  align = "left"
+  font = 4
+  scale = 3.2
+  bank = 17
+  alpha = 0.5
+
+  [[node.children]]
+  kind = "panel"
+  dock = "left"
+  x = 0
+  y = 0
+  w = 600
+  h = 330
+  radius = 0
+  visible = "has_image"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{x}"
+    y = 0
+    w = 600
+    h = 330
+    radius = 0
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 5
+      w = 600
+      h = 320
+      radius = 0
+      cut = [70, 0, 0, 70]
+      color = [1.0, 0.52, 0.2, 0.9]
+      color_to = [1.0, 0.24, 0.16, 0.4]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 5
+      w = 600
+      h = 320
+      radius = 0
+      cut = [70, 0, 0, 70]
+
+        [[node.children.children.children.children]]
+        kind = "image"
+        image = "{image}"
+        x = 0
+        y = 0
+        w = 600
+        h = 320
+        fit = "cover"
+        fit_y = 0.16
+
+# ---- P2's
+[[node]]
+kind = "panel"
+dock = "fill-x"
+x = 0
+y = 164
+w = "100%"
+h = 330
+radius = 0
+alpha_from = "k"
+visible = "cold"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 330
+  radius = 0
+  color = [0.01, 0.03, 0.2, 0.86]
+  color_to = [0.18, 0.44, 1.0, 0.95]
+  across = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "flow"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 330
+  color = [0.22, 0.78, 1.0, 0.9]
+  color2 = [0.75, 0.95, 1.0, 1.0]
+  n = [1.6, 0.75, 9.0, 0.0]
+  blend = "add"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "dots"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 330
+  color = [0.02, 0.026, 0.055, 0.3]
+  n = [16.0, 0.0, 0.8, 0.0]
+  speed = 0.0
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "{band}%"
+  h = 5
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  glow = [0.22, 0.78, 1.0, 0.95]
+  glow_w = 22
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 325
+  w = "{band}%"
+  h = 5
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  glow = [0.22, 0.78, 1.0, 0.95]
+  glow_w = 22
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{name}"
+  x = 520
+  y = 214
+  w = 700
+  h = 110
+  align = "right"
+  font = 4
+  scale = 3.2
+  bank = 18
+  alpha = 0.5
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  dock = "right"
+  x = 680
+  y = 0
+  w = 600
+  h = 330
+  radius = 0
+  visible = "has_image"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{x}"
+    y = 0
+    w = 600
+    h = 330
+    radius = 0
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 5
+      w = 600
+      h = 320
+      radius = 0
+      cut = [0, 70, 70, 0]
+      color = [0.22, 0.78, 1.0, 0.9]
+      color_to = [0.18, 0.44, 1.0, 0.4]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 5
+      w = 600
+      h = 320
+      radius = 0
+      cut = [0, 70, 70, 0]
+
+        [[node.children.children.children.children]]
+        kind = "image"
+        image = "{image}"
+        x = 0
+        y = 0
+        w = 600
+        h = 320
+        fit = "cover"
+        fit_y = 0.16
+        flip = true

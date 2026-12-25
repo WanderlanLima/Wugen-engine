@@ -222,15 +222,16 @@ pub fn open_folder(dir: &Path) {
 }
 
 /// Start a user theme: `themes/<name>/` with a `theme.toml` building on the
-/// bundled `from` theme, copies of its `system.def` / `fight.def` and of
-/// every `ui/*.toml` screen to edit (images, fonts and sprites come from
-/// the base until the folder holds its own).
+/// bundled `from` theme, copies of its `system.def` / `fight.def` (and the
+/// `pad.toml` of one that dresses the controls) and of every `ui/*.toml`
+/// screen to edit (images, fonts and sprites come from the base until the
+/// folder holds its own).
 pub fn create(lib: &Library, name: &str, from: &str) -> anyhow::Result<PathBuf> {
     anyhow::ensure!(plain(name), "{name:?}: use a plain folder name");
     let base = lib.assets.join("motif").join("themes").join(from);
     anyhow::ensure!(
         base.join("system.def").is_file(),
-        "no bundled theme {from:?} (ink, dojo)"
+        "no bundled theme {from:?} (ink, dojo, beyond, clash)"
     );
     anyhow::ensure!(
         !lib.themes().iter().any(|t| t.eq_ignore_ascii_case(name)),
@@ -247,7 +248,7 @@ pub fn create(lib: &Library, name: &str, from: &str) -> anyhow::Result<PathBuf> 
             name.to_uppercase()
         ),
     )?;
-    for f in ["system.def", "fight.def"] {
+    for f in ["system.def", "fight.def", "pad.toml"] {
         if base.join(f).is_file() {
             std::fs::copy(base.join(f), dir.join(f))?;
         }

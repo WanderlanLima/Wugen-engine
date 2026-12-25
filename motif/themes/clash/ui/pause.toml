@@ -1,0 +1,1139 @@
+# Clash: PAUSE. Coordinates are 1280x720.
+# The fight stays visible under a tide of the colour of who paused; the menu
+# sits on the left, the move list (or a training panel) on the right.
+# Data: scene/has_scene (the frozen fight), hot / cold (whose pause it is),
+# menu[] {id label action left right}, who, training, show_moves /
+# show_display / show_dummy, display[] / dummy[] {id label options sel left
+# right press}, rec {title pct line help has}, panel_open, name, title,
+# col1[] / col2[] rows {group label | name cost parts[] {text cap}},
+# has_moves, no_moves, empty, source, facing, paged, keys {start}.
+background = [0.031, 0.039, 0.078, 1.0]
+exit_time = 14
+focus_time = 7
+radius = 5
+blades = [[1.0, 0.24, 0.16, 1.0], [0.18, 0.44, 1.0, 1.0]]
+
+[[node]]
+kind = "image"
+image = "{scene}"
+fit = "cover"
+w = "100%"
+h = "100%"
+visible = "has_scene"
+
+[[node]]
+kind = "panel"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.031, 0.039, 0.078, 0.62]
+
+[[node]]
+kind = "fx"
+fx = "edges"
+w = "100%"
+h = "100%"
+color = [1.0, 0.24, 0.16, 0.8]
+n = [1.15, -1.0, 0.0, 0.0]
+visible = "hot"
+
+[[node]]
+kind = "fx"
+fx = "edges"
+w = "100%"
+h = "100%"
+color = [0.18, 0.44, 1.0, 0.85]
+n = [1.15, -1.0, 0.0, 0.0]
+visible = "cold"
+
+[[node]]
+kind = "fx"
+fx = "dots"
+dock = "left bottom"
+x = 0
+y = 260
+w = 720
+h = 460
+color = [1.0, 1.0, 1.0, 0.08]
+n = [20.0, 0.0, 0.7, 0.0]
+speed = 0.0
+
+[[node]]
+kind = "particles"
+x = -160
+y = 0
+w = 700
+h = 720
+count = 16
+speed = 1.2
+size = 3
+trail = 22
+drift = [0.6, -1.0]
+color = [1.0, 0.85, 0.6, 0.7]
+color2 = [1.0, 0.45, 0.2, 0.5]
+visible = "hot"
+
+[[node]]
+kind = "particles"
+x = -160
+y = 0
+w = 700
+h = 720
+count = 16
+speed = 1.2
+size = 3
+trail = 22
+drift = [0.6, -1.0]
+color = [0.8, 0.96, 1.0, 0.7]
+color2 = [0.3, 0.6, 1.0, 0.5]
+visible = "cold"
+
+# ---- menu
+[[node]]
+kind = "panel"
+dock = "left"
+x = 0
+y = 32
+w = 400
+h = 650
+enter = "left"
+enter_time = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.pause"
+  x = 34
+  y = 0
+  w = 270
+  h = 56
+  font = 3
+  scale = 2.5
+  bank = 19
+  visible = "!training"
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.training"
+  x = 34
+  y = 0
+  w = 270
+  h = 56
+  font = 3
+  scale = 2.5
+  bank = 19
+  visible = "training"
+
+  [[node.children]]
+  kind = "text"
+  text = "{who}"
+  font = 2
+  scale = 0.92
+  bank = 11
+  x = 38
+  y = 58
+  w = 320
+
+  [[node.children]]
+  kind = "vbox"
+  id = "menu"
+  x = 0
+  y = 90
+  w = 400
+  gap = 1
+  items = "menu"
+  group = "menu"
+  stagger = 2
+
+    # a fixed slot: the list never shifts with the focus
+    [[node.children.children]]
+    kind = "panel"
+    w = 390
+    h = 52
+    radius = 0
+
+    [[node.children.children]]
+    kind = "button"
+    id = "slab"
+    x = -20
+    y = 3
+    w = 330
+    h = 44
+    w_focus = 386
+    h_focus = 50
+    skew = 9
+    radius = 4
+    color = [0.031, 0.039, 0.078, 0.72]
+    color_to = [0.031, 0.039, 0.078, 0.4]
+    across = true
+    color_focus = [1.0, 1.0, 1.0, 1.0]
+    color_to_focus = [1.0, 0.88, 0.74, 1.0]
+    glow_focus = [1.0, 0.52, 0.2, 0.85]
+    glow_w = 24
+    shine = [130, 34]
+    text = "{item.label}"
+    font = 1
+    scale = 1.6
+    scale_focus = 1.95
+    bank = 11
+    bank_focus = 21
+    align = "left"
+    pad = 58
+    on_press = "{item.action}"
+    on_left = "{item.left}"
+    on_right = "{item.right}"
+
+# ---- move list
+[[node]]
+kind = "panel"
+dock = "right"
+x = 420
+y = 36
+w = 812
+h = 618
+enter = "right"
+enter_time = 12
+visible = "show_moves"
+radius = 10
+color = [0.031, 0.039, 0.078, 0.94]
+color_to = [0.05, 0.065, 0.13, 0.94]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.5]
+light = "top"
+
+  [[node.children]]
+  kind = "text"
+  text = "{title}"
+  x = 28
+  y = 18
+  w = 520
+  h = 40
+  font = 3
+  scale = 1.3
+  bank = 19
+
+  [[node.children]]
+  kind = "text"
+  text = "{facing}"
+  font = 2
+  scale = 0.86
+  bank = 8
+  x = 540
+  y = 22
+  w = 246
+  h = 32
+  align = "right"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 66
+  w = 812
+  h = 2
+  radius = 0
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [0.18, 0.44, 1.0, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{empty}"
+  font = 2
+  scale = 1.1
+  bank = 12
+  x = 32
+  y = 260
+  w = 748
+  align = "center"
+  visible = "no_moves"
+
+  [[node.children]]
+  kind = "vbox"
+  x = 28
+  y = 76
+  w = 362
+  items = "col1"
+  stagger = 1
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    y = 12
+    h = 20
+    font = 1
+    scale = 1.3
+    bank = 10
+    visible = "item.group"
+
+    # one line: name and cost left, notation right
+    [[node.children.children]]
+    kind = "panel"
+    w = 362
+    h = 38
+    visible = "item.short"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 9
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        scale = 0.95
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 18
+        pad = 7
+        skew = 3
+        color = [1.0, 0.24, 0.16, 1.0]
+        color_to = [1.0, 0.52, 0.2, 1.0]
+        across = true
+        font = 1
+        scale = 0.95
+        bank = 11
+        visible = "item.cost"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        scale = 0.92
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 24
+        pad = 8
+        skew = 3
+        radius = 4
+        color = [0.12, 0.15, 0.27, 1.0]
+        border = 1
+        border_color = [0.27, 0.34, 0.56, 1.0]
+        font = 2
+        scale = 0.9
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 37
+      w = 362
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.13]
+
+    # too long for one line: the notation goes underneath
+    [[node.children.children]]
+    kind = "panel"
+    w = 362
+    h = 62
+    visible = "item.tall"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 9
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        scale = 0.95
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 18
+        pad = 7
+        skew = 3
+        color = [1.0, 0.24, 0.16, 1.0]
+        color_to = [1.0, 0.52, 0.2, 1.0]
+        across = true
+        font = 1
+        scale = 0.95
+        bank = 11
+        visible = "item.cost"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 26
+      w = 362
+      h = 36
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        scale = 0.92
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 24
+        pad = 8
+        skew = 3
+        radius = 4
+        color = [0.12, 0.15, 0.27, 1.0]
+        border = 1
+        border_color = [0.27, 0.34, 0.56, 1.0]
+        font = 2
+        scale = 0.9
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 61
+      w = 362
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.13]
+
+  [[node.children]]
+  kind = "vbox"
+  x = 422
+  y = 76
+  w = 362
+  items = "col2"
+  stagger = 1
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    y = 12
+    h = 20
+    font = 1
+    scale = 1.3
+    bank = 10
+    visible = "item.group"
+
+    # one line: name and cost left, notation right
+    [[node.children.children]]
+    kind = "panel"
+    w = 362
+    h = 38
+    visible = "item.short"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 9
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        scale = 0.95
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 18
+        pad = 7
+        skew = 3
+        color = [1.0, 0.24, 0.16, 1.0]
+        color_to = [1.0, 0.52, 0.2, 1.0]
+        across = true
+        font = 1
+        scale = 0.95
+        bank = 11
+        visible = "item.cost"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        scale = 0.92
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 24
+        pad = 8
+        skew = 3
+        radius = 4
+        color = [0.12, 0.15, 0.27, 1.0]
+        border = 1
+        border_color = [0.27, 0.34, 0.56, 1.0]
+        font = 2
+        scale = 0.9
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 37
+      w = 362
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.13]
+
+    # too long for one line: the notation goes underneath
+    [[node.children.children]]
+    kind = "panel"
+    w = 362
+    h = 62
+    visible = "item.tall"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 9
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        scale = 0.95
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 18
+        pad = 7
+        skew = 3
+        color = [1.0, 0.24, 0.16, 1.0]
+        color_to = [1.0, 0.52, 0.2, 1.0]
+        across = true
+        font = 1
+        scale = 0.95
+        bank = 11
+        visible = "item.cost"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 26
+      w = 362
+      h = 36
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        scale = 0.92
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 24
+        pad = 8
+        skew = 3
+        radius = 4
+        color = [0.12, 0.15, 0.27, 1.0]
+        border = 1
+        border_color = [0.27, 0.34, 0.56, 1.0]
+        font = 2
+        scale = 0.9
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 61
+      w = 362
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.13]
+
+  [[node.children]]
+  kind = "text"
+  text = "{source}"
+  font = 2
+  scale = 0.82
+  bank = 8
+  anchor = "bl"
+  x = 28
+  y = 14
+  visible = "source"
+
+# ---- training: what the dummy (P2) does, and the recorder
+[[node]]
+kind = "panel"
+dock = "right"
+x = 420
+y = 36
+w = 812
+h = 618
+enter = "right"
+enter_time = 12
+visible = "show_dummy"
+radius = 10
+color = [0.031, 0.039, 0.078, 0.94]
+color_to = [0.05, 0.065, 0.13, 0.94]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.5]
+light = "top"
+group = "dummy"
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.dummy"
+  x = 28
+  y = 18
+  w = 470
+  h = 40
+  font = 3
+  scale = 1.45
+  bank = 19
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.what_the_dummy_does"
+  font = 2
+  scale = 0.92
+  bank = 8
+  x = 440
+  y = 22
+  w = 344
+  h = 32
+  align = "right"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 66
+  w = 812
+  h = 2
+  radius = 0
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [0.18, 0.44, 1.0, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "vbox"
+  id = "dummy"
+  x = 4
+  y = 72
+  w = 804
+  items = "dummy"
+  group = "dummy"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "row"
+    w = 804
+    h = 52
+    radius = 5
+    on_press = "{item.press}"
+    on_left = "{item.left}"
+    on_right = "{item.right}"
+    on_pick = "pick:{item.id}:{value}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 1
+      w = 804
+      h = 50
+      radius = 5
+      color = [1.0, 0.24, 0.16, 0.55]
+      color_to = [1.0, 0.24, 0.16, 0.04]
+      across = true
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 1
+      w = 6
+      h = 50
+      radius = 3
+      color = [1.0, 0.52, 0.2, 1.0]
+      glow = [1.0, 0.24, 0.16, 0.9]
+      glow_w = 14
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "bl"
+      x = 18
+      h = 1
+      w = 768
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.11]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      font = 2
+      scale = 1.05
+      bank = 9
+      anchor = "left"
+      x = 26
+
+      [[node.children.children.children]]
+      kind = "choice"
+      anchor = "right"
+      x = 18
+      h = 32
+      pad = 13
+      font = 2
+      scale = 0.92
+      bank = 12
+      bank_focus = 11
+      color = [0.07, 0.09, 0.17, 0.95]
+      color2 = [0.23, 0.31, 0.56, 1.0]
+      color_focus = [1.0, 0.24, 0.16, 1.0]
+      border = 1.5
+      border_color = [0.27, 0.34, 0.56, 0.9]
+      inherit_focus = true
+      options = "item.options"
+      value = "item.sel"
+
+  [[node.children]]
+  kind = "text"
+  text = "{rec.title}"
+  x = 28
+  y = 300
+  h = 32
+  font = 1
+  scale = 1.7
+  bank = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "rec_record"
+  x = 28
+  y = 342
+  w = 240
+  h = 50
+  skew = 9.0
+  radius = 4
+  text = "@pause.record"
+  font = 1
+  scale = 1.6
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow = [1.0, 0.24, 0.16, 0.4]
+  glow_focus = [1.0, 0.52, 0.2, 0.95]
+  glow_w = 22
+  bank = 11
+  bank_focus = 21
+  shine = [110, 30]
+  on_press = "rec:record"
+
+  [[node.children]]
+  kind = "button"
+  id = "rec_play"
+  x = 286
+  y = 342
+  w = 240
+  h = 50
+  skew = 9.0
+  radius = 4
+  text = "@pause.play"
+  font = 1
+  scale = 1.6
+  color = [0.07, 0.09, 0.17, 0.92]
+  color_to = [0.031, 0.039, 0.078, 0.92]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [1.0, 0.52, 0.2, 0.8]
+  glow_w = 20
+  bank = 11
+  bank_focus = 21
+  on_press = "rec:play"
+
+  [[node.children]]
+  kind = "button"
+  id = "rec_loop"
+  x = 544
+  y = 342
+  w = 240
+  h = 50
+  skew = 9.0
+  radius = 4
+  text = "@pause.loop"
+  font = 1
+  scale = 1.6
+  color = [0.07, 0.09, 0.17, 0.92]
+  color_to = [0.031, 0.039, 0.078, 0.92]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [1.0, 0.52, 0.2, 0.8]
+  glow_w = 20
+  bank = 11
+  bank_focus = 21
+  on_press = "rec:loop"
+
+  # how much of the 10 s the slot holds
+  [[node.children]]
+  kind = "panel"
+  x = 28
+  y = 414
+  w = 756
+  h = 28
+  radius = 6
+  color = [0.07, 0.09, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    w = "{rec.pct}%"
+    h = 28
+    radius = 6
+    color = [1.0, 0.24, 0.16, 0.8]
+    color_to = [1.0, 0.52, 0.2, 0.8]
+    across = true
+    visible = "rec.has"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{rec.line}"
+    font = 2
+    scale = 0.9
+    bank = 11
+    anchor = "right"
+    x = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{rec.help}"
+  font = 2
+  scale = 0.9
+  bank = 12
+  x = 28
+  y = 462
+  w = 756
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.playback_repeats_the_same_inputs_frame"
+  font = 2
+  scale = 0.86
+  bank = 8
+  x = 28
+  y = 488
+  w = 756
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.reversal_slot_plays_it_when_the"
+  font = 2
+  scale = 0.86
+  bank = 8
+  x = 28
+  y = 510
+  w = 756
+  h = 48
+  wrap = true
+  line_h = 21
+
+# ---- training: the tools that draw over the fight
+[[node]]
+kind = "panel"
+dock = "right"
+x = 420
+y = 36
+w = 812
+h = 618
+enter = "right"
+enter_time = 12
+visible = "show_display"
+radius = 10
+color = [0.031, 0.039, 0.078, 0.94]
+color_to = [0.05, 0.065, 0.13, 0.94]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.5]
+light = "top"
+group = "display"
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.display"
+  x = 28
+  y = 18
+  w = 470
+  h = 40
+  font = 3
+  scale = 1.45
+  bank = 19
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.screen_tools_life_and_power"
+  font = 2
+  scale = 0.92
+  bank = 8
+  x = 440
+  y = 22
+  w = 344
+  h = 32
+  align = "right"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 66
+  w = 812
+  h = 2
+  radius = 0
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_to = [0.18, 0.44, 1.0, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "vbox"
+  id = "display"
+  x = 4
+  y = 72
+  w = 804
+  items = "display"
+  group = "display"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "row"
+    w = 804
+    h = 52
+    radius = 5
+    on_press = "{item.press}"
+    on_left = "{item.left}"
+    on_right = "{item.right}"
+    on_pick = "pick:{item.id}:{value}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 1
+      w = 804
+      h = 50
+      radius = 5
+      color = [1.0, 0.24, 0.16, 0.55]
+      color_to = [1.0, 0.24, 0.16, 0.04]
+      across = true
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 1
+      w = 6
+      h = 50
+      radius = 3
+      color = [1.0, 0.52, 0.2, 1.0]
+      glow = [1.0, 0.24, 0.16, 0.9]
+      glow_w = 14
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "bl"
+      x = 18
+      h = 1
+      w = 768
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.11]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      font = 2
+      scale = 1.05
+      bank = 9
+      anchor = "left"
+      x = 26
+
+      [[node.children.children.children]]
+      kind = "choice"
+      anchor = "right"
+      x = 18
+      h = 32
+      pad = 13
+      font = 2
+      scale = 0.92
+      bank = 12
+      bank_focus = 11
+      color = [0.07, 0.09, 0.17, 0.95]
+      color2 = [0.23, 0.31, 0.56, 1.0]
+      color_focus = [1.0, 0.24, 0.16, 1.0]
+      border = 1.5
+      border_color = [0.27, 0.34, 0.56, 0.9]
+      inherit_focus = true
+      options = "item.options"
+      value = "item.sel"
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.f1_switches_the_hitboxes_during_the"
+  font = 2
+  scale = 0.86
+  bank = 8
+  anchor = "bl"
+  x = 28
+  y = 16
+
+# ---- key hints
+[[node]]
+kind = "hbox"
+dock = "right bottom"
+x = 532
+y = 670
+w = 700
+h = 36
+gap = 9
+justify = "end"
+align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "←→"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.12, 0.15, 0.27, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "paged"
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.page   "
+  font = 2
+  scale = 0.9
+  bank = 11
+  visible = "paged"
+
+  [[node.children]]
+  kind = "text"
+  text = "↑↓"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.12, 0.15, 0.27, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "panel_open"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.choose   "
+  font = 2
+  scale = 0.9
+  bank = 11
+  visible = "panel_open"
+
+  [[node.children]]
+  kind = "text"
+  text = "←→"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.12, 0.15, 0.27, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "panel_open"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.change   "
+  font = 2
+  scale = 0.9
+  bank = 11
+  visible = "panel_open"
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.ok}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 15
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.select   "
+  font = 2
+  scale = 0.9
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.back}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.12, 0.15, 0.27, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "@pause.resume"
+  font = 2
+  scale = 0.9
+  bank = 11

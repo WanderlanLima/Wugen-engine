@@ -40,6 +40,14 @@ pub struct Caption {
     pub left: i32,
 }
 
+impl Caption {
+    /// How strongly it shows, 0..1: in, there, out.
+    pub fn fade(&self) -> f32 {
+        let (shown, left) = (self.shown as f32, self.left as f32);
+        (shown / 8.0).min(left / 10.0).clamp(0.0, 1.0)
+    }
+}
+
 struct Paper {
     /// Shares of the screen.
     pos: [f32; 2],
