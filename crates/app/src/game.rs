@@ -3180,7 +3180,11 @@ impl Shell {
                 self.match_stats = Default::default();
                 // online: both sides must simulate with the same settings
                 let cfg = match (&setup.net, &self.online_match) {
-                    (Some(_), Some(om)) => crate::online::match_config(&self.config, &om.rules),
+                    (Some(_), Some(om)) => {
+                        let mut c = crate::online::match_config(&self.config, &om.rules);
+                        om.fight.moves(&mut c.game);
+                        c
+                    }
                     _ => self.config.clone(),
                 };
                 crate::timing::fight_requested();

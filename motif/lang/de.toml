@@ -322,6 +322,14 @@ walk_forward = "GEH VORWÄRTS"
 done = "FERTIG"
 failed = "FEHLER"
 
+[fightrules]
+kicker = "REGELN DIESES SERVERS"
+title = "KÄMPFE MIT {n} AKTIVEN MECHANIKEN"
+help = "OPTIONEN erklärt, was jede bewirkt."
+more = "MEHR"
+line = "{n} MECHANIKEN IN KÄMPFEN AKTIV"
+update = "Dieser Server hat Kampfregeln, die deine Wugen-Version nicht kennt. Aktualisiere das Spiel."
+
 [matchup]
 a_fighter = "EIN CHARAKTER"
 cannot_go_online = "{name} kann nicht online gehen: {why}"

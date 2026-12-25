@@ -322,6 +322,14 @@ walk_forward = "IDŹ W PRZÓD"
 done = "GOTOWE"
 failed = "BŁĄD"
 
+[fightrules]
+kicker = "ZASADY TEGO SERWERA"
+title = "WALKI Z WŁĄCZONYMI MECHANIKAMI: {n}"
+help = "OPCJE wyjaśniają działanie każdej z nich."
+more = "WIĘCEJ"
+line = "WŁĄCZONE MECHANIKI W WALKACH: {n}"
+update = "Ten serwer ma zasady walki, których twoja wersja Wugen nie zna. Zaktualizuj grę."
+
 [matchup]
 a_fighter = "POSTAĆ"
 cannot_go_online = "{name} nie może grać online: {why}"

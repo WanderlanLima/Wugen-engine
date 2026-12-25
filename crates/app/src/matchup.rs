@@ -26,6 +26,7 @@ use rugen_net::online::{
     FighterDecl, MatchupView, OnlineClient, ReadyReport, SessionTicket, Transfer, VerdictKind,
 };
 
+use crate::fightrules::FightRules;
 use crate::lang::{t, tf};
 
 /// Largest decompressed size of a downloaded content file (bombs stop here).
@@ -106,6 +107,8 @@ pub struct Ready {
     /// P1, P2 and stage .def (local or downloaded into cache/net).
     pub defs: [PathBuf; 3],
     pub ticket: SessionTicket,
+    /// The mechanics both players declared.
+    pub fight: FightRules,
     pub view: MatchupView,
 }
 
@@ -175,6 +178,7 @@ impl Driver {
                     mine: Vec::new(),
                     downloading: HashSet::new(),
                     ready_sent: false,
+                    fight: None,
                 }
                 .run(rx)
             })
@@ -217,6 +221,8 @@ struct Worker {
     mine: Vec<(FighterDecl, PathBuf, rugen_content::Manifest)>,
     downloading: HashSet<String>,
     ready_sent: bool,
+    /// The server's fight mechanics, asked once, before we are ready.
+    fight: Option<FightRules>,
 }
 
 impl Worker {
@@ -601,12 +607,30 @@ impl Worker {
             return;
         }
         let fp = |i: usize| fps[i].unwrap_or_default().to_string();
+        if self.fight.is_none() {
+            match self.client.info_extra() {
+                Ok((_, x)) => {
+                    let rules = FightRules::new(x.fight_rules);
+                    if rules.unknown().is_some() {
+                        let _ = self.client.leave_matchup(self.id);
+                        self.fatal(t("fightrules.update").to_string());
+                        return;
+                    }
+                    self.fight = Some(rules);
+                }
+                // asked again on the next turn
+                Err(e) => {
+                    self.with(|s| s.notice = tf("matchup.server_error", &[("error", &e)]));
+                    return;
+                }
+            }
+        }
         if !self.ready_sent && v.phase == "sync" && v.side <= 2 {
             let report = ReadyReport {
                 p1: fp(0),
                 p2: fp(1),
                 stage: fp(2),
-                engine: engine(),
+                engine: self.fight.clone().unwrap_or_default().engine(),
                 rules: v.rules.clone(),
                 machine: Some(crate::machine::summary()),
             };
@@ -623,6 +647,10 @@ impl Worker {
             }
         }
         let Some(v) = self.view.clone() else { return };
+        // a spectator plays them too
+        let Some(fight) = self.fight.clone() else {
+            return;
+        };
         if let Some(ticket) = v.ticket.clone() {
             let defs: Option<Vec<PathBuf>> = (0..3)
                 .map(|i| self.lib.def_for_fingerprint(&fp(i)))
@@ -639,6 +667,7 @@ impl Worker {
                     self.with(|s| {
                         s.ready = Some(Ready {
                             defs,
+                            fight: fight.clone(),
                             ticket,
                             view: v,
                         })

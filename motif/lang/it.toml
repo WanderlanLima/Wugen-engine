@@ -324,6 +324,14 @@ walk_forward = "AVANZA"
 done = "FATTO"
 failed = "FALLITO"
 
+[fightrules]
+kicker = "REGOLE DI QUESTO SERVER"
+title = "LOTTE CON {n} MECCANICHE ATTIVE"
+help = "OPZIONI spiega cosa fa ciascuna."
+more = "ALTRO"
+line = "{n} MECCANICHE ATTIVE NELLE LOTTE"
+update = "Questo server ha regole di lotta che la tua versione di Wugen non conosce. Aggiorna il gioco."
+
 [matchup]
 a_fighter = "UN PERSONAGGIO"
 cannot_go_online = "{name} non può andare online: {why}"

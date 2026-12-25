@@ -322,6 +322,14 @@ walk_forward = "JALAN MAJU"
 done = "SELESAI"
 failed = "GAGAL"
 
+[fightrules]
+kicker = "ATURAN SERVER INI"
+title = "PERTARUNGAN DENGAN {n} MEKANIK AKTIF"
+help = "OPSI menjelaskan fungsi masing-masing."
+more = "LAINNYA"
+line = "{n} MEKANIK AKTIF DI PERTARUNGAN"
+update = "Server ini punya aturan pertarungan yang tidak dikenal versi Wugen kamu. Perbarui game."
+
 [matchup]
 a_fighter = "SEBUAH FIGHTER"
 cannot_go_online = "{name} tidak bisa online: {why}"

@@ -206,6 +206,12 @@ impl OnlineClient {
         let extra = InfoExtra {
             color: v.get("color").and_then(Value::as_str).map(str::to_string),
             bots: v.get("bots").and_then(Value::as_bool) == Some(true),
+            fight_rules: v
+                .get("fight_rules")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string))
+                .map(Iterator::collect)
+                .unwrap_or_default(),
         };
         Ok((Self::decode(v)?, extra))
     }
@@ -301,7 +307,7 @@ impl OnlineClient {
             "name": opts.name,
             "public": opts.public,
             "rules": opts.rules,
-            "max_spectators": opts.max_spectators,
+            "max_spectators": opts.max_spectators, "fight_rules": true,
         }))?;
         if !opts.password.is_empty() {
             b["password"] = json!(opts.password);
@@ -325,9 +331,11 @@ impl OnlineClient {
     ) -> OnlineResult<RoomInfo> {
         // `tournament`: this client can take part in a bracket (servers
         // refuse tournament rooms to clients that do not say so); `bots`:
-        // and fight the bots that complete it
+        // and fight the bots that complete it; `fight_rules`: and play with
+        // the mechanics a server's host chose
         let mut b = self.with_key(json!({
             "char": char_id, "spectate": spectate, "tournament": true, "bots": true,
+            "fight_rules": true,
         }))?;
         if !password.is_empty() {
             b["password"] = json!(password);
@@ -433,7 +441,9 @@ impl OnlineClient {
         rtt_ms: Option<u32>,
     ) -> OnlineResult<(QueueStatus, bool)> {
         // "room": we go back to a room after a quick match
-        let mut b = self.with_key(json!({ "char": char_id, "ranked": ranked, "room": true }))?;
+        let mut b = self.with_key(json!({
+            "char": char_id, "ranked": ranked, "room": true, "fight_rules": true,
+        }))?;
         if let Some(p) = max_ping {
             b["max_ping"] = json!(p);
         }
@@ -1092,6 +1102,8 @@ pub struct InfoExtra {
     pub color: Option<String>,
     /// Its brackets can be completed with bots.
     pub bots: bool,
+    /// The fight mechanics its host turned on, by name (none: official).
+    pub fight_rules: Vec<String>,
 }
 
 /// The bots of a tournament room.

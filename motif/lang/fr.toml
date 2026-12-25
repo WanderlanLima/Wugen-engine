@@ -324,6 +324,14 @@ walk_forward = "AVANCER"
 done = "TERMINÉ"
 failed = "ÉCHEC"
 
+[fightrules]
+kicker = "RÈGLES DE CE SERVEUR"
+title = "COMBATS AVEC {n} MÉCANIQUES ACTIVES"
+help = "OPTIONS explique l'effet de chacune."
+more = "VOIR PLUS"
+line = "{n} MÉCANIQUES ACTIVES EN COMBAT"
+update = "Ce serveur a des règles de combat que ta version de Wugen ne connaît pas. Mets le jeu à jour."
+
 [matchup]
 a_fighter = "UN COMBATTANT"
 cannot_go_online = "{name} ne peut pas aller en ligne : {why}"

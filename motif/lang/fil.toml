@@ -322,6 +322,14 @@ walk_forward = "ABANTE"
 done = "TAPOS"
 failed = "BIGO"
 
+[fightrules]
+kicker = "MGA PATAKARAN NG SERVER NA ITO"
+title = "MGA LABANG MAY {n} MEKANIKONG BUKAS"
+help = "Ipinapaliwanag ng OPTIONS ang bawat isa."
+more = "TINGNAN PA"
+line = "{n} MEKANIKONG BUKAS SA MGA LABAN"
+update = "May mga patakaran sa laban ang server na ito na hindi alam ng bersyon mo ng Wugen. I-update ang laro."
+
 [matchup]
 a_fighter = "ISANG FIGHTER"
 cannot_go_online = "hindi makaka-online si {name}: {why}"

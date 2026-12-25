@@ -432,12 +432,19 @@ pub struct CombatRules {
     pub wild_counter: bool,
     #[serde(default)]
     pub recovery: bool,
+    #[serde(default)]
     pub super_cancel: bool,
+    #[serde(default)]
     pub rush_chain: bool,
+    #[serde(default)]
     pub lethal_hit: bool,
+    #[serde(default)]
     pub baroque: bool,
+    #[serde(default)]
     pub dramatic_dodge: bool,
+    #[serde(default)]
     pub break_system: bool,
+    #[serde(default)]
     pub critical_blow: bool,
     /// The camera and the pause of a new round (older recordings: neither).
     #[serde(default)]
@@ -1454,12 +1461,13 @@ impl Match {
             world.round.config.match_wins = w;
         }
         // dizzy, guard break, Just Defend: a recording's own (none for one
-        // made before them), offline the options', never online or on LAN
-        // (the other side, and the server's re-simulation, play without)
+        // made before them), offline the options'; online the server's (the
+        // official one, and LAN, play without: see `fightrules`)
         let combat = if setup.net.is_some() || online_rules {
+            let c = setup.sim.combat.unwrap_or_default();
             CombatRules {
-                root_power,
-                ..Default::default()
+                root_power: root_power || c.root_power,
+                ..c
             }
         } else if setup.sim.movement.is_some() {
             setup.sim.combat.unwrap_or_default()

@@ -81,6 +81,7 @@ mod dojogen;
 mod fieldfont;
 mod fightfx;
 mod fightmsg;
+mod fightrules;
 mod fitting;
 mod fontgen;
 mod framestats;

@@ -51,6 +51,7 @@ use serde_json::{Value, json};
 use winit::keyboard::Key;
 
 use crate::config::{Config, GOOD_PING_MS};
+use crate::fightrules::FightRules;
 use crate::game::Transition;
 use crate::lang::{t, tf, tn};
 use crate::matchup::{Driver, Shared, Xfer, XferState};
@@ -75,6 +76,8 @@ pub struct OnlineMatch {
     /// Watching only: nothing to report.
     pub spectator: bool,
     pub rules: Rules,
+    /// The mechanics the server's host chose.
+    pub fight: FightRules,
     /// The opponent and the server as shown before the match (for HISTORY).
     pub foe: String,
     pub server_name: String,
@@ -106,6 +109,10 @@ pub struct LastResult {
     pub ending: Option<rugen_proto::Ending>,
     pub ack: Option<ResultAck>,
 }
+
+/// The servers whose fight rules were shown since the game opened, with the
+/// rules they had then.
+static RULES_SHOWN: Mutex<Vec<(String, FightRules)>> = Mutex::new(Vec::new());
 
 static LAST_RESULT: Mutex<Option<LastResult>> = Mutex::new(None);
 
@@ -715,6 +722,8 @@ struct ServerRow {
     color: Option<&'static str>,
     /// Its brackets can be completed with bots.
     bots: bool,
+    /// The mechanics its host turned on (none: the official rules).
+    fight: FightRules,
 }
 
 /// The official server's colour. No other server can wear it: hosts choose
@@ -2466,17 +2475,22 @@ impl OnlineScreen {
         }
         let Some(h) = w.feed.header() else { return };
         // another game version may simulate the match differently
-        let mine = crate::matchup::engine();
-        if !h.engine.is_empty() && h.engine != mine {
+        let fight = if h.engine.is_empty() {
+            Some(FightRules::default())
+        } else {
+            FightRules::read(&h.engine)
+        };
+        let Some(fight) = fight else {
+            let version = h.engine.split(" rules:").next().unwrap_or_default();
             w.error = Some(tf(
                 "watch.this_match_is_played_with_other_version",
                 &[
-                    ("theirs", &h.engine.to_uppercase()),
-                    ("mine", &mine.to_uppercase()),
+                    ("theirs", &version.to_uppercase()),
+                    ("mine", &crate::matchup::engine().to_uppercase()),
                 ],
             ));
             return;
-        }
+        };
         let prep = w
             .prep
             .get_or_insert_with(|| {
@@ -2504,11 +2518,12 @@ impl OnlineScreen {
             ranked: h.ranked,
             spectator: true,
             rules: h.rules.clone(),
+            fight: fight.clone(),
             foe: String::new(),
             server_name: String::new(),
         });
         self.pending_fight = Some(FightSetup {
-            sim: Default::default(),
+            sim: fight.online(),
             life: None,
             p1,
             p2,
@@ -2955,7 +2970,7 @@ impl OnlineScreen {
         };
         let portraits = [side(&p1), side(&p2)];
         let setup = FightSetup {
-            sim: Default::default(),
+            sim: self.fight_rules().alone(arena),
             life: Some(room_life(&rules).unwrap_or(0)),
             p1,
             p2,
@@ -3152,6 +3167,7 @@ impl OnlineScreen {
             ranked: v.ranked,
             spectator: v.side > 2,
             rules: v.rules.clone(),
+            fight: ready.fight.clone(),
             foe: self.foe_name(mx, usize::from(v.side == 2)),
             server_name: self.server_name(),
         };
@@ -3162,7 +3178,7 @@ impl OnlineScreen {
         };
         let portraits = [side(&p1), side(&p2)];
         let setup = FightSetup {
-            sim: Default::default(),
+            sim: ready.fight.online(),
             life: None,
             p1,
             p2,
@@ -3855,6 +3871,58 @@ impl OnlineScreen {
             .unwrap_or_else(|| self.client.server.clone())
     }
 
+    /// Entering a server whose host chose the mechanics: say which they are,
+    /// once, before anybody fights.
+    fn tell_fight_rules(&mut self) {
+        let inside = matches!(self.state, State::Lobby | State::Room | State::Queue);
+        if !inside || self.dialog.is_some() || self.auto.is_some() {
+            return;
+        }
+        let now = (self.client.server.clone(), self.fight_rules());
+        if now.1.official() {
+            return;
+        }
+        if let Ok(mut l) = RULES_SHOWN.lock() {
+            if l.contains(&now) {
+                return;
+            }
+            l.push(now);
+        }
+        self.dialog = Some(self.rules_dialog(0));
+    }
+
+    fn rules_dialog(&self, page: usize) -> Dialog {
+        let rules = self.fight_rules();
+        let pages = rules.pages();
+        let page = page.min(pages.len().saturating_sub(1));
+        let last = page + 1 >= pages.len();
+        let ok = (t("common.ok").to_string(), "dialog:close".to_string());
+        Dialog {
+            kicker: t("fightrules.kicker").into(),
+            title: tf("fightrules.title", &[("n", &rules.count())]),
+            body: pages.get(page).cloned().unwrap_or_default(),
+            primary: if last {
+                ok.clone()
+            } else {
+                (
+                    t("fightrules.more").into(),
+                    format!("fightrules:{}", page + 1),
+                )
+            },
+            secondary: (!last).then_some(ok),
+            ..Default::default()
+        }
+    }
+
+    /// The mechanics of the server we are on.
+    fn fight_rules(&self) -> FightRules {
+        self.servers
+            .iter()
+            .find(|r| r.addr == self.client.server)
+            .map(|r| r.fight.clone())
+            .unwrap_or_default()
+    }
+
     fn server_ping(&self) -> Option<u32> {
         self.servers
             .iter()
@@ -4310,6 +4378,13 @@ impl OnlineScreen {
         let motd = info
             .map(|i| i.motd.trim().to_uppercase())
             .unwrap_or_default();
+        let mut said = Vec::new();
+        if !r.fight.official() {
+            said.push(tf("fightrules.line", &[("n", &r.fight.count())]));
+        }
+        if !motd.is_empty() {
+            said.push(format!("\"{motd}\""));
+        }
         json!({
             "index": i,
             "name": self.row_name(i),
@@ -4319,8 +4394,8 @@ impl OnlineScreen {
             "tag_green": tone == "green",
             "tag_amber": tone == "amber",
             "tag_grey": tone == "grey",
-            "motd": if motd.is_empty() { String::new() } else { format!("\"{motd}\"") },
-            "has_motd": !motd.is_empty(),
+            "motd": said.join(" / "),
+            "has_motd": !said.is_empty(),
             "online": info.map_or("--".into(), |i| i.online.to_string()),
             "rooms": info.map_or("--".into(), |i| i.rooms.to_string()),
             "ping": if r.error { "--".into() } else { r.ping.map_or("--".into(), |p| p.to_string()) },
@@ -4971,6 +5046,7 @@ impl OnlineScreen {
         let opp = r.opponent.is_some();
         let wanted = player && rematch_wanted(r, &self.rematch, self.my_id());
         let sent = player && opp && self.rematch.contains(&self.my_id());
+        let rules = self.fight_rules();
         json!({
             "has": true,
             "code": r.code,
@@ -5006,10 +5082,12 @@ impl OnlineScreen {
                 )
             } else if sent {
                 t("online.waiting_for_your_opponent_to_accept").to_string()
+            } else if !rules.official() {
+                tf("fightrules.line", &[("n", &rules.count())])
             } else {
                 String::new()
             },
-            "has_note": !player || !opp || wanted || sent,
+            "has_note": !player || !opp || wanted || sent || !rules.official(),
         })
     }
 
@@ -5877,6 +5955,9 @@ impl OnlineScreen {
                 if self.state == State::AddServer {
                     self.state = State::Servers;
                 }
+            }
+            ("fightrules", page) => {
+                self.dialog = Some(self.rules_dialog(page.parse().unwrap_or(0)));
             }
             // a `rugen://server/` link, accepted
             ("link", "yes") => {
@@ -7762,6 +7843,7 @@ impl OnlineScreen {
                                     }
                                     row.color = extra.color.as_deref().and_then(server_color);
                                     row.bots = extra.bots;
+                                    row.fight = FightRules::new(extra.fight_rules);
                                     row.info = Some(info);
                                     row.ping = Some(ping);
                                     row.error = false;
@@ -8305,6 +8387,7 @@ impl OnlineScreen {
         self.poll_matchup();
         self.poll_fitting();
         self.poll_watch();
+        self.tell_fight_rules();
         self.auto_join();
         if self.auto_quit_at.is_some_and(|t| self.tick >= t) {
             return Some(Transition::Quit);

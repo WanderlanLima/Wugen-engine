@@ -322,6 +322,14 @@ walk_forward = "İLERİ YÜRÜ"
 done = "TAMAM"
 failed = "BAŞARISIZ"
 
+[fightrules]
+kicker = "BU SUNUCUNUN KURALLARI"
+title = "{n} MEKANİK AÇIK DÖVÜŞLER"
+help = "SEÇENEKLER her birinin ne yaptığını anlatır."
+more = "DAHA FAZLA"
+line = "DÖVÜŞLERDE {n} MEKANİK AÇIK"
+update = "Bu sunucuda Wugen sürümünün bilmediği dövüş kuralları var. Oyunu güncelle."
+
 [matchup]
 a_fighter = "BİR DÖVÜŞÇÜ"
 cannot_go_online = "{name} online'a çıkamaz: {why}"

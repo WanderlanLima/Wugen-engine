@@ -325,6 +325,14 @@ walk_forward = "前に歩く"
 done = "完了"
 failed = "失敗"
 
+[fightrules]
+kicker = "このサーバーのルール"
+title = "{n}個のシステムがオンの試合"
+help = "それぞれの説明はオプションにあります。"
+more = "もっと見る"
+line = "試合で{n}個のシステムがオン"
+update = "このサーバーには、お使いのWugenが知らない試合ルールがあります。ゲームを更新してください。"
+
 [matchup]
 a_fighter = "ファイター"
 cannot_go_online = "{name} はオンラインで使えません: {why}"
