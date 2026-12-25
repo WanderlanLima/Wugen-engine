@@ -3,7 +3,7 @@
 # direct IP, matchup. 1280x720. One font family: font 3 for titles, font 1 for
 # everything else (scale 1 small, 2 body, 3 big numbers); grey text is ink at
 # alpha 0.72. Errors show as a toast in the footer band (toast.*) or a centred
-# dialog that keeps the focus (dialog.*). Hotkey hints come from the engine
+# dialog that keeps the focus (dialog.*), after.* (show title line can rematch change). Hotkey hints come from the engine
 # (hints.N.key / glyph / label): they only name keys no player binding uses.
 # Data: can_host title sub hints chip has_chip lan_key has_lan_key, is_hub is_lobby
 # is_create is_room is_join is_queue is_board is_direct is_profile is_matchup
@@ -9531,6 +9531,145 @@ top = true
     scale = 2
     text = "@online.dismiss"
     shadow_focus = [4, 4]
+
+# after a match of a room: what comes next (the room lies under it)
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+dock = "fill"
+w = "100%"
+h = "100%"
+color = [0.078, 0.071, 0.063, 0.5]
+modal = true
+top = true
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+x = 330
+y = 160
+w = 640
+h = 346
+color = [0.784, 0.063, 0.102, 1.0]
+top = true
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+x = 320
+y = 150
+w = 640
+h = 346
+border = 4
+border_color = [0.078, 0.071, 0.063, 1.0]
+color = [1.0, 1.0, 1.0, 1.0]
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 26
+  h = 20
+  align = "center"
+  bank = 11
+  color = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  pad = 6
+  scale = 1
+  text = "@afterfight.kicker"
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 50
+  w = 576
+  h = 28
+  bank = 9
+  font = 1
+  line_gap = 10
+  max_lines = 1
+  scale = 2
+  text = "{after.title}"
+  wrap = true
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 88
+  w = 576
+  h = 44
+  alpha = 0.72
+  bank = 9
+  font = 1
+  line_gap = 8
+  max_lines = 2
+  scale = 1
+  text = "{after.line}"
+  wrap = true
+
+  [[node.children]]
+  kind = "button"
+  id = "after_rematch"
+  visible = "after.can"
+  x = 32
+  y = 142
+  w = 576
+  h = 54
+  bank = 10
+  bank_focus = 11
+  border = 4
+  border_color = [0.784, 0.063, 0.102, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  on_press = "after:rematch"
+  scale = 2
+  text = "{after.rematch}"
+  shadow_focus = [6, 6]
+
+  [[node.children]]
+  kind = "button"
+  id = "after_change"
+  visible = "after.can"
+  x = 32
+  y = 206
+  w = 576
+  h = 54
+  bank = 9
+  bank_focus = 11
+  border = 4
+  border_color = [0.078, 0.071, 0.063, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  on_press = "after:change"
+  scale = 2
+  text = "{after.change}"
+  shadow_focus = [6, 6]
+
+  [[node.children]]
+  kind = "button"
+  id = "after_exit"
+  x = 32
+  y = 270
+  w = 576
+  h = 54
+  bank = 9
+  bank_focus = 11
+  border = 4
+  border_color = [0.078, 0.071, 0.063, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  on_press = "after:exit"
+  scale = 2
+  text = "@afterfight.exit"
+  shadow_focus = [6, 6]
 
 # dialog: another version, remove / add a server (keeps the focus)
 [[node]]

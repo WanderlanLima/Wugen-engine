@@ -4,7 +4,7 @@
 # generator: same nodes, ids and binds. Jersey for text (font 2 small, 6 body,
 # 3 big), Press Start tags (font 1), room codes in font 5; banks 12 sumi,
 # 13 vermilion, 14 washi, 17 soft sumi. Errors show as a toast in the footer band (toast.*) or a centred
-# dialog that keeps the focus (dialog.*). Hotkey hints come from the engine
+# dialog that keeps the focus (dialog.*), after.* (show title line can rematch change). Hotkey hints come from the engine
 # (hints.N.key / glyph / label): they only name keys no player binding uses.
 # Data: can_host title sub hints chip has_chip lan_key has_lan_key, is_hub is_lobby
 # is_create is_room is_join is_queue is_board is_direct is_profile is_matchup
@@ -8788,6 +8788,131 @@ top = true
     on_press = "toast:dismiss"
     text = "@online.dismiss"
     shadow_focus = [4, 4]
+
+# after a match of a room: what comes next (the room lies under it)
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+dock = "fill"
+w = "100%"
+h = "100%"
+color = [0.133, 0.078, 0.059, 0.5]
+modal = true
+top = true
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+x = 320
+y = 150
+w = 640
+h = 346
+modal = true
+top = true
+image = "ui/sheet9.webp"
+nine = [12, 12, 12, 12]
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 26
+  h = 20
+  align = "center"
+  bank = 14
+  color = [0.706, 0.188, 0.102, 1.0]
+  font = 1
+  pad = 6
+  scale = 1
+  text = "@afterfight.kicker"
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 50
+  w = 576
+  h = 28
+  bank = 12
+  font = 6
+  line_gap = 10
+  max_lines = 1
+  text = "{after.title}"
+  wrap = true
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 88
+  w = 576
+  h = 44
+  bank = 17
+  font = 2
+  line_gap = 8
+  max_lines = 2
+  text = "{after.line}"
+  wrap = true
+
+  [[node.children]]
+  kind = "button"
+  id = "after_rematch"
+  visible = "after.can"
+  x = 32
+  y = 142
+  w = 576
+  h = 54
+  bank = 14
+  bank_focus = 14
+  font = 6
+  on_press = "after:rematch"
+  text = "{after.rematch}"
+  shadow_focus = [6, 6]
+  image = "ui/plaque9_dark.webp"
+  image_focus = "ui/plaque9_lit.webp"
+  nine = [8, 8, 8, 10]
+  border = 3
+  border_color = [0.706, 0.188, 0.102, 1.0]
+  border_color_focus = [0.89, 0.702, 0.298, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "after_change"
+  visible = "after.can"
+  x = 32
+  y = 206
+  w = 576
+  h = 54
+  bank = 14
+  bank_focus = 14
+  font = 6
+  on_press = "after:change"
+  text = "{after.change}"
+  shadow_focus = [6, 6]
+  image = "ui/plaque9.webp"
+  image_focus = "ui/plaque9_lit.webp"
+  nine = [8, 8, 8, 10]
+  border = 3
+  border_color = [0.0, 0.0, 0.0, 0.0]
+  border_color_focus = [0.89, 0.702, 0.298, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "after_exit"
+  x = 32
+  y = 270
+  w = 576
+  h = 54
+  bank = 14
+  bank_focus = 14
+  font = 6
+  on_press = "after:exit"
+  text = "@afterfight.exit"
+  shadow_focus = [6, 6]
+  image = "ui/plaque9.webp"
+  image_focus = "ui/plaque9_lit.webp"
+  nine = [8, 8, 8, 10]
+  border = 3
+  border_color = [0.0, 0.0, 0.0, 0.0]
+  border_color_focus = [0.89, 0.702, 0.298, 1.0]
 
 # dialog: another version, remove / add a server (keeps the focus)
 [[node]]

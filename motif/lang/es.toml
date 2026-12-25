@@ -324,6 +324,20 @@ walk_forward = "AVANZA"
 done = "LISTO"
 failed = "FALLÓ"
 
+[afterfight]
+kicker = "FIN DE LA PELEA"
+won = "GANASTE {a}-{b}"
+lost = "PERDISTE {a}-{b}"
+ask = "¿Qué quieres hacer ahora?"
+wait = "Esperando la elección de {name}…"
+wants = "¡{name} quiere pelear otra vez!"
+change = "CAMBIAR PERSONAJE"
+exit = "SALIR DE LA PELEA"
+leave_title = "¿SALIR DE LA SALA?"
+leave_host = "Eres el anfitrión: la sala se cierra para todos."
+leave_guest = "La sala sigue abierta para los demás."
+stay = "QUEDARME"
+
 [fightrules]
 kicker = "REGLAS DE ESTE SERVIDOR"
 title = "PELEAS CON {n} MECÁNICAS ACTIVAS"

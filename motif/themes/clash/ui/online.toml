@@ -3,7 +3,7 @@
 # direct IP, matchup. 1280x720. One font family: font 3 for titles, font 1 for
 # everything else (scale 1 small, 2 body, 3 big numbers); grey text is ink at
 # alpha 0.72. Errors show as a toast in the footer band (toast.*) or a centred
-# dialog that keeps the focus (dialog.*). Hotkey hints come from the engine
+# dialog that keeps the focus (dialog.*), after.* (show title line can rematch change). Hotkey hints come from the engine
 # (hints.N.key / glyph / label): they only name keys no player binding uses.
 # Data: can_host title sub hints chip has_chip lan_key has_lan_key, is_hub is_lobby
 # is_create is_room is_join is_queue is_board is_direct is_profile is_matchup
@@ -10016,6 +10016,158 @@ radius = 5
     glow_w = 22
     color_to_focus = [1.0, 0.88, 0.74, 1.0]
     glow_focus = [1.0, 0.52, 0.2, 0.9]
+
+# after a match of a room: what comes next (the room lies under it)
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+dock = "fill"
+w = "100%"
+h = "100%"
+color = [0.031, 0.039, 0.078, 0.8]
+modal = true
+top = true
+radius = 5
+
+[[node]]
+kind = "panel"
+visible = "after.show"
+x = 320
+y = 150
+w = 640
+h = 346
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.32]
+color = [0.07, 0.09, 0.17, 0.9]
+modal = true
+top = true
+color_to = [0.031, 0.039, 0.078, 0.93]
+radius = 10
+light = "top"
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 26
+  h = 20
+  align = "center"
+  bank = 11
+  color = [1.0, 0.24, 0.16, 1.0]
+  font = 2
+  pad = 6
+  scale = 0.86
+  text = "@afterfight.kicker"
+  radius = 4
+  skew = 3.4
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 50
+  w = 576
+  h = 28
+  bank = 9
+  font = 1
+  line_gap = 15.28
+  max_lines = 1
+  scale = 1.52
+  text = "{after.title}"
+  wrap = true
+
+  [[node.children]]
+  kind = "text"
+  x = 32
+  y = 88
+  w = 576
+  h = 44
+  bank = 12
+  font = 2
+  line_gap = -0.78
+  max_lines = 2
+  scale = 0.86
+  text = "{after.line}"
+  wrap = true
+
+  [[node.children]]
+  kind = "button"
+  id = "after_rematch"
+  visible = "after.can"
+  x = 32
+  y = 142
+  w = 576
+  h = 54
+  bank = 11
+  bank_focus = 21
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  on_press = "after:rematch"
+  scale = 1.52
+  text = "{after.rematch}"
+  radius = 4
+  skew = 9
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  glow = [1.0, 0.24, 0.16, 0.35]
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+
+  [[node.children]]
+  kind = "button"
+  id = "after_change"
+  visible = "after.can"
+  x = 32
+  y = 206
+  w = 576
+  h = 54
+  bank = 11
+  bank_focus = 21
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  on_press = "after:change"
+  scale = 1.52
+  text = "{after.change}"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+
+  [[node.children]]
+  kind = "button"
+  id = "after_exit"
+  x = 32
+  y = 270
+  w = 576
+  h = 54
+  bank = 11
+  bank_focus = 21
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  on_press = "after:exit"
+  scale = 1.52
+  text = "@afterfight.exit"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
 
 # dialog: another version, remove / add a server (keeps the focus)
 [[node]]

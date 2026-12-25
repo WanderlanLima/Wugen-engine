@@ -324,6 +324,20 @@ walk_forward = "AVANCER"
 done = "TERMINÉ"
 failed = "ÉCHEC"
 
+[afterfight]
+kicker = "FIN DU COMBAT"
+won = "GAGNÉ {a}-{b}"
+lost = "PERDU {a}-{b}"
+ask = "Que veux-tu faire maintenant ?"
+wait = "En attente du choix de {name}…"
+wants = "{name} veut encore se battre !"
+change = "CHANGER DE COMBATTANT"
+exit = "QUITTER LE COMBAT"
+leave_title = "QUITTER LE SALON ?"
+leave_host = "Tu es l'hôte : le salon ferme pour tous."
+leave_guest = "Le salon reste ouvert pour les autres."
+stay = "RESTER"
+
 [fightrules]
 kicker = "RÈGLES DE CE SERVEUR"
 title = "COMBATS AVEC {n} MÉCANIQUES ACTIVES"

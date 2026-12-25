@@ -330,6 +330,8 @@ struct Mx {
     foe: String,
     /// A quick match: the code of the room that may follow it.
     quick: Option<String>,
+    /// Both may want the match just played: confirmed without asking.
+    same: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -406,12 +408,11 @@ const HOTKEYS: &[(&str, &[&str])] = &[
 ];
 
 /// Ticks without a press that end [`AfterFight`], and how long it can last.
-const CALM: u32 = 30;
+const CALM: u32 = 45;
 const CALM_MAX: u32 = 600;
 
 /// Back from a fight with a button still being hit: the presses meant for
-/// the fight do nothing here (LEAVE of a host closes the room for all)
-/// until the room is on screen and the hands rest. BACK and Esc always work.
+/// the fight do nothing here until the room is on screen and the hands rest.
 #[derive(Debug, Default)]
 struct AfterFight {
     calm: u32,
@@ -424,6 +425,53 @@ impl AfterFight {
         self.ticks += 1;
         self.calm = if pressed || loading { 0 } else { self.calm + 1 };
         self.calm < CALM && self.ticks < CALM_MAX
+    }
+}
+
+/// The menu after a room's match: REMATCH, CHANGE FIGHTER, LEAVE THE FIGHT.
+/// It lies over the room, which goes on being asked how it is.
+#[derive(Clone, Debug, Default)]
+struct After {
+    /// Rounds won: ours, the opponent's.
+    score: [u32; 2],
+    /// `None`: a draw.
+    won: Option<bool>,
+}
+
+/// What we asked for the next match of the room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Again {
+    /// The same fighter: picked at once, and confirmed too when the opponent
+    /// also brings what they had.
+    Same,
+    /// The pick opens.
+    Change,
+}
+
+/// The match just played, for [`After`]: set by the shell, taken by the
+/// screen that comes back to the room.
+static AFTER: Mutex<Option<After>> = Mutex::new(None);
+
+/// Fingerprints (P1, P2, stage) of the last match played.
+static LAST_SET: Mutex<Option<[String; 3]>> = Mutex::new(None);
+
+/// The fingerprints of a matchup, once everything is picked.
+fn picked_set(v: &rugen_net::online::MatchupView) -> Option<[String; 3]> {
+    let fp = |c: &Option<FighterCard>| c.as_ref().map(|c| c.decl.fingerprint.clone());
+    // a mirror match: P2 fights with P1's
+    let p1 = fp(&v.fighters[0])?;
+    let p2 = fp(&v.fighters[1]).or_else(|| v.mirror.then(|| p1.clone()))?;
+    Some([p1, p2, fp(&v.stage)?])
+}
+
+/// A match we played is over: the room asks what comes next.
+pub fn fight_over(m: &OnlineMatch, winner: Option<usize>, wins: [u32; 2]) {
+    let me = m.my_side.min(1);
+    if let Ok(mut a) = AFTER.lock() {
+        *a = (!m.spectator).then(|| After {
+            score: [wins[me], wins[1 - me]],
+            won: winner.map(|w| w == me),
+        });
     }
 }
 
@@ -923,6 +971,10 @@ pub struct OnlineScreen {
     /// Back from a match, before that room answered: its code.
     returning: Option<String>,
     after_fight: Option<AfterFight>,
+    after: Option<After>,
+    /// The menu had buttons to press last refresh (it takes the focus).
+    after_ready: bool,
+    again: Option<Again>,
     /// A tap or click since the last tick, while `after_fight` lasts.
     tapped: bool,
     /// The player moved to a button of the matchup page.
@@ -1395,6 +1447,9 @@ impl OnlineScreen {
             locked_room: String::new(),
             returning: None,
             after_fight: None,
+            after: None,
+            after_ready: false,
+            again: None,
             tapped: false,
             mx_aimed: false,
             change_focused: false,
@@ -1429,6 +1484,7 @@ impl OnlineScreen {
         s.fetch_truth(None);
         s.poll_last_result();
         // back from a match: straight into the same server (and room)
+        let after = AFTER.lock().ok().and_then(|mut a| a.take());
         if let Some((client, id, room)) = RESUME.lock().ok().and_then(|mut r| r.take()) {
             if client.key.is_some() {
                 // the same session: whatever it asked (consent, who the
@@ -1447,6 +1503,7 @@ impl OnlineScreen {
                 s.status = tf("online.room_n", &[("code", &code)]);
                 s.returning = Some(code);
                 s.after_fight = Some(AfterFight::default());
+                s.after = after;
                 s.poll_room();
             }
         }
@@ -2357,13 +2414,19 @@ impl OnlineScreen {
             id,
             self.config.net.stage.clone(),
         );
+        self.after = None;
+        let again = self.again.take();
+        let same = again == Some(Again::Same);
+        // LEAVE THE ROOM? asked while the match was starting
+        let leaving = |d: &Dialog| d.secondary.as_ref().is_some_and(|b| b.1 == "room:leave");
+        self.dialog.take_if(|d| leaving(d));
         // auto mode and rematches pick straight away (CHANGE FIGHTER stays available)
         let preset = self
             .auto
             .as_ref()
             .map(|a| a.char_id.clone())
             .or_else(|| LAST_PICK.lock().ok().and_then(|l| l.clone()))
-            .filter(|c| self.lib.find_char(c).is_some());
+            .filter(|c| again != Some(Again::Change) && self.lib.find_char(c).is_some());
         let stage = self
             .auto
             .as_ref()
@@ -2385,6 +2448,7 @@ impl OnlineScreen {
             auto_confirm_at: 0,
             foe: String::new(),
             quick: None,
+            same,
         });
         self.error.clear();
         self.state = State::Matchup;
@@ -2435,6 +2499,7 @@ impl OnlineScreen {
             auto_confirm_at: 0,
             foe: String::new(),
             quick: None,
+            same: false,
         });
         self.state = State::Matchup;
         self.status = tf("online.room_fetching_the_fighters", &[("code", &r.code)]);
@@ -2804,6 +2869,7 @@ impl OnlineScreen {
         }
         if let Some(mx) = self.mx.as_mut() {
             mx.need_pick = false;
+            mx.same = false;
             if stage.is_some()
                 && let Ok(mut l) = LAST_STAGE.lock()
             {
@@ -3081,6 +3147,20 @@ impl OnlineScreen {
             self.start_synced(ready, &mx);
             return;
         }
+        // both asked for a rematch and brought the same: nothing to look at
+        if mx.same
+            && !mx.snap.accepted
+            && let Some(v) = &mx.snap.view
+            && v.phase == "confirm"
+            && self.tick >= mx.auto_confirm_at + 60
+            && mx.snap.verdict() != Some(VerdictKind::Blocked)
+        {
+            let set = picked_set(v);
+            if set.is_some() && LAST_SET.lock().is_ok_and(|l| *l == set) {
+                mx.auto_confirm_at = self.tick;
+                mx.driver.accept();
+            }
+        }
         // auto mode: confirm unless BLOCKED; leave when our own fighter is blocked
         if self.auto.is_some() {
             let tick = self.tick;
@@ -3157,6 +3237,9 @@ impl OnlineScreen {
                 q.clone_from(code);
             }
             *r = Some((self.client.clone(), self.my_id(), mx.room.clone().or(quick)));
+        }
+        if let Ok(mut l) = LAST_SET.lock() {
+            *l = picked_set(v);
         }
         let [p1, p2, stage] = ready.defs.clone();
         let m = OnlineMatch {
@@ -4139,7 +4222,7 @@ impl OnlineScreen {
         };
         let enter = Some("ENTER".to_string());
         let esc = Some("ESC".to_string());
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.after.is_some() {
             push(enter, t("common.ok"));
             push(esc, t("common.close"));
             return h;
@@ -5568,6 +5651,9 @@ impl OnlineScreen {
                 self.toast = None;
             }
         }
+        if !self.in_room() || self.in_bracket() {
+            self.after = None;
+        }
         let mx = if self.state == State::Matchup {
             self.matchup_json()
         } else {
@@ -5660,8 +5746,19 @@ impl OnlineScreen {
             "direct": if self.state == State::Direct { self.direct_json() } else { json!({}) },
             "toast": toast,
             "dialog": dialog,
+            "after": self.after_json(),
             "mx": mx,
         });
+        // the menu takes the focus, and REMATCH once it can be pressed
+        let ready = data["after"]["can"].as_bool() == Some(true);
+        if self.after.is_some() && self.dialog.is_none() {
+            let id = if ready { "after_rematch" } else { "after_exit" };
+            let on = self.ui.focused().is_some_and(|f| f.starts_with("after_"));
+            if !on || ready != self.after_ready {
+                self.pending_focus_key = Some(id.into());
+            }
+        }
+        self.after_ready = ready;
         // CONFIRM appearing takes the focus (it is what the player wants next)
         let can_confirm = data["mx"]["can_confirm"].as_bool() == Some(true);
         if can_confirm && !self.confirm_focused {
@@ -5676,11 +5773,106 @@ impl OnlineScreen {
         self.change_focused = can_change;
         // REMATCH too (ENTER REMATCH, never LEAVE by accident)
         let can_rematch = data["room"]["can_rematch"].as_bool() == Some(true);
-        if can_rematch && !self.rematch_focused {
+        if can_rematch && !self.rematch_focused && self.after.is_none() {
             self.pending_focus_key = Some("room_rematch".into());
         }
         self.rematch_focused = can_rematch;
         self.ui.set_data(data);
+    }
+
+    /// The menu over the room after its match.
+    fn after_json(&self) -> Value {
+        let Some(a) = &self.after else {
+            return json!({ "show": false });
+        };
+        let foe = self.room.as_ref().and_then(|r| r.opponent.as_ref());
+        let name = foe.map_or(String::new(), |f| fit(&badge_name(f), 17));
+        let asked = self.again.is_some();
+        let mark = |a: Again, label: &str| {
+            if self.again == Some(a) {
+                format!("✓ {label}")
+            } else {
+                label.to_string()
+            }
+        };
+        let line = if self.room.is_none() {
+            self.status.clone()
+        } else if foe.is_none() {
+            t("online.your_opponent_left").into()
+        } else if asked {
+            tf("afterfight.wait", &[("name", &name)])
+        } else if self
+            .room
+            .as_ref()
+            .is_some_and(|r| rematch_wanted(r, &self.rematch, self.my_id()))
+        {
+            tf("afterfight.wants", &[("name", &name)])
+        } else {
+            t("afterfight.ask").into()
+        };
+        json!({
+            "show": true,
+            "title": match a.won {
+                Some(true) => tf("afterfight.won", &[("a", &a.score[0]), ("b", &a.score[1])]),
+                Some(false) => tf("afterfight.lost", &[("a", &a.score[0]), ("b", &a.score[1])]),
+                None => t("result.draw").to_string(),
+            },
+            "line": line,
+            "can": foe.is_some(),
+            "off": foe.is_none(),
+            // the choice made stays marked
+            "rematch": mark(Again::Same, t("online.rematch")),
+            "change": mark(Again::Change, t("afterfight.change")),
+        })
+    }
+
+    /// REMATCH or CHANGE FIGHTER: the match starts once both players chose.
+    fn ask_again(&mut self, again: Again) {
+        let Some(code) = self.room.as_ref().map(|r| r.code.clone()) else {
+            return;
+        };
+        self.again = Some(again);
+        self.error.clear();
+        let me = self.my_id();
+        if !self.rematch.contains(&me) {
+            self.rematch.push(me);
+        }
+        let c = self.client.clone();
+        self.jobs
+            .push(Job::RoomAsk(Pending::spawn(move || c.rematch(&code, true))));
+    }
+
+    /// LEAVE THE FIGHT: the menu closes, the room stays.
+    fn close_after(&mut self) {
+        self.after = None;
+        self.pending_focus_key = Some("room_rematch".into());
+        let asked = self.again.take().is_some();
+        if let Some(code) = self.room.as_ref().map(|r| r.code.clone()).filter(|_| asked) {
+            let me = self.my_id();
+            self.rematch.retain(|id| *id != me);
+            let c = self.client.clone();
+            self.jobs.push(Job::RoomAsk(Pending::spawn(move || {
+                c.rematch(&code, false)
+            })));
+        }
+    }
+
+    /// LEAVE in the room: asked first, and a host closes it for all.
+    fn leave_room_dialog(&self) -> Dialog {
+        let host = self.room.as_ref().is_some_and(|r| r.side == 1);
+        Dialog {
+            kicker: t("online.room").into(),
+            title: t("afterfight.leave_title").into(),
+            body: if host {
+                t("afterfight.leave_host")
+            } else {
+                t("afterfight.leave_guest")
+            }
+            .into(),
+            primary: (t("afterfight.stay").into(), "dialog:close".into()),
+            secondary: Some((t("online.leave").into(), "room:leave".into())),
+            ..Default::default()
+        }
     }
 
     /// The room on screen runs a tournament bracket.
@@ -6561,6 +6753,15 @@ impl OnlineScreen {
                     self.type_code(&preset);
                 }
             }
+            ("after", "rematch") => self.ask_again(Again::Same),
+            ("after", "change") => self.ask_again(Again::Change),
+            ("after", "exit") => self.close_after(),
+            ("room", "leave") => {
+                self.dialog = None;
+                if self.state == State::Room {
+                    self.exit_state();
+                }
+            }
             ("room", rest) => {
                 let code = self.room.as_ref().map(|r| r.code.clone())?;
                 let c = self.client.clone();
@@ -6579,12 +6780,7 @@ impl OnlineScreen {
                         t("online.rematch_asked"),
                         t("online.waiting_for_your_opponent_to_accept"),
                     );
-                    let me = self.my_id();
-                    if !self.rematch.contains(&me) {
-                        self.rematch.push(me);
-                    }
-                    self.jobs
-                        .push(Job::RoomAsk(Pending::spawn(move || c.rematch(&code))));
+                    self.ask_again(Again::Same);
                 } else if rest == "copy" {
                     if crate::clipboard::copy(&code) {
                         self.notice(
@@ -7392,6 +7588,23 @@ impl OnlineScreen {
             self.toast = None;
             return;
         }
+        if self.after.is_some() {
+            self.close_after();
+            return;
+        }
+        // a stray press never closes the room
+        if self.state == State::Room
+            && self.auto.is_none()
+            && self.room.as_ref().is_some_and(|r| r.side <= 2)
+        {
+            self.dialog = Some(self.leave_room_dialog());
+            return;
+        }
+        self.exit_state();
+    }
+
+    /// Leave the page we are on, whatever it holds.
+    fn exit_state(&mut self) {
         if self.state == State::Matchup {
             self.leave_matchup(t("online.you_left_the_matchup"));
             return;
@@ -7537,12 +7750,16 @@ impl OnlineScreen {
             && self.state != State::Matchup
             && let Some(foe) = &r.opponent
         {
+            self.chime = true;
+            // the menu says it already
+            if self.after.is_some() {
+                return;
+            }
             let name = fit(&badge_name(foe), 17);
             self.notice(
                 &tf("online.name_wants_a_rematch", &[("name", &name)]),
                 t("online.accept_the_rematch"),
             );
-            self.chime = true;
         }
     }
 
@@ -7943,7 +8160,13 @@ impl OnlineScreen {
                             self.returning = None;
                             self.room_lost = None;
                             self.can_edit = extra.can_edit;
-                            if let Some(asks) = extra.rematch {
+                            if let Some(mut asks) = extra.rematch {
+                                // our answer may still be on its way
+                                let me = self.my_id();
+                                asks.retain(|id| *id != me || self.again.is_some());
+                                if self.again.is_some() && !asks.contains(&me) {
+                                    asks.push(me);
+                                }
                                 self.rematch_asked(&r, asks);
                             }
                             let code = r.code.clone();
@@ -7982,6 +8205,7 @@ impl OnlineScreen {
                         // still in the room: its next poll says what is left of it
                         let me = self.my_id();
                         self.rematch.retain(|id| *id != me);
+                        self.again = None;
                         log::warn!("online: room: {e}");
                         let (title, body) =
                             plain_error("room", &self.server_name(), &e.to_string());
@@ -8429,10 +8653,10 @@ impl OnlineScreen {
         let tapped = std::mem::take(&mut self.tapped);
         if let Some(g) = self.after_fight.as_mut() {
             let loading = self.room.is_none() && self.returning.is_some();
-            let any = nav.accept || nav.back || tapped;
+            let moved = nav.up || nav.down || nav.left || nav.right;
+            let any = nav.accept || nav.back || moved || tapped;
             if g.holds(any, loading) {
-                nav.accept = false;
-                nav.back = false;
+                nav = Nav::default();
             } else {
                 self.after_fight = None;
             }
@@ -8526,6 +8750,10 @@ impl OnlineScreen {
 
     /// Esc from the shell: leave sub-states first, the screen second.
     pub fn back(&mut self) -> bool {
+        // still the fight's presses (it lasts a few seconds at most)
+        if self.after_fight.is_some() {
+            return false;
+        }
         if self.leaves_screen() {
             return true;
         }
@@ -8834,6 +9062,34 @@ mod tests {
             .take_while(|_| g.holds(true, true))
             .count();
         assert_eq!(held as u32, CALM_MAX - 1);
+    }
+
+    /// Both asked for a rematch: confirmed alone only when each player
+    /// brought what the last match had (a mirror's P2 brings nothing).
+    #[test]
+    fn a_rematch_compares_what_was_brought() {
+        use rugen_net::online::{FighterDecl, MatchupView};
+        let card = |fp: &str| {
+            Some(FighterCard {
+                decl: FighterDecl {
+                    fingerprint: fp.into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+        };
+        let mut v = MatchupView {
+            fighters: [card("a"), None],
+            stage: card("s"),
+            ..Default::default()
+        };
+        assert_eq!(picked_set(&v), None, "the opponent is still choosing");
+        v.mirror = true;
+        assert_eq!(picked_set(&v).unwrap(), ["a", "a", "s"]);
+        v.fighters[1] = card("b");
+        assert_eq!(picked_set(&v).unwrap(), ["a", "b", "s"]);
+        v.stage = None;
+        assert_eq!(picked_set(&v), None);
     }
 
     #[test]

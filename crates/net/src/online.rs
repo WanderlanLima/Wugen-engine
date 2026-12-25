@@ -389,8 +389,13 @@ impl OnlineClient {
     }
 
     /// Ask for another match in the room (starts once both players asked).
-    pub fn rematch(&self, code: &str) -> OnlineResult<RoomInfo> {
-        let b = self.with_key(json!({}))?;
+    /// `on` false takes the request back (Wugen Server's servers only: the
+    /// others keep it, as before).
+    pub fn rematch(&self, code: &str, on: bool) -> OnlineResult<RoomInfo> {
+        if !on && !self.poll_room_extra(code)?.1.can_unask {
+            return self.poll_room(code);
+        }
+        let b = self.with_key(json!({ "on": on }))?;
         Self::decode(self.call("POST", &format!("/room/{}/rematch", code.trim()), Some(b))?)
     }
 
@@ -1140,6 +1145,8 @@ pub struct RoomExtra {
     pub rematch: Option<Vec<u64>>,
     /// We host the room and may change its options.
     pub can_edit: bool,
+    /// A rematch request can be taken back.
+    pub can_unask: bool,
     /// A bracket completed with bots.
     pub bots: Option<RoomBots>,
 }
@@ -1152,6 +1159,7 @@ impl RoomExtra {
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(Value::as_u64).collect()),
             can_edit: v.get("can_edit").and_then(Value::as_bool) == Some(true),
+            can_unask: v.get("can_unask").and_then(Value::as_bool) == Some(true),
             bots: v
                 .get("bots")
                 .and_then(|b| serde_json::from_value(b.clone()).ok()),

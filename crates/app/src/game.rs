@@ -3930,6 +3930,7 @@ impl Shell {
                         // disconnect (`Match::winner` knows both)
                         let winner = m.winner();
                         let won = winner == Some(om.my_side);
+                        crate::online::fight_over(&om, winner, m.world.round.wins.map(Into::into));
                         // REPLAYS can share it (players only)
                         if !om.spectator {
                             let w = m.world.round.wins;

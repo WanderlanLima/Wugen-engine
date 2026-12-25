@@ -326,6 +326,20 @@ walk_forward = "WALK FORWARD"
 done = "DONE"
 failed = "FAILED"
 
+[afterfight]
+kicker = "FIGHT OVER"
+won = "YOU WON {a}-{b}"
+lost = "YOU LOST {a}-{b}"
+ask = "What do you want to do now?"
+wait = "Waiting for {name} to choose…"
+wants = "{name} wants to fight again!"
+change = "CHANGE FIGHTER"
+exit = "LEAVE THE FIGHT"
+leave_title = "LEAVE THE ROOM?"
+leave_host = "You are the host: the room closes for everybody."
+leave_guest = "The room stays open for the others."
+stay = "STAY"
+
 [fightrules]
 kicker = "THIS SERVER'S RULES"
 title = "FIGHTS WITH {n} MECHANICS ON"

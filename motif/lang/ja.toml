@@ -325,6 +325,20 @@ walk_forward = "前に歩く"
 done = "完了"
 failed = "失敗"
 
+[afterfight]
+kicker = "試合終了"
+won = "勝ち {a}-{b}"
+lost = "負け {a}-{b}"
+ask = "次はどうしますか？"
+wait = "{name}の選択を待っています…"
+wants = "{name}がもう一度戦いたがっています！"
+change = "ファイター変更"
+exit = "試合を終える"
+leave_title = "ルームを退出しますか？"
+leave_host = "あなたはホストです。退出すると全員のルームが閉じます。"
+leave_guest = "ルームは他の人のために残ります。"
+stay = "残る"
+
 [fightrules]
 kicker = "このサーバーのルール"
 title = "{n}個のシステムがオンの試合"

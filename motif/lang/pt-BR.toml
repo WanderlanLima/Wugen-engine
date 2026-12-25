@@ -322,6 +322,20 @@ walk_forward = "ANDE PARA FRENTE"
 done = "PRONTO"
 failed = "FALHOU"
 
+[afterfight]
+kicker = "FIM DA LUTA"
+won = "VOCÊ VENCEU {a}-{b}"
+lost = "VOCÊ PERDEU {a}-{b}"
+ask = "O que você quer fazer agora?"
+wait = "Esperando a escolha de {name}…"
+wants = "{name} quer lutar de novo!"
+change = "TROCAR DE LUTADOR"
+exit = "SAIR DA LUTA"
+leave_title = "SAIR DA SALA?"
+leave_host = "Você é o dono: a sala fecha para todos."
+leave_guest = "A sala continua aberta para os outros."
+stay = "FICAR NA SALA"
+
 [fightrules]
 kicker = "REGRAS DESTE SERVIDOR"
 title = "LUTAS COM {n} MECÂNICAS LIGADAS"

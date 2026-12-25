@@ -322,6 +322,20 @@ walk_forward = "GEH VORWÄRTS"
 done = "FERTIG"
 failed = "FEHLER"
 
+[afterfight]
+kicker = "KAMPF VORBEI"
+won = "GEWONNEN {a}-{b}"
+lost = "VERLOREN {a}-{b}"
+ask = "Was möchtest du jetzt tun?"
+wait = "Warten auf die Wahl von {name}…"
+wants = "{name} will noch einmal kämpfen!"
+change = "CHARAKTER WECHSELN"
+exit = "KAMPF VERLASSEN"
+leave_title = "RAUM VERLASSEN?"
+leave_host = "Du bist der Host: Der Raum schließt für alle."
+leave_guest = "Der Raum bleibt für die anderen offen."
+stay = "BLEIBEN"
+
 [fightrules]
 kicker = "REGELN DIESES SERVERS"
 title = "KÄMPFE MIT {n} AKTIVEN MECHANIKEN"

@@ -322,6 +322,20 @@ walk_forward = "ABANTE"
 done = "TAPOS"
 failed = "BIGO"
 
+[afterfight]
+kicker = "TAPOS NA ANG LABAN"
+won = "PANALO KA {a}-{b}"
+lost = "TALO KA {a}-{b}"
+ask = "Ano ang gusto mong gawin ngayon?"
+wait = "Hinihintay ang pili ni {name}…"
+wants = "Gusto ulit lumaban ni {name}!"
+change = "PALITAN ANG FIGHTER"
+exit = "UMALIS SA LABAN"
+leave_title = "UMALIS SA ROOM?"
+leave_host = "Ikaw ang host: magsasara ang room para sa lahat."
+leave_guest = "Mananatiling bukas ang room para sa iba."
+stay = "MANATILI"
+
 [fightrules]
 kicker = "MGA PATAKARAN NG SERVER NA ITO"
 title = "MGA LABANG MAY {n} MEKANIKONG BUKAS"

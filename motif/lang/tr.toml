@@ -322,6 +322,20 @@ walk_forward = "İLERİ YÜRÜ"
 done = "TAMAM"
 failed = "BAŞARISIZ"
 
+[afterfight]
+kicker = "DÖVÜŞ BİTTİ"
+won = "KAZANDIN {a}-{b}"
+lost = "KAYBETTİN {a}-{b}"
+ask = "Şimdi ne yapmak istersin?"
+wait = "{name} seçimini yapıyor…"
+wants = "{name} tekrar dövüşmek istiyor!"
+change = "DÖVÜŞÇÜ DEĞİŞTİR"
+exit = "DÖVÜŞTEN ÇIK"
+leave_title = "ODADAN ÇIKILSIN MI?"
+leave_host = "Oda sahibi sensin: oda herkes için kapanır."
+leave_guest = "Oda diğerleri için açık kalır."
+stay = "KAL"
+
 [fightrules]
 kicker = "BU SUNUCUNUN KURALLARI"
 title = "{n} MEKANİK AÇIK DÖVÜŞLER"

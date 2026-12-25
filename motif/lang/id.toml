@@ -322,6 +322,20 @@ walk_forward = "JALAN MAJU"
 done = "SELESAI"
 failed = "GAGAL"
 
+[afterfight]
+kicker = "PERTARUNGAN SELESAI"
+won = "KAMU MENANG {a}-{b}"
+lost = "KAMU KALAH {a}-{b}"
+ask = "Apa yang ingin kamu lakukan sekarang?"
+wait = "Menunggu pilihan {name}…"
+wants = "{name} ingin bertarung lagi!"
+change = "GANTI FIGHTER"
+exit = "TINGGALKAN PERTARUNGAN"
+leave_title = "KELUAR DARI RUANG?"
+leave_host = "Kamu host: ruang ditutup untuk semua."
+leave_guest = "Ruang tetap terbuka untuk yang lain."
+stay = "TETAP DI SINI"
+
 [fightrules]
 kicker = "ATURAN SERVER INI"
 title = "PERTARUNGAN DENGAN {n} MEKANIK AKTIF"

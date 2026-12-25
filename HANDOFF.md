@@ -514,3 +514,12 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - Ao entrar (salas, sala ou fila), um aviso lista as mecânicas, uma vez por abertura do jogo; a página do servidor e a sala dizem quantas são.
 - **Medido:** com as 36 ligadas, a simulação corrigida a cada 7 quadros termina igual à direta (`every_mechanic_survives_a_rollback`). Três jogos de verdade no Linux, um atrás de 60 a 110 ms por sentido: luta até o fim, mesmo vencedor e 1852 quadros nos dois, aceita pelo servidor, com um espectador. Telas vistas no Clash. **Não verificado:** celular, o app compilado (só o CI compila), lutador diferente do KFM nas lutas online, bracket com estas regras, celular com jogo antigo na tela.
 - O equilíbrio (JUSTO, DESEQUILIBRADO, BLOQUEADO) não mudou. **Etapa 2, sem aprovação ainda:** opção de permitir lutas desequilibradas.
+
+## Fim da luta numa sala: REVANCHE, TROCAR DE LUTADOR, SAIR DA LUTA (25/12/2026)
+
+- **Defeito relatado:** depois da luta os jogadores saíam e a sala fechava. A volta caía direto na página da sala, onde o voltar do celular, Esc ou SAIR tiravam da sala na hora (e a do dono fecha para todos). Não há prova de que foi essa a causa no celular dele; nos testes com dois jogos a sala não se fecha sozinha.
+- **Agora:** `After` em `online.rs` é um quadro por cima da sala, com o placar (`fight_over`, chamado pelo `game.rs`). A sala segue sendo consultada por baixo. Vale também para a sala depois da PARTIDA RÁPIDA; não para bracket, ranked nem espectador.
+- `Again::Same` (REVANCHE) escolhe o mesmo lutador e confirma sozinho **só** se os dois trouxeram o mesmo da última luta (`LAST_SET`, impressões digitais). Se o outro trocou, quem pediu revanche espera na tela do confronto e confirma vendo o novo lutador. `Again::Change` abre a seleção. A luta começa quando os dois escolheram.
+- SAIR DA LUTA (e Esc / voltar) fecha o quadro e fica na sala; se já tinha pedido, desiste (`on: false`, Wugen Server 0.1.13, `patches/0009-rematch-taken-back.patch`; em servidor sem isso o pedido continua valendo).
+- `AfterFight` conta também os direcionais e pede 45 ticks sem apertar.
+- Sair da sala sempre pergunta antes. O voltar não vale enquanto `AfterFight` segura os toques que sobram (no máximo 10 s).

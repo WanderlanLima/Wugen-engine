@@ -322,6 +322,20 @@ walk_forward = "IDŹ W PRZÓD"
 done = "GOTOWE"
 failed = "BŁĄD"
 
+[afterfight]
+kicker = "KONIEC WALKI"
+won = "WYGRANA {a}-{b}"
+lost = "PORAŻKA {a}-{b}"
+ask = "Co chcesz teraz zrobić?"
+wait = "Czekamy na wybór: {name}…"
+wants = "{name} chce walczyć jeszcze raz!"
+change = "ZMIEŃ POSTAĆ"
+exit = "ZAKOŃCZ WALKĘ"
+leave_title = "WYJŚĆ Z POKOJU?"
+leave_host = "Jesteś hostem: pokój zamknie się dla wszystkich."
+leave_guest = "Pokój zostaje otwarty dla innych."
+stay = "ZOSTAŃ"
+
 [fightrules]
 kicker = "ZASADY TEGO SERWERA"
 title = "WALKI Z WŁĄCZONYMI MECHANIKAMI: {n}"
