@@ -487,4 +487,16 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - O formato está escrito duas vezes (servidor e jogo); o teste de `beacon.rs` usa um pacote feito por um terceiro programa (OpenSSL). Testes com outros relays: `RUGEN_ANNOUNCE_RELAYS` e `WUGEN_RELAYS`.
 - O endereço já não esconde o servidor de quem entrou uma vez: antes, reiniciar deixava essa pessoa de fora até receber outro link.
 - **Medido** com Quick Tunnel e relays de verdade: jogo aberto com o servidor desligado, servidor iniciado com outro endereço, achado sozinho 31 s depois do primeiro relay, com conta, chave, nome e consentimento. O `HostSession` rodou aqui na JVM: publica ao ficar ONLINE e não deixa processo ao parar. **Não verificado:** celular (rede móvel, tela apagada), a repetição de 30 min, vários servidores perdidos ao mesmo tempo.
-- Etapa 6 completa. Próxima: etapa 7 (torneio completado com bots), que depende de autorização.
+- Etapa 6 completa.
+
+## Torneio completado com bots (25/12/2026)
+
+- **Criar sala:** com formato BRACKET, num servidor que diz `bots: true` em `/health` (só os do Wugen Server), a linha ESPECTADORES vira BOTS: OFF, FÁCIL, NORMAL, DIFÍCIL (o bracket já tem suas próprias vagas para assistir). Nível da IA: 2, 4 ou 6 e mais 1 por fase, até 8.
+- **Servidor** (0.1.11, `patches/0007-bracket-bots.patch`): no sorteio, os bots (`BOT_ID + n`, seeds abaixo de todos) ocupam as vagas. Só se todos os inscritos entraram com `bots: true`; um jogo antigo na sala volta tudo para byes. Continua exigindo 2 pessoas. Bot contra bot é sorteado na hora (55% para o seed maior). `next()` só chama pessoa contra pessoa.
+- `GET /room/{código}` leva `bots: {level, ready, seed, fights}`; `POST /room/{código}/bot` diz que a luta começou (sem `won`) ou acabou (`won`, `score`). `crates/proto` não mudou.
+- **Jogo:** `botfight.rs`. LUTAR COM O BOT abre a seleção; a luta é offline, com as regras da sala, contra um lutador instalado aqui (o mesmo para o mesmo bot durante o torneio). Uma thread avisa o começo, consulta a sala a cada 10 s e manda o resultado. Qualquer saída (desistir, título, fechar) é derrota. Não entra em perfil, nota nem HISTÓRICO. Empate é do jogador.
+- **Prazos:** 5 min para começar, 30 min para acabar, 2 min sem sinal durante a luta (na sala continuam 45 s).
+- O servidor confia no resultado que o celular manda. Os outros não assistem à luta contra bot.
+- **Medido** com um jogo de verdade no Clash e o segundo jogador por script: sorteio, lutas ao mesmo tempo, fim por tempo, desistência pela pausa e volta à sala. Telas vistas em Clash, Dojo e Ink. **Não verificado:** celular, dois jogos de verdade até a final, modo ARENA e bracket de 16 no jogo.
+- Etapa 7 completa: era a última do plano do Wugen Server.
+- O tema principal agora é o **Clash**: desenhe e confira telas novas nele primeiro. O padrão de `[video] theme` ainda é o ink.

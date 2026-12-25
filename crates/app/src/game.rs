@@ -412,6 +412,8 @@ pub struct Shell {
     data_dir: PathBuf,
     /// The online match the current fight belongs to.
     online_match: Option<OnlineMatch>,
+    /// The fight on screen is against a bot of an online bracket.
+    bot_fight: Option<crate::botfight::BotFight>,
     /// ONLINE screen parked while its fighter pick (select screen) is open.
     parked_online: Option<Box<OnlineScreen>>,
     /// `rugen play --server`: the ONLINE screen drives itself.
@@ -646,6 +648,7 @@ impl Shell {
             keep_checked: false,
             fullscreen: config_fullscreen,
             online_match: None,
+            bot_fight: None,
             parked_online: None,
             online_auto: None,
             reports: Vec::new(),
@@ -1066,6 +1069,7 @@ impl Shell {
             scene,
             mode: setup.mode.filter(|_| !setup.tutorial),
             training,
+            counts: self.bot_fight.is_some(),
         };
         match UiScreen::load_pause(
             &self.motif_dir,
@@ -2287,6 +2291,20 @@ impl Shell {
     }
 
     fn transition(&mut self, t: Transition) {
+        // a bot's fight given up (or that could not start) is lost: back
+        // to its room
+        let t = match t {
+            Transition::Title if self.bot_fight.take().is_some() => {
+                self.save_replay();
+                self.drop_pause();
+                Transition::Online
+            }
+            Transition::Online | Transition::OnlineWatch(_) | Transition::OnlineServer(..) => {
+                self.bot_fight = None;
+                t
+            }
+            t => t,
+        };
         if !matches!(t, Transition::Fight(_)) {
             self.drop_warm_fight();
             // leaving gives the fight that waited up
@@ -3749,6 +3767,7 @@ impl Shell {
                 }
                 if matches!(next, Some(Transition::Fight(_) | Transition::Versus(..))) {
                     self.online_match = o.started.take();
+                    self.bot_fight = o.bot_started.take();
                 }
                 // `--shot` of the matchup screen once its verdict settled
                 if auto_shot && o.shot_ready() {
@@ -3893,7 +3912,12 @@ impl Shell {
                     self.training_cfg = t.cfg.clone();
                 }
                 if m.leave {
-                    if let Some(om) = self.online_match.take() {
+                    if let Some(bot) = self.bot_fight.take() {
+                        // a draw goes to the player, the higher seed
+                        let won = m.world.round.match_over && m.winner() != Some(1);
+                        bot.finish(won, m.world.round.wins.map(Into::into));
+                        next = Some(Transition::Online);
+                    } else if let Some(om) = self.online_match.take() {
                         // a match played out, or ended early by a flee /
                         // disconnect (`Match::winner` knows both)
                         let winner = m.winner();

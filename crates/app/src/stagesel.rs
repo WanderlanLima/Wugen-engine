@@ -112,7 +112,7 @@ impl StageItem {
     }
 }
 
-fn def_is_arena(def: &Path) -> bool {
+pub fn def_is_arena(def: &Path) -> bool {
     rugen_formats::vfs::read(def).is_ok_and(|b| {
         String::from_utf8_lossy(&b)
             .lines()

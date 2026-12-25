@@ -64,6 +64,7 @@ mod adminscreen;
 mod android;
 mod bench;
 mod beyondgen;
+mod botfight;
 mod catalog;
 mod catalogitem;
 mod catalogscreen;

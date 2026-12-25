@@ -1,0 +1,217 @@
+//! A fight against a bot of an online bracket: fought offline on this
+//! device while the server keeps the player's place in the room, and its
+//! result reported there. Whatever way the fight is left, it is reported:
+//! one that was not played out is lost.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use rugen_content::Library;
+use rugen_net::online::{BotPair, OnlineClient, OnlineResult};
+
+use crate::online::room_refused;
+
+/// How often the room hears from us during the fight.
+const BEAT: Duration = Duration::from_secs(10);
+/// How long the result is tried before the room's page takes it over.
+const REPORT_FOR: Duration = Duration::from_secs(60);
+
+/// One pair of one draw of a room's bracket.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub room: String,
+    pub seed: u32,
+    pub round: u8,
+    pub index: u8,
+}
+
+impl Place {
+    pub fn new(room: &str, seed: u32, p: &BotPair) -> Self {
+        Self {
+            room: room.into(),
+            seed,
+            round: p.round,
+            index: p.index,
+        }
+    }
+}
+
+/// Won by the player, and the rounds [player, bot].
+type Score = (bool, [u32; 2]);
+
+/// The fight whose thread is at work, and how the last one ended.
+static BUSY: Mutex<Option<Place>> = Mutex::new(None);
+static ENDED: Mutex<Option<(Place, Score)>> = Mutex::new(None);
+
+/// This fight is being fought or reported.
+pub fn busy(at: &Place) -> bool {
+    BUSY.lock().is_ok_and(|b| b.as_ref() == Some(at))
+}
+
+/// What to report of a fight the server still waits for: its result, or a
+/// loss when this device knows of none (the game was closed).
+pub fn verdict(at: &Place) -> Score {
+    ENDED
+        .lock()
+        .ok()
+        .and_then(|e| e.as_ref().filter(|(p, _)| p == at).map(|(_, s)| *s))
+        .unwrap_or((false, [0, 0]))
+}
+
+pub struct BotFight {
+    at: Place,
+    over: Arc<AtomicBool>,
+}
+
+impl BotFight {
+    pub fn begin(client: OnlineClient, at: Place) -> Self {
+        if let Ok(mut b) = BUSY.lock() {
+            *b = Some(at.clone());
+        }
+        let over = Arc::new(AtomicBool::new(false));
+        let (o, p) = (over.clone(), at.clone());
+        std::thread::spawn(move || {
+            attend(&client, &p, &o);
+            if let Ok(mut b) = BUSY.lock()
+                && b.as_ref() == Some(&p)
+            {
+                *b = None;
+            }
+        });
+        Self { at, over }
+    }
+
+    pub fn finish(self, won: bool, rounds: [u32; 2]) {
+        self.end((won, rounds));
+    }
+
+    fn end(&self, score: Score) {
+        if self.over.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Ok(mut e) = ENDED.lock() {
+            *e = Some((self.at.clone(), score));
+        }
+        log::info!("bot fight {:?}: {score:?}", self.at);
+        self.over.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Drop for BotFight {
+    fn drop(&mut self) {
+        self.end((false, [0, 0]));
+    }
+}
+
+/// Tell the server it began, keep our place while it lasts, then its result.
+fn attend(c: &OnlineClient, at: &Place, over: &AtomicBool) {
+    let say = |s: Option<Score>| c.bot_fight(&at.room, at.round, at.index, s);
+    // answered, or refused for good (the pair is decided, the room is gone)
+    let settled = |r: OnlineResult<()>| match r {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("bot fight: {e}");
+            room_refused(&e)
+        }
+    };
+    let mut begun = false;
+    while !over.load(Ordering::SeqCst) {
+        if begun {
+            let _ = c.poll_room(&at.room);
+        } else {
+            begun = settled(say(None));
+        }
+        let next = Instant::now() + if begun { BEAT } else { Duration::from_secs(2) };
+        while Instant::now() < next && !over.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let until = Instant::now() + REPORT_FOR;
+    while Instant::now() < until {
+        if !begun {
+            begun = settled(say(None));
+        } else if settled(say(Some(verdict(at)))) {
+            return;
+        }
+        if !begun {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+    }
+}
+
+/// FNV-1a: the same bot brings the same fighter to every fight of a draw.
+fn hash(seed: u32, n: u64) -> usize {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in seed.to_le_bytes().into_iter().chain(n.to_le_bytes()) {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+    }
+    (h ^ (h >> 32)) as usize
+}
+
+/// The fighter `bot` brings: one installed here and ready to fight.
+pub fn fighter(lib: &Library, seed: u32, bot: u64) -> Option<PathBuf> {
+    let all = lib.chars();
+    let from = hash(seed, bot);
+    (0..all.len()).find_map(|k| {
+        let e = &all[(from % all.len() + k) % all.len()];
+        let (dir, m) = crate::prepare::ready_char(lib, e)?;
+        let broken = m.verify.as_ref().is_some_and(|v| v.is_broken());
+        (!broken).then(|| m.def_path(&dir))
+    })
+}
+
+/// The stage of a fight: the room's, else one drawn among those that suit it.
+pub fn stage(lib: &Library, want: &str, arena: bool, at: &Place) -> Option<PathBuf> {
+    let ready =
+        |e: &rugen_content::Entry| crate::prepare::ready_stage(lib, e).map(|(d, m)| m.def_path(&d));
+    let all = lib.stages();
+    if let Some(p) = all
+        .iter()
+        .find(|e| e.id.eq_ignore_ascii_case(want.trim()))
+        .and_then(ready)
+        .filter(|p| crate::stagesel::def_is_arena(p) == arena)
+    {
+        return Some(p);
+    }
+    let pool: Vec<PathBuf> = if arena {
+        all.iter()
+            .filter_map(ready)
+            .filter(|p| crate::stagesel::def_is_arena(p))
+            .collect()
+    } else {
+        crate::challenge::fight_stages(lib)
+    };
+    let n = u64::from(at.round) * 100 + u64::from(at.index);
+    (!pool.is_empty())
+        .then(|| pool[hash(at.seed, n) % pool.len()].clone())
+        .or_else(|| lib.default_stage())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fight_left_in_the_middle_is_lost() {
+        let at = |index| Place {
+            room: "BOTX".into(),
+            seed: 7,
+            round: 0,
+            index,
+        };
+        let fight = |index| BotFight {
+            at: at(index),
+            over: Arc::new(AtomicBool::new(false)),
+        };
+        fight(0).finish(true, [2, 1]);
+        assert_eq!(verdict(&at(0)), (true, [2, 1]));
+        drop(fight(1));
+        assert_eq!(verdict(&at(1)), (false, [0, 0]));
+        // closed game: nothing is known of it
+        assert_eq!(verdict(&at(0)), (false, [0, 0]));
+        assert_eq!(hash(1, 2), hash(1, 2));
+        assert_ne!(hash(1, 2), hash(2, 2));
+    }
+}

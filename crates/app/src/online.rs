@@ -59,7 +59,7 @@ use crate::play::{FightSetup, NetMode};
 use crate::system::SystemData;
 use crate::uiscreen::{Cached, Host, MemImage, MouseEvent, Profile, viewport};
 use crate::versus::Portrait;
-use rugen_net::online::SignedBlob;
+use rugen_net::online::{BotPair, InfoExtra, RoomBots, SignedBlob};
 use rugen_net::online::{FighterCard, VerdictKind};
 use rugen_sim::scale::FighterSize;
 
@@ -526,7 +526,7 @@ enum Job {
     Info(
         usize,
         String,
-        Pending<(ServerInfo, Option<String>, u32, Option<SignedBlob>)>,
+        Pending<(ServerInfo, InfoExtra, u32, Option<SignedBlob>)>,
     ),
     /// Where the server kept at that address is now (address, its name), if
     /// it published it.
@@ -691,6 +691,8 @@ struct ServerRow {
     proven: Option<String>,
     /// The colour its host chose, as `#rrggbb`.
     color: Option<&'static str>,
+    /// Its brackets can be completed with bots.
+    bots: bool,
 }
 
 /// The official server's colour. No other server can wear it: hosts choose
@@ -722,6 +724,8 @@ struct Form {
     spectators: u8,
     /// A tournament room: bracket size 8 or 16 (0 = 1 v 1).
     tournament: u8,
+    /// Bots in a bracket's empty places: 0 none, 1 easy, 2 normal, 3 hard.
+    bots: u8,
 }
 
 impl Default for Form {
@@ -733,6 +737,7 @@ impl Default for Form {
             rules: Rules::default(),
             spectators: 2,
             tournament: 0,
+            bots: 0,
         }
     }
 }
@@ -892,6 +897,14 @@ pub struct OnlineScreen {
     rematch: Vec<u64>,
     /// The server lets us change this room.
     can_edit: bool,
+    /// The bots of this room's bracket.
+    bots: Option<RoomBots>,
+    /// The fight against a bot we are choosing our fighter for.
+    bot_pick: Option<BotPair>,
+    /// The fight against a bot of ours last announced.
+    bot_told: Option<crate::botfight::Place>,
+    /// The fight against a bot that begins (the shell takes it).
+    pub bot_started: Option<crate::botfight::BotFight>,
     /// When the new address of an unreachable server was last looked for.
     sought: std::collections::BTreeMap<String, u32>,
     /// HISTORY: only the selected server's matches, and what is shown.
@@ -1070,6 +1083,16 @@ const FORM_ROUNDS: [u8; 3] = [1, 2, 3];
 const FORM_TIMES: [u16; 3] = [60, 99, 0];
 const FORM_SPECTATORS: [u8; 4] = [0, 2, 4, 6];
 /// Bracket sizes; 0 = 1 v 1.
+/// BOTS of the create form, and the words of a room's level.
+fn bot_levels() -> [&'static str; 4] {
+    [
+        t("common.off"),
+        t("online.bots_easy"),
+        t("online.bots_normal"),
+        t("online.bots_hard"),
+    ]
+}
+
 const FORM_FORMATS: [u8; 3] = [0, 8, 16];
 
 /// The option of `n` a CREATE ROOM row moves to from `cur`: `-` / `+` one
@@ -1108,7 +1131,7 @@ fn open_host_app() -> bool {
 
 /// The server itself said no (the room is gone, we are not in it), so asking
 /// again is no use. A lost connection, or a tunnel's error page, passes.
-fn room_refused(e: &OnlineError) -> bool {
+pub fn room_refused(e: &OnlineError) -> bool {
     match e {
         OnlineError::Server(m) => !m.starts_with("http "),
         OnlineError::NoKey | OnlineError::NoServer => true,
@@ -1336,6 +1359,10 @@ impl OnlineScreen {
             room_lost: None,
             rematch: Vec::new(),
             can_edit: false,
+            bots: None,
+            bot_pick: None,
+            bot_told: None,
+            bot_started: None,
             sought: Default::default(),
             hist_here: false,
             hist: Value::Null,
@@ -2707,6 +2734,10 @@ impl OnlineScreen {
     /// The shell's fighter pick (select screen in online mode) came back.
     pub fn picked(&mut self, char_id: &str, stage: Option<String>) {
         self.want_select = false;
+        if let Some(pair) = self.bot_pick.take() {
+            self.start_bot_fight(char_id, pair);
+            return;
+        }
         if let Some(mx) = self.mx.as_mut() {
             mx.need_pick = false;
             if stage.is_some()
@@ -2760,6 +2791,7 @@ impl OnlineScreen {
     /// or leave the matchup when there is none.
     pub fn pick_cancelled(&mut self) {
         self.want_select = false;
+        self.bot_pick = None;
         if self.mx.as_ref().is_some_and(|m| m.need_pick) {
             self.leave_matchup(t("online.you_left_the_matchup"));
         }
@@ -2768,6 +2800,14 @@ impl OnlineScreen {
     /// The opponent as the fighter pick shows them: their name and, once
     /// they picked, their fighter.
     pub fn opponent(&self) -> (String, Option<String>) {
+        if let Some(p) = &self.bot_pick {
+            let seed = self.bots.as_ref().map_or(0, |b| b.seed);
+            let def = crate::botfight::fighter(&self.lib, seed, p.bot);
+            return (
+                self.entrant_name(p.bot),
+                def.map(|d| crate::game::char_card(&d).0.to_uppercase()),
+            );
+        }
         let mx = self.mx.as_ref();
         let view = mx.and_then(|m| m.snap.view.as_ref());
         let me = view.map_or(0, |v| usize::from(v.side == 2));
@@ -2786,6 +2826,122 @@ impl OnlineScreen {
             })
             .unwrap_or_default();
         (name, fighter)
+    }
+
+    /// The name of an entrant of this room's bracket.
+    fn entrant_name(&self, id: u64) -> String {
+        self.room
+            .as_ref()
+            .and_then(|r| r.tournament.as_ref())
+            .and_then(|t| t.entrants.iter().find(|e| e.id == id))
+            .map_or("BOT".into(), |e| e.name.to_uppercase())
+    }
+
+    /// Our fight against a bot, waiting for us to begin it.
+    fn my_bot_pair(&self) -> Option<BotPair> {
+        let me = self.my_id();
+        let b = self.bots.as_ref()?;
+        b.fights
+            .iter()
+            .find(|p| p.player == me && !p.started)
+            .copied()
+    }
+
+    /// The room's bots as its last poll told: say that a fight of ours
+    /// waits, and settle one the server still thinks we are fighting.
+    fn bots_update(&mut self, code: &str, bots: Option<RoomBots>) {
+        self.bots = bots;
+        let Some(b) = &self.bots else { return };
+        let me = self.my_id();
+        let Some(p) = b.fights.iter().find(|p| p.player == me).copied() else {
+            return;
+        };
+        let at = crate::botfight::Place::new(code, b.seed, &p);
+        if crate::botfight::busy(&at) {
+            return;
+        }
+        if p.started {
+            let (c, code) = (self.client.clone(), code.to_string());
+            self.jobs.push(Job::Done(Pending::spawn(move || {
+                let score = crate::botfight::verdict(&at);
+                c.bot_fight(&code, p.round, p.index, Some(score))
+            })));
+        } else if self.bot_told.as_ref() != Some(&at) {
+            self.bot_told = Some(at);
+            // (the page says which; a notice would cover its FIGHT)
+            self.chime = true;
+            if self.state == State::Room {
+                self.pending_focus_key = Some("bk_bot".into());
+            }
+        }
+    }
+
+    /// The fighter for our fight against a bot is picked: VS screen, then
+    /// the fight, here and offline.
+    fn start_bot_fight(&mut self, char_id: &str, pair: BotPair) {
+        let (Some(room), Some(bots)) = (self.room.as_ref(), self.bots.as_ref()) else {
+            return;
+        };
+        let rules = room.rules.clone();
+        let arena = rules.mode == "arena";
+        let at = crate::botfight::Place::new(&room.code, bots.seed, &pair);
+        let mine = self.lib.find_char(char_id).and_then(|e| {
+            crate::prepare::ready_char(&self.lib, &e)
+                .or_else(|| self.lib.prepare_char(&e).ok())
+                .map(|(d, m)| m.def_path(&d))
+        });
+        let foe = crate::botfight::fighter(&self.lib, bots.seed, pair.bot);
+        let (Some(p1), Some(p2)) = (mine, foe) else {
+            self.problem(
+                t("tournament.bot_no_fighter").into(),
+                t("catalog.fight_not_ready").into(),
+                None,
+            );
+            return;
+        };
+        let stage = crate::botfight::stage(&self.lib, &rules.stage, arena, &at);
+        let side = |def: &PathBuf| {
+            let (name, img) = crate::game::char_card(def);
+            Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
+        };
+        let portraits = [side(&p1), side(&p2)];
+        let setup = FightSetup {
+            sim: Default::default(),
+            life: Some(room_life(&rules).unwrap_or(0)),
+            p1,
+            p2,
+            stage,
+            ai: [0, i32::from(pair.level.clamp(1, 8))],
+            net: None,
+            tutorial: false,
+            ids: [String::new(), String::new()],
+            mode: None,
+            fighter_size: Some(room_size(&rules)),
+            arena_ai: arena.then_some(true),
+            round_time: Some(match rules.round_time {
+                0 => -1,
+                n => i32::from(n),
+            }),
+            teams: None,
+            run: Some(crate::play::RunRules {
+                match_wins: rules.rounds.clamp(1, 9),
+                p1_life: None,
+                rpg: None,
+            }),
+            seed: None,
+        };
+        if let Ok(mut r) = RESUME.lock() {
+            *r = Some((self.client.clone(), self.my_id(), Some(room.code.clone())));
+        }
+        log::info!(
+            "online: bot fight {}/{} level {}",
+            pair.round,
+            pair.index,
+            pair.level
+        );
+        self.status = t("online.match_starting").into();
+        self.bot_started = Some(crate::botfight::BotFight::begin(self.client.clone(), at));
+        self.pending_versus = Some((setup, portraits));
     }
 
     /// The pick screen could not open (theme without one): bring the main fighter.
@@ -3266,14 +3422,14 @@ impl OnlineScreen {
                 i,
                 row.nonce.clone(),
                 Pending::spawn(move || {
-                    let (info, color) = c.info_and_color()?;
+                    let (info, extra) = c.info_extra()?;
                     let ping = c.ping()?;
                     let id = if info.key.is_some() {
                         c.identity(&nonce).or_else(|_| c.identity(&nonce)).ok()
                     } else {
                         None
                     };
-                    Ok((info, color, ping, id))
+                    Ok((info, extra, ping, id))
                 }),
             ));
         }
@@ -3809,6 +3965,17 @@ impl OnlineScreen {
             Trust::Impostor => None,
             _ => r.color,
         }
+    }
+
+    /// BOTS stands in the create form (a bracket has its own seats to
+    /// watch): the server we are on completes brackets with them.
+    fn form_bots(&self) -> bool {
+        self.editing.is_none()
+            && self.form.tournament > 0
+            && self
+                .servers
+                .iter()
+                .any(|r| r.bots && r.addr == self.client.server)
     }
 
     /// The colour of the server we are on.
@@ -4505,8 +4672,11 @@ impl OnlineScreen {
             ),
             (_, Some(name), Some("live")) => tf("tournament.round_live", &[("name", &name)]),
             (_, Some(name), _) => tf("tournament.round_picking_fighters", &[("name", &name)]),
-            _ => crate::lang::t("tournament.next_match_soon").into(),
+            _ => self
+                .bots_status(me)
+                .unwrap_or_else(|| crate::lang::t("tournament.next_match_soon").into()),
         };
+        let my_bot = self.my_bot_pair().filter(|_| t.state == "running");
         let host = r.members.iter().any(|m| m.role == 0 && m.profile.id == me);
         // an admin's bracket: the server draws it and calls every match
         let hosted = r.is_server_hosted();
@@ -4534,26 +4704,31 @@ impl OnlineScreen {
             "calm": live_state.as_deref() != Some("live"),
             "open": open,
             "drawn": !open,
+            "can_fight": my_bot.is_some(),
             "entrants": entrants,
             "count": format!("{} / {}", t.entrants.len(), t.size),
             "hosted": hosted,
             "can_start": host && !hosted && t.state != "running" && t.entrants.len() >= 2,
             "start_label": if t.state == "done" { crate::lang::t("tournament.start_again") } else { crate::lang::t("tournament.start_the_bracket") },
-            "wait_line": if hosted {
+            "wait_line": self.bots_line(host, if hosted {
                 crate::lang::t("tournament.wait_line_server_hosted")
             } else if host {
                 crate::lang::t("tournament.wait_line_host")
             } else {
                 crate::lang::t("tournament.wait_line_player")
-            },
-            "note": tf(
+            }),
+            "note": if let Some(p) = &my_bot {
+                tf("tournament.bot_level_begin", &[("level", &p.level)])
+            } else {
+                tf(
                 "tournament.code_note",
                 &[
                     ("code", &r.code),
                     ("seeding", &if hosted { crate::lang::t("tournament.hosted_by_the_server") } else { crate::lang::t("tournament.seeded_by_rating") }),
                     ("rounds", &tn(r.rules.rounds as usize, "online.round", "online.rounds")),
                 ],
-            ),
+            )
+            },
         });
         // the cup's look (cupscreen): columns, zoom, podium
         if let (Value::Object(o), Value::Object(c)) = (&mut out, cup) {
@@ -4578,6 +4753,45 @@ impl OnlineScreen {
             );
         }
         out
+    }
+
+    /// No match is called: what the bots leave to do.
+    fn bots_status(&self, me: u64) -> Option<String> {
+        let fights = &self.bots.as_ref()?.fights;
+        if let Some(p) = fights.iter().find(|p| p.player == me) {
+            let name = self.entrant_name(p.bot);
+            return Some(tf("tournament.your_fight_bot", &[("name", &name)]));
+        }
+        let names: Vec<String> = fights
+            .iter()
+            .map(|p| fit(&self.entrant_name(p.player), 12))
+            .collect();
+        (!names.is_empty()).then(|| {
+            fit(
+                &tf("tournament.fighting_bots", &[("names", &names.join(", "))]),
+                44,
+            )
+        })
+    }
+
+    /// The line beside the entrants, and what bots will do at the draw.
+    fn bots_line(&self, host: bool, line: &str) -> String {
+        match &self.bots {
+            Some(b) if !b.ready => format!("{line}\n{}", t("tournament.bots_old_game")),
+            Some(b) => {
+                let fill = tf(
+                    "tournament.bots_fill",
+                    &[("level", &bot_levels()[usize::from(b.level.min(3))])],
+                );
+                if host {
+                    // (its line says that empty places are byes)
+                    format!("{fill}\n{}", t("tournament.bots_start"))
+                } else {
+                    format!("{line}\n{fill}")
+                }
+            }
+            None => line.into(),
+        }
     }
 
     /// The room's bracket as a cup bracket (`crate::tournament`), the
@@ -4752,6 +4966,7 @@ impl OnlineScreen {
 
     fn create_json(&self) -> Value {
         let f = &self.form;
+        let bots = self.form_bots();
         let host = self
             .me
             .as_ref()
@@ -4776,9 +4991,12 @@ impl OnlineScreen {
             Some("cr_mode") => t("online.create_note_classic"),
             Some("cr_join") if !f.public => t("online.create_note_code_only"),
             Some("cr_join") => t("online.create_note_anyone"),
+            Some("cr_spect") if bots && f.bots == 0 => t("online.create_note_bots_off"),
+            Some("cr_spect") if bots => t("online.create_note_bots"),
             Some("cr_spect") => t("online.create_note_spectators"),
             Some("cr_pass") if f.password == KEPT_PASSWORD => t("online.create_note_password_kept"),
             Some("cr_pass") => t("online.create_note_password"),
+            Some("cr_format") if bots => t("online.create_note_bracket_bots"),
             Some("cr_format") if f.tournament > 0 => t("online.create_note_bracket"),
             Some("cr_format") => t("online.create_note_1_vs_1"),
             Some("cr_life") => t("online.create_note_life"),
@@ -4789,6 +5007,15 @@ impl OnlineScreen {
         let mut line = rules_tags(&f.rules);
         if f.tournament > 0 {
             line.insert(0, tf("online.bracket_n", &[("n", &f.tournament)]));
+            if bots && f.bots > 0 {
+                line.insert(
+                    1,
+                    tf(
+                        "online.bots_level",
+                        &[("level", &bot_levels()[usize::from(f.bots.min(3))])],
+                    ),
+                );
+            }
         }
         if !f.public {
             line.push(t("online.code_only").into());
@@ -4822,8 +5049,13 @@ impl OnlineScreen {
             "lifes_sel": 1,
             "joins": [t("online.anyone"), t("online.code_only")],
             "joins_sel": usize::from(!f.public),
-            "spects": [t("common.off"), "2", "4", "6"],
-            "spects_sel": FORM_SPECTATORS.iter().position(|s| *s == f.spectators).unwrap_or(1),
+            "spect_label": if bots { t("online.bots") } else { t("online.spectators") },
+            "spects": if bots { bot_levels() } else { [t("common.off"), "2", "4", "6"] },
+            "spects_sel": if bots {
+                usize::from(f.bots.min(3))
+            } else {
+                FORM_SPECTATORS.iter().position(|s| *s == f.spectators).unwrap_or(1)
+            },
             "formats": [t("online.one_vs_one"), tf("online.bracket_n", &[("n", &8)]), tf("online.bracket_n", &[("n", &16)])],
             "formats_sel": match f.tournament { 8 => 1, 16 => 2, _ => 0 },
             "preview_name": if f.name.trim().is_empty() { tf("online.someones_room", &[("name", &self.my_name())]) } else { f.name.to_uppercase() },
@@ -6028,6 +6260,7 @@ impl OnlineScreen {
                     rules: r.rules.clone(),
                     spectators: r.max_spectators,
                     tournament: 0,
+                    bots: 0,
                 };
                 self.editing = Some(r.code.clone());
                 self.state = State::Create;
@@ -6070,6 +6303,7 @@ impl OnlineScreen {
                 let (what, dir) = what.split_once(':').unwrap_or((what, "+"));
                 let pick = |n: usize, cur: usize| form_choice(dir, n, cur);
                 let fallback = tf("online.someones_room", &[("name", &self.my_name())]);
+                let bots = self.form_bots();
                 let f = &mut self.form;
                 match what {
                     "public" => f.public = pick(2, usize::from(!f.public)) == 0,
@@ -6095,6 +6329,7 @@ impl OnlineScreen {
                         f.rules.fighter_size =
                             all[pick(all.len(), cur.unwrap_or(3))].as_str().into();
                     }
+                    "spect" if bots => f.bots = pick(4, usize::from(f.bots.min(3))) as u8,
                     "spect" => {
                         let cur = FORM_SPECTATORS.iter().position(|s| *s == f.spectators);
                         f.spectators =
@@ -6148,6 +6383,7 @@ impl OnlineScreen {
                             },
                             max_spectators: f.spectators,
                             tournament: f.tournament,
+                            bots: if bots { f.bots } else { 0 },
                         };
                         let (c, ch) = (self.client.clone(), self.my_char());
                         self.room = None;
@@ -6228,6 +6464,12 @@ impl OnlineScreen {
                     let c = self.client.clone();
                     self.jobs
                         .push(Job::Room(Pending::spawn(move || c.start_tournament(&code))));
+                }
+            }
+            ("bk", "bot") => {
+                if let Some(p) = self.my_bot_pair() {
+                    self.bot_pick = Some(p);
+                    self.want_select = true;
                 }
             }
             ("bk", "watch") => {
@@ -7236,6 +7478,7 @@ impl OnlineScreen {
             return;
         }
         if self.room.as_ref().is_none_or(|old| old.code != r.code) {
+            self.bots = None;
             log::info!("online: room code {}", r.code);
             if self
                 .auto
@@ -7432,7 +7675,7 @@ impl OnlineScreen {
                         // (the rows may have moved since it was asked)
                         if let Some(row) = self.servers.get_mut(i).filter(|r| r.nonce == *nonce) {
                             match r {
-                                Ok((info, color, ping, id)) => {
+                                Ok((info, extra, ping, id)) => {
                                     let claims = row.official || info.official;
                                     row.trust =
                                         official::identity_trust(id.as_ref(), &row.nonce, claims);
@@ -7461,7 +7704,8 @@ impl OnlineScreen {
                                             None => p.remove(&row.addr),
                                         };
                                     }
-                                    row.color = color.as_deref().and_then(server_color);
+                                    row.color = extra.color.as_deref().and_then(server_color);
+                                    row.bots = extra.bots;
                                     row.info = Some(info);
                                     row.ping = Some(ping);
                                     row.error = false;
@@ -7564,7 +7808,9 @@ impl OnlineScreen {
                             if let Some(asks) = extra.rematch {
                                 self.rematch_asked(&r, asks);
                             }
+                            let code = r.code.clone();
                             self.room_update(r);
+                            self.bots_update(&code, extra.bots);
                         }
                     }
                     Some(Err(e)) => self.room_poll_failed(e),

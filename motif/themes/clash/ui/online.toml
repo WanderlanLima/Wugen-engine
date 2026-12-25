@@ -2474,7 +2474,7 @@ light = "top"
   bank = 12
   font = 2
   scale = 0.86
-  text = "@online.spectators"
+  text = "{create.spect_label}"
 
   [[node.children]]
   kind = "choice"
@@ -3764,6 +3764,30 @@ w = 800
 h = 46
 gap = 16
 visible = "bk.drawn"
+
+  [[node.children]]
+  kind = "button"
+  id = "bk_bot"
+  w = 250
+  h = 46
+  color = [1.0, 0.24, 0.16, 1.0]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  bank = 11
+  text = "@tournament.fight_bot"
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "bk:bot"
+  visible = "bk.can_fight"
+  radius = 4
+  skew = 7.82
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+  glow = [1.0, 0.24, 0.16, 0.35]
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
 
   [[node.children]]
   kind = "button"

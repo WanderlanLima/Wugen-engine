@@ -200,12 +200,14 @@ impl OnlineClient {
         Self::decode(self.call("GET", "/", None)?)
     }
 
-    /// The info, and the name of the colour the server chose (only Wugen
-    /// Server's do).
-    pub fn info_and_color(&self) -> OnlineResult<(ServerInfo, Option<String>)> {
+    /// The info, and what only Wugen Server's servers add to it.
+    pub fn info_extra(&self) -> OnlineResult<(ServerInfo, InfoExtra)> {
         let v = self.call("GET", "/", None)?;
-        let color = v.get("color").and_then(Value::as_str).map(str::to_string);
-        Ok((Self::decode(v)?, color))
+        let extra = InfoExtra {
+            color: v.get("color").and_then(Value::as_str).map(str::to_string),
+            bots: v.get("bots").and_then(Value::as_bool) == Some(true),
+        };
+        Ok((Self::decode(v)?, extra))
     }
 
     /// Round trip of a tiny request (HTTP keep-alive aside, an upper bound).
@@ -306,6 +308,9 @@ impl OnlineClient {
         }
         if opts.tournament > 0 {
             b["tournament"] = json!(opts.tournament);
+            if opts.bots > 0 {
+                b["bots"] = json!(opts.bots);
+            }
         }
         Self::decode(self.call("POST", "/room", Some(b))?)
     }
@@ -319,9 +324,11 @@ impl OnlineClient {
         spectate: bool,
     ) -> OnlineResult<RoomInfo> {
         // `tournament`: this client can take part in a bracket (servers
-        // refuse tournament rooms to clients that do not say so)
-        let mut b =
-            self.with_key(json!({ "char": char_id, "spectate": spectate, "tournament": true }))?;
+        // refuse tournament rooms to clients that do not say so); `bots`:
+        // and fight the bots that complete it
+        let mut b = self.with_key(json!({
+            "char": char_id, "spectate": spectate, "tournament": true, "bots": true,
+        }))?;
         if !password.is_empty() {
             b["password"] = json!(password);
         }
@@ -341,6 +348,24 @@ impl OnlineClient {
             &format!("/room/{}/start", code.trim().to_ascii_uppercase()),
             Some(b),
         )?)
+    }
+
+    /// Our fight against a bot of the bracket, fought here: it began, or
+    /// (`score`: won, rounds [ours, the bot's]) how it ended.
+    pub fn bot_fight(
+        &self,
+        code: &str,
+        round: u8,
+        index: u8,
+        score: Option<(bool, [u32; 2])>,
+    ) -> OnlineResult<()> {
+        let mut b = self.with_key(json!({ "round": round, "index": index }))?;
+        if let Some((won, rounds)) = score {
+            b["won"] = json!(won);
+            b["score"] = json!(rounds);
+        }
+        self.call("POST", &format!("/room/{}/bot", code.trim()), Some(b))?;
+        Ok(())
     }
 
     pub fn leave_room(&self, code: &str) -> OnlineResult<()> {
@@ -1035,6 +1060,9 @@ pub struct RoomOptions {
     pub max_spectators: u8,
     /// A tournament room: bracket size 8 or 16 (0 = a 1 v 1 room).
     pub tournament: u8,
+    /// Bots take a bracket's empty places: 1 easy, 2 normal, 3 hard (0 =
+    /// none; only where [`InfoExtra::bots`] said so).
+    pub bots: u8,
 }
 
 /// What a result report carries for verification.
@@ -1056,6 +1084,43 @@ pub struct Evidence {
     pub rounds: Option<[u8; 2]>,
 }
 
+/// Fields of the server's info beside [`ServerInfo`], from Wugen Server's
+/// servers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InfoExtra {
+    /// The name of the colour its host chose.
+    pub color: Option<String>,
+    /// Its brackets can be completed with bots.
+    pub bots: bool,
+}
+
+/// The bots of a tournament room.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct RoomBots {
+    /// 1 easy, 2 normal, 3 hard.
+    pub level: u8,
+    /// Every entrant's game can fight them (else the places stay empty).
+    pub ready: bool,
+    /// Picks their fighters.
+    pub seed: u32,
+    /// The players' fights against bots waiting to be fought.
+    pub fights: Vec<BotPair>,
+}
+
+/// A player's pair with a bot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct BotPair {
+    pub round: u8,
+    pub index: u8,
+    pub player: u64,
+    pub bot: u64,
+    /// AI level, 1-8.
+    pub level: u8,
+    pub started: bool,
+}
+
 /// Fields of a room beside [`RoomInfo`], from Wugen Server's servers.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RoomExtra {
@@ -1063,6 +1128,8 @@ pub struct RoomExtra {
     pub rematch: Option<Vec<u64>>,
     /// We host the room and may change its options.
     pub can_edit: bool,
+    /// A bracket completed with bots.
+    pub bots: Option<RoomBots>,
 }
 
 impl RoomExtra {
@@ -1073,6 +1140,9 @@ impl RoomExtra {
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(Value::as_u64).collect()),
             can_edit: v.get("can_edit").and_then(Value::as_bool) == Some(true),
+            bots: v
+                .get("bots")
+                .and_then(|b| serde_json::from_value(b.clone()).ok()),
         }
     }
 }

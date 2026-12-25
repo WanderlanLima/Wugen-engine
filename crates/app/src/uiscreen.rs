@@ -498,6 +498,9 @@ pub struct PauseInfo {
     pub mode: Option<Mode>,
     /// TRAINING: the training lab's settings, edited by the menu.
     pub training: Option<TrainingInfo>,
+    /// A fight against a bot of an online bracket: no second try, and
+    /// leaving it is giving it up.
+    pub counts: bool,
 }
 
 /// The pause menu of a TRAINING match: its tool settings and who fights.
@@ -1561,7 +1564,7 @@ impl UiScreen {
                 }
                 // Survival carries P1's life between fights: a restarted round
                 // would hand it back full
-                if info.is_some_and(|p| p.mode == Some(Mode::Survival)) {
+                if info.is_some_and(|p| p.mode == Some(Mode::Survival) || p.counts) {
                     menu.retain(|m| m["id"] != "restart");
                 }
                 if info.is_some_and(|p| p.mode.is_some()) {
@@ -1569,9 +1572,12 @@ impl UiScreen {
                         json!({ "id": "select", "label": t("common.character_select"), "action": "select" }),
                     );
                 }
-                menu.push(
-                    json!({ "id": "quit", "label": t("pause.quit_to_menu"), "action": "quit" }),
-                );
+                let quit = if info.is_some_and(|p| p.counts) {
+                    t("pause.give_up")
+                } else {
+                    t("pause.quit_to_menu")
+                };
+                menu.push(json!({ "id": "quit", "label": quit, "action": "quit" }));
                 // left / right page the move list, except on an entry with its own panel
                 for m in &mut menu {
                     if m.get("right").is_none() {
