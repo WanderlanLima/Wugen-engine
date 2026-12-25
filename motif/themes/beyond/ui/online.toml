@@ -709,6 +709,48 @@ color = [1.0, 1.0, 1.0, 1.0]
   shadow_focus = [4, 4]
 
   [[node.children]]
+  kind = "button"
+  id = "hub_history"
+  visible = "sel.usable"
+  x = 323
+  y = 296
+  w = 279
+  h = 40
+  bank = 9
+  bank_focus = 11
+  border = 3
+  border_color = [0.078, 0.071, 0.063, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  scale = 1
+  on_press = "online:history"
+  text = "@online.history"
+  shadow_focus = [4, 4]
+
+  [[node.children]]
+  kind = "button"
+  id = "hub_history_off"
+  visible = "sel.hist_top"
+  x = 323
+  y = 94
+  w = 279
+  h = 40
+  bank = 9
+  bank_focus = 11
+  border = 3
+  border_color = [0.078, 0.071, 0.063, 1.0]
+  border_color_focus = [0.078, 0.071, 0.063, 1.0]
+  color = [1.0, 1.0, 1.0, 1.0]
+  color_focus = [0.784, 0.063, 0.102, 1.0]
+  font = 1
+  scale = 1
+  on_press = "online:history"
+  text = "@online.history"
+  shadow_focus = [4, 4]
+
+  [[node.children]]
   kind = "panel"
   visible = "sel.usable"
   x = 35
@@ -3953,6 +3995,399 @@ color = [1.0, 1.0, 1.0, 1.0]
   wrap = true
 
 # ---- END WATCH
+# ---- HISTORY: totals and rivals (left), our matches (right)
+# Data: is_history, hist.* (where[] where_sel won lost rate streak some empty
+# rivals[] (name won lost) rows[] (won lost void fight score foe line))
+[[node]]
+kind = "panel"
+visible = "is_history"
+x = 58
+y = 108
+w = 370
+h = 542
+color = [0.078, 0.071, 0.063, 1.0]
+
+[[node]]
+kind = "panel"
+visible = "is_history"
+x = 48
+y = 98
+w = 370
+h = 542
+border = 4
+border_color = [0.078, 0.071, 0.063, 1.0]
+color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  x = 28
+  y = 28
+  alpha = 0.72
+  bank = 9
+  font = 1
+  scale = 1
+  text = "@common.wins"
+
+  [[node.children]]
+  kind = "text"
+  x = 200
+  y = 28
+  alpha = 0.72
+  bank = 9
+  font = 1
+  scale = 1
+  text = "@online.history_losses"
+
+  [[node.children]]
+  kind = "text"
+  x = 28
+  y = 50
+  bank = 9
+  font = 1
+  scale = 4
+  text = "{hist.won}"
+
+  [[node.children]]
+  kind = "text"
+  x = 200
+  y = 50
+  bank = 9
+  font = 1
+  scale = 4
+  text = "{hist.lost}"
+
+  [[node.children]]
+  kind = "panel"
+  visible = "hist.some"
+  x = 28
+  y = 104
+  w = 314
+  h = 2
+  color = [0.886, 0.863, 0.812, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  x = 28
+  y = 122
+  alpha = 0.72
+  bank = 9
+  font = 1
+  scale = 1
+  text = "@online.history_win_rate"
+
+  [[node.children]]
+  kind = "text"
+  x = 200
+  y = 116
+  bank = 9
+  font = 1
+  scale = 2
+  text = "{hist.rate}"
+
+  [[node.children]]
+  kind = "text"
+  x = 28
+  y = 152
+  w = 320
+  ellipsis = true
+  bank = 9
+  font = 1
+  scale = 1
+  text = "{hist.streak}"
+
+  [[node.children]]
+  kind = "text"
+  x = 28
+  y = 196
+  visible = "hist.some"
+  w = 320
+  ellipsis = true
+  alpha = 0.72
+  bank = 9
+  font = 1
+  scale = 1
+  text = "@online.history_rivals"
+
+  [[node.children]]
+  kind = "list"
+  id = "hist_rivals"
+  x = 28
+  y = 220
+  w = 314
+  h = 300
+  gap = 0
+  items = "hist.rivals"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 314
+    h = 56
+    color = [0.0, 0.0, 0.0, 0.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 314
+      h = 2
+      color = [0.886, 0.863, 0.812, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 0
+      y = 21
+      w = 200
+      ellipsis = true
+      bank = 9
+      font = 1
+      scale = 1
+      text = "{item.name}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 210
+      y = 16
+      w = 46
+      h = 24
+      color = [0.137, 0.478, 0.275, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 210
+      y = 16
+      w = 46
+      h = 24
+      align = "center"
+      bank = 11
+      font = 1
+      scale = 1
+      text = "{item.won}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 264
+      y = 16
+      w = 46
+      h = 24
+      color = [0.784, 0.063, 0.102, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 264
+      y = 16
+      w = 46
+      h = 24
+      align = "center"
+      bank = 11
+      font = 1
+      scale = 1
+      text = "{item.lost}"
+
+[[node]]
+kind = "panel"
+visible = "is_history"
+x = 448
+y = 108
+w = 794
+h = 542
+color = [0.078, 0.071, 0.063, 1.0]
+
+[[node]]
+kind = "panel"
+visible = "is_history"
+x = 438
+y = 98
+w = 794
+h = 542
+border = 4
+border_color = [0.078, 0.071, 0.063, 1.0]
+color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  x = 30
+  y = 180
+  visible = "hist.empty"
+  w = 734
+  h = 80
+  max_lines = 4
+  wrap = true
+  align = "center"
+  bank = 9
+  font = 1
+  scale = 1
+  text = "@online.history_empty"
+
+  [[node.children]]
+  kind = "list"
+  id = "hist_list"
+  x = 4
+  y = 72
+  w = 786
+  h = 462
+  items = "hist.rows"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "row"
+    w = 786
+    h = 66
+    border = 3
+    border_color = [0.0, 0.0, 0.0, 0.0]
+    border_color_focus = [0.784, 0.063, 0.102, 1.0]
+    color = [0.0, 0.0, 0.0, 0.0]
+    color_focus = [0.976, 0.808, 0.788, 1.0]
+    on_press = "hist:"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 786
+      h = 2
+      color = [0.886, 0.863, 0.812, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      visible = "item.won"
+      x = 16
+      y = 18
+      w = 110
+      h = 30
+      color = [0.137, 0.478, 0.275, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 18
+      visible = "item.won"
+      w = 110
+      h = 30
+      align = "center"
+      bank = 11
+      font = 1
+      scale = 1
+      text = "@common.win"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      visible = "item.lost"
+      x = 16
+      y = 18
+      w = 110
+      h = 30
+      color = [0.784, 0.063, 0.102, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 18
+      visible = "item.lost"
+      w = 110
+      h = 30
+      align = "center"
+      bank = 11
+      font = 1
+      scale = 1
+      text = "@online.loss"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      visible = "item.void"
+      x = 16
+      y = 18
+      w = 110
+      h = 30
+      color = [0.353, 0.333, 0.298, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 18
+      visible = "item.void"
+      w = 110
+      h = 30
+      align = "center"
+      bank = 11
+      font = 1
+      scale = 1
+      text = "--"
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 144
+      y = 14
+      w = 390
+      ellipsis = true
+      bank = 9
+      font = 1
+      scale = 1
+      text = "{item.fight}"
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 144
+      y = 40
+      w = 620
+      ellipsis = true
+      alpha = 0.72
+      bank = 9
+      font = 1
+      scale = 1
+      text = "{item.line}"
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 546
+      y = 14
+      w = 160
+      ellipsis = true
+      bank = 9
+      font = 1
+      scale = 1
+      text = "{item.foe}"
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 716
+      y = 14
+      bank = 9
+      font = 1
+      scale = 2
+      text = "{item.score}"
+
+[[node]]
+kind = "choice"
+id = "hist_where"
+visible = "is_history"
+x = 450
+y = 116
+w = 762
+h = 40
+bank = 9
+bank_focus = 11
+border = 3
+border_color = [0.078, 0.071, 0.063, 1.0]
+border_color_focus = [0.784, 0.063, 0.102, 1.0]
+border_focus = 4
+color = [1.0, 1.0, 1.0, 1.0]
+color2 = [0.078, 0.071, 0.063, 1.0]
+color_focus = [0.784, 0.063, 0.102, 1.0]
+focus = true
+font = 1
+on_left = "hist:-"
+on_pick = "hist:{value}"
+on_press = "hist:next"
+on_right = "hist:+"
+options = "hist.where"
+pad = 10
+scale = 1
+text_color = [0.078, 0.071, 0.063, 1.0]
+text_color_focus = [0.949, 0.933, 0.894, 1.0]
+value = "hist.where_sel"
+shadow_focus = [6, 6]
+
+# ---- END HISTORY
 # ---- REPLAYS: share the last match by code (left), watch one by code (right)
 # Data: is_replays, rp.* (has_last no_last title line shared unshared code[]
 # (dash cell c active idle) share_label can_save typed[] recent[] (title when

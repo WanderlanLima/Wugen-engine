@@ -82,6 +82,7 @@ mod fontgen;
 mod framestats;
 mod game;
 mod gpu;
+mod history;
 mod inkgen;
 mod inkscreens;
 mod input;

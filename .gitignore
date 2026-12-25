@@ -18,6 +18,7 @@ Cargo.lock.orig
 rugen.toml
 replays/
 profile.json
+online_history.json*
 .claude/
 /dist/
 

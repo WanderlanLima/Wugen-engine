@@ -449,4 +449,16 @@ Tema Beyond (24/12/2026):
 - **Jogo:** a fila responde `rooms: true` (`quick_rooms`); depois da luta o `RESUME` leva o código e a volta é a mesma das salas. `QUICK_ROOM` marca a sala: SAIR volta à tela do servidor, e se o outro sair (ou não houver sala) `leave_quick_room` faz o mesmo, com o aviso SEU OPONENTE SAIU.
 - A revanche herda tudo da sala: aviso, ACEITAR, OPÇÕES DA SALA para quem ficou como host, espectadores por código.
 - **Medido** com duas cópias do jogo e lutas de verdade: volta à sala, pedido e aceite abrem a segunda luta; um sai e o outro volta à tela do servidor com o aviso; servidor sem o patch segue como antes. **Não verificado:** celular; oponente com jogo antigo em servidor novo (só no teste do servidor).
-- Etapa 4 completa. Próxima: etapa 5 (histórico de vitórias e derrotas no celular do jogador), que depende de autorização.
+- Etapa 4 completa, na main (`703c563`, Wugen-Server `87335c2`).
+
+## Histórico de vitórias e derrotas (24/12/2026)
+
+- `crates/app/src/history.rs`: cada luta online jogada vai para `online_history.json`, na pasta do jogo (fora do git). Nenhum servidor lê ou recebe o arquivo; vale para qualquer servidor, inclusive o oficial e os antigos. Quem só assiste não grava nada.
+- Guarda as 1000 últimas lutas; as mais velhas ficam só nos totais (`older`). A gravação é inteira ou nenhuma (arquivo `.tmp`), e um arquivo estragado é separado como `.bad`.
+- O servidor é reconhecido pela **chave** (`server_key`), então as lutas continuam nele quando o endereço muda. Sem chave, pelo endereço. A mesma luta não entra duas vezes, mas um servidor restaurado de um backup pode repetir números (`SAME_MATCH`).
+- Uma luta com relatos diferentes (`disputed`) aparece como NÃO CONTOU e fica fora das contas.
+- **Tela:** botão HISTÓRICO no cartão do servidor (também com ele fora do ar). Totais, aproveitamento, sequência, cinco oponentes mais enfrentados e a lista (até 100), com filtro TODOS OS SERVIDORES ou só o escolhido.
+- Só conta lutas a partir desta versão. Lutas por CÓDIGO / LAN / IP, sem servidor, não entram.
+- Empate não entra (o jogo também não o informa ao servidor).
+- **Medido** com duas cópias do jogo e um servidor local: luta até o fim (1-0 / 0-1) e fuga, cada lado com o seu resultado; a tela em ink e dojo com um histórico de exemplo, filtro, volta e servidor fora do ar. **Não verificado:** celular; o tema beyond (gerado do ink) não foi olhado; luta contestada só em teste automático.
+- Etapa 5 completa. Próxima: etapa 6 (reconexão automática quando o endereço do servidor mudar), que depende de autorização.

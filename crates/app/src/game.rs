@@ -3906,6 +3906,17 @@ impl Shell {
                             });
                             let ev = m.evidence();
                             let setup = m.setup();
+                            if winner.is_some() {
+                                let foe = 1 - om.my_side;
+                                crate::online::note_history(
+                                    &self.lib.root,
+                                    &om,
+                                    won,
+                                    [names[om.my_side].clone(), names[foe].clone()],
+                                    [w[om.my_side].into(), w[foe].into()],
+                                    ev.ending,
+                                );
+                            }
                             crate::online::note_played(
                                 &self.lib.root,
                                 crate::online::Played {

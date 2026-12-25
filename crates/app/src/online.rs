@@ -75,6 +75,9 @@ pub struct OnlineMatch {
     /// Watching only: nothing to report.
     pub spectator: bool,
     pub rules: Rules,
+    /// The opponent and the server as shown before the match (for HISTORY).
+    pub foe: String,
+    pub server_name: String,
 }
 
 /// Where the ONLINE screen resumes after a match: the session it was fought
@@ -345,6 +348,8 @@ enum State {
     Watch,
     /// REPLAYS: share the last match by code, watch one by code.
     Replays,
+    /// HISTORY: our matches, kept on this device.
+    History,
     /// PROFILE: the account on every server (list) and the selected
     /// server's account or form (panel).
     Profile,
@@ -884,6 +889,9 @@ pub struct OnlineScreen {
     rematch: Vec<u64>,
     /// The server lets us change this room.
     can_edit: bool,
+    /// HISTORY: only the selected server's matches, and what is shown.
+    hist_here: bool,
+    hist: Value,
     /// The server keeps a room after a quick match.
     quick_rooms: bool,
     /// The room whose options the CREATE screen shows, while we are in it.
@@ -1013,6 +1021,9 @@ fn fit(s: &str, max: usize) -> String {
     let head: String = s.chars().take(max.saturating_sub(3)).collect();
     format!("{}...", head.trim_end())
 }
+
+/// Matches HISTORY lists (the totals count all of them).
+const HISTORY_ROWS: usize = 100;
 
 /// What the password field of a locked room shows: left alone, it stays.
 const KEPT_PASSWORD: &str = "********";
@@ -1300,6 +1311,8 @@ impl OnlineScreen {
             room_lost: None,
             rematch: Vec::new(),
             can_edit: false,
+            hist_here: false,
+            hist: Value::Null,
             quick_rooms: false,
             editing: None,
             chime: false,
@@ -2319,6 +2332,8 @@ impl OnlineScreen {
             ranked: h.ranked,
             spectator: true,
             rules: h.rules.clone(),
+            foe: String::new(),
+            server_name: String::new(),
         });
         self.pending_fight = Some(FightSetup {
             sim: Default::default(),
@@ -2451,6 +2466,80 @@ impl OnlineScreen {
                 &[("error", &e.to_string().to_uppercase())],
             ),
         };
+    }
+
+    /// HISTORY, read from the file once and on every change of the filter.
+    fn history_json(&self) -> Value {
+        let h = crate::history::History::load(&self.root);
+        let addr = self.servers.get(self.sel).map_or("", |r| r.addr.as_str());
+        let key = self
+            .profile
+            .online_keys
+            .get(addr)
+            .map_or("", String::as_str);
+        let fights = h.on(self.hist_here.then_some((addr, key)));
+        let mut s = crate::history::sum(&fights);
+        if !self.hist_here {
+            s.won += h.older[0];
+            s.lost += h.older[1];
+        }
+        let total = s.won + s.lost;
+        let now = now_secs();
+        let rows: Vec<Value> = fights
+            .iter()
+            .take(HISTORY_ROWS)
+            .map(|f| {
+                let mut line = vec![
+                    fit(&f.server_name.to_uppercase(), 16),
+                    if f.ranked {
+                        t("online.ranked").into()
+                    } else {
+                        t("online.match").into()
+                    },
+                    when_text(f.at, now),
+                ];
+                match (f.disputed, f.won, f.ending.as_str()) {
+                    (true, ..) => line.push(t("online.history_not_counted").into()),
+                    (_, _, "") => {}
+                    (_, true, "disconnect") => line.push(t("fight.opponent_disconnected").into()),
+                    (_, true, _) => line.push(t("fight.your_opponent_fled").into()),
+                    (_, false, _) => line.push(t("fight.you_fled_the_match").into()),
+                }
+                json!({
+                    "won": f.won && !f.disputed,
+                    "lost": !f.won && !f.disputed,
+                    "void": f.disputed,
+                    "foe": tf("online.history_against", &[("name", &fit(&f.foe, 17))]),
+                    "fight": format!("{} VS {}", fit(&f.fighters[0], 16), fit(&f.fighters[1], 16)),
+                    "score": format!("{}-{}", f.score[0], f.score[1]),
+                    "line": line.join(" · "),
+                })
+            })
+            .collect();
+        let rivals: Vec<Value> = s
+            .rivals
+            .iter()
+            .take(5)
+            .map(|r| json!({ "name": fit(&r.name, 17), "won": r.won, "lost": r.lost }))
+            .collect();
+        json!({
+            "where": [t("online.history_all").to_string(), fit(&self.row_name(self.sel), 20)],
+            "where_sel": usize::from(self.hist_here),
+            "won": s.won,
+            "lost": s.lost,
+            "rate": (s.won * 100 + total / 2)
+                .checked_div(total)
+                .map_or("--".into(), |p| format!("{p}%")),
+            "streak": match s.streak {
+                0 | 1 => String::new(),
+                n if s.streak_won => tf("online.history_wins_in_a_row", &[("n", &n)]),
+                n => tf("online.history_losses_in_a_row", &[("n", &n)]),
+            },
+            "empty": rows.is_empty(),
+            "some": !rows.is_empty(),
+            "rows": rows,
+            "rivals": rivals,
+        })
     }
 
     fn replays_json(&self) -> Value {
@@ -2731,6 +2820,15 @@ impl OnlineScreen {
         }
     }
 
+    /// The opponent's name in `mx`, where we play `side`.
+    fn foe_name(&self, mx: &Mx, side: usize) -> String {
+        let id = mx.players[1 - side.min(1)];
+        self.room
+            .as_ref()
+            .and_then(|r| r.members.iter().find(|m| m.profile.id == id))
+            .map_or_else(|| mx.foe.clone(), |m| badge_name(&m.profile))
+    }
+
     /// Every file is here and the relay ticket arrived: VS screen, then the fight.
     fn start_synced(&mut self, ready: crate::matchup::Ready, mx: &Mx) {
         let v = &ready.view;
@@ -2753,6 +2851,8 @@ impl OnlineScreen {
             ranked: v.ranked,
             spectator: v.side > 2,
             rules: v.rules.clone(),
+            foe: self.foe_name(mx, usize::from(v.side == 2)),
+            server_name: self.server_name(),
         };
         self.status = t("online.match_starting").into();
         let side = |def: &PathBuf| {
@@ -3785,6 +3885,7 @@ impl OnlineScreen {
             State::Invite => push(esc, t("common.back")),
             State::Matchup => {}
             State::Watch => push(esc, t("common.back")),
+            State::History => push(esc, t("common.back")),
             State::Replays => {
                 push(enter, t("online.watch"));
                 if self.clipboard {
@@ -3915,6 +4016,8 @@ impl OnlineScreen {
             "removable_off": !usable && !r.official && self.pending_action.is_none(),
             "reason": reason,
             "has_reason": !reason.is_empty(),
+            // the notice of an unusable server covers the usual place
+            "hist_top": !usable,
             "retry": r.error,
             "versions": problem.is_some() && !r.error,
             "last_result": last_line,
@@ -4985,6 +5088,10 @@ impl OnlineScreen {
                 t("online.watch").into(),
                 fit(&self.server_name().to_uppercase(), 28),
             ),
+            State::History => (
+                t("online.history").into(),
+                t("online.history_on_this_device").into(),
+            ),
             State::Replays => (
                 t("online.replays").into(),
                 t("replay.share_a_match_with_a_short_code").into(),
@@ -5072,6 +5179,8 @@ impl OnlineScreen {
             "is_matchup": self.state == State::Matchup,
             "is_watch": self.state == State::Watch,
             "is_replays": self.state == State::Replays,
+            "is_history": self.state == State::History,
+            "hist": if self.state == State::History { self.hist.clone() } else { json!({}) },
             "rp": if self.state == State::Replays { self.replays_json() } else { json!({}) },
             "wt": if self.state == State::Watch { self.watch_json() } else { json!({}) },
             "not_matchup": self.state != State::Matchup,
@@ -5162,6 +5271,7 @@ impl OnlineScreen {
                         | State::Create
                         | State::Profile
                         | State::Replays
+                        | State::History
                 ))
         {
             self.ui.text_key(k);
@@ -5796,6 +5906,15 @@ impl OnlineScreen {
                     return None;
                 }
                 self.join(code.to_string(), kind == "watch");
+            }
+            ("online", "history") => {
+                self.hist = self.history_json();
+                self.state = State::History;
+                self.pending_focus_key = Some("hist_where".into());
+            }
+            ("hist", dir) => {
+                self.hist_here = form_choice(dir, 2, usize::from(self.hist_here)) == 1;
+                self.hist = self.history_json();
             }
             ("room", "options") => {
                 let r = self.room.as_ref().filter(|_| self.can_edit)?;
@@ -6823,6 +6942,11 @@ impl OnlineScreen {
             // back to the room, nothing changed
             self.state = State::Room;
             self.pending_focus_key = Some("room_options".into());
+            return;
+        }
+        if self.state == State::History {
+            self.state = State::Servers;
+            self.pending_focus_key = Some("hub_history".into());
             return;
         }
         match self.state {
@@ -8069,6 +8193,36 @@ pub fn match_config(base: &Config, rules: &Rules) -> Config {
     c
 }
 
+/// Keep a match we finished in this device's history.
+pub fn note_history(
+    root: &Path,
+    m: &OnlineMatch,
+    won: bool,
+    fighters: [String; 2],
+    score: [u32; 2],
+    ending: Option<rugen_proto::Ending>,
+) {
+    let keys = Profile::load(root).online_keys;
+    crate::history::note(
+        root,
+        crate::history::Fight {
+            at: now_secs(),
+            server: m.server.clone(),
+            server_key: keys.get(&m.server).cloned().unwrap_or_default(),
+            server_name: m.server_name.clone(),
+            match_id: m.match_id,
+            ranked: m.ranked,
+            won,
+            ending: ending.map_or(String::new(), |e| e.as_str().into()),
+            disputed: false,
+            foe_id: m.players[1 - m.my_side.min(1)],
+            foe: m.foe.clone(),
+            fighters,
+            score,
+        },
+    );
+}
+
 /// Report a finished online match on a worker thread (spectators report nothing).
 pub fn report_result(
     root: &Path,
@@ -8111,6 +8265,9 @@ pub fn apply_result(root: &Path, ack: &OnlineResult<ResultAck>, won: bool) {
             if let Ok(mut l) = LAST_RESULT.lock()
                 && let Some(r) = l.as_mut()
             {
+                if a.disputed {
+                    crate::history::dispute(root, &r.server, r.match_id);
+                }
                 if let Stamp::Forged(e) = official::result_stamp(a, r.match_id, r.me) {
                     log::warn!("online: result signature rejected: {e}");
                 }

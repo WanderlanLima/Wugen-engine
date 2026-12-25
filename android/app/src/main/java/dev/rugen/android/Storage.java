@@ -87,7 +87,7 @@ final class Storage {
         for (String name : FOLDERS) {
             move(new File(from, name), new File(to, name));
         }
-        for (String name : new String[] {"rugen.toml", "profile.json"}) {
+        for (String name : new String[] {"rugen.toml", "profile.json", "online_history.json"}) {
             move(new File(from, name), new File(to, name));
         }
     }
