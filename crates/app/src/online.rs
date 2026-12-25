@@ -528,6 +528,9 @@ enum Job {
         String,
         Pending<(ServerInfo, Option<String>, u32, Option<SignedBlob>)>,
     ),
+    /// Where the server kept at that address is now (address, its name), if
+    /// it published it.
+    Find(String, Pending<Option<(String, String)>>),
     /// The official truth feed (from the official server or a mirror).
     Truth(Pending<SignedBlob>),
     /// Our last result again (signed once the opponent reported).
@@ -889,6 +892,8 @@ pub struct OnlineScreen {
     rematch: Vec<u64>,
     /// The server lets us change this room.
     can_edit: bool,
+    /// When the new address of an unreachable server was last looked for.
+    sought: std::collections::BTreeMap<String, u32>,
     /// HISTORY: only the selected server's matches, and what is shown.
     hist_here: bool,
     hist: Value,
@@ -1020,6 +1025,26 @@ fn fit(s: &str, max: usize) -> String {
     }
     let head: String = s.chars().take(max.saturating_sub(3)).collect();
     format!("{}...", head.trim_end())
+}
+
+/// Ticks between two searches for the new address of the same server.
+const SEEK_TICKS: u32 = 30 * 60;
+
+/// Where the server with that key, unreachable at `old`, answers now: the
+/// address it published, once the server there proved the same key.
+fn find_server(old: &str, key: &str) -> Option<(String, String)> {
+    let new = crate::serveraddr::tidy(&rugen_net::beacon::find(key)?)?;
+    if official::same_server(&new, old) || official::is_official_addr(&new) {
+        return None;
+    }
+    let nonce = official::nonce();
+    let c = OnlineClient::new(&new, None);
+    let id = c.identity(&nonce).ok();
+    if official::proven_key(id.as_ref(), &nonce).as_deref() != Some(key) {
+        return None;
+    }
+    let name = c.info().ok()?.name;
+    Some((new, name))
 }
 
 /// Matches HISTORY lists (the totals count all of them).
@@ -1311,6 +1336,7 @@ impl OnlineScreen {
             room_lost: None,
             rematch: Vec::new(),
             can_edit: false,
+            sought: Default::default(),
             hist_here: false,
             hist: Value::Null,
             quick_rooms: false,
@@ -1799,6 +1825,76 @@ impl OnlineScreen {
         }
         // the rows moved up: probes in flight no longer match them
         self.probe_servers();
+    }
+
+    /// A server we know by its key does not answer at `addr`: look for the
+    /// address it published since.
+    fn seek_server(&mut self, addr: &str) {
+        let Some(key) = self.profile.online_keys.get(addr).cloned() else {
+            return;
+        };
+        let recent = self
+            .sought
+            .get(addr)
+            .is_some_and(|at| self.tick.wrapping_sub(*at) < SEEK_TICKS);
+        let asking = |j: &Job| matches!(j, Job::Find(a, _) if a == addr);
+        if recent || official::is_official_addr(addr) || self.jobs.iter().any(asking) {
+            return;
+        }
+        self.sought.insert(addr.to_string(), self.tick);
+        let old = addr.to_string();
+        self.jobs.push(Job::Find(
+            addr.to_string(),
+            Pending::spawn(move || Ok(find_server(&old, &key))),
+        ));
+    }
+
+    /// The server kept at `old` published `new` with its own key and proved
+    /// that key there: unlike a link somebody sent, nothing to ask.
+    fn server_found(&mut self, old: &str, new: &str, name: &str) {
+        // only while no screen is using the old address
+        if !matches!(self.state, State::Servers | State::AddServer) {
+            return;
+        }
+        let Some(key) = self.profile.online_keys.get(old).cloned() else {
+            return;
+        };
+        let Some(i) = self.servers.iter().position(|r| r.addr == old) else {
+            return;
+        };
+        log::info!("online: {old} is at {new} now");
+        let selected = self.servers.get(self.sel).map(|r| r.addr.clone());
+        let focus = self.pending_focus_key.clone();
+        // the row keeps its place; a new address already listed keeps its row
+        let same = |r: &&mut ServerRow| official::same_server(&r.addr, new);
+        let row = ServerRow {
+            addr: new.to_string(),
+            proven: Some(key),
+            ..Default::default()
+        };
+        match self.servers.iter_mut().find(same) {
+            Some(r) => *r = row,
+            None => self.servers[i] = row,
+        }
+        if official::same_server(&self.client.server, old) {
+            self.presence = None;
+            self.client = OnlineClient::new("", None);
+        }
+        self.server_moved(old, new);
+        if let Some(i) = selected
+            .filter(|a| a != old)
+            .and_then(|a| self.servers.iter().position(|r| r.addr == a))
+        {
+            self.sel = i;
+            self.pending_focus_key = focus;
+        }
+        self.notice(
+            &tf(
+                "online.found_again",
+                &[("server", &fit(&name.to_uppercase(), 22))],
+            ),
+            t("online.moved_done_body"),
+        );
     }
 
     // ---- PROFILE: accounts
@@ -3678,7 +3774,13 @@ impl OnlineScreen {
     fn row_problem(&self, i: usize) -> Option<(String, String)> {
         let r = self.servers.get(i)?;
         if r.error {
-            return Some((String::new(), t("online.offline_cant_reach_it").into()));
+            let known = !r.official && self.profile.online_keys.contains_key(&r.addr);
+            let line = if known {
+                t("online.offline_looking_for_it")
+            } else {
+                t("online.offline_cant_reach_it")
+            };
+            return Some((String::new(), line.into()));
         }
         version_problem(r.info.as_ref()?)
     }
@@ -5599,6 +5701,7 @@ impl OnlineScreen {
                 }
             }
             ("retry", "servers") => {
+                self.sought.clear();
                 for r in &mut self.servers {
                     r.error = false;
                 }
@@ -7235,6 +7338,7 @@ impl OnlineScreen {
         let mut keep = Vec::new();
         let mut outdated = None;
         let mut probed = Vec::new();
+        let mut found = Vec::new();
         for mut j in jobs.drain(..) {
             match &mut j {
                 Job::Register(p) => match p.take() {
@@ -7370,6 +7474,11 @@ impl OnlineScreen {
                             probed.push(i);
                         }
                     }
+                },
+                Job::Find(old, p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(Some((new, name)))) => found.push((old.clone(), new, name)),
+                    Some(_) => {}
                 },
                 Job::Truth(p) => match p.take() {
                     None => keep.push(j),
@@ -7624,6 +7733,9 @@ impl OnlineScreen {
         for i in probed {
             self.server_probed(i);
         }
+        for (old, new, name) in found {
+            self.server_found(&old, &new, &name);
+        }
         if let Some(i) = outdated {
             self.presence = None;
             self.client = OnlineClient::new("", None);
@@ -7641,6 +7753,9 @@ impl OnlineScreen {
             return;
         };
         let (addr, ok) = (row.addr.clone(), !row.error);
+        if !ok {
+            self.seek_server(&addr);
+        }
         let identity = self.identity(&addr);
         if ok && identity == Identity::Fine {
             self.keep_server_key(&addr);

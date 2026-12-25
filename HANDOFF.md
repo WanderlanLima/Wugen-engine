@@ -461,7 +461,7 @@ Tema Beyond (24/12/2026):
 - Só conta lutas a partir desta versão. Lutas por CÓDIGO / LAN / IP, sem servidor, não entram.
 - Empate não entra (o jogo também não o informa ao servidor).
 - **Medido** com duas cópias do jogo e um servidor local: luta até o fim (1-0 / 0-1) e fuga, cada lado com o seu resultado; a tela em ink e dojo com um histórico de exemplo, filtro, volta e servidor fora do ar. **Não verificado:** celular; o tema beyond (gerado do ink) não foi olhado; luta contestada só em teste automático.
-- Etapa 5 completa. Próxima: etapa 6 (reconexão automática quando o endereço do servidor mudar), que depende de autorização.
+- Etapa 5 completa, na main (`094ddb2`).
 
 ## Tema Clash (25/12/2026)
 
@@ -477,3 +477,14 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - O HUD em tela também mostra japonês (`fontN.ja` no `fight.def`). Nos outros temas os avisos da luta em japonês saem sem as letras: já era assim.
 - **Medido** (Linux, rustc 1.100.1, llvmpipe): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets` (só o aviso antigo de `rgc/sounds.rs` e o de dependências sem uso) e `cargo test --workspace` com saída 0. Ink, Dojo e Beyond comparados com o código anterior em 24 capturas cada (opções, luta, super, K.O., Survival, arena, Tag, treino, lições, editor de botões): iguais, fora o que o código anterior também muda de uma execução para outra (a ponta do rastro da vida num super, o lutador sorteado do título e a contagem de bosses do desafio). Clash visto em 20:9, 16:9 e 4:3, menus e luta, e numa luta LAN entre duas cópias. `cargo check` para `aarch64-linux-android` (std da fonte, C vazio) com saída 0, e os shaders traduzidos para GLSL ES 3.00 e SPIR-V.
 - **Não verificado:** celular (fluidez, cores, toque), o clippy da versão 1.97 do CI (aqui só havia a 1.100) e o APK. No título, o fundo animado custa cerca do dobro do Ink em renderização por software; se pesar num aparelho fraco, ESCALA DE RENDER ou o `n` do `fx = "clash"`.
+
+## Reconexão quando o endereço do servidor muda (25/12/2026)
+
+- **Servidor** (Wugen Server 0.1.10, `patches/0006-announce-address.patch`): `rugen-server --announce <https…>` publica o endereço num pacote Pkarr (TXT `_wugen.<chave>`, assinado com a `signing.key`) nos dois relays públicos e sai. `HostSession` chama com o túnel no ar, repete a cada 30 min e, se falhar, a cada 1 min.
+- **Jogo:** `rugen_net::beacon` lê os dois relays e fica com o pacote mais novo (um relay demora a ver o que foi publicado no outro). `seek_server` só procura quando um servidor com chave guardada (`online_keys`) não responde, no máximo a cada 30 s.
+- `find_server` só aceita um endereço `https` cujo servidor **prove a mesma chave** (nonce). Aí `server_found` troca sem perguntar: conta, nota, consentimento, histórico e lugar na lista ficam. Link recebido continua perguntando (`MovedFrom`).
+- Servidores do Wugen Server antigo e o oficial não publicam nada; tudo segue como antes.
+- O formato está escrito duas vezes (servidor e jogo); o teste de `beacon.rs` usa um pacote feito por um terceiro programa (OpenSSL). Testes com outros relays: `RUGEN_ANNOUNCE_RELAYS` e `WUGEN_RELAYS`.
+- O endereço já não esconde o servidor de quem entrou uma vez: antes, reiniciar deixava essa pessoa de fora até receber outro link.
+- **Medido** com Quick Tunnel e relays de verdade: jogo aberto com o servidor desligado, servidor iniciado com outro endereço, achado sozinho 31 s depois do primeiro relay, com conta, chave, nome e consentimento. O `HostSession` rodou aqui na JVM: publica ao ficar ONLINE e não deixa processo ao parar. **Não verificado:** celular (rede móvel, tela apagada), a repetição de 30 min, vários servidores perdidos ao mesmo tempo.
+- Etapa 6 completa. Próxima: etapa 7 (torneio completado com bots), que depende de autorização.

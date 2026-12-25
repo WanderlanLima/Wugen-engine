@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod batch;
+pub mod beacon;
 pub mod direct;
 pub mod invite;
 pub mod online;
