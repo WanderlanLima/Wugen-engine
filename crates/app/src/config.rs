@@ -154,7 +154,25 @@ pub struct TournamentCfg {
     pub team_size: usize,
     /// The cup (an id of `cups.rs`).
     pub cup: String,
+    /// Rounds the final takes, 1..5; 0: like the other fights.
+    pub final_wins: u32,
+    /// The clock of a round: one of [`CUP_TIMES`].
+    pub round_time: i32,
+    /// The computer's level, 1..8; 0: the options'.
+    pub ai: i32,
+    /// The stage of every fight (an id); empty: the cup's, in turn.
+    pub stage: String,
+    /// Fighters marked as bosses may be drawn; `None`: as the cup says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bosses: Option<bool>,
+    /// Fighters the player put in (ids); the dice draw the rest.
+    pub entrants: Vec<String>,
+    /// The strongest fighters far apart in the bracket (else a free draw).
+    pub seeded: bool,
 }
+
+/// The clocks a cup offers: -1 the options', 0 none.
+pub const CUP_TIMES: [i32; 5] = [-1, 30, 60, 99, 0];
 
 /// The team modes a tournament offers.
 pub const CUP_TEAMS: [&str; 3] = ["single", "tag", "turns"];
@@ -169,6 +187,13 @@ impl Default for TournamentCfg {
             team: "single".into(),
             team_size: 2,
             cup: "starcup".into(),
+            final_wins: 0,
+            round_time: -1,
+            ai: 0,
+            stage: String::new(),
+            bosses: None,
+            entrants: Vec::new(),
+            seeded: false,
         }
     }
 }
@@ -194,6 +219,17 @@ impl TournamentCfg {
                 .to_string(),
             team_size: self.team_size.clamp(2, rugen_sim::team::MAX_MEMBERS),
             cup: self.cup.trim().to_lowercase(),
+            final_wins: self.final_wins.min(5),
+            round_time: if CUP_TIMES.contains(&self.round_time) {
+                self.round_time
+            } else {
+                -1
+            },
+            ai: self.ai.clamp(0, 8),
+            stage: self.stage.trim().to_string(),
+            bosses: self.bosses,
+            entrants: self.entrants.clone(),
+            seeded: self.seeded,
         }
     }
 

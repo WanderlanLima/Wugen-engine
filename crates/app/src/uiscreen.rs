@@ -877,8 +877,16 @@ impl UiScreen {
         page: crate::cupscreen::CupPage,
     ) -> anyhow::Result<Self> {
         let mut s = Self::load(UiKind::Cup, motif, root, sys, config, lib)?;
+        let first = match page.view {
+            crate::cupscreen::View::Setup if page.saved.is_some() => Some("resume"),
+            crate::cupscreen::View::Setup => Some("opts[0].row"),
+            _ => None,
+        };
         s.cup = Some(page);
         s.refresh_data(sys);
+        if first.is_some() {
+            s.ui.set_focus(first);
+        }
         Ok(s)
     }
 

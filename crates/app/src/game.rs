@@ -176,6 +176,10 @@ pub enum Transition {
     CupQuit,
     /// The podium is closed: the cup is over.
     CupDone,
+    /// Go on with the cup of the last time ([`crate::cupsave`]).
+    CupResume,
+    /// Draw the bracket again, before its first fight.
+    CupRedraw,
     /// CHALLENGE menu: a card per challenge mode (`ui/challenge.toml`).
     Challenge,
     /// PRACTICE page: TRAINING, WATCH, DEBUGGER (`ui/practice.toml`).
@@ -1392,7 +1396,8 @@ impl Shell {
                 _ => None,
             }
             .filter(|b| !p1_team.iter().any(|m| m.eq_ignore_ascii_case(b)));
-            let no_bosses = flagged && !def.as_ref().is_some_and(|d| d.bosses);
+            let bosses = cup.bosses.or(def.as_ref().map(|d| d.bosses));
+            let no_bosses = flagged && bosses != Some(true);
             let left_out = |id: &str| {
                 p1_team.iter().any(|m| m.eq_ignore_ascii_case(id))
                     || boss.as_ref().is_some_and(|b| b.eq_ignore_ascii_case(id))
@@ -1400,13 +1405,20 @@ impl Shell {
             };
             let mine = |id: &str| left_out(id);
             let want = (cup.size - 1) * per;
-            let listed: Vec<String> = def
+            // the cup's own, then the player's (a boss they put in is in)
+            let mut listed: Vec<String> = def
                 .as_ref()
                 .map(|d| d.entrants.clone())
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|id| !left_out(id))
                 .collect();
+            for id in &cup.entrants {
+                let same = |x: &String| x.eq_ignore_ascii_case(id);
+                if !listed.iter().chain(&p1_team).chain(&boss).any(same) {
+                    listed.push(id.clone());
+                }
+            }
             let only_listed = def.as_ref().is_some_and(|d| d.only_listed);
             let ready: Vec<String> = self
                 .lib
@@ -1510,29 +1522,19 @@ impl Shell {
                     .and_then(|(_, m)| m.profile.as_ref().map(|p| p.power_score))
                     .unwrap_or(0.0)
             };
-            // "sim": "random": a coin for every CPU match
-            let tier = def.as_ref().is_none_or(|d| d.tier);
             let powers: Vec<f32> = teams
                 .iter()
-                .map(|t| {
-                    if tier {
-                        t.iter().map(|id| power(id)).sum()
-                    } else {
-                        0.0
-                    }
-                })
+                .map(|t| t.iter().map(|id| power(id)).sum())
                 .collect();
+            // "sim": "random": a coin for every CPU match
+            let coin = def.as_ref().is_some_and(|d| !d.tier);
             // the cup's stages (ids), when it names any
-            let wanted: Vec<String> = def.as_ref().map(|d| d.stages.clone()).unwrap_or_default();
-            run.cup_stages = self
-                .lib
-                .stages()
-                .iter()
-                .filter(|e| wanted.iter().any(|w| w.eq_ignore_ascii_case(&e.id)))
-                .filter_map(|e| {
-                    crate::prepare::ready_stage(&self.lib, e).map(|(d, m)| m.def_path(&d))
-                })
-                .collect();
+            run.cup_stage_ids = if cup.stage.is_empty() {
+                def.as_ref().map(|d| d.stages.clone()).unwrap_or_default()
+            } else {
+                vec![cup.stage.clone()]
+            };
+            run.cup_stages = self.stages_by_id(&run.cup_stage_ids);
             if let Some(b) = &boss
                 && let Some(p) = crate::prepare::get()
                 && matches!(p.state(false, b), Some(crate::prepare::State::Remote))
@@ -1548,14 +1550,26 @@ impl Shell {
             // the cup screen reveals the CPU matches: they wait for it
             let page = UiScreen::available(&self.motif_dir, UiKind::Cup);
             run.bracket = crate::tournament::Bracket::new(&ids, cup.size, cup.third_place, seed)
-                .map(|b| b.with_wins(1).with_powers(&powers).with_defer(page));
+                .map(|b| {
+                    let mut b = b.with_wins(1).with_powers(&powers).with_defer(page);
+                    if cup.seeded {
+                        b = b.with_seeding();
+                    }
+                    if coin {
+                        b = b.with_powers(&vec![0.0; powers.len()]);
+                    }
+                    b
+                });
             // `wins` is the rounds a fight takes: one fight a match
             run.cup_wins = cup.wins.clamp(1, 9) as u8;
             if run.bracket.is_none() {
                 return Transition::Title;
             }
-            run.first_stage = setup.stage.clone();
+            // (a stage of the setup is every fight's)
+            run.first_stage = setup.stage.clone().filter(|_| cup.stage.is_empty());
+            run.cup = cup;
             self.run = Some(run);
+            self.save_cup();
             if page {
                 // the draw first: the bracket, P1's first match marked
                 return Transition::Cup(crate::cupscreen::View::Bracket);
@@ -1600,6 +1614,108 @@ impl Shell {
             }
         }
         Transition::Versus(setup, sides)
+    }
+
+    /// The stages here with these ids.
+    fn stages_by_id(&self, ids: &[String]) -> Vec<PathBuf> {
+        let stages = self.lib.stages();
+        stages
+            .iter()
+            .filter(|e| ids.iter().any(|w| w.eq_ignore_ascii_case(&e.id)))
+            .filter_map(|e| crate::prepare::ready_stage(&self.lib, e).map(|(d, m)| m.def_path(&d)))
+            .collect()
+    }
+
+    /// Keep the cup in progress on disk; one that is over leaves it.
+    fn save_cup(&self) {
+        let Some(run) = self.run.as_ref().filter(|r| r.mode == Mode::Tournament) else {
+            return;
+        };
+        let id = |p: &std::path::Path| {
+            let known = crate::prepare::pending_of(p).map(|x| x.1);
+            Some(known.unwrap_or_else(|| manifest_id(p))).filter(|s| !s.is_empty())
+        };
+        match crate::cupsave::Saved::of(run, &id) {
+            Some(s) => crate::cupsave::store(&self.lib.root, &s),
+            None => crate::cupsave::clear(&self.lib.root),
+        }
+    }
+
+    /// The saved cup as the setup offers it: the cup, its stage, P1.
+    fn saved_cup_line(&self, s: &crate::cupsave::Saved) -> String {
+        let cups = crate::cups::all(&self.lib.root);
+        let cup = crate::cups::find(&cups, &s.cfg.cup).map_or(String::new(), |c| c.name);
+        let b = &s.bracket;
+        let stage = crate::cupscreen::stage_name(b, b.round.min(b.total_rounds() - 1), false);
+        format!("{cup} · {stage} · {}", s.p1_name.to_uppercase())
+    }
+
+    /// RESUME: the saved cup's run again. Fighters that are gone (neither
+    /// here nor in the catalogue) are replaced by some that are here; with
+    /// P1's own gone there is nothing to go on with.
+    fn resume_cup(&mut self) -> Option<Transition> {
+        let mut s = crate::cupsave::load(&self.lib.root)?;
+        let chars = self.lib.chars();
+        let here = |id: &str| chars.iter().any(|e| e.id.eq_ignore_ascii_case(id));
+        let gone = |id: &str| {
+            !here(id) && crate::prepare::get().is_none_or(|p| p.state(false, id).is_none())
+        };
+        if s.teams[0].iter().any(|id| gone(id)) {
+            log::warn!("tournament: P1's fighter is gone, the saved cup cannot go on");
+            return None;
+        }
+        s.support = s.support.filter(|id| !gone(id));
+        s.boss = s.boss.filter(|id| !gone(id) || s.boss_done.is_some());
+        let used: Vec<String> = s.fighters().map(str::to_lowercase).collect();
+        let mut spare = chars
+            .iter()
+            .filter(|e| !used.contains(&e.id.to_lowercase()))
+            .map(|e| e.id.clone());
+        for id in s.teams.iter_mut().skip(1).flatten() {
+            if gone(id)
+                && let Some(other) = spare.next()
+            {
+                log::info!("tournament: {id} is gone, {other} takes the place");
+                *id = other;
+            }
+        }
+        for (e, team) in s.bracket.entrants.iter_mut().zip(&s.teams) {
+            e.id.clone_from(&team[0]);
+        }
+        let mode = rugen_sim::team::TeamMode::parse(&s.team_mode).unwrap_or_default();
+        let single = mode == rugen_sim::team::TeamMode::Single;
+        let (p1, p1_id) = self.cup_member(&s.teams[0][0]);
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0x9e37_79b9, |d| d.subsec_nanos());
+        let mut run = crate::challenge::Run::new(Mode::Tournament, p1, p1_id, s.p1_name, seed);
+        run.wins = s.wins;
+        run.cup = s.cfg.clamped();
+        run.cup_wins = run.cup.wins as u8;
+        run.fillers = s.fillers;
+        run.team_mode = mode;
+        run.p1_partners = s.teams[0][1..]
+            .iter()
+            .map(|i| self.cup_member(i).0)
+            .collect();
+        run.p1_support = s.support.map(|i| self.cup_member(&i).0);
+        run.p1_colours = s.colours;
+        run.cup_stages = self.stages_by_id(&s.stages);
+        run.cup_stage_ids = s.stages;
+        run.first_stage = self.stages_by_id(s.first_stage.as_slice()).pop();
+        run.boss = s.boss;
+        run.boss_done = s.boss_done;
+        run.reveal_round = s.reveal_round;
+        run.bracket = Some(s.bracket);
+        if !single {
+            run.cup_teams = s.teams;
+        }
+        // the other matches of a round P1 had finished, when nobody watches
+        if !run.cup.watch_others && run.bracket.as_ref().is_some_and(|b| b.cpu_next().is_some()) {
+            run.cup_skip();
+        }
+        self.run = Some(run);
+        Some(Transition::CupContinue)
     }
 
     /// A cleared arcade ladder: P1's ending storyboard, if it has one.
@@ -1744,6 +1860,11 @@ impl Shell {
         reason: crate::keepscreen::Reason,
         temps: Vec<crate::temp::Temp>,
     ) -> bool {
+        // a cup to go on with still needs its fighters
+        let mut temps = temps;
+        if let Some(s) = crate::cupsave::load(&self.lib.root) {
+            temps.retain(|t| !s.fighters().any(|id| id.eq_ignore_ascii_case(&t.id)));
+        }
         if temps.is_empty() {
             return false;
         }
@@ -1872,6 +1993,7 @@ impl Shell {
         page.cups = crate::cups::all(&self.lib.root);
         if let Some(run) = self.run.as_ref() {
             page.boss_next = run.boss_next();
+            page.cfg = run.cup.clone();
             page.boss_done = run.boss_done;
             page.boss = run.boss.as_ref().map(|id| {
                 let (name, face) = self.cup_card(&self.lib.chars(), id);
@@ -1892,6 +2014,9 @@ impl Shell {
                     })
                     .count(),
             );
+            page.roster = self.cup_roster();
+            page.stages = self.cup_stage_names();
+            page.saved = crate::cupsave::load(&self.lib.root).map(|s| self.saved_cup_line(&s));
         }
         self.screen = match self.system.as_ref() {
             Some(sys) if UiScreen::available(&self.motif_dir, UiKind::Cup) => {
@@ -1916,6 +2041,44 @@ impl Shell {
                 return;
             }
         };
+    }
+
+    /// The fighters here by name: SETUP's ENTRANTS (one still being prepared
+    /// is waited for on the versus screen).
+    fn cup_roster(&self) -> Vec<(String, crate::cupscreen::Fighter)> {
+        let chars = self.lib.chars();
+        let mut v: Vec<_> = chars
+            .iter()
+            .map(|e| {
+                let (name, face) = self.cup_card(std::slice::from_ref(e), &e.id);
+                (e.id.clone(), crate::cupscreen::Fighter { name, face })
+            })
+            .collect();
+        v.sort_by_key(|(_, f)| f.name.to_lowercase());
+        v
+    }
+
+    /// The stages a cup can be fought on: id and name.
+    fn cup_stage_names(&self) -> Vec<(String, String)> {
+        let fit = crate::challenge::fight_stages(&self.lib);
+        let stages = self.lib.stages();
+        stages
+            .iter()
+            .filter_map(|e| {
+                let (d, m) = crate::prepare::ready_stage(&self.lib, e)?;
+                fit.contains(&m.def_path(&d))
+                    .then(|| (e.id.clone(), m.display_name.clone()))
+            })
+            .collect()
+    }
+
+    /// The computer's level and the clock of the cup's fights.
+    fn cup_rules(&self) -> (i32, Option<i32>) {
+        let own = self.config.game.ai_level;
+        self.run.as_ref().map_or((own, None), |r| {
+            let ai = if r.cup.ai > 0 { r.cup.ai } else { own };
+            (ai, (r.cup.round_time >= 0).then_some(r.cup.round_time))
+        })
     }
 
     /// A cup fighter: its def, or a pending path the versus screen waits for
@@ -2018,7 +2181,7 @@ impl Shell {
             let (name, img) = char_card(def);
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
-        let level = self.config.game.ai_level.max(1);
+        let (level, clock) = self.cup_rules();
         let sides = [side(self, &sa.0, &sa.1), side(self, &sb.0, &sb.1)];
         Some(Transition::Versus(
             FightSetup {
@@ -2027,18 +2190,14 @@ impl Shell {
                 p1: sa.0,
                 p2: sb.0,
                 stage,
-                ai: if watch {
-                    [level, level]
-                } else {
-                    [0, self.config.game.ai_level]
-                },
+                ai: if watch { [level.max(1); 2] } else { [0, level] },
                 net: None,
                 tutorial: false,
                 ids: [sa.1, sb.1],
                 mode: Some(Mode::Tournament),
                 fighter_size: None,
                 arena_ai: None,
-                round_time: None,
+                round_time: clock,
                 teams,
                 run: rules,
                 seed: None,
@@ -2084,20 +2243,21 @@ impl Shell {
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
         let sides = [side(self, &mine.0, &mine.1), side(self, &def, &id)];
+        let (level, clock) = self.cup_rules();
         let setup = FightSetup {
             sim,
             life: None,
             p1: mine.0,
             p2: def,
             stage,
-            ai: [0, self.config.game.ai_level.max(1)],
+            ai: [0, level.max(1)],
             net: None,
             tutorial: false,
             ids: [mine.1, id],
             mode: Some(Mode::Tournament),
             fighter_size: None,
             arena_ai: None,
-            round_time: None,
+            round_time: clock,
             teams,
             run: rules,
             seed: None,
@@ -2130,10 +2290,10 @@ impl Shell {
     /// rest of P1's match, the round's reveal or the podium.
     fn cup_after_fight(&mut self) -> Transition {
         use crate::cupscreen::View;
-        let watch = self.config.tournament.watch_others;
         let Some(run) = self.run.as_mut() else {
             return Transition::Title;
         };
+        let watch = run.cup.watch_others;
         let Some(b) = run.bracket.as_ref() else {
             return Transition::Title;
         };
@@ -2148,10 +2308,13 @@ impl Shell {
         if !watch {
             run.cup_skip();
         }
-        if run.over.is_some() {
-            return Transition::Cup(View::Podium);
-        }
-        Transition::Cup(View::Round(run.reveal_round))
+        let view = if run.over.is_some() {
+            View::Podium
+        } else {
+            View::Round(run.reveal_round)
+        };
+        self.save_cup();
+        Transition::Cup(view)
     }
 
     /// A run's fight ended (P1 `won` with `life` of `life_max` left): count
@@ -2184,7 +2347,9 @@ impl Shell {
                 profile.save(&self.lib.root);
             }
         }
-        run.rows(&best)
+        let rows = run.rows(&best);
+        self.save_cup();
+        rows
     }
 
     /// Finished match → profile stats for P1's character (local, non-tutorial matches).
@@ -2547,6 +2712,7 @@ impl Shell {
                             .unwrap_or_else(|| id.to_string())
                     });
                 }
+                self.save_cup();
                 let r = self.run.as_ref().map_or(0, |r| r.reveal_round);
                 self.transition(Transition::Cup(crate::cupscreen::View::Round(r)));
             }
@@ -2565,6 +2731,7 @@ impl Shell {
                 if let Some(run) = self.run.as_mut() {
                     run.cup_update();
                 }
+                self.save_cup();
                 match view {
                     Some(v) => self.transition(Transition::Cup(v)),
                     None => self.transition(Transition::Title),
@@ -2580,8 +2747,35 @@ impl Shell {
                 };
                 self.transition(t.unwrap_or(Transition::Title));
             }
-            Transition::CupQuit | Transition::CupDone => {
+            Transition::CupResume => {
+                let t = self.resume_cup();
+                // (its fighter is gone: the setup again, without the offer)
+                if t.is_none() {
+                    crate::cupsave::clear(&self.lib.root);
+                }
+                self.transition(t.unwrap_or(Transition::Cup(crate::cupscreen::View::Setup)));
+            }
+            Transition::CupRedraw => {
+                let seed = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0x9e37_79b9, |d| d.subsec_nanos());
+                if let Some(b) = self.run.as_mut().and_then(|r| r.bracket.as_mut())
+                    && b.untouched()
+                    && let Some(new) = b.redrawn(seed)
+                {
+                    *b = new;
+                }
+                self.save_cup();
+                self.transition(Transition::Cup(crate::cupscreen::View::Bracket));
+            }
+            // LEAVE: the cup stays on disk, SETUP offers it again
+            Transition::CupQuit => {
+                self.save_cup();
+                self.transition(Transition::Title);
+            }
+            Transition::CupDone => {
                 self.run = None;
+                crate::cupsave::clear(&self.lib.root);
                 // the fighters drawn to fill the cup: which stay
                 let temps =
                     crate::temp::this_session(&self.lib.root, Some(crate::temp::Origin::Cup));

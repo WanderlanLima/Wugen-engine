@@ -101,6 +101,8 @@ pub struct Run {
     pub watched: bool,
     /// Tournament: rounds a fight takes.
     pub cup_wins: u8,
+    /// Tournament: the setup the cup was started with.
+    pub cup: crate::config::TournamentCfg,
     /// Tournament: fighters the catalogue brought to fill the cup.
     pub fillers: usize,
     /// Tournament by teams: each entrant's fighters (ids, leader first; the
@@ -114,8 +116,9 @@ pub struct Run {
     pub p1_support: Option<PathBuf>,
     /// The colours chosen for P1's fighters (0: none), worn all the run.
     pub p1_colours: [u8; rugen_sim::team::MAX_MEMBERS],
-    /// Tournament: the cup's stages (empty: any).
+    /// Tournament: the cup's stages (empty: any), and their ids.
     pub cup_stages: Vec<PathBuf>,
+    pub cup_stage_ids: Vec<String>,
     /// A cup with a boss after the final: the boss's id.
     pub boss: Option<String>,
     /// The boss fight is on now.
@@ -159,6 +162,7 @@ impl Run {
             watching: None,
             watched: false,
             cup_wins: 2,
+            cup: Default::default(),
             fillers: 0,
             cup_teams: Vec::new(),
             team_mode: rugen_sim::team::TeamMode::Single,
@@ -166,6 +170,7 @@ impl Run {
             p1_support: None,
             p1_colours: Default::default(),
             cup_stages: Vec::new(),
+            cup_stage_ids: Vec::new(),
             boss: None,
             boss_fighting: false,
             boss_done: None,
@@ -265,11 +270,27 @@ impl Run {
             }),
             // the cup's rounds to win a fight
             Mode::Tournament => Some(RunRules {
-                match_wins: self.cup_wins.max(1),
+                match_wins: self.cup_match_wins(),
                 p1_life: None,
                 rpg: None,
             }),
             _ => None,
+        }
+    }
+
+    /// Rounds the cup's next fight takes: the final's own, when the setup
+    /// gave it some (a boss after it is a final too).
+    fn cup_match_wins(&self) -> u8 {
+        let last = self.bracket.as_ref().is_some_and(|b| {
+            let third = match (b.player_opponent(), b.cpu_next()) {
+                (Some(_), _) => b.in_third_place(),
+                (None, next) => next.is_some_and(|n| n.0),
+            };
+            b.finished() || b.at_final(third)
+        });
+        match self.cup.final_wins {
+            n @ 1.. if last => n.min(9) as u8,
+            _ => self.cup_wins.max(1),
         }
     }
 

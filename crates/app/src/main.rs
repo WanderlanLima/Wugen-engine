@@ -74,6 +74,7 @@ mod clashskin;
 mod clipboard;
 mod config;
 mod cups;
+mod cupsave;
 mod cupscreen;
 mod debugger;
 mod deck;

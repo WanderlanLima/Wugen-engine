@@ -1,8 +1,9 @@
 //! The TOURNAMENT screens (`ui/cup.toml`), one page with four views:
 //!
-//! - SETUP, before the fighter select: the cup's size, the wins a match
-//!   takes, the third-place match and how the CPU matches are settled
-//!   (`[tournament]` in rugen.toml).
+//! - SETUP, before the fighter select, in four steps: FORMAT (the cup, its
+//!   size and teams), RULES (rounds, clock, the computer's level, stage),
+//!   ENTRANTS (who is in for sure) and DRAW (`[tournament]` in rugen.toml).
+//!   With a cup of the last time on disk, going on with it comes first.
 //! - ROUND, after P1's match is settled: the round's matches, with WATCH
 //!   (the next CPU match as a fight), SKIP (the dice settle the rest) and
 //!   LEAVE, like BEYOND JUMP's reveal of the other matches.
@@ -37,8 +38,26 @@ pub struct Fighter {
     pub face: String,
 }
 
+/// SETUP's steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Format,
+    Rules,
+    Entrants,
+    Draw,
+}
+
+const STEPS: [(Step, &str); 4] = [
+    (Step::Format, "cup.step_format"),
+    (Step::Rules, "cup.step_rules"),
+    (Step::Entrants, "cup.step_entrants"),
+    (Step::Draw, "cup.step_draw"),
+];
+
 /// The cup sizes SETUP offers.
 const SIZES: [usize; 4] = [4, 8, 16, 32];
+/// Cards on a page of the ENTRANTS step (`cup.toml`'s grid).
+const ROSTER_PAGE: usize = 24;
 /// Height of the full bracket, in match slots (a 32-cup's first round).
 const SLOTS: usize = 16;
 /// Matches of one round the zoom shows at most.
@@ -66,6 +85,12 @@ pub struct CupPage {
     pub boss_next: bool,
     /// The boss fight's end (`Some(false)`: the boss took the title).
     pub boss_done: Option<bool>,
+    pub step: Step,
+    /// SETUP: the fighters ready here (id and card), and the stages.
+    pub roster: Vec<(String, Fighter)>,
+    pub stages: Vec<(String, String)>,
+    /// SETUP: the cup of the last time (what it is), offered first.
+    pub saved: Option<String>,
     /// Entrant 0 is the player (an online bracket watched from outside has
     /// no player in it).
     pub p1: bool,
@@ -91,6 +116,10 @@ impl CupPage {
             boss: None,
             boss_next: false,
             boss_done: None,
+            step: Step::Format,
+            roster: Vec::new(),
+            stages: Vec::new(),
+            saved: None,
             p1: true,
         }
     }
@@ -101,6 +130,77 @@ impl CupPage {
         let (what, arg) = a.split_once(':').unwrap_or((a, ""));
         let step: i32 = arg.parse().unwrap_or(1);
         match (self.view, what) {
+            (View::Setup, "back") if self.saved.is_some() => Some(Transition::Title),
+            (View::Setup, "resume") => Some(Transition::CupResume),
+            (View::Setup, "new") => {
+                self.saved = None;
+                None
+            }
+            (View::Setup, "step") => {
+                if let Some(s) = STEPS.get(step.max(0) as usize) {
+                    self.step = s.0;
+                }
+                None
+            }
+            (View::Setup, "next") => match self.step {
+                Step::Draw => self.action("start"),
+                s => {
+                    self.step = STEPS[s as usize + 1].0;
+                    None
+                }
+            },
+            (View::Setup, "back") if self.step != Step::Format => {
+                self.step = STEPS[self.step as usize - 1].0;
+                None
+            }
+            (View::Setup, "final") => {
+                self.cfg.final_wins = (self.cfg.final_wins as i32 + step).rem_euclid(6) as u32;
+                None
+            }
+            (View::Setup, "time") => {
+                let times = crate::config::CUP_TIMES;
+                let at = times.iter().position(|t| *t == self.cfg.round_time);
+                let at = (at.unwrap_or(0) as i32 + step).rem_euclid(times.len() as i32);
+                self.cfg.round_time = times[at as usize];
+                None
+            }
+            (View::Setup, "ai") => {
+                self.cfg.ai = (self.cfg.ai + step).rem_euclid(9);
+                None
+            }
+            (View::Setup, "stage") => {
+                // 0: the cup's own, then the stages here
+                let at = self.stage_at().map_or(0, |i| i as i32 + 1);
+                let at = (at + step).rem_euclid(self.stages.len() as i32 + 1);
+                self.cfg.stage = match at {
+                    0 => String::new(),
+                    i => self.stages[i as usize - 1].0.clone(),
+                };
+                None
+            }
+            (View::Setup, "bosses") => {
+                self.cfg.bosses = Some(!self.bosses());
+                None
+            }
+            (View::Setup, "seeded") => {
+                self.cfg.seeded = !self.cfg.seeded;
+                None
+            }
+            (View::Setup, "pick") => {
+                if let Some((id, _)) = self.roster.get(step.max(0) as usize) {
+                    let same = |x: &String| x.eq_ignore_ascii_case(id);
+                    if self.cfg.entrants.iter().any(same) {
+                        self.cfg.entrants.retain(|x| !same(x));
+                    } else if self.picked() < self.rivals() {
+                        self.cfg.entrants.push(id.clone());
+                    }
+                }
+                None
+            }
+            (View::Setup, "clear") => {
+                self.cfg.entrants.clear();
+                None
+            }
             (View::Setup, "cup") => {
                 let n = self.cups.len().max(1) as i32;
                 let at = self
@@ -113,6 +213,7 @@ impl CupPage {
                     // the cup's own rules
                     self.cfg.size = c.size;
                     self.cfg.third_place = c.third_place;
+                    self.cfg.bosses = None;
                     if let Some(w) = c.wins {
                         self.cfg.wins = w;
                     }
@@ -158,12 +259,21 @@ impl CupPage {
                     as usize;
                 None
             }
-            (View::Setup, "start") => Some(Transition::CupStart(self.cfg.clone())),
+            (View::Setup, "start") => {
+                // more picks than a cup made smaller holds: the first ones
+                let (n, here) = (self.rivals(), &self.roster);
+                self.cfg
+                    .entrants
+                    .retain(|id| here.iter().any(|(r, _)| r.eq_ignore_ascii_case(id)));
+                self.cfg.entrants.truncate(n);
+                Some(Transition::CupStart(self.cfg.clone()))
+            }
             (View::Setup, "back") => Some(Transition::Title),
             (View::Round(_), "watch") => Some(Transition::CupWatch),
             (View::Round(_), "skip") => Some(Transition::CupSkip),
             (View::Round(_), "continue") => Some(Transition::CupContinue),
             (View::Bracket, "fight") => Some(Transition::CupFight),
+            (View::Bracket, "redraw") => Some(Transition::CupRedraw),
             (View::Bracket, "zoom") => {
                 self.zoom = !self.zoom;
                 None
@@ -178,7 +288,8 @@ impl CupPage {
     pub fn data(&self) -> Value {
         let mut d = json!({
             "title": t("cup.name"),
-            "setup": self.view == View::Setup,
+            "setup": self.view == View::Setup && self.saved.is_none(),
+            "resume": self.view == View::Setup && self.saved.is_some(),
             "round": matches!(self.view, View::Round(_)),
             "bracket": self.view == View::Bracket,
             "podium": self.view == View::Podium,
@@ -214,65 +325,206 @@ impl CupPage {
         crate::cups::find(&self.cups, &self.cfg.cup)
     }
 
-    fn setup_json(&self) -> Value {
+    /// Fighters the cup needs besides P1's team.
+    fn rivals(&self) -> usize {
+        (self.cfg.size - 1) * self.cfg.team_of().1
+    }
+
+    fn is_in(&self, id: &str) -> bool {
+        self.cfg.entrants.iter().any(|x| x.eq_ignore_ascii_case(id))
+    }
+
+    /// The fighters put in that are here.
+    fn picked(&self) -> usize {
+        self.roster.iter().filter(|(id, _)| self.is_in(id)).count()
+    }
+
+    fn stage_at(&self) -> Option<usize> {
+        let id = &self.cfg.stage;
+        self.stages
+            .iter()
+            .position(|(s, _)| s.eq_ignore_ascii_case(id))
+    }
+
+    /// Bosses may be drawn: the player's word, else the cup's.
+    fn bosses(&self) -> bool {
+        let cups = || self.cup().is_some_and(|c| c.bosses);
+        self.cfg.bosses.unwrap_or_else(cups)
+    }
+
+    /// The step's options: label key, value, action (`-1` / `1` is added to
+    /// one that ends in `:`).
+    fn options(&self) -> Vec<(&'static str, String, &'static str)> {
         let c = &self.cfg;
-        let cup = self.cup();
         let on_off = |b: bool| t(if b { "common.on" } else { "common.off" }).to_string();
+        let own = || t("cup.as_options").to_string();
         let (team_mode, per) = c.team_of();
-        let opts = [
-            ("cup.size", c.size.to_string(), "cup:size:-1", "cup:size:1"),
-            (
-                "cup.team",
-                team_mode.as_str().to_uppercase(),
-                "cup:team:-1",
-                "cup:team:1",
-            ),
-            (
-                "cup.team_size",
-                if per > 1 { per.to_string() } else { "-".into() },
-                "cup:tsize:-1",
-                "cup:tsize:1",
-            ),
-            ("cup.wins", c.wins.to_string(), "cup:wins:-1", "cup:wins:1"),
-            ("cup.third", on_off(c.third_place), "cup:third", "cup:third"),
-            (
-                "cup.others_mode",
-                t(if c.watch_others {
+        match self.step {
+            Step::Format => {
+                let name = self.cup().map_or(String::new(), |c| c.name);
+                let mut v = vec![
+                    ("cup.name", name, "cup:cup:"),
+                    ("cup.size", c.size.to_string(), "cup:size:"),
+                    ("cup.team", team_mode.as_str().to_uppercase(), "cup:team:"),
+                ];
+                if per > 1 {
+                    v.push(("cup.team_size", per.to_string(), "cup:tsize:"));
+                }
+                v.push(("cup.third", on_off(c.third_place), "cup:third"));
+                v
+            }
+            Step::Rules => {
+                let finals = match c.final_wins {
+                    0 => t("cup.same").to_string(),
+                    n => n.to_string(),
+                };
+                let time = match c.round_time {
+                    0 => t("cup.no_clock").to_string(),
+                    n if n < 0 => own(),
+                    n => format!("{n} s"),
+                };
+                let ai = match c.ai {
+                    0 => own(),
+                    n => n.to_string(),
+                };
+                let stage = self
+                    .stage_at()
+                    .map_or_else(|| t("cup.stages_vary").into(), |i| self.stages[i].1.clone());
+                let others = if c.watch_others {
                     "cup.watch"
                 } else {
                     "cup.quick"
-                })
-                .to_string(),
-                "cup:others",
-                "cup:others",
-            ),
-        ];
-        let opts: Vec<Value> = opts
+                };
+                vec![
+                    ("cup.wins", c.wins.to_string(), "cup:wins:"),
+                    ("cup.final_wins", finals, "cup:final:"),
+                    ("cup.round_time", time, "cup:time:"),
+                    ("cup.ai", ai, "cup:ai:"),
+                    ("cup.stage", stage, "cup:stage:"),
+                    ("cup.bosses", on_off(self.bosses()), "cup:bosses"),
+                    ("cup.others_mode", t(others).to_string(), "cup:others"),
+                ]
+            }
+            Step::Entrants => Vec::new(),
+            Step::Draw => {
+                let how = if c.seeded {
+                    "cup.draw_seeded"
+                } else {
+                    "cup.draw_free"
+                };
+                vec![("cup.draw", t(how).to_string(), "cup:seeded")]
+            }
+        }
+    }
+
+    /// The cup ahead, a line per round: its name, its fights, its rounds.
+    fn plan(&self) -> Vec<Value> {
+        let c = &self.cfg;
+        let line = |label: String, fights: usize, wins: u32| {
+            json!({
+                "label": label,
+                "fights": crate::lang::tn(fights, "cup.fight_one", "cup.fight_many"),
+                "wins": tf("cup.plan_wins", &[("n", &wins)]),
+            })
+        };
+        let last = if c.final_wins > 0 {
+            c.final_wins
+        } else {
+            c.wins
+        };
+        let ids = vec![String::new(); c.size];
+        let mut v = Vec::new();
+        if let Some(b) = Bracket::new(&ids, c.size, false, 1) {
+            let total = b.total_rounds();
+            for (r, round) in b.rounds.iter().enumerate() {
+                if r + 1 == total && c.third_place {
+                    v.push(line(t("cup.stage_third").into(), 1, c.wins));
+                }
+                let wins = if r + 1 == total { last } else { c.wins };
+                v.push(line(stage_name(&b, r, false), round.len(), wins));
+            }
+        }
+        if self
+            .cup()
+            .is_some_and(|c| c.final_ != crate::cups::Final::Bracket)
+        {
+            v.push(line(t("cup.boss_final").into(), 1, last));
+        }
+        v
+    }
+
+    fn setup_json(&self) -> Value {
+        let c = &self.cfg;
+        let cup = self.cup();
+        let per = c.team_of().1;
+        let opts: Vec<Value> = self
+            .options()
             .into_iter()
-            .map(|(label, value, dec, inc)| {
-                json!({ "label": t(label), "value": value, "dec": dec, "inc": inc })
+            .map(|(label, value, act)| {
+                let by = |n: &str| match act.ends_with(':') {
+                    true => format!("{act}{n}"),
+                    false => act.to_string(),
+                };
+                json!({ "label": t(label), "value": value, "dec": by("-1"), "inc": by("1") })
+            })
+            .collect();
+        let steps: Vec<Value> = STEPS
+            .iter()
+            .enumerate()
+            .map(|(i, (s, label))| {
+                json!({
+                    "label": format!("{} {}", i + 1, t(label)),
+                    "now": *s == self.step,
+                    "act": format!("cup:step:{i}"),
+                })
+            })
+            .collect();
+        // (nothing of a step shows under the offer to go on)
+        let on = |s: Step| self.saved.is_none() && self.step == s;
+        let entrants = on(Step::Entrants);
+        let roster: Vec<Value> = self
+            .roster
+            .iter()
+            .enumerate()
+            .filter(|_| entrants)
+            .map(|(i, (id, f))| {
+                let on = self.is_in(id);
+                json!({
+                    "name": f.name.to_uppercase(),
+                    "face": f.face,
+                    "has_face": !f.face.is_empty(),
+                    "no_face": f.face.is_empty(),
+                    "initial": f.name.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()),
+                    "on": on,
+                    "off": !on,
+                    "act": format!("cup:pick:{i}"),
+                })
             })
             .collect();
         // a cup bigger than the fighters here: the catalogue fills it
-        let need = self.have.map_or(0, |h| (c.size * per).saturating_sub(h));
+        // (a fighter put in is here, prepared or not)
+        let picked = self.picked().min(self.rivals());
+        let have = self.have.map_or(0, |h| h.max(picked + 1));
+        let need = self.have.map_or(0, |_| (c.size * per).saturating_sub(have));
+        let desc = |i: usize| cup.as_ref().map_or(String::new(), |c| c.desc[i].clone());
         json!({
-            "cup_name": cup.as_ref().map_or(String::new(), |c| c.name.clone()),
-            "cup_desc1": cup.as_ref().map_or(String::new(), |c| c.desc[0].clone()),
-            "cup_desc2": cup.as_ref().map_or(String::new(), |c| c.desc[1].clone()),
-            "cup_boss": cup.as_ref().is_some_and(|c| c.final_ != crate::cups::Final::Bracket),
-            "cup_boss_line": t("cup.boss_final_note"),
+            "cup_desc": format!("{}  {}", desc(0), desc(1)),
             "subtitle": t("cup.setup"),
-            "need": need > 0,
-            "need_line": tf("cup.fill_setup", &[("have", &self.have.unwrap_or(0)), ("n", &need)]),
+            "steps": steps,
+            "format": on(Step::Format),
+            "entrants": entrants,
+            "draw": on(Step::Draw),
+            "plan": if on(Step::Draw) { self.plan() } else { Vec::new() },
+            "roster": roster,
+            "paged": entrants && self.roster.len() > ROSTER_PAGE,
+            "can_clear": entrants && picked > 0,
+            "picked_line": tf("cup.picked", &[("n", &picked), ("of", &self.rivals())]),
+            "next_label": t(if self.step == Step::Draw { "cup.choose_fighter" } else { "common.next" }),
+            "need_format": need > 0 && on(Step::Format),
+            "need_draw": need > 0 && on(Step::Draw),
+            "need_line": tf("cup.fill_setup", &[("have", &have), ("n", &need)]),
             "opts": opts,
-            "note": if per > 1 {
-                tf(
-                    "cup.setup_note_team",
-                    &[("n", &c.size), ("per", &per), ("wins", &c.wins)],
-                )
-            } else {
-                tf("cup.setup_note", &[("n", &c.size), ("wins", &c.wins)])
-            },
+            "resume_line": self.saved.clone().unwrap_or_default(),
         })
     }
 
@@ -397,6 +649,7 @@ impl CupPage {
             "fill": self.fillers > 0,
             "fill_line": tf("cup.fill_note", &[("n", &self.fillers)]),
             "can_fight": opp.is_some() || self.boss_next,
+            "can_redraw": b.untouched() && !self.cfg.seeded,
             "fight_label": match (&self.boss, self.boss_next) {
                 (Some(boss), true) => tf("cup.fight_boss", &[("name", &boss.name.to_uppercase())]),
                 _ => opp.map_or(String::new(), |o| {
@@ -549,7 +802,7 @@ impl CupPage {
 }
 
 /// A round's name: ROUND n, QUARTER-FINAL, SEMI-FINAL, FINAL (or 3RD PLACE).
-fn stage_name(b: &Bracket, r: usize, third: bool) -> String {
+pub(crate) fn stage_name(b: &Bracket, r: usize, third: bool) -> String {
     let stage = if third { Stage::Third } else { b.stage(r) };
     match stage {
         Stage::Round(n) => tf("cup.stage_round", &[("n", &n)]),
@@ -606,11 +859,82 @@ mod tests {
             Some(Transition::CupStart(c)) => assert_eq!((c.size, c.wins), (32, 1)),
             other => panic!("START gives the setup: {other:?}"),
         }
-        assert_eq!(p.data()["opts"].as_array().unwrap().len(), 6);
+        assert_eq!(p.data()["opts"].as_array().unwrap().len(), 4);
         p.action("team:1");
         p.action("tsize:1");
         p.action("tsize:1");
         assert_eq!(p.cfg.team_of(), (rugen_sim::team::TeamMode::Tag, 4));
+    }
+
+    #[test]
+    fn the_setup_goes_step_by_step() {
+        let mut p = page(View::Setup, 8);
+        p.cfg.size = 4;
+        p.roster = (0..6)
+            .map(|i| (format!("f{i}"), Fighter::default()))
+            .collect();
+        p.stages = vec![("dojo".into(), "Dojo".into())];
+        p.saved = Some("STAR CUP".into());
+        // a cup of the last time comes first
+        let d = p.data();
+        assert_eq!((&d["resume"], &d["setup"]), (&json!(true), &json!(false)));
+        assert!(matches!(p.action("resume"), Some(Transition::CupResume)));
+        assert!(matches!(p.action("back"), Some(Transition::Title)));
+        p.action("new");
+        assert_eq!(p.data()["setup"], json!(true));
+        // RULES
+        assert!(p.action("next").is_none());
+        assert_eq!(p.step, Step::Rules);
+        p.action("final:1");
+        p.action("final:-1");
+        p.action("final:-1");
+        p.action("time:-1");
+        p.action("ai:-1");
+        p.action("stage:1");
+        p.action("bosses");
+        let c = &p.cfg;
+        assert_eq!((c.final_wins, c.round_time, c.ai), (5, 0, 8));
+        assert_eq!((c.stage.as_str(), c.bosses), ("dojo", Some(true)));
+        assert_eq!(p.cfg.clamped(), p.cfg, "all of it can be used");
+        // ENTRANTS: three rivals in a cup of four, no more
+        p.action("next");
+        for i in 0..5 {
+            p.action(&format!("pick:{i}"));
+        }
+        assert_eq!(p.cfg.entrants, ["f0", "f1", "f2"]);
+        p.action("pick:1");
+        assert_eq!(p.cfg.entrants, ["f0", "f2"]);
+        // DRAW: the rounds ahead, then the start; BACK goes one step back
+        p.action("next");
+        let d = p.data();
+        let plan = d["plan"].as_array().unwrap();
+        assert_eq!(plan.len(), 3, "semi-finals, 3rd place, final");
+        assert_eq!(plan[2]["wins"], json!(tf("cup.plan_wins", &[("n", &5)])));
+        assert!(p.action("back").is_none());
+        assert_eq!(p.step, Step::Entrants);
+        p.action("next");
+        assert!(matches!(p.action("next"), Some(Transition::CupStart(_))));
+    }
+
+    /// Every theme's ENTRANTS grid turns a page of [`ROSTER_PAGE`] cards, and
+    /// the setup's buttons fit a thumb.
+    #[test]
+    fn the_entrants_turn_pages_in_every_theme() {
+        let themes = concat!(env!("CARGO_MANIFEST_DIR"), "/../../motif/themes");
+        for theme in ["ink", "dojo", "beyond", "clash", "rift"] {
+            let file = format!("{themes}/{theme}/ui/cup.toml");
+            let text = std::fs::read_to_string(&file).unwrap();
+            let def = rugen_ui::ScreenDef::parse(&text).unwrap();
+            let ui = rugen_ui::Ui::new(def, json!({}));
+            assert_eq!(ui.page_cells("roster"), Some(ROSTER_PAGE), "{theme}");
+            for act in ["cup:next", "cup:back", "page:roster:1", "{item.inc}"] {
+                let at = text.find(&format!("on_press = \"{act}\"")).unwrap();
+                let node = &text[text[..at].rfind("[[node").unwrap()..at];
+                let h = node.lines().find_map(|l| l.trim().strip_prefix("h = "));
+                let h: f32 = h.unwrap().parse().unwrap();
+                assert!(h >= 56.0, "{theme} {act}: {h}");
+            }
+        }
     }
 
     #[test]

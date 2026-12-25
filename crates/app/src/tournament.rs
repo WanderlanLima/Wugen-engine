@@ -13,6 +13,8 @@
 //! (the run asks [`Bracket::player_opponent`] for the next fight and reports
 //! the result with [`Bracket::report`]).
 
+use serde::{Deserialize, Serialize};
+
 /// Fights a match takes to win (BEYOND JUMP's default: 2).
 pub const WINS: u32 = 2;
 
@@ -28,7 +30,7 @@ pub enum Stage {
 }
 
 /// One fighter in the bracket. `id` is the roster id; index 0 is P1.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entrant {
     pub id: String,
     /// Final place once out (1 = champion).
@@ -38,7 +40,7 @@ pub struct Entrant {
 }
 
 /// A match between two entrants (indices into [`Bracket::entrants`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Match {
     pub a: Option<usize>,
     pub b: Option<usize>,
@@ -79,7 +81,7 @@ impl Match {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bracket {
     pub entrants: Vec<Entrant>,
     /// Matches of each round, first round first.
@@ -173,6 +175,67 @@ impl Bracket {
             e.power = p.max(0.0);
         }
         self
+    }
+
+    /// The strongest apart: the two best can only meet in the final, the four
+    /// best in the semi-finals... (equals keep the dice's order).
+    pub fn with_seeding(mut self) -> Self {
+        let drawn = self.rounds[0].iter().flat_map(|m| [m.a, m.b]);
+        let mut rank: Vec<usize> = drawn.flatten().collect();
+        rank.sort_by(|&x, &y| self.entrants[y].power.total_cmp(&self.entrants[x].power));
+        // places by rank: 1 | 1 2 | 1 4 2 3 | 1 8 4 5 2 7 3 6 ...
+        let mut order = vec![0];
+        while order.len() < rank.len() {
+            let last = order.len() * 2 - 1;
+            order = order.into_iter().flat_map(|s| [s, last - s]).collect();
+        }
+        for (m, pair) in self.rounds[0].iter_mut().zip(order.chunks(2)) {
+            m.a = Some(rank[pair[0]]);
+            m.b = Some(rank[pair[1]]);
+        }
+        self
+    }
+
+    /// Nothing was fought yet.
+    pub fn untouched(&self) -> bool {
+        let new = |m: &Match| m.winner.is_none() && m.a_wins + m.b_wins == 0;
+        self.round == 0 && self.rounds[0].iter().all(new)
+    }
+
+    /// The same field, drawn again.
+    pub fn redrawn(&self, seed: u32) -> Option<Self> {
+        let ids: Vec<String> = self.entrants.iter().map(|e| e.id.clone()).collect();
+        let powers: Vec<f32> = self.entrants.iter().map(|e| e.power).collect();
+        let b = Self::new(&ids, ids.len(), self.third.is_some(), seed)?;
+        Some(
+            b.with_powers(&powers)
+                .with_wins(self.to_win)
+                .with_defer(self.defer),
+        )
+    }
+
+    /// A bracket read from a file holds together: its rounds halve, and every
+    /// side and winner is an entrant.
+    pub fn sound(&self) -> bool {
+        let n = self.entrants.len();
+        let halves = |(r, round): (usize, &Vec<Match>)| round.len() == n >> (r + 1);
+        let known = |e: Option<usize>| e.is_none_or(|e| e < n);
+        let fits = |m: &Match| {
+            known(m.a) && known(m.b) && (m.winner.is_none() || m.winner == m.a || m.winner == m.b)
+        };
+        (4..=32).contains(&n)
+            && n.is_power_of_two()
+            && self.rounds.len() == n.trailing_zeros() as usize
+            && self.rounds.iter().enumerate().all(halves)
+            && self.rounds.iter().flatten().chain(&self.third).all(fits)
+            && self.round <= self.rounds.len()
+            && self.to_win > 0
+            && self.seed != 0
+    }
+
+    /// P1's next match, or the watched one, is the final itself.
+    pub fn at_final(&self, third: bool) -> bool {
+        self.round + 1 == self.total_rounds() && !third
     }
 
     /// Number of rounds (the final is the last one).
@@ -536,6 +599,31 @@ impl Bracket {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seeding keeps the two strongest apart until the final, whatever the
+    /// draw; a new draw keeps the field.
+    #[test]
+    fn the_strongest_meet_last() {
+        for seed in 1..20 {
+            let ids: Vec<String> = (0..16).map(|i| format!("f{i}")).collect();
+            let powers: Vec<f32> = (0..16).map(|i| i as f32).collect();
+            let b = Bracket::new(&ids, 16, true, seed).unwrap();
+            let b = b.with_powers(&powers).with_seeding();
+            let at = |e: usize| b.rounds[0].iter().position(|m| m.involves(e)).unwrap();
+            assert_ne!(at(15) / 4, at(14) / 4, "halves");
+            let mut quarters: Vec<usize> = (12..16).map(|e| at(e) / 2).collect();
+            quarters.sort_unstable();
+            assert_eq!(quarters, [0, 1, 2, 3]);
+            let mut all: Vec<_> = b.rounds[0].iter().flat_map(|m| [m.a, m.b]).collect();
+            all.sort_unstable();
+            assert_eq!(all, (0..16).map(Some).collect::<Vec<_>>());
+            assert!(b.untouched());
+            let mut again = b.redrawn(seed + 7).unwrap();
+            assert_eq!(again.entrants, b.entrants);
+            again.report(true);
+            assert!(!again.untouched());
+        }
+    }
 
     #[test]
     fn a_bracket_from_parts_places_the_losers() {

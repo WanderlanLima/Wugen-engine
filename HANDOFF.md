@@ -524,6 +524,16 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - `AfterFight` conta também os direcionais e pede 45 ticks sem apertar.
 - Sair da sala sempre pergunta antes. O voltar não vale enquanto `AfterFight` segura os toques que sobram (no máximo 10 s).
 
+## Torneio: continuar depois e configuração em etapas (25/12/2026)
+
+- **Salvar:** `cupsave.rs` grava `cup_save.json` na pasta do jogo (escrito ao lado e trocado) no sorteio, depois de cada luta e a cada passo da tela. Guarda configuração, times, chave com a semente, apoio, cores, cenários e chefe, tudo por id. Some quando o torneio acaba. Uma luta interrompida recomeça do início.
+- **Continuar:** com um torneio salvo, TORNEIO abre CONTINUAR / NOVO TORNEIO (`CupResume` → `resume_cup`). Lutador que sumiu do aparelho e do catálogo é trocado por outro daqui; se for o do jogador, o salvo é descartado. A tela MANTER não oferece apagar quem ainda está no torneio salvo. SAIR virou SALVAR E SAIR.
+- **Etapas do SETUP** (`cupscreen::Step`): FORMATO, REGRAS, PARTICIPANTES, CHAVE. Chaves novas em `[tournament]`: `final_wins` (0: igual), `round_time` (-1: opções, 0: sem limite), `ai` (0: opções), `stage`, `bosses` (ausente: o do cup), `entrants`, `seeded`. As antigas continuam valendo.
+- **Chave:** `Bracket::with_seeding` separa os mais fortes; no sorteio livre, SORTEAR DE NOVO (`CupRedraw`) aparece até a primeira luta.
+- **Telas:** `inkscreens/cup.toml` e `dojoscreens/cup.toml`; mudou uma, gere os cinco temas. `ROSTER_PAGE` precisa bater com a grade `roster` (há teste).
+- **Falta ver:** no celular; torneio salvo com lutadores ainda baixando do catálogo.
+- **Modo Adm** (busca do catálogo) já é a tela de elenco; o dono quer polir depois. Não criar outra.
+
 ## Tema Rift (25/12/2026)
 
 Pedido: recriar para o jogo, adaptado para mobile, a direção visual de um screenpack mostrado em vídeo (SHONENBREAK CRUSADERS, de XxayPixX). Decisão: tema original na mesma direção (fundo quase preto, carmim, azul, letras pesadas inclinadas); nada do pacote dele (logo, arte, ícones, telas) entrou aqui.

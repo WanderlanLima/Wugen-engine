@@ -4,7 +4,10 @@
 # matches: WATCH / SKIP / LEAVE) → ... → PODIUM.
 # The top right corner stays free: the touch screen's back disc sits there.
 # Data: title subtitle setup round bracket podium keys profile;
-#   setup: opts[] {label value dec inc} note;
+#   resume: resume_line;
+#   setup: steps[] {label now act} opts[] {label value dec inc} next_label
+#     format cup_desc entrants roster[] {name face on off act} picked_line
+#     draw plan[] {label fights wins} need_format need_draw need_line;
 #   round: matches[] {a b a_won a_lost a_plain b_* mine now third mid}
 #     can_watch watch_label done out out_line;
 #   bracket: cols[] / zcols[] {label now cells[] {half | label text | card ...}}
@@ -52,115 +55,65 @@ enter_time = 12
   text_dy = -6
 
 # ---------------------------------------------------------------- SETUP
-# the cup: < name >, its two lines
+# the four steps
 [[node]]
-kind = "panel"
-x = 240
+kind = "hbox"
+id = "steps"
+x = 140
 y = 92
-w = 800
-h = 92
-color = [0.33, 0.07, 0.08, 0.95]
-border = 2
-border_color = [1.0, 0.52, 0.2, 1.0]
-visible = "setup"
-color_to = [0.13, 0.035, 0.075, 0.95]
-radius = 10
-glow = [1.0, 0.24, 0.16, 0.5]
-glow_w = 18
-
-[[node]]
-kind = "button"
-id = "cup_dec"
-x = 252
-y = 104
-w = 64
-h = 68
-color = [0.07, 0.09, 0.17, 0.94]
-color_focus = [1.0, 1.0, 1.0, 1.0]
-border = 1.5
-border_color = [0.27, 0.34, 0.56, 1.0]
-bank = 11
-text = "◀"
-font = 2
-scale = 1.5
-align = "center"
-on_press = "cup:cup:-1"
-visible = "setup"
-radius = 4
-skew = 9
-color_to = [0.031, 0.039, 0.078, 0.94]
-border_color_focus = [1.0, 1.0, 1.0, 1.0]
-light = "top"
-glow_w = 22
-color_to_focus = [1.0, 0.88, 0.74, 1.0]
-glow_focus = [1.0, 0.52, 0.2, 0.9]
-bank_focus = 21
-
-[[node]]
-kind = "button"
-id = "cup_inc"
-x = 964
-y = 104
-w = 64
-h = 68
-color = [0.07, 0.09, 0.17, 0.94]
-color_focus = [1.0, 1.0, 1.0, 1.0]
-border = 1.5
-border_color = [0.27, 0.34, 0.56, 1.0]
-bank = 11
-text = "▶"
-font = 2
-scale = 1.5
-align = "center"
-on_press = "cup:cup:1"
-visible = "setup"
-radius = 4
-skew = 9
-color_to = [0.031, 0.039, 0.078, 0.94]
-border_color_focus = [1.0, 1.0, 1.0, 1.0]
-light = "top"
-glow_w = 22
-color_to_focus = [1.0, 0.88, 0.74, 1.0]
-glow_focus = [1.0, 0.52, 0.2, 0.9]
-bank_focus = 21
-
-[[node]]
-kind = "text"
-text = "{cup_name}"
-x = 328
-y = 98
-w = 624
-h = 40
-align = "center"
-font = 1
-scale = 1.52
-bank = 10
+w = 1000
+h = 56
+gap = 8
+items = "steps"
 visible = "setup"
 
-[[node]]
-kind = "text"
-text = "{cup_desc1}  {cup_desc2}"
-x = 328
-y = 140
-w = 624
-h = 40
-align = "center"
-wrap = true
-max_lines = 2
-font = 2
-bank = 9
-visible = "setup"
-scale = 0.95
-line_gap = 10.35
+  [[node.children]]
+  kind = "button"
+  id = "tab"
+  x = 0
+  y = 0
+  w = 244
+  h = 56
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  bank = 11
+  text = "{item.label}"
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "{item.act}"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 46
+  w = 244
+  h = 10
+  color = [1.0, 0.24, 0.16, 1.0]
+  visible = "item.now"
+  radius = 5
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
 
 # a row per option: its name, < value >
 [[node]]
 kind = "vbox"
 id = "opts"
-x = 240
-y = 194
-w = 800
-h = 324
+x = 140
+y = 162
+w = 1000
+h = 460
 gap = 6
 items = "opts"
 visible = "setup"
@@ -170,8 +123,307 @@ enter_time = 14
 
   [[node.children]]
   kind = "panel"
-  w = 800
-  h = 48
+  x = 0
+  y = 0
+  w = 1000
+  h = 60
+  color = [0.07, 0.09, 0.17, 0.9]
+  border = 1.5
+  border_color = [1.0, 1.0, 1.0, 0.32]
+  color_to = [0.031, 0.039, 0.078, 0.93]
+  radius = 7
+  light = "top"
+
+  [[node.children]]
+  kind = "button"
+  id = "row"
+  x = 0
+  y = 0
+  w = 432
+  h = 60
+  color = [0.07, 0.09, 0.17, 0.92]
+  color_focus = [1.0, 0.24, 0.16, 0.62]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 0.95]
+  border_color_focus = [1.0, 0.88, 0.74, 1.0]
+  bank = 9
+  text = ""
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "{item.inc}"
+  on_left = "{item.dec}"
+  on_right = "{item.inc}"
+  color_to = [0.031, 0.039, 0.078, 0.92]
+  light = "top"
+  radius = 7
+  across = true
+  color_to_focus = [1.0, 0.24, 0.16, 0.06]
+  glow_focus = [1.0, 0.24, 0.16, 0.65]
+  glow_w = 18
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.label}"
+  x = 24
+  y = 0
+  w = 396
+  h = 60
+  wrap = true
+  max_lines = 2
+  ellipsis = true
+  font = 1
+  scale = 1.52
+  bank = 9
+  line_gap = 14.08
+
+  [[node.children]]
+  kind = "button"
+  id = "dec"
+  x = 440
+  y = 2
+  w = 84
+  h = 56
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  bank = 11
+  text = "◀"
+  font = 2
+  scale = 1.5
+  align = "center"
+  on_press = "{item.dec}"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.value}"
+  x = 532
+  y = 0
+  w = 364
+  h = 60
+  align = "center"
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  font = 1
+  scale = 1.52
+  bank = 10
+  line_gap = 14.08
+
+  [[node.children]]
+  kind = "button"
+  id = "inc"
+  x = 904
+  y = 2
+  w = 84
+  h = 56
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  bank = 11
+  text = "▶"
+  font = 2
+  scale = 1.5
+  align = "center"
+  on_press = "{item.inc}"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
+
+# FORMAT: what the cup is
+[[node]]
+kind = "text"
+text = "{cup_desc}"
+x = 140
+y = 500
+w = 1000
+h = 52
+align = "center"
+wrap = true
+max_lines = 2
+ellipsis = true
+font = 2
+scale = 0.95
+bank = 9
+visible = "format"
+line_gap = 10.35
+
+# ENTRANTS: the fighters here, the marked ones are in
+[[node]]
+kind = "grid"
+id = "roster"
+x = 52
+y = 162
+w = 1176
+h = 424
+columns = 8
+cell_w = 140
+cell_h = 136
+gap = 8
+paged = true
+bleed = 8
+items = "roster"
+visible = "entrants"
+
+  # (one button for both states: the focus stays on it)
+  [[node.children]]
+  kind = "button"
+  id = "card"
+  w = 140
+  h = 136
+  color = [0.031, 0.039, 0.078, 0.6]
+  color_focus = [1.0, 0.24, 0.16, 0.62]
+  border = 1
+  border_color = [0.27, 0.34, 0.56, 0.55]
+  border_color_focus = [1.0, 0.88, 0.74, 1.0]
+  bank = 9
+  text = ""
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "{item.act}"
+  color_to = [0.031, 0.039, 0.078, 0.6]
+  radius = 7
+  across = true
+  color_to_focus = [1.0, 0.24, 0.16, 0.06]
+  glow_focus = [1.0, 0.24, 0.16, 0.65]
+  glow_w = 18
+
+  [[node.children]]
+  kind = "panel"
+  x = 4
+  y = 4
+  w = 132
+  h = 128
+  color = [0.33, 0.07, 0.08, 0.95]
+  border = 2
+  border_color = [1.0, 0.52, 0.2, 1.0]
+  visible = "item.on"
+  color_to = [0.13, 0.035, 0.075, 0.95]
+  radius = 10
+  glow = [1.0, 0.24, 0.16, 0.5]
+  glow_w = 18
+
+  [[node.children]]
+  kind = "image"
+  image = "{item.face}"
+  x = 26
+  y = 10
+  w = 88
+  h = 88
+  fit = "cover"
+  fit_y = 0.12
+  visible = "item.has_face"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.initial}"
+  x = 26
+  y = 30
+  w = 88
+  h = 50
+  align = "center"
+  font = 3
+  scale = 1.68
+  bank = 19
+  visible = "item.no_face"
+
+  [[node.children]]
+  kind = "text"
+  text = "{item.name}"
+  x = 6
+  y = 102
+  w = 128
+  h = 28
+  align = "center"
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  font = 2
+  scale = 0.86
+  bank = 9
+  line_gap = -1.978
+
+  [[node.children]]
+  kind = "panel"
+  x = 8
+  y = 8
+  w = 24
+  h = 24
+  color = [1.0, 0.24, 0.16, 1.0]
+  visible = "item.on"
+  radius = 5
+  color_to = [1.0, 0.52, 0.2, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 8
+  y = 8
+  w = 24
+  h = 24
+  color = [0.031, 0.039, 0.078, 0.95]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  visible = "item.off"
+  color_to = [0.07, 0.09, 0.17, 0.95]
+  radius = 7
+
+[[node]]
+kind = "text"
+text = "{picked_line}"
+x = 52
+y = 596
+w = 1176
+h = 28
+align = "center"
+wrap = true
+max_lines = 1
+ellipsis = true
+font = 2
+scale = 0.95
+bank = 9
+visible = "entrants"
+line_gap = 10.35
+
+# DRAW: the rounds ahead
+[[node]]
+kind = "vbox"
+id = "plan"
+x = 140
+y = 236
+w = 1000
+h = 344
+gap = 4
+items = "plan"
+visible = "draw"
+stagger = 2
+enter = "up"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 1000
+  h = 44
   color = [0.07, 0.09, 0.17, 0.9]
   border = 1.5
   border_color = [1.0, 1.0, 1.0, 0.32]
@@ -184,121 +436,211 @@ enter_time = 14
   text = "{item.label}"
   x = 28
   y = 0
-  w = 470
-  h = 48
-  font = 2
-  scale = 0.86
+  w = 440
+  h = 44
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  font = 1
+  scale = 1.52
   bank = 9
-
-  [[node.children]]
-  kind = "button"
-  id = "dec"
-  x = 520
-  y = 4
-  w = 64
-  h = 40
-  color = [0.07, 0.09, 0.17, 0.94]
-  color_focus = [1.0, 1.0, 1.0, 1.0]
-  border = 1.5
-  border_color = [0.27, 0.34, 0.56, 1.0]
-  bank = 11
-  text = "◀"
-  font = 2
-  scale = 1.5
-  align = "center"
-  on_press = "{item.dec}"
-  radius = 4
-  skew = 6.8
-  color_to = [0.031, 0.039, 0.078, 0.94]
-  border_color_focus = [1.0, 1.0, 1.0, 1.0]
-  light = "top"
-  glow_w = 22
-  color_to_focus = [1.0, 0.88, 0.74, 1.0]
-  glow_focus = [1.0, 0.52, 0.2, 0.9]
-  bank_focus = 21
+  line_gap = 14.08
 
   [[node.children]]
   kind = "text"
-  text = "{item.value}"
-  x = 592
+  text = "{item.fights}"
+  x = 480
   y = 0
-  w = 112
-  h = 48
+  w = 220
+  h = 44
   align = "center"
-  font = 1
-  scale = 1.52
-  bank = 10
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  font = 2
+  scale = 0.95
+  bank = 9
+  line_gap = 10.35
 
   [[node.children]]
-  kind = "button"
-  id = "inc"
-  x = 712
-  y = 4
-  w = 64
-  h = 40
-  color = [0.07, 0.09, 0.17, 0.94]
-  color_focus = [1.0, 1.0, 1.0, 1.0]
-  border = 1.5
-  border_color = [0.27, 0.34, 0.56, 1.0]
-  bank = 11
-  text = "▶"
+  kind = "text"
+  text = "{item.wins}"
+  x = 710
+  y = 0
+  w = 266
+  h = 44
+  align = "right"
+  wrap = true
+  max_lines = 1
+  ellipsis = true
   font = 2
-  scale = 1.5
-  align = "center"
-  on_press = "{item.inc}"
-  radius = 4
-  skew = 6.8
-  color_to = [0.031, 0.039, 0.078, 0.94]
-  border_color_focus = [1.0, 1.0, 1.0, 1.0]
-  light = "top"
-  glow_w = 22
-  color_to_focus = [1.0, 0.88, 0.74, 1.0]
-  glow_focus = [1.0, 0.52, 0.2, 0.9]
-  bank_focus = 21
-
-[[node]]
-kind = "text"
-text = "{note}"
-x = 240
-y = 516
-w = 800
-h = 28
-align = "center"
-font = 2
-bank = 12
-visible = "setup"
-scale = 0.95
+  scale = 0.86
+  bank = 10
+  line_gap = -1.978
 
 # a cup bigger than the fighters here: the catalogue fills it
 [[node]]
 kind = "text"
 text = "{need_line}"
 x = 140
-y = 546
+y = 566
 w = 1000
 h = 26
 align = "center"
+wrap = true
+max_lines = 1
+ellipsis = true
 font = 2
-bank = 10
-visible = "need"
 scale = 0.95
+bank = 10
+visible = "need_format"
+line_gap = 10.35
 
+[[node]]
+kind = "text"
+text = "{need_line}"
+x = 140
+y = 594
+w = 1000
+h = 26
+align = "center"
+wrap = true
+max_lines = 1
+ellipsis = true
+font = 2
+scale = 0.95
+bank = 10
+visible = "need_draw"
+line_gap = 10.35
+
+# BACK, the pages of ENTRANTS, NEXT
+[[node]]
+kind = "button"
+id = "back"
+x = 140
+y = 636
+w = 220
+h = 60
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "@common.back"
+font = 2
+scale = 0.86
+align = "center"
+on_press = "cup:back"
+visible = "setup"
+radius = 4
+skew = 9
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
 
 [[node]]
 kind = "button"
-id = "start"
-x = 440
-y = 584
-w = 400
+id = "page_prev"
+x = 400
+y = 636
+w = 72
+h = 60
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "◀"
+font = 2
+scale = 1.5
+align = "center"
+on_press = "page:roster:-1"
+visible = "paged"
+radius = 4
+skew = 9
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "button"
+id = "page_next"
+x = 488
+y = 636
+w = 72
+h = 60
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "▶"
+font = 2
+scale = 1.5
+align = "center"
+on_press = "page:roster:1"
+visible = "paged"
+radius = 4
+skew = 9
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "button"
+id = "clear"
+x = 580
+y = 636
+w = 200
+h = 60
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "@common.clear"
+font = 2
+scale = 0.86
+align = "center"
+on_press = "cup:clear"
+visible = "can_clear"
+radius = 4
+skew = 9
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "button"
+id = "next"
+x = 800
+y = 636
+w = 340
 h = 60
 color = [1.0, 0.24, 0.16, 1.0]
 color_focus = [1.0, 1.0, 1.0, 1.0]
 bank = 11
-text = "@common.start"
+text = "{next_label}"
 font = 1
 scale = 1.52
 align = "center"
-on_press = "cup:start"
+on_press = "cup:next"
 visible = "setup"
 radius = 4
 skew = 9
@@ -309,6 +651,127 @@ glow_w = 22
 color_to_focus = [1.0, 0.88, 0.74, 1.0]
 glow_focus = [1.0, 0.52, 0.2, 0.9]
 bank_focus = 21
+
+# a cup of the last time: go on with it, or a new one
+[[node]]
+kind = "panel"
+x = 240
+y = 196
+w = 800
+h = 300
+color = [0.33, 0.07, 0.08, 0.95]
+border = 2
+border_color = [1.0, 0.52, 0.2, 1.0]
+visible = "resume"
+color_to = [0.13, 0.035, 0.075, 0.95]
+radius = 10
+glow = [1.0, 0.24, 0.16, 0.5]
+glow_w = 18
+
+[[node]]
+kind = "text"
+text = "@cup.resume_title"
+x = 264
+y = 216
+w = 752
+h = 40
+align = "center"
+wrap = true
+max_lines = 1
+ellipsis = true
+font = 2
+scale = 0.86
+bank = 10
+visible = "resume"
+line_gap = -1.978
+
+[[node]]
+kind = "text"
+text = "{resume_line}"
+x = 264
+y = 262
+w = 752
+h = 40
+align = "center"
+wrap = true
+max_lines = 1
+ellipsis = true
+font = 2
+scale = 0.86
+bank = 9
+visible = "resume"
+line_gap = -1.978
+
+[[node]]
+kind = "button"
+id = "resume"
+x = 340
+y = 320
+w = 600
+h = 72
+color = [1.0, 0.24, 0.16, 1.0]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+bank = 11
+text = "@cup.resume"
+font = 1
+scale = 1.52
+align = "center"
+on_press = "cup:resume"
+visible = "resume"
+radius = 4
+skew = 9
+color_to = [1.0, 0.52, 0.2, 1.0]
+across = true
+glow = [1.0, 0.24, 0.16, 0.35]
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "button"
+id = "new"
+x = 340
+y = 406
+w = 600
+h = 64
+color = [0.07, 0.09, 0.17, 0.94]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 1.5
+border_color = [0.27, 0.34, 0.56, 1.0]
+bank = 11
+text = "@cup.new"
+font = 2
+scale = 0.86
+align = "center"
+on_press = "cup:new"
+visible = "resume"
+radius = 4
+skew = 9
+color_to = [0.031, 0.039, 0.078, 0.94]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_w = 22
+color_to_focus = [1.0, 0.88, 0.74, 1.0]
+glow_focus = [1.0, 0.52, 0.2, 0.9]
+bank_focus = 21
+
+[[node]]
+kind = "text"
+text = "@cup.new_note"
+x = 240
+y = 508
+w = 800
+h = 28
+align = "center"
+wrap = true
+max_lines = 1
+ellipsis = true
+font = 2
+scale = 0.95
+bank = 9
+visible = "resume"
+line_gap = 10.35
 
 # ---------------------------------------------------------------- ROUND
 # the reveal: WATCH the next CPU match, SKIP (the dice settle the rest),
@@ -637,6 +1100,32 @@ visible = "bracket"
   color_to = [1.0, 0.52, 0.2, 1.0]
   across = true
   glow = [1.0, 0.24, 0.16, 0.35]
+  glow_w = 22
+  color_to_focus = [1.0, 0.88, 0.74, 1.0]
+  glow_focus = [1.0, 0.52, 0.2, 0.9]
+  bank_focus = 21
+
+  [[node.children]]
+  kind = "button"
+  id = "redraw"
+  w = 186
+  h = 56
+  color = [0.07, 0.09, 0.17, 0.94]
+  color_focus = [1.0, 1.0, 1.0, 1.0]
+  border = 1.5
+  border_color = [0.27, 0.34, 0.56, 1.0]
+  bank = 11
+  text = "@cup.redraw"
+  font = 2
+  scale = 0.86
+  align = "center"
+  on_press = "cup:redraw"
+  visible = "can_redraw"
+  radius = 4
+  skew = 9
+  color_to = [0.031, 0.039, 0.078, 0.94]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
   glow_w = 22
   color_to_focus = [1.0, 0.88, 0.74, 1.0]
   glow_focus = [1.0, 0.52, 0.2, 0.9]
