@@ -1333,7 +1333,9 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
             };
         }
         "touch_pad" => c.touch.pad = !c.touch.pad,
-        "touch_opacity" => c.touch.opacity = step(c.touch.opacity, 0.1 * d, 0.1, 1.0),
+        "touch_opacity" => c
+            .touch
+            .set_opacity(step(c.touch.opacity, 0.1 * d, 0.1, 1.0)),
         "fullscreen" => c.video.fullscreen = !c.video.fullscreen,
         "air_dash" => c.game.air_dash = !c.game.air_dash,
         "ask_keep" => c.content.ask_keep = !c.content.ask_keep,
@@ -1489,7 +1491,7 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         }
         "ai" => c.game.ai_level = (i as i32).clamp(1, 8),
         "touch_pad" => c.touch.pad = on,
-        "touch_opacity" => c.touch.opacity = snap(0.1, 1.0, 0.1),
+        "touch_opacity" => c.touch.set_opacity(snap(0.1, 1.0, 0.1)),
         "fullscreen" => c.video.fullscreen = on,
         "air_dash" => c.game.air_dash = on,
         "ask_keep" => c.content.ask_keep = on,

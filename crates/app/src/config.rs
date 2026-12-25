@@ -63,6 +63,8 @@ pub struct TouchPlace {
     pub y: f32,
     pub size: f32,
     pub hidden: bool,
+    /// How solid this one is drawn; none: like the others.
+    pub opacity: Option<f32>,
 }
 
 impl Default for TouchPlace {
@@ -72,6 +74,7 @@ impl Default for TouchPlace {
             y: 0.5,
             size: 1.0,
             hidden: false,
+            opacity: None,
         }
     }
 }
@@ -86,6 +89,8 @@ pub struct TouchMacro {
     pub x: f32,
     pub y: f32,
     pub size: f32,
+    /// As in [`TouchPlace`].
+    pub opacity: Option<f32>,
 }
 
 impl Default for TouchMacro {
@@ -95,6 +100,25 @@ impl Default for TouchMacro {
             x: 0.5,
             y: 0.5,
             size: 1.0,
+            opacity: None,
+        }
+    }
+}
+
+impl TouchCfg {
+    /// How solid the control `name` (as in `places`) is drawn.
+    pub fn opacity_of(&self, name: &str) -> f32 {
+        let own = self.places.get(&name.to_lowercase());
+        own.and_then(|p| p.opacity).unwrap_or(self.opacity)
+    }
+
+    /// Every control alike, those with an opacity of their own too.
+    pub fn set_opacity(&mut self, to: f32) {
+        self.opacity = to;
+        for own in (self.places.values_mut().map(|p| &mut p.opacity))
+            .chain(self.macros.iter_mut().map(|m| &mut m.opacity))
+        {
+            *own = None;
         }
     }
 }

@@ -867,6 +867,9 @@ impl Shell {
         self.saved.touch = self.config.touch.clone();
         if let Screen::Ui(u) = &mut self.screen {
             u.config.touch = self.config.touch.clone();
+            if let Some(sys) = self.system.as_ref() {
+                u.refresh_data(sys);
+            }
         }
         match self.saved.save(&self.lib.root) {
             Ok(()) => log::info!("touch controls saved to rugen.toml"),

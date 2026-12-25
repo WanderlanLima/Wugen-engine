@@ -76,7 +76,8 @@ Nos menus, toque para escolher e arraste para rolar. Gamepads Bluetooth e USB
 também são aceitos, e o pad da tela some enquanto você usa um.
 
 Para ajustar o pad, edite `[touch]` em `Wugen/rugen.toml`: `pad` liga ou
-desliga, `scale` muda o tamanho e `opacity` a transparência.
+desliga, `scale` muda o tamanho e `opacity` a transparência (também no editor de
+botões, para todos ou só para o selecionado).
 
 ## Catálogo
 

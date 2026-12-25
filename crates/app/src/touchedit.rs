@@ -2,7 +2,8 @@
 //! the pause menu of a touch device): drag a control to move it, size it,
 //! hide it, and make macros, buttons that press several others at once or
 //! one after the other. Drawn over whatever screen is open and driven by
-//! fingers alone; it edits a copy of `[touch]` the shell saves.
+//! fingers alone; how solid they are drawn is set here too, for all or for
+//! one; it edits a copy of `[touch]` the shell saves.
 
 use rugen_render::{Camera, Renderer};
 
@@ -18,6 +19,8 @@ use crate::touch::{
 const TOP: f32 = 0.21;
 /// Size step of `-` and `+`.
 const STEP: f32 = 0.1;
+/// Opacity step of its `-` and `+`.
+const FADE: f32 = 0.1;
 
 /// Ready-made macros: the engine's own commands of more than one button.
 const PRESETS: [&str; 11] = [
@@ -52,6 +55,7 @@ enum Act {
     Cancel,
     Defaults,
     Size(f32),
+    Fade(f32),
     Hide,
     NewMacro,
     EditMacro,
@@ -213,6 +217,15 @@ impl Editor {
         }
     }
 
+    fn opacity(&self) -> f32 {
+        let own = match self.selected {
+            None => None,
+            Some(Control::Macro(i)) => self.cfg.macros.get(i).and_then(|m| m.opacity),
+            Some(c) => self.stored(c).and_then(|p| p.opacity),
+        };
+        own.unwrap_or(self.cfg.opacity)
+    }
+
     fn stored(&self, c: Control) -> Option<&TouchPlace> {
         match c {
             Control::Stick => self.cfg.places.get("stick"),
@@ -229,6 +242,7 @@ impl Editor {
             Act::Defaults => {
                 self.cfg.places.clear();
                 self.cfg.scale = TouchCfg::default().scale;
+                self.cfg.set_opacity(TouchCfg::default().opacity);
                 self.selected = None;
             }
             Act::Size(d) => {
@@ -250,6 +264,22 @@ impl Editor {
                 if let Some(c) = self.selected {
                     let at = disc_of(&Layout::of(w, h, &self.cfg), c);
                     self.put(c, at.x, at.y, w, h);
+                }
+            }
+            Act::Fade(d) => {
+                let to = (libm::roundf((self.opacity() + d) * 20.0) / 20.0).clamp(0.1, 1.0);
+                match self.selected {
+                    None => self.cfg.set_opacity(to),
+                    Some(Control::Macro(i)) => {
+                        if let Some(m) = self.cfg.macros.get_mut(i) {
+                            m.opacity = Some(to);
+                        }
+                    }
+                    Some(c) => {
+                        if let Some(p) = self.place(c, w, h) {
+                            p.opacity = Some(to);
+                        }
+                    }
                 }
             }
             Act::Hide => {
@@ -327,6 +357,7 @@ impl Editor {
             x,
             y,
             size: 1.0,
+            opacity: None,
         });
         self.selected = Some(Control::Macro(self.cfg.macros.len() - 1));
     }
@@ -382,6 +413,10 @@ impl Editor {
         let side = 0.3 * u;
         put(0.02 * u, y1, side, t("online.cancel"), Act::Cancel);
         put(w - 0.02 * u - side, y1, side, t("options.save"), Act::Save);
+        // between them: how solid
+        let [x, _, bw, _] = Self::fade_box(w, h);
+        put(x - 0.1 * u, y1, 0.1 * u, "-", Act::Fade(-FADE));
+        put(x + bw, y1, 0.1 * u, "+", Act::Fade(FADE));
         // the second row, centred: size, then what the selection offers
         let mut row: Vec<(f32, String, Option<Act>)> = vec![
             (0.1, "-".into(), Some(Act::Size(-STEP))),
@@ -418,6 +453,12 @@ impl Editor {
             x += k * u + gap;
         }
         out
+    }
+
+    /// Where the opacity is written.
+    fn fade_box(w: f32, h: f32) -> [f32; 4] {
+        let u = h.min(w * 0.5625);
+        [w / 2.0 - 0.36 * u, 0.02 * u, 0.72 * u, 0.078 * u]
     }
 
     /// Where the size is written: between `-` and `+`.
@@ -460,23 +501,24 @@ impl Editor {
             }
         }
         let l = Layout::of(w, h, &self.cfg);
-        let a = self.cfg.opacity.clamp(0.35, 1.0);
-        let glow = |c: Control| self.selected == Some(c);
-        let mut put = |r: &mut Renderer, c: Control, k: f32, label: &str| {
+        // each as solid as in a fight, the selected one in a frame
+        let mut put = |r: &mut Renderer, c: Control, a: Option<f32>, label: &str| {
             let d = disc_of(&l, c);
-            if glow(c) {
-                let ring = Disc { r: d.r * 1.12, ..d };
-                touch.draw_disc(r, cam, ring, 1.0, "");
+            if self.selected == Some(c) {
+                corners(r, cam, d, (u * 0.005).max(2.0));
             }
-            touch.draw_disc(r, cam, d, if glow(c) { 1.0 } else { a * k }, label);
+            let a = a.map_or(0.12, |a| touch.at_rest(a));
+            touch.draw_disc(r, cam, d, a, label);
         };
-        put(r, Control::Stick, 1.0, "");
+        let stick = self.cfg.opacity_of("stick");
+        put(r, Control::Stick, Some(stick * 0.6), "");
         for (i, (_, label)) in BUTTONS.iter().enumerate() {
-            let k = if l.hidden[i] { 0.35 } else { 1.4 };
-            put(r, Control::Button(i), k, label);
+            let a = (!l.hidden[i]).then(|| self.cfg.opacity_of(label));
+            put(r, Control::Button(i), a, label);
         }
         for (i, m) in self.cfg.macros.iter().take(MAX_MACROS).enumerate() {
-            put(r, Control::Macro(i), 1.4, &macro_label(m));
+            let a = m.opacity.unwrap_or(self.cfg.opacity);
+            put(r, Control::Macro(i), Some(a), &macro_label(m));
         }
         fill(r, cam, [0.0, 0.0, w, h * TOP], [0.0, 0.0, 0.0, 0.85]);
         let white = [1.0; 4];
@@ -491,9 +533,17 @@ impl Editor {
             touch.draw_word(r, cam, t("touchpad.online_note"), row(0.8, 0.034), dim);
             debug_assert!(p.at < p.steps.len());
         } else {
-            let x = 0.34 * u;
-            let at = [x, 0.035 * u, w - 2.0 * x, 0.045 * u];
+            let at = [0.02 * u, h * TOP + 0.012 * u, w - 0.04 * u, 0.034 * u];
             touch.draw_word(r, cam, t("touchpad.help"), at, dim);
+            let mut text = format!(
+                "{} {}%",
+                t("touchpad.opacity"),
+                libm::roundf(self.opacity() * 100.0)
+            );
+            if self.selected.is_some() {
+                text = format!("{}: {text}", self.selected_name());
+            }
+            touch.draw_word(r, cam, &text, inset(Self::fade_box(w, h), 0.22), white);
             if let Some(at) = self.size_box(w, h) {
                 let text = format!(
                     "{} {}%",
@@ -646,6 +696,17 @@ fn fill(r: &mut Renderer, cam: &Camera, at: [f32; 4], color: [f32; 4]) {
     r.rect(p(at[0], at[1]), p(at[0] + at[2], at[1] + at[3]), color);
 }
 
+/// The four corners of a frame around `d`, `t` thick.
+fn corners(r: &mut Renderer, cam: &Camera, d: Disc, t: f32) {
+    let (k, len) = (d.r * 1.1, d.r * 0.4);
+    for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        let (x, y) = (d.x + sx * k, d.y + sy * k);
+        let from = |at: f32, s: f32, len: f32| if s > 0.0 { at - len } else { at };
+        fill(r, cam, [from(x, sx, len), from(y, sy, t), len, t], [1.0; 4]);
+        fill(r, cam, [from(x, sx, t), from(y, sy, len), t, len], [1.0; 4]);
+    }
+}
+
 fn disc_of(l: &Layout, c: Control) -> Disc {
     match c {
         Control::Stick => l.stick,
@@ -722,6 +783,33 @@ mod tests {
         assert!(d.x + d.r <= W + 0.5 && d.y - d.r >= H * TOP - 0.5);
         tap(&mut e, Act::Defaults);
         assert_eq!(Layout::of(W, H, &e.cfg), before);
+    }
+
+    /// All together, or one alone; it is kept in the file, and all together
+    /// again takes the one along.
+    #[test]
+    fn the_opacity_is_set_for_all_or_for_one() {
+        let mut e = Editor::new(TouchCfg::default());
+        e.cfg.macros.push(TouchMacro::default());
+        tap(&mut e, Act::Fade(-FADE));
+        assert!((e.cfg.opacity - 0.4).abs() < 0.001);
+        e.selected = Some(Control::Button(0));
+        let name = BUTTONS[0].1;
+        tap(&mut e, Act::Fade(FADE));
+        tap(&mut e, Act::Fade(FADE));
+        assert!((e.cfg.opacity_of(name) - 0.6).abs() < 0.001);
+        assert!((e.cfg.opacity_of(BUTTONS[1].1) - 0.4).abs() < 0.001);
+        e.selected = Some(Control::Macro(0));
+        for _ in 0..9 {
+            tap(&mut e, Act::Fade(-FADE));
+        }
+        assert_eq!(e.cfg.macros[0].opacity, Some(0.1), "never out of sight");
+        let text = toml::to_string(&e.cfg).unwrap();
+        assert_eq!(toml::from_str::<TouchCfg>(&text).unwrap(), e.cfg);
+        e.selected = None;
+        tap(&mut e, Act::Fade(FADE));
+        assert!((e.cfg.opacity_of(name) - 0.5).abs() < 0.001);
+        assert_eq!(e.cfg.macros[0].opacity, None);
     }
 
     #[test]

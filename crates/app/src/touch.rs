@@ -727,7 +727,6 @@ impl Touch {
         let mask = self.pad.mask(&l);
         let held = self.pad.macros(&l);
         let knob = self.pad.knob(&l);
-        let a = cfg.opacity.clamp(0.1, 1.0);
         let k = Disc {
             x: knob.0,
             y: knob.1,
@@ -737,24 +736,34 @@ impl Touch {
             let art = self.art(r);
             let mark = r.vertex_mark();
             // (a finger's button is lit whatever the opacity)
-            let strong = |on: bool| if on { 1.0 } else { (a * 1.5).min(1.0) };
-            stick(r, &skin, l.stick, k, mask, strong(false));
+            let strong = |on: bool, a: f32| if on { 1.0 } else { solid(a) };
+            stick(
+                r,
+                &skin,
+                l.stick,
+                k,
+                mask,
+                strong(false, cfg.opacity_of("stick")),
+            );
             for (i, (d, (slot, label))) in l.buttons.iter().zip(BUTTONS).enumerate() {
                 if !l.hidden[i] {
                     let on = mask & (1 << slot) != 0;
-                    dressed(r, art, &skin, *d, strong(on), on, label);
+                    let a = strong(on, cfg.opacity_of(label));
+                    dressed(r, art, &skin, *d, a, on, label);
                 }
             }
             for (i, (d, m)) in l.macros.iter().zip(&cfg.macros).enumerate() {
                 if macro_steps(m).len() < 2 || sequences {
                     let on = held & (1 << i) != 0;
-                    dressed(r, art, &skin, *d, strong(on), on, &macro_label(m));
+                    let a = strong(on, m.opacity.unwrap_or(cfg.opacity));
+                    dressed(r, art, &skin, *d, a, on, &macro_label(m));
                 }
             }
             place(r, cam, mark);
             return;
         }
         let art = self.art(r);
+        let a = cfg.opacity_of("stick").clamp(0.1, 1.0);
         disc(r, cam, art, l.stick, a * 0.6, "");
         let on = if mask & 15 != 0 { 1.5 } else { 1.0 };
         disc(r, cam, art, k, a * on, "");
@@ -763,6 +772,7 @@ impl Touch {
                 continue;
             }
             let on = if mask & (1 << slot) != 0 { 1.8 } else { 1.0 };
+            let a = cfg.opacity_of(label).clamp(0.1, 1.0);
             disc(r, cam, art, *d, a * on, label);
         }
         for (i, (d, m)) in l.macros.iter().zip(&cfg.macros).enumerate() {
@@ -770,7 +780,17 @@ impl Touch {
                 continue;
             }
             let on = if held & (1 << i) != 0 { 1.8 } else { 1.0 };
+            let a = m.opacity.unwrap_or(cfg.opacity).clamp(0.1, 1.0);
             disc(r, cam, art, *d, a * on, &macro_label(m));
+        }
+    }
+
+    /// How solid a control of opacity `a` shows at rest, for the editor.
+    pub fn at_rest(&self, a: f32) -> f32 {
+        if self.skin.is_some() {
+            solid(a)
+        } else {
+            a.clamp(0.1, 1.0)
         }
     }
 
@@ -931,6 +951,13 @@ fn bar(r: &mut Renderer, at: (f32, f32), len: f32, thick: f32, angle: f32, color
         ..Default::default()
     };
     r.shape(&boxed(at, len, thick, angle), &look);
+}
+
+/// The alpha of a control in a theme's look: thin colours need more than
+/// their opacity, and every step up to 100% still shows.
+fn solid(a: f32) -> f32 {
+    let a = a.clamp(0.1, 1.0);
+    (a * 1.5).min(0.5 + a * 0.5)
 }
 
 /// One control in a theme's look, in window pixels.
@@ -1338,6 +1365,7 @@ mod tests {
             x,
             y: 0.5,
             size: 1.0,
+            opacity: None,
         }
     }
 

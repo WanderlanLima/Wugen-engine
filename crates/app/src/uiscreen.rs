@@ -1377,7 +1377,7 @@ impl UiScreen {
     }
 
     /// Rebuild the data context the TOML binds to.
-    fn refresh_data(&mut self, sys: &SystemData) {
+    pub fn refresh_data(&mut self, sys: &SystemData) {
         let t = crate::framestats::enabled().then(std::time::Instant::now);
         self.refresh_data_inner(sys);
         if let Some(t) = t {
