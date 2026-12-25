@@ -81,6 +81,10 @@ pub struct OnlineMatch {
 /// in (with the account id) and the room code.
 static RESUME: Mutex<Option<(OnlineClient, u64, Option<String>)>> = Mutex::new(None);
 
+/// The room the last quick match left behind: it lives as long as both
+/// players stay, and leaving it goes back to the server's page.
+static QUICK_ROOM: Mutex<String> = Mutex::new(String::new());
+
 /// Fighter brought to the last matchup (picked again for a rematch).
 static LAST_PICK: Mutex<Option<String>> = Mutex::new(None);
 /// The host's last stage pick, brought again by a rematch.
@@ -314,6 +318,8 @@ struct Mx {
     auto_confirm_at: u32,
     /// The other player's name (ranked match found; rooms know it too).
     foe: String,
+    /// A quick match: the code of the room that may follow it.
+    quick: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -537,7 +543,7 @@ enum Job {
     /// The host's new options for the room.
     RoomSave(Pending<RoomInfo>),
     /// The search with that number ([`OnlineScreen::search`]).
-    Queue(u32, Pending<QueueStatus>),
+    Queue(u32, Pending<(QueueStatus, bool)>),
     Board(Pending<Leaderboard>),
     Done(Pending<()>),
 }
@@ -878,6 +884,8 @@ pub struct OnlineScreen {
     rematch: Vec<u64>,
     /// The server lets us change this room.
     can_edit: bool,
+    /// The server keeps a room after a quick match.
+    quick_rooms: bool,
     /// The room whose options the CREATE screen shows, while we are in it.
     editing: Option<String>,
     /// Something worth a sound happened since the last tick.
@@ -1292,6 +1300,7 @@ impl OnlineScreen {
             room_lost: None,
             rematch: Vec::new(),
             can_edit: false,
+            quick_rooms: false,
             editing: None,
             chime: false,
             clipboard: crate::clipboard::available(),
@@ -1371,6 +1380,10 @@ impl OnlineScreen {
                 self.status = t("online.room_reconnecting").into();
                 return;
             }
+        } else if self.quick_room() {
+            // the opponent left first, or its game keeps no room
+            self.leave_quick_room(self.room.is_some());
+            return;
         } else if e.to_string().ends_with("not in this room")
             && let Some(code) = self.returning.take()
         {
@@ -1384,6 +1397,30 @@ impl OnlineScreen {
         self.room_lost = None;
         self.rematch.clear();
         self.fail("room", e);
+    }
+
+    /// The room we are in (or coming back to) followed a quick match.
+    fn quick_room(&self) -> bool {
+        let code = self.room.as_ref().map(|r| &r.code);
+        code.or(self.returning.as_ref())
+            .is_some_and(|c| QUICK_ROOM.lock().is_ok_and(|q| *q == *c))
+    }
+
+    /// Nobody to play again with: back to the server's page.
+    fn leave_quick_room(&mut self, opponent_left: bool) {
+        self.room = None;
+        self.returning = None;
+        self.room_lost = None;
+        self.editing = None;
+        self.rematch.clear();
+        self.status.clear();
+        self.open_hub();
+        if opponent_left {
+            self.notice(
+                t("online.your_opponent_left"),
+                t("online.look_for_another_in_quick_match"),
+            );
+        }
     }
 
     /// Download the official truth feed (blocklist + ratings): from the
@@ -2153,6 +2190,7 @@ impl OnlineScreen {
             settled_ticks: 0,
             auto_confirm_at: 0,
             foe: String::new(),
+            quick: None,
         });
         self.error.clear();
         self.state = State::Matchup;
@@ -2202,6 +2240,7 @@ impl OnlineScreen {
             settled_ticks: 0,
             auto_confirm_at: 0,
             foe: String::new(),
+            quick: None,
         });
         self.state = State::Matchup;
         self.status = tf("online.room_fetching_the_fighters", &[("code", &r.code)]);
@@ -2699,7 +2738,11 @@ impl OnlineScreen {
             s.push(v.id);
         }
         if let Ok(mut r) = RESUME.lock() {
-            *r = Some((self.client.clone(), self.my_id(), mx.room.clone()));
+            let quick = mx.quick.clone().filter(|_| self.quick_rooms);
+            if let (Some(code), Ok(mut q)) = (&quick, QUICK_ROOM.lock()) {
+                q.clone_from(code);
+            }
+            *r = Some((self.client.clone(), self.my_id(), mx.room.clone().or(quick)));
         }
         let [p1, p2, stage] = ready.defs.clone();
         let m = OnlineMatch {
@@ -5295,6 +5338,7 @@ impl OnlineScreen {
         let rtt = self.server_ping();
         self.ranked = ranked;
         self.queue = None;
+        self.quick_rooms = false;
         self.search += 1;
         self.error.clear();
         self.status = t("online.entering_queue").into();
@@ -6811,6 +6855,7 @@ impl OnlineScreen {
             _ => {}
         }
         let back_to_lobby = matches!(self.state, State::Room | State::Create | State::Join)
+            && !self.quick_room()
             && !self.client.server.is_empty()
             && self.client.key.is_some();
         self.room = None;
@@ -6956,6 +7001,13 @@ impl OnlineScreen {
             self.room = Some(r);
             return;
         }
+        if r.side <= 2 && r.opponent.is_none() && self.quick_room() {
+            let (c, code) = (self.client.clone(), r.code);
+            self.jobs
+                .push(Job::Done(Pending::spawn(move || c.leave_room(&code))));
+            self.leave_quick_room(true);
+            return;
+        }
         if self.room.as_ref().is_none_or(|old| old.code != r.code) {
             log::info!("online: room code {}", r.code);
             if self
@@ -7007,6 +7059,7 @@ impl OnlineScreen {
         self.start_matchup(mv.id, players, mi.ranked, None);
         if let Some(mx) = self.mx.as_mut() {
             mx.foe = badge_name(&mi.opponent);
+            mx.quick = (!mi.ranked).then(|| mi.code.clone());
         }
         self.status = tf(
             "online.match_found_name_rank_ping",
@@ -7037,6 +7090,10 @@ impl OnlineScreen {
                 }
                 ServerMsg::Kicked { code } => {
                     if self.room.as_ref().is_some_and(|r| r.code == code) {
+                        if self.quick_room() && self.state != State::Matchup {
+                            self.leave_quick_room(true);
+                            continue;
+                        }
                         self.room = None;
                         self.fail(
                             "room",
@@ -7345,7 +7402,8 @@ impl OnlineScreen {
                     None => keep.push(j),
                     // an answer to a search that is over
                     Some(_) if *n != self.search => {}
-                    Some(Ok(q)) => {
+                    Some(Ok((q, rooms))) => {
+                        self.quick_rooms = rooms;
                         if let Some(m) = q.found.clone() {
                             self.queue = Some(q);
                             if self.state == State::Queue {

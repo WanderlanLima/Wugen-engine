@@ -441,4 +441,12 @@ Tema Beyond (24/12/2026):
 - **App:** oito cores (`ServerColor.kt`), só com o servidor parado, guardadas também no backup (backup antigo mantém a cor atual). **A lista existe em três lugares:** `ServerColor.kt`, `server_color` e `invite.html`.
 - **Medido** com três servidores locais em ink e dojo: verde e roxo aparecem, o que pediu "red" fica sem cor. **Não verificado:** a tela do app no celular.
 - Numa compilação local o oficial aparece NÃO VERIFICADO: a chave verdadeira só entra pelo `android.yml` (`RUGEN_OFFICIAL_KEY`). Não é defeito.
-- Próxima: revanche na partida rápida (fim da etapa 4), que depende de autorização.
+- Na main (`3522676`, Wugen-Server `bb62790`).
+
+### Revanche na PARTIDA RÁPIDA (24/12/2026)
+
+- **Servidor** (Wugen Server 0.1.9, `patches/0005-room-after-quick-match.patch`): quando a partida rápida **começa** (`try_start`), `room_after` cria uma sala privada com os dois, com o `code` que já vinha em `MatchInfo`. Só se os dois jogos mandaram `room: true` na fila, para um jogo antigo não ficar preso numa sala que não conhece. RANKED não cria sala.
+- **Jogo:** a fila responde `rooms: true` (`quick_rooms`); depois da luta o `RESUME` leva o código e a volta é a mesma das salas. `QUICK_ROOM` marca a sala: SAIR volta à tela do servidor, e se o outro sair (ou não houver sala) `leave_quick_room` faz o mesmo, com o aviso SEU OPONENTE SAIU.
+- A revanche herda tudo da sala: aviso, ACEITAR, OPÇÕES DA SALA para quem ficou como host, espectadores por código.
+- **Medido** com duas cópias do jogo e lutas de verdade: volta à sala, pedido e aceite abrem a segunda luta; um sai e o outro volta à tela do servidor com o aviso; servidor sem o patch segue como antes. **Não verificado:** celular; oponente com jogo antigo em servidor novo (só no teste do servidor).
+- Etapa 4 completa. Próxima: etapa 5 (histórico de vitórias e derrotas no celular do jogador), que depende de autorização.

@@ -406,20 +406,28 @@ impl OnlineClient {
         ranked: bool,
         max_ping: Option<u32>,
         rtt_ms: Option<u32>,
-    ) -> OnlineResult<QueueStatus> {
-        let mut b = self.with_key(json!({ "char": char_id, "ranked": ranked }))?;
+    ) -> OnlineResult<(QueueStatus, bool)> {
+        // "room": we go back to a room after a quick match
+        let mut b = self.with_key(json!({ "char": char_id, "ranked": ranked, "room": true }))?;
         if let Some(p) = max_ping {
             b["max_ping"] = json!(p);
         }
         if let Some(r) = rtt_ms {
             b["rtt_ms"] = json!(r);
         }
-        Self::decode(self.call("POST", "/queue", Some(b))?)
+        Self::queue_status(self.call("POST", "/queue", Some(b))?)
     }
 
-    pub fn poll_queue(&self) -> OnlineResult<QueueStatus> {
+    pub fn poll_queue(&self) -> OnlineResult<(QueueStatus, bool)> {
         let k = self.key()?;
-        Self::decode(self.call("GET", &format!("/queue?key={k}"), None)?)
+        Self::queue_status(self.call("GET", &format!("/queue?key={k}"), None)?)
+    }
+
+    /// With whether quick matches leave a room behind (only Wugen Server's
+    /// servers do; its code is the match's).
+    fn queue_status(v: Value) -> OnlineResult<(QueueStatus, bool)> {
+        let rooms = v.get("rooms").and_then(Value::as_bool) == Some(true);
+        Ok((Self::decode(v)?, rooms))
     }
 
     pub fn leave_queue(&self) -> OnlineResult<()> {
