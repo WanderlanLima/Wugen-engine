@@ -515,7 +515,7 @@ enum Job {
     Info(
         usize,
         String,
-        Pending<(ServerInfo, u32, Option<SignedBlob>)>,
+        Pending<(ServerInfo, Option<String>, u32, Option<SignedBlob>)>,
     ),
     /// The official truth feed (from the official server or a mirror).
     Truth(Pending<SignedBlob>),
@@ -675,6 +675,27 @@ struct ServerRow {
     nonce: String,
     /// The key (hex) it proved to hold; never the official server's.
     proven: Option<String>,
+    /// The colour its host chose, as `#rrggbb`.
+    color: Option<&'static str>,
+}
+
+/// The official server's colour. No other server can wear it: hosts choose
+/// among the names [`server_color`] knows, and none of them is red.
+const OFFICIAL_COLOR: &str = "#c8101a";
+
+/// A server colour by the name the server gives.
+fn server_color(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "blue" => "#2f6fde",
+        "cyan" => "#1fa3b8",
+        "green" => "#2e9e5b",
+        "yellow" => "#e0b020",
+        "purple" => "#8a4fd0",
+        "pink" => "#e07ac0",
+        "brown" => "#8c6239",
+        "gray" => "#7a7f87",
+        _ => return None,
+    })
 }
 
 /// The create-room form.
@@ -3006,14 +3027,14 @@ impl OnlineScreen {
                 i,
                 row.nonce.clone(),
                 Pending::spawn(move || {
-                    let info = c.info()?;
+                    let (info, color) = c.info_and_color()?;
                     let ping = c.ping()?;
                     let id = if info.key.is_some() {
                         c.identity(&nonce).or_else(|_| c.identity(&nonce)).ok()
                     } else {
                         None
                     };
-                    Ok((info, ping, id))
+                    Ok((info, color, ping, id))
                 }),
             ));
         }
@@ -3534,6 +3555,23 @@ impl OnlineScreen {
         }
     }
 
+    /// The colour server row `i` wears.
+    fn row_color(&self, i: usize) -> Option<&'static str> {
+        let r = self.servers.get(i)?;
+        match r.trust {
+            // the built-in address, whatever its key says (the tag tells)
+            _ if r.official => Some(OFFICIAL_COLOR),
+            Trust::Impostor => None,
+            _ => r.color,
+        }
+    }
+
+    /// The colour of the server we are on.
+    fn here_color(&self) -> Option<&'static str> {
+        let here = |r: &ServerRow| r.addr == self.client.server;
+        self.row_color(self.servers.iter().position(here)?)
+    }
+
     /// This device's name and rank on server row `i` (header chip).
     fn chip_text(&self, i: usize) -> String {
         let Some(row) = self.servers.get(i) else {
@@ -3741,6 +3779,7 @@ impl OnlineScreen {
                 let off = problem.is_some();
                 json!({
                     "is_server": true,
+                    "color": self.row_color(i),
                     "name": fit(&self.row_name(i), if tag.is_empty() { 19 } else { 13 }),
                     "tag": tag,
                     "tag_red": tone == "red",
@@ -3812,6 +3851,7 @@ impl OnlineScreen {
         json!({
             "index": i,
             "name": self.row_name(i),
+            "color": self.row_color(i),
             "tag": tag,
             "tag_red": tone == "red",
             "tag_green": tone == "green",
@@ -4973,6 +5013,7 @@ impl OnlineScreen {
             "lan_key": self.keys.get("lan").map(|k| k.to_uppercase()).unwrap_or_default(),
             "has_lan_key": self.keys.contains_key("lan"),
             "is_hub": hub,
+            "here_color": if hub { None } else { self.here_color() },
             "can_host": hub && crate::touch::enabled(),
             "is_lobby": self.state == State::Lobby,
             "is_create": self.state == State::Create,
@@ -7106,7 +7147,7 @@ impl OnlineScreen {
                         // (the rows may have moved since it was asked)
                         if let Some(row) = self.servers.get_mut(i).filter(|r| r.nonce == *nonce) {
                             match r {
-                                Ok((info, ping, id)) => {
+                                Ok((info, color, ping, id)) => {
                                     let claims = row.official || info.official;
                                     row.trust =
                                         official::identity_trust(id.as_ref(), &row.nonce, claims);
@@ -7135,6 +7176,7 @@ impl OnlineScreen {
                                             None => p.remove(&row.addr),
                                         };
                                     }
+                                    row.color = color.as_deref().and_then(server_color);
                                     row.info = Some(info);
                                     row.ping = Some(ping);
                                     row.error = false;
@@ -8041,6 +8083,23 @@ mod tests {
     use crate::lang::tn;
 
     /// The host picks the stage; both sides read the pick (or who makes it).
+    #[test]
+    fn no_server_can_choose_the_official_colour() {
+        for name in ["red", "official", OFFICIAL_COLOR, "#2f6fde", "", "Blue"] {
+            assert_eq!(server_color(name), None, "{name}");
+        }
+        for name in [
+            "blue", "cyan", "green", "yellow", "purple", "pink", "brown", "gray",
+        ] {
+            let hex = server_color(name).unwrap();
+            assert_ne!(hex, OFFICIAL_COLOR);
+            // and nothing that reads as red either
+            let n = u32::from_str_radix(&hex[1..], 16).unwrap();
+            let (r, g, b) = (n >> 16, (n >> 8) & 0xff, n & 0xff);
+            assert!(r < 2 * g.max(b), "{name}");
+        }
+    }
+
     #[test]
     fn a_kept_room_password_is_replaced_whole() {
         assert_eq!(typed_password(KEPT_PASSWORD, KEPT_PASSWORD), KEPT_PASSWORD);

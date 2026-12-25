@@ -234,6 +234,8 @@ pub struct NodeDef {
     pub color: Option<[f32; 4]>,
     pub color_focus: Option<[f32; 4]>,
     pub color_focus2: Option<[f32; 4]>,
+    /// Bind path to a `"#rrggbb"` that replaces `color` (a colour that is data).
+    pub color_from: Option<String>,
     /// Second colour: slider fill / particle tint variation / toggle "on" fill.
     pub color2: Option<[f32; 4]>,
     /// Asset key: `ui/x.webp`, `ui/x.png` or `sff:group,number`.
@@ -956,6 +958,14 @@ impl Scope for Ctx {
 
 fn bind_path(expr: &str) -> &str {
     expr.trim().trim_matches(['{', '}'])
+}
+
+/// `"#rrggbb"`, opaque.
+fn hex_color(s: &str) -> Option<[f32; 4]> {
+    let h = s.strip_prefix('#').filter(|h| h.len() == 6)?;
+    let n = u32::from_str_radix(h, 16).ok()?;
+    let part = |shift: u32| ((n >> shift) & 0xff) as f32 / 255.0;
+    Some([part(16), part(8), part(0), 1.0])
 }
 
 fn visible<S: Scope + ?Sized>(ctx: &S, expr: &str) -> bool {
@@ -3020,7 +3030,11 @@ impl Ui {
         } else {
             n.color
         };
-        if let Some(c) = color {
+        let bound = n
+            .color_from
+            .as_ref()
+            .and_then(|b| hex_color(inst.ctx.bound(bind_path(b))?.as_str()?));
+        if let Some(c) = bound.or(color) {
             p.draw_rect(rect, [c[0], c[1], c[2], c[3] * alpha], skew, clip);
         }
         let on = n
@@ -3898,6 +3912,14 @@ gap = 20
             p.drawn
         );
         assert!(p.drawn.contains(&"text:VS MODE".to_string()));
+    }
+
+    #[test]
+    fn colours_from_data() {
+        assert_eq!(hex_color("#ff0000"), Some([1.0, 0.0, 0.0, 1.0]));
+        for bad in ["", "ff0000", "#ff00", "#gg0000", "#ff0000ff", "#é1234"] {
+            assert_eq!(hex_color(bad), None, "{bad}");
+        }
     }
 
     #[test]

@@ -200,6 +200,14 @@ impl OnlineClient {
         Self::decode(self.call("GET", "/", None)?)
     }
 
+    /// The info, and the name of the colour the server chose (only Wugen
+    /// Server's do).
+    pub fn info_and_color(&self) -> OnlineResult<(ServerInfo, Option<String>)> {
+        let v = self.call("GET", "/", None)?;
+        let color = v.get("color").and_then(Value::as_str).map(str::to_string);
+        Ok((Self::decode(v)?, color))
+    }
+
     /// Round trip of a tiny request (HTTP keep-alive aside, an upper bound).
     pub fn ping(&self) -> OnlineResult<u32> {
         let t = Instant::now();

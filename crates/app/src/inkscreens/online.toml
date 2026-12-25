@@ -68,6 +68,16 @@ gap = 16
   text = "{sub}"
   text_dy = -6
 
+# the colour of the server we are on
+[[node]]
+kind = "panel"
+visible = "here_color"
+x = 30
+y = 34
+w = 8
+h = 36
+color_from = "here_color"
+
 # account chip: username · rank on the selected server
 [[node]]
 kind = "text"
@@ -129,6 +139,15 @@ items = "servers"
     w = 10
     h = 68
     color = [0.784, 0.063, 0.102, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    visible = "item.color"
+    x = 4
+    y = 4
+    w = 8
+    h = 60
+    color_from = "item.color"
 
     [[node.children.children]]
     kind = "hbox"
@@ -211,6 +230,15 @@ items = "servers"
     w = 10
     h = 68
     color = [0.541, 0.514, 0.471, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    visible = "item.color"
+    x = 4
+    y = 4
+    w = 8
+    h = 60
+    color_from = "item.color"
 
     [[node.children.children]]
     kind = "hbox"
@@ -314,6 +342,15 @@ h = 542
 border = 4
 border_color = [0.078, 0.071, 0.063, 1.0]
 color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  visible = "sel.color"
+  x = 8
+  y = 8
+  w = 616
+  h = 8
+  color_from = "sel.color"
 
   [[node.children]]
   kind = "text"

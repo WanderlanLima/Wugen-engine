@@ -431,4 +431,14 @@ Tema Beyond (24/12/2026):
 - Consertado junto: para espectador, AGUARDANDO UM DESAFIANTE piscava por cima do desafiante (`waiting` olhava `opponent`, que não vem para quem assiste).
 - **Medido** com o servidor alterado: opções trocadas por toque em ink e dojo chegaram ao servidor; alguém entrando durante a edição abre a escolha de lutadores; o aviso apareceu para um espectador (mesmo código do oponente). Servidor sem o patch: sem botão. **Não verificado:** celular, e o aviso na tela do oponente depois de uma luta de verdade.
 - Já era assim: se o outro desiste durante a escolha de lutadores, essa tela só fecha ao confirmar ou voltar.
-- Próxima: resto da etapa 4 (nome e cor do servidor, revanche na partida rápida), que depende de autorização.
+- Na main (`935212d`, Wugen-Server `4053e3e`).
+
+### Nome e cor do servidor (24/12/2026)
+
+- O nome já chegava a todos (lista, salas, convite). Faltava a cor.
+- **Servidor** (Wugen Server 0.1.8, `patches/0004-server-color.patch`): `RUGEN_COLOR` sai em `/health` como `color`, um **nome** ("green"), nunca um tom. A página de convite usa a mesma lista.
+- **Jogo:** `server_color` traduz o nome; nome desconhecido fica sem cor. Vermelho não está na lista: `OFFICIAL_COLOR` é só da linha com o endereço oficial embutido. Faixa na lista, no cartão e ao lado do título nas salas (`here_color`). `rugen-ui` ganhou `color_from` (cor vinda dos dados).
+- **App:** oito cores (`ServerColor.kt`), só com o servidor parado, guardadas também no backup (backup antigo mantém a cor atual). **A lista existe em três lugares:** `ServerColor.kt`, `server_color` e `invite.html`.
+- **Medido** com três servidores locais em ink e dojo: verde e roxo aparecem, o que pediu "red" fica sem cor. **Não verificado:** a tela do app no celular.
+- Numa compilação local o oficial aparece NÃO VERIFICADO: a chave verdadeira só entra pelo `android.yml` (`RUGEN_OFFICIAL_KEY`). Não é defeito.
+- Próxima: revanche na partida rápida (fim da etapa 4), que depende de autorização.
