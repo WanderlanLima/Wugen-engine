@@ -9543,7 +9543,7 @@ mod tests {
         assert_eq!(form_choice("7", 3, 1), 1);
         assert_eq!(form_choice("", 3, 1), 1);
         // only the CREATE button creates: a tap on an option once did
-        for theme in ["ink", "dojo", "beyond", "clash"] {
+        for theme in ["ink", "dojo", "beyond", "clash", "rift"] {
             let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../../motif/themes/{theme}/ui/online.toml"));
             let text = std::fs::read_to_string(p).unwrap();
@@ -9554,7 +9554,7 @@ mod tests {
 
     #[test]
     fn every_theme_can_remove_and_host_a_server() {
-        for theme in ["ink", "dojo", "beyond", "clash"] {
+        for theme in ["ink", "dojo", "beyond", "clash", "rift"] {
             let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join(format!("../../motif/themes/{theme}/ui/online.toml"));
             let text = std::fs::read_to_string(p).unwrap();

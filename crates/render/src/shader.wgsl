@@ -249,6 +249,36 @@ fn clash(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: 
     return vec4<f32>(rgb, 1.0);
 }
 
+// A dark ground torn from top to foot. n: where (share of the width), its lean
+// (in heights), how much colour the sides carry, the light of the tear. No
+// noise on purpose: it fills whole screens on phones.
+fn rift(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: vec4<f32>) -> vec4<f32> {
+    let p = uv / size.y;
+    // a broken line: two saw teeth of different length
+    let tooth = abs(fract(p.y * 2.3 + 0.2) - 0.5) * 0.17 + abs(fract(p.y * 5.9 + 0.6) - 0.5) * 0.06;
+    let s = p.x - n.x * size.x / size.y - (0.5 - p.y) * n.y - tooth + 0.057;
+    let far = abs(s);
+    let right = step(0.0, s);
+    let own = mix(a, b, right);
+    // the ground: flat planes leaning like the tear
+    let q = p.x + p.y * n.y;
+    let plane = step(0.5, fract(q * 0.9 + 0.1)) * 0.012 + step(0.72, fract(q * 0.9 + 0.1)) * 0.012;
+    var rgb = vec3<f32>(0.036, 0.033, 0.046) + vec3<f32>(plane);
+    rgb = rgb + own * n.z * (0.32 * exp(-far * 3.2) + 0.05 * (1.0 - p.y));
+    // splinters: leaning cells that light up near the tear and drift off it
+    let g = vec2<f32>((q + (0.5 - right) * t * 0.035) * 9.0, p.y * 13.0);
+    let h = hash12(floor(g));
+    let f = fract(g);
+    let bit = step(0.86, h) * step(f.x, 0.35 + 0.6 * fract(h * 7.0)) * step(abs(f.y - 0.5), 0.12 + 0.3 * fract(h * 31.0));
+    rgb = rgb + mix(own, vec3<f32>(1.0), step(0.965, h) * 0.7) * bit * n.w * exp(-far * 4.5) * (0.6 + 0.4 * sin(t * 2.0 + h * 90.0));
+    // the tear: white, with a colour each side
+    let core = 1.0 - smoothstep(0.004, 0.0065, far - 0.006 * sin(p.y * 9.0));
+    let rim = 1.0 - smoothstep(0.013, 0.016, far);
+    rgb = mix(rgb, own, rim * min(n.w, 1.0));
+    rgb = mix(rgb, vec3<f32>(1.0), core * min(n.w, 1.0));
+    return vec4<f32>(rgb, 1.0);
+}
+
 // Energy running along a bar. n: speed, how much of it shows, how many times
 // longer than high its streaks are (0: one).
 fn flow(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: vec4<f32>) -> vec4<f32> {
@@ -352,6 +382,8 @@ fn fs_fx(in: VsOut) -> @location(0) vec4<f32> {
         c = edges(in.uv, size, a, n);
     } else if (kind == 5u) {
         c = sheen(in.uv, size, a, n, px);
+    } else if (kind == 8u) {
+        c = rift(in.uv, size, a, b, t, n);
     } else if (kind == 7u) {
         c = veil(in.uv, size, a, n);
     } else {

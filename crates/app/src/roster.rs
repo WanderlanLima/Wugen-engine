@@ -15,7 +15,7 @@ use crate::stagesel::StagePlan;
 use crate::uiscreen::Profile;
 use crate::versus::Portrait;
 
-/// Cells per page of the select grid (12 x 5).
+/// Cells per page of the select grid, unless the theme's screen has others.
 pub const GRID_PAGE: usize = 60;
 
 pub struct RosterCell {
@@ -157,6 +157,8 @@ pub enum Outcome {
 
 pub struct Roster {
     pub mode: Mode,
+    /// Cells a page of the theme's grid holds.
+    pub page: usize,
     cells: Vec<RosterCell>,
     /// Indices into `cells` after filter + sort.
     order: Vec<usize>,
@@ -342,6 +344,7 @@ impl Roster {
         };
         let mut r = Self {
             mode,
+            page: GRID_PAGE,
             cells,
             order: Vec::new(),
             lib: lib.clone(),
@@ -1412,7 +1415,7 @@ impl Roster {
     }
 
     /// The select grid: one cell per filtered character, a random cell, then
-    /// empty fillers up to a whole page of `GRID_PAGE` cells.
+    /// empty fillers up to a whole page of `page` cells.
     fn grid_json(&self) -> Vec<Value> {
         let mut grid: Vec<Value> = self
             .order
@@ -1461,7 +1464,7 @@ impl Roster {
                 "initial": "X", "initials": true,
             }));
         }
-        let total = grid.len().div_ceil(GRID_PAGE).max(1) * GRID_PAGE;
+        let total = grid.len().div_ceil(self.page).max(1) * self.page;
         while grid.len() < total {
             let i = grid.len();
             grid.push(json!({

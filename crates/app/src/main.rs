@@ -40,7 +40,7 @@
 //!   (play refuses `broken` characters unless --force)
 //! rugen storyboard <file.def>                                 play a MUGEN storyboard (cutscene)
 //! rugen debug <char> [char2] [--stage s] [--ai n]               fighter debugger: step frames, states, vars, controllers
-//! rugen theme new <name> [--from ink|dojo|beyond|clash] [--root dir]  start a user theme in themes/<name>
+//! rugen theme new <name> [--from ink|dojo|beyond|clash|rift] [--root dir]  start a user theme in themes/<name>
 //! rugen update [--check] [--root dir]                           install the latest release (--check: only say)
 //! rugen replay <file.json> [--info]                             play back a recorded match (--info: its header)
 //! rugen replay --list [--root dir]                              saved replays, newest first
@@ -116,6 +116,7 @@ mod practice;
 mod prepare;
 mod repeat;
 mod replay;
+mod riftgen;
 mod roster;
 mod screeninfo;
 mod screenpack;
@@ -198,7 +199,7 @@ rugen bench [--root dir] [--chars A,B] [--convert src] [--out f.md]  sim / rollb
   (play refuses `broken` characters unless --force)
 rugen storyboard <file.def>                                   play a MUGEN storyboard (cutscene)
 rugen debug <char> [char2] [--stage s] [--ai n]               fighter debugger: step frames, states, vars, controllers
-rugen theme new <name> [--from ink|dojo|beyond|clash] [--root dir]  start a user theme in themes/<name>
+rugen theme new <name> [--from ink|dojo|beyond|clash|rift] [--root dir]  start a user theme in themes/<name>
 rugen update [--check] [--root dir]                           install the latest release (--check: only say)
 rugen replay <file.json> [--info]                             play back a recorded match (--info: its header)
 rugen replay --list [--root dir]                              saved replays, newest first
@@ -646,6 +647,10 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                     clashgen::generate(std::path::Path::new(&motif), std::path::Path::new(&out))?;
                     println!("wrote the Clash theme to {out}/");
                 }
+                Some("rift") => {
+                    riftgen::generate(std::path::Path::new(&motif), std::path::Path::new(&out))?;
+                    println!("wrote the Rift theme to {out}/");
+                }
                 Some("dojo") | None => {
                     dojogen::generate(
                         std::path::Path::new(&motif),
@@ -656,7 +661,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 }
                 Some(other) => {
                     anyhow::bail!(
-                        "unknown theme {other:?}: ui-gen knows `ink`, `dojo`, `beyond` and `clash`"
+                        "unknown theme {other:?}: ui-gen knows `ink`, `dojo`, `beyond`, `clash` and `rift`"
                     )
                 }
             }
@@ -896,7 +901,8 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             .run()
         }
         Some("theme") => {
-            let usage = "usage: rugen theme new <name> [--from ink|dojo|beyond|clash] [--root dir]";
+            let usage =
+                "usage: rugen theme new <name> [--from ink|dojo|beyond|clash|rift] [--root dir]";
             let opt = |name: &str| {
                 args.iter()
                     .position(|a| a == name)

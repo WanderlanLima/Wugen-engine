@@ -1,12 +1,13 @@
 # rugen art direction
 
-rugen ships four UI themes, picked in OPTIONS → INTERFACE or with
-`[video] theme = "ink" | "dojo" | "beyond" | "clash"` in `rugen.toml`:
+rugen ships five UI themes, picked in OPTIONS → INTERFACE or with
+`[video] theme = "ink" | "dojo" | "beyond" | "clash" | "rift"` in `rugen.toml`:
 
 - **Shonen Ink** (`themes/ink/`, the default): a manga page.
 - **Dojo** (`themes/dojo/`): a training hall at night.
 - **Beyond** (`themes/beyond/`): Ink with a wall of moving panels behind it.
 - **Clash** (`themes/clash/`): two energies meeting, smooth instead of pixels.
+- **Rift** (`themes/rift/`): a dark ground torn in two, made for thumbs.
 
 All are drawn in code and share the same data and behaviour; only the skin
 differs. The fight HUD (`fight.def`) and the screenpack (`system.def`) come
@@ -15,16 +16,16 @@ with each theme.
 ## Shared rules
 
 - **Canvas.** Screens are laid out in a 1280x720 virtual space. In the pixel
-  themes (all but Clash) art is drawn at half resolution (640x360) and
+  themes (all but Clash and Rift) art is drawn at half resolution (640x360) and
   doubled with nearest neighbour, so a pixel is 2x2 on screen. No
   anti-aliasing, no soft glows, no smooth gradients: dithering or screentone,
   hard highlights, dark outlines.
 - **Generated, then editable.** `rugen ui-gen --theme ink` (`dojo`, `beyond`,
-  `clash`) draws every WebP, writes the fonts and the screenpack and copies
+  `clash`, `rift`) draws every WebP, writes the fonts and the screenpack and copies
   the screen TOMLs into `motif/themes/<theme>/`. The sources are
   `crates/app/src/inkgen.rs` / `dojogen.rs` / `beyondgen.rs` / `clashgen.rs`
-  (art) and `crates/app/src/inkscreens/` / `dojoscreens/` / `clashscreens/`
-  (screens; Beyond's and part of Clash's are Ink's, dressed again); the
+  / `riftgen.rs`   (art) and `crates/app/src/inkscreens/` / `dojoscreens/` / `clashscreens/`
+  / `riftscreens/`   (screens; Beyond's and part of Clash's and Rift's are Ink's, dressed again); the
   options and controls pages of Ink and Dojo come from
   `crates/app/src/settings_gen.rs`. Hand-edit the output if you like, but a
   regeneration overwrites it: change the source.
@@ -32,7 +33,7 @@ with each theme.
   (`cargo test -p rugen`) fails when a generator change lands without its
   regenerated files (every theme and the flat `motif/font/`).
 - **Fonts.** `font/src/` holds the OFL pixel fonts (Press Start 2P,
-  Jersey 10 and Pixelify Sans) and Clash's smooth ones (Kanit, Barlow), see
+  Jersey 10 and Pixelify Sans) and the smooth ones of Clash and Rift (Kanit, Barlow), see
   `font/NOTICE`; `rugen fontgen` cuts the pixel fonts into role fonts (title,
   menu, small, numbers, code, deck) with one colour bank per ink of each
   theme, always at a whole multiple of the face's own pixel grid. Every text font carries Latin-1 and Latin Extended-A for the
@@ -128,6 +129,29 @@ by accident.
   on a phone the pad covers the bottom corners. What a side does (call-outs,
   combos, bubbles, the super's band) comes in from that side.
 - Its `README.md` lists the banks, the files and the node properties.
+
+## Rift
+
+A near-black ground torn from top to foot: carmine on P1's side, blue on
+P2's, the tear itself white.
+
+| colour | RGB | use |
+|---|---|---|
+| carmine | 237 23 64 | P1, the main action, what is in focus |
+| rose | 255 79 102 | the lit end of carmine |
+| blue / sky | 38 84 255 / 97 173 255 | P2 |
+| yellow | 255 214 41 | values, power, the notch of a tile in focus |
+| coal / slate | 9 8 12 / 23 21 28 | ground and panels |
+
+- **Thumbs first.** Tiles of the home menu are 112 units high, tabs and rows
+  of the options 56, pause and result entries 50 and more, roster cells 78 (a
+  test holds the first three). 720 units are the height of the window.
+- **Hard edges.** Square corners, leaning slabs, flat letters on a hard
+  outline. Only what is in focus or alive glows.
+- **Focus** is a carmine slab with a white edge and white letters.
+- **Cheap ground.** `fx = "rift"` uses no noise: it fills whole screens.
+- It shares Clash's banks, font slots, HUD data and tools; its online pages
+  are Clash's, recoloured by `riftgen::recolour`.
 
 ## Hero art
 

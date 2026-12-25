@@ -350,6 +350,8 @@ pub enum Effect {
     /// Nothing at the top, the colour at the foot, soft at the sides:
     /// `[starts, full, sides, ..]`.
     Veil,
+    /// A dark ground torn in two: `[where, lean, colour, light]`.
+    Rift,
 }
 
 /// An [`Effect`] and its look.
@@ -1674,6 +1676,7 @@ impl Renderer {
             Effect::Sheen => 5,
             Effect::Dots => 6,
             Effect::Veil => 7,
+            Effect::Rift => 8,
         };
         let look = [x.a, [x.b[0], x.b[1], x.b[2], x.time], x.n];
         let rect = [units(size[0]), units(size[1]), kind, u16::from(x.add)];

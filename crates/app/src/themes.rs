@@ -231,7 +231,7 @@ pub fn create(lib: &Library, name: &str, from: &str) -> anyhow::Result<PathBuf> 
     let base = lib.assets.join("motif").join("themes").join(from);
     anyhow::ensure!(
         base.join("system.def").is_file(),
-        "no bundled theme {from:?} (ink, dojo, beyond, clash)"
+        "no bundled theme {from:?} (ink, dojo, beyond, clash, rift)"
     );
     anyhow::ensure!(
         !lib.themes().iter().any(|t| t.eq_ignore_ascii_case(name)),

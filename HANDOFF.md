@@ -523,3 +523,13 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - SAIR DA LUTA (e Esc / voltar) fecha o quadro e fica na sala; se já tinha pedido, desiste (`on: false`, Wugen Server 0.1.13, `patches/0009-rematch-taken-back.patch`; em servidor sem isso o pedido continua valendo).
 - `AfterFight` conta também os direcionais e pede 45 ticks sem apertar.
 - Sair da sala sempre pergunta antes. O voltar não vale enquanto `AfterFight` segura os toques que sobram (no máximo 10 s).
+
+## Tema Rift (25/12/2026)
+
+Pedido: recriar para o jogo, adaptado para mobile, a direção visual de um screenpack mostrado em vídeo (SHONENBREAK CRUSADERS, de XxayPixX). Decisão: tema original na mesma direção (fundo quase preto, carmim, azul, letras pesadas inclinadas); nada do pacote dele (logo, arte, ícones, telas) entrou aqui.
+
+- `[video] theme = "rift"`. O padrão continua sendo o Clash.
+- **Gerador:** `crates/app/src/riftgen.rs`, telas em `riftscreens/`. Usa o kit de desenho do `clashgen.rs` e o `clashskin.rs`; `recolour` troca as cores, os cantos e o foco nas páginas online, torneio, catálogo, manter, admin e depurador.
+- **Toque:** título em blocos de 112 unidades, abas e linhas das opções com 56, pausa com 50, células da seleção com 78 (8 x 5 por página). A página da seleção agora sai do nó `grid` da tela (`Ui::page_cells`, `Roster::page`); antes eram sempre 60 células.
+- **Efeito novo** `fx = "rift"` em `shader.wgsl`, sem ruído.
+- **Não verificado:** celular (fluidez, cores, toque). As páginas online foram vistas só sem conexão.

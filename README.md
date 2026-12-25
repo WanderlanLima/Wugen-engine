@@ -33,8 +33,11 @@ e **Ikemen GO** sem conversão manual. Você traz o conteúdo, ele cuida do rest
 | ![Tela de título no tema Shonen Ink](docs/img/tema-ink.png) | ![Tela de título no tema Dojo](docs/img/tema-dojo.png) |
 | **Clash** | **Clash, tela de prática** |
 | ![Tela de título no tema Clash](docs/img/tema-clash.jpg) | ![Tela de prática no tema Clash](docs/img/tema-clash-pratica.jpg) |
+| **Rift** | **Rift, tela de prática** |
+| ![Tela de título no tema Rift](docs/img/tema-rift.jpg) | ![Tela de prática no tema Rift](docs/img/tema-rift-pratica.jpg) |
 
-O Clash é o tema de quem instala o jogo agora. Ele muda também a luta: barras, avisos e os botões da tela. Troque em
+O Clash é o tema de quem instala o jogo agora. Ele muda também a luta: barras, avisos e os botões da tela. O Rift faz o mesmo e foi desenhado
+para o toque: menu em blocos, linhas e células maiores. Troque em
 **Opções › Interface**. Os menus estão em português e em outros idiomas.
 
 ## Comece em três passos

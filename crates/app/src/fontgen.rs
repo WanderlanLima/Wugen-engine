@@ -1280,6 +1280,7 @@ mod tests {
             ("dojo", CODE_FONT),
             ("beyond", CODE_FONT),
             ("clash", "clash-code"),
+            ("rift", "rift-code"),
         ];
         for (t, face) in themes_and_faces {
             let want = format!("font{CODE_FONT_SLOT} = font/{face}.def");

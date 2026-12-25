@@ -1357,7 +1357,7 @@ mod tests {
     #[test]
     fn theme_screens_only_use_images_the_theme_has() {
         let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
-        for theme in ["ink", "dojo", "beyond", "clash"] {
+        for theme in ["ink", "dojo", "beyond", "clash", "rift"] {
             let ui = motif.join("themes").join(theme).join("ui");
             for entry in std::fs::read_dir(&ui).expect("theme ui folder") {
                 let path = entry.expect("entry").path();
@@ -1394,7 +1394,10 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("rugen-themegen-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         type Gen = fn(&Path, &Path, Option<&[u8]>) -> anyhow::Result<()>;
-        let gens: [(&str, PathBuf, Gen); 5] = [
+        let gens: [(&str, PathBuf, Gen); 6] = [
+            ("themes/rift", motif.join("themes/rift"), |flat, out, _| {
+                crate::riftgen::generate(flat, out)
+            }),
             (
                 "themes/clash",
                 motif.join("themes/clash"),
@@ -1437,7 +1440,7 @@ mod tests {
         assert!(
             stale.is_empty(),
             "generated output differs from the committed files; run \
-             `rugen ui-gen --theme ink`, `dojo`, `beyond`, `clash` and \
+             `rugen ui-gen --theme ink`, `dojo`, `beyond`, `clash`, `rift` and \
              `rugen fontgen --roles`, check the result and commit it:\n  {}",
             stale.join("\n  ")
         );

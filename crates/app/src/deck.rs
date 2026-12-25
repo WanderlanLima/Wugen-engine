@@ -117,10 +117,13 @@ mod tests {
     #[test]
     fn themes_carry_the_deck_text() {
         let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes");
-        for t in ["ink", "dojo", "beyond", "clash"] {
+        for t in ["ink", "dojo", "beyond", "clash", "rift"] {
             let dir = themes.join(t);
             let def = std::fs::read_to_string(dir.join("system.def")).unwrap();
-            for slot in [1, 2].into_iter().filter(|_| t != "clash") {
+            for slot in [1, 2]
+                .into_iter()
+                .filter(|_| !["clash", "rift"].contains(&t))
+            {
                 let want = format!("font{slot}.deck = font/{}.def", crate::fontgen::DECK_FONT);
                 assert!(def.lines().any(|l| l.trim() == want), "{t}: no {want}");
                 assert!(

@@ -2563,6 +2563,27 @@ impl Ui {
     }
 
     /// Advance one tick, apply both players' navigation and the mouse, return events.
+    /// Cells on a page of the paged grid `id` (its size given in pixels).
+    pub fn page_cells(&self, id: &str) -> Option<usize> {
+        fn find<'a>(nodes: &'a [NodeDef], id: &str) -> Option<&'a NodeDef> {
+            nodes.iter().find_map(|n| {
+                let me = n.paged && n.id.as_deref() == Some(id);
+                me.then_some(n).or_else(|| find(&n.children, id))
+            })
+        }
+        let n = find(&self.def.node, id)?;
+        let Some(Dim::Px(h)) = n.h else { return None };
+        let h = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h,
+        };
+        let row = n.cell_h? + n.gap.unwrap_or(0.0);
+        let rows = libm::roundf(Self::grid_page(n, h) / row) as usize;
+        Some(rows * n.columns.unwrap_or(1).max(1) as usize)
+    }
+
     /// Turn a paged grid one page forward (`dir` = 1) or back (`dir` = -1). Applied on the
     /// next tick: the grid scrolls to that page and its first cell takes the focus.
     pub fn page_grid(&mut self, id: &str, dir: i32) {

@@ -22,7 +22,7 @@ use crate::fontgen;
 use crate::pixelize;
 use crate::screenpack::{Canvas, to_sprite};
 
-type Rgb = [f32; 3];
+pub(crate) type Rgb = [f32; 3];
 
 const HOT: Rgb = [1.0, 0.24, 0.16];
 const EMBER: Rgb = [1.0, 0.52, 0.2];
@@ -100,14 +100,14 @@ const LOOKS: [Look; 23] = [
 // ---------------------------------------------------------------- pictures
 
 /// Coverage of a drawing, 0..1.
-struct Mask {
-    w: usize,
-    h: usize,
-    a: Vec<f32>,
+pub(crate) struct Mask {
+    pub w: usize,
+    pub h: usize,
+    pub a: Vec<f32>,
 }
 
 impl Mask {
-    fn new(w: usize, h: usize) -> Self {
+    pub fn new(w: usize, h: usize) -> Self {
         Self {
             w,
             h,
@@ -116,7 +116,15 @@ impl Mask {
     }
 
     /// `text` at `px` pixels, its baseline at `(x, y)`.
-    fn text(w: usize, h: usize, font: &FontRef<'_>, text: &str, px: f32, x: f32, y: f32) -> Self {
+    pub fn text(
+        w: usize,
+        h: usize,
+        font: &FontRef<'_>,
+        text: &str,
+        px: f32,
+        x: f32,
+        y: f32,
+    ) -> Self {
         let mut m = Self::new(w, h);
         // (PxScale is the height of the line: `px` names the em)
         let line = font.height_unscaled() / font.units_per_em().unwrap_or(1000.0);
@@ -142,7 +150,7 @@ impl Mask {
     }
 
     /// Three box blurs of radius `r`: a soft glow.
-    fn blurred(&self, r: usize) -> Self {
+    pub fn blurred(&self, r: usize) -> Self {
         let mut a = self.a.clone();
         let run = |src: &[f32], n: usize, step: usize, at: usize, out: &mut [f32]| {
             let get = |i: isize| {
@@ -176,7 +184,7 @@ impl Mask {
     }
 
     /// Paint it over `c`: the colour and the strength of every pixel.
-    fn paint(&self, c: &mut Canvas, look: impl Fn(f32, f32) -> (Rgb, f32)) {
+    pub fn paint(&self, c: &mut Canvas, look: impl Fn(f32, f32) -> (Rgb, f32)) {
         for y in 0..self.h {
             for x in 0..self.w {
                 let a = self.a[y * self.w + x];
@@ -190,7 +198,7 @@ impl Mask {
 }
 
 /// `rgb` at strength `a` over a pixel (straight alpha, rounded).
-fn over(c: &mut Canvas, x: usize, y: usize, rgb: Rgb, a: f32) {
+pub(crate) fn over(c: &mut Canvas, x: usize, y: usize, rgb: Rgb, a: f32) {
     let o = (y * c.w as usize + x) * 4;
     let a = a.clamp(0.0, 1.0);
     let d = &mut c.px[o..o + 4];
@@ -206,12 +214,12 @@ fn over(c: &mut Canvas, x: usize, y: usize, rgb: Rgb, a: f32) {
     d[3] = libm::roundf(all * 255.0) as u8;
 }
 
-fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+pub(crate) fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
     let t = t.clamp(0.0, 1.0);
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-fn step(lo: f32, hi: f32, v: f32) -> f32 {
+pub(crate) fn step(lo: f32, hi: f32, v: f32) -> f32 {
     let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
@@ -304,7 +312,17 @@ fn energies(w: usize, h: usize, seam: f32, bright: f32) -> Canvas {
 
 /// A leaning bar: `lean` pixels between its top and bottom ends.
 #[allow(clippy::too_many_arguments)]
-fn slab(c: &mut Canvas, x: f32, y: f32, w: f32, h: f32, lean: f32, a: Rgb, b: Rgb, k: f32) {
+pub(crate) fn slab(
+    c: &mut Canvas,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    lean: f32,
+    a: Rgb,
+    b: Rgb,
+    k: f32,
+) {
     for py in (y as usize)..((y + h) as usize).min(c.h as usize) {
         let off = x + lean * (1.0 - (py as f32 + 0.5 - y) / h);
         for px in 0..c.w as usize {
@@ -538,7 +556,7 @@ mod tests {
             let def = rugen_formats::def::Def::open(&path).unwrap();
             rugen_sim::round::RoundConfig::from_fight_def(&def)
         };
-        for theme in ["dojo", "beyond", "clash"] {
+        for theme in ["dojo", "beyond", "clash", "rift"] {
             assert_eq!(rounds(theme), rounds("ink"), "{theme}");
         }
     }

@@ -34,8 +34,9 @@ them (`motif/font/src/OFL-*.txt`, `motif/kit/`).
   a regression test and a note in the pull request: it changes replays and
   online matches.
 - UI changes go into every theme (Shonen Ink and Dojo; Beyond is made from
-  Ink's screens, and so are Clash's online pages, while its other screens are
-  its own, in `crates/app/src/clashscreens/`; see `motif/STYLE.md`), with a
+  Ink's screens, and so are the online pages of Clash and Rift, while their
+  other screens are their own, in `crates/app/src/clashscreens/` and
+  `riftscreens/`; see `motif/STYLE.md`), with a
   screenshot of each.
 
 ## Commits

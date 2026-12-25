@@ -1,0 +1,582 @@
+# Rift: HOME. Coordinates are 1280x720.
+# A dark ground torn by a carmine rift. The menu is a wall of tiles a thumb can
+# hit (112 units high: about a centimetre on a phone), the featured fighter
+# stands on the other side of the tear with a button that tries them.
+# Data: menu[] {id label action desc exit right}, featured {name art present},
+# arenas {name line counts}, vol, ranked {rating line}, profile, keys,
+# update {on line action} (a newer release, else newer fighters and stages).
+background = [0.036, 0.033, 0.046, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "rift"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.6, 0.34, 0.62, 1.0]
+
+[[node]]
+kind = "fx"
+fx = "dots"
+dock = "right bottom"
+x = 700
+y = 300
+w = 580
+h = 420
+color = [0.93, 0.09, 0.25, 0.2]
+n = [16.0, 0.0, 0.7, 0.0]
+speed = 0.0
+
+# ---- the featured fighter, cut out of the tear
+[[node]]
+kind = "panel"
+dock = "right"
+x = 700
+y = 0
+w = 580
+h = 660
+enter = "right"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = 70
+  y = 70
+  w = 470
+  h = 600
+  skew = 170
+  radius = 0
+  color = [0.93, 0.09, 0.25, 0.95]
+  color_to = [0.68, 0.03, 0.17, 0.75]
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "panel"
+  x = 52
+  y = 70
+  w = 7
+  h = 600
+  skew = 170
+  radius = 0
+  color = [1.0, 1.0, 1.0, 0.95]
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "random"
+  x = 170
+  y = 150
+  w = 240
+  h = 240
+  color = [0.93, 0.09, 0.25, 0.9]
+  pulse = [0.04, 150.0]
+  visible = "!featured.present"
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.drop}"
+  font = 2
+  scale = 1.0
+  bank = 9
+  x = 40
+  y = 420
+  w = 500
+  h = 60
+  align = "center"
+  wrap = true
+  visible = "!featured.present"
+
+  [[node.children]]
+  kind = "image"
+  image = "{featured.art}"
+  x = 30
+  y = 24
+  w = 560
+  h = 636
+  fit = "contain"
+  fit_y = 1
+  tint = [0.036, 0.033, 0.046, 0.75]
+  visible = "featured.present"
+
+  [[node.children]]
+  kind = "image"
+  image = "{featured.art}"
+  x = 8
+  y = 24
+  w = 560
+  h = 636
+  fit = "contain"
+  fit_y = 1
+  visible = "featured.present"
+
+[[node]]
+kind = "fx"
+fx = "veil"
+x = 640
+y = 330
+w = 700
+h = 330
+color = [0.036, 0.033, 0.046, 0.96]
+n = [0.0, 0.62, 0.12, 0.0]
+dock = "right"
+visible = "featured.present"
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 716
+y = 452
+w = 560
+h = 96
+visible = "featured.present"
+enter = "right"
+enter_time = 16
+
+  [[node.children]]
+  kind = "text"
+  text = "@title.featured"
+  x = 30
+  y = 0
+  h = 26
+  pad = 13
+  skew = 6
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.1
+  bank = 21
+
+  [[node.children]]
+  kind = "text"
+  text = "{featured.name}"
+  x = 22
+  y = 28
+  w = 520
+  h = 62
+  ellipsis = true
+  font = 3
+  scale = 2.35
+  bank = 19
+
+[[node]]
+kind = "image"
+image = "ui/logo@2x.webp"
+dock = "left"
+x = 26
+y = 8
+w = 400
+h = 130
+enter = "left"
+enter_time = 14
+
+[[node]]
+kind = "vbox"
+dock = "left"
+x = 452
+y = 50
+w = 260
+gap = 8
+enter = "fade"
+enter_delay = 8
+
+  [[node.children]]
+  kind = "text"
+  text = "{vol}"
+  h = 26
+  pad = 11
+  skew = 6
+  color = [0.93, 0.09, 0.25, 1.0]
+  font = 1
+  scale = 1.1
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{arenas.counts}"
+  font = 2
+  scale = 0.95
+  bank = 12
+
+# ---- the menu
+[[node]]
+kind = "grid"
+dock = "left"
+id = "menu"
+x = 30
+y = 150
+w = 670
+h = 496
+columns = 3
+cell_w = 218
+cell_h = 112
+gap = 8
+bleed = 16
+items = "menu"
+stagger = 1
+enter = "left"
+enter_time = 12
+
+  [[node.children]]
+  kind = "button"
+  id = "tile"
+  w = 218
+  h = 112
+  skew = 12
+  color = [0.09, 0.084, 0.108, 0.94]
+  color_to = [0.036, 0.033, 0.046, 0.94]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [1.0, 1.0, 1.0, 0.14]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_focus = [0.93, 0.09, 0.25, 0.7]
+  glow_w = 22
+  shine = [150, 30]
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 5
+    h = 112
+    skew = 12
+    radius = 0
+    color = [0.93, 0.09, 0.25, 0.9]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 10
+    h = 112
+    skew = 12
+    radius = 0
+    color = [1.0, 0.84, 0.16, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.id}"
+    x = 158
+    y = 60
+    w = 40
+    h = 40
+    color = [1.0, 1.0, 1.0, 0.16]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.id}"
+    x = 154
+    y = 57
+    w = 44
+    h = 44
+    color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 24
+    y = 12
+    w = 182
+    h = 34
+    font = 3
+    scale = 1.12
+    bank = 11
+    ellipsis = true
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.desc}"
+    font = 2
+    scale = 0.76
+    bank = 12
+    x = 20
+    y = 50
+    w = 136
+    h = 52
+    wrap = true
+    line_h = 17
+    max_lines = 3
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.desc}"
+    font = 2
+    scale = 0.76
+    bank = 11
+    x = 20
+    y = 50
+    w = 136
+    h = 52
+    wrap = true
+    line_h = 17
+    max_lines = 3
+    when = "focus"
+
+# try the featured fighter in TRAINING
+[[node]]
+kind = "panel"
+dock = "right"
+x = 740
+y = 556
+w = 500
+h = 64
+visible = "featured.present"
+
+  [[node.children]]
+  kind = "button"
+  id = "try"
+  x = 0
+  y = 0
+  w = 500
+  h = 64
+  skew = 10.8
+  radius = 2
+  text = "@title.press_to_try"
+  font = 1
+  scale = 1.35
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "try"
+  visible = "!hint.touch"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "try_tap"
+  x = 0
+  y = 0
+  w = 500
+  h = 64
+  skew = 10.8
+  radius = 2
+  text = "@practice.training"
+  font = 1
+  scale = 1.6
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "try"
+  visible = "hint.touch"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+# ---- who plays
+[[node]]
+kind = "panel"
+dock = "bottom"
+x = 0
+y = 656
+w = "100%"
+h = 64
+radius = 0
+color = [0.036, 0.033, 0.046, 0.86]
+color_to = [0.036, 0.033, 0.046, 0.98]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "100%"
+  h = 3
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.93, 0.09, 0.25, 0.0]
+  across = true
+
+  [[node.children]]
+  kind = "image"
+  image = "{profile.avatar}"
+  x = 30
+  y = 11
+  w = 40
+  h = 40
+  outline = [0.93, 0.09, 0.25, 1.0]
+  outline_w = 2
+
+  [[node.children]]
+  kind = "text"
+  text = "{profile.name}"
+  x = 84
+  y = 10
+  font = 1
+  scale = 1.4
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{profile.record}"
+  font = 2
+  scale = 0.84
+  bank = 12
+  x = 84
+  y = 33
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.title}"
+  x = 330
+  y = 11
+  w = 170
+  font = 1
+  scale = 1.0
+  bank = 10
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.rating}"
+  x = 330
+  y = 28
+  font = 3
+  scale = 1.0
+  bank = 14
+
+  [[node.children]]
+  kind = "text"
+  text = "{ranked.line}"
+  font = 2
+  scale = 0.84
+  bank = 12
+  x = 430
+  y = 32
+  w = 240
+  ellipsis = true
+
+  [[node.children]]
+  kind = "hbox"
+  dock = "right"
+  x = 760
+  y = 15
+  w = 496
+  h = 34
+  gap = 9
+  justify = "end"
+  align = "center"
+  visible = "!hint.touch"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{hint.ok}"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [1.0, 1.0, 1.0, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 15
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.select  "
+    font = 2
+    scale = 0.9
+    bank = 12
+    visible = "!hint.touch"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "F11"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [0.17, 0.16, 0.2, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@title.fullscreen"
+    font = 2
+    scale = 0.9
+    bank = 12
+
+# a newer release is out (crate::update): opens OPTIONS > UPDATE (or the
+# CATALOGUE, when only fighters or stages have a newer version)
+[[node]]
+kind = "button"
+id = "update_pill"
+dock = "right"
+x = 760
+y = 14
+w = 360
+h = 44
+pad = 14
+skew = 8
+color = [1.0, 0.84, 0.16, 1.0]
+color_focus = [1.0, 1.0, 1.0, 1.0]
+border = 2
+border_color = [1.0, 0.84, 0.16, 0.0]
+border_color_focus = [0.93, 0.09, 0.25, 1.0]
+text = "{update.line}"
+font = 1
+scale = 1.2
+bank = 15
+bank_focus = 15
+on_press = "{update.action}"
+visible = "update.on"
+enter = "fade"
+enter_delay = 12
+
+# fighters and stages still converting in the background (crate::prepare)
+[[node]]
+kind = "panel"
+x = 1030
+y = 62
+w = 226
+h = 30
+skew = 7
+color = [0.036, 0.033, 0.046, 0.86]
+visible = "preparing.on"
+dock = "right"
+
+  [[node.children]]
+  kind = "ring"
+  x = 12
+  y = 5
+  w = 20
+  h = 20
+  value = "preparing.progress"
+  border = 4
+  color = [1.0, 1.0, 1.0, 0.2]
+  color2 = [0.38, 0.68, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{preparing.line}"
+  font = 2
+  scale = 0.86
+  bank = 11
+  x = 40
+  y = 7

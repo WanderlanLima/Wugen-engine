@@ -27,3 +27,8 @@ fields for the smooth ones).
   Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
   Text and room codes of the Clash theme. From google/fonts, sha256
   bd299f4bc5b44d30be8d42e9bad3a5df7d66af1cd55d0ed72a8b8916360a1424.
+- Barlow Condensed (BarlowCondensed-BlackItalic.ttf, OFL-Barlow.txt): Copyright
+  2017 The Barlow Project Authors (https://github.com/jpt/barlow). Labels,
+  numbers and titles of the Rift theme (its text and room codes are Barlow Semi
+  Condensed). From google/fonts, sha256
+  e1ed5d7e50c6a4498454d40509ce2362384a2c7870df3418fdbd010f81dffad3.

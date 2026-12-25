@@ -1361,6 +1361,9 @@ impl UiScreen {
             let (bosses, flagged) = crate::challenge::bosses(lib);
             s.challenge = crate::challenge::cards(&s.profile.challenge, bosses.len(), flagged);
         }
+        if let (Some(r), Some(n)) = (&mut s.roster, s.ui.page_cells("grid")) {
+            r.page = n;
+        }
         if let Some(r) = &s.roster
             && r.dual()
         {
@@ -3672,6 +3675,7 @@ impl Painter for Host<'_> {
             "sheen" => Effect::Sheen,
             "dots" => Effect::Dots,
             "veil" => Effect::Veil,
+            "rift" => Effect::Rift,
             _ => return,
         };
         let frame = self.frame(dst, fx.skew, clip);
@@ -3874,7 +3878,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("rugen-close-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&root);
         let config = Config::default();
-        for theme in ["ink", "dojo", "beyond", "clash"] {
+        for theme in ["ink", "dojo", "beyond", "clash", "rift"] {
             let motif = lib.motif_dir_for(theme);
             let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
                 return; // no MUGEN data (reference/ not fetched)
@@ -3914,7 +3918,7 @@ mod tests {
             .iter()
             .position(|t| t.0 == "mechanics")
             .unwrap();
-        for theme in ["ink", "dojo", "beyond", "clash"] {
+        for theme in ["ink", "dojo", "beyond", "clash", "rift"] {
             let motif = lib.motif_dir_for(theme);
             let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
                 return; // no MUGEN data (reference/ not fetched)

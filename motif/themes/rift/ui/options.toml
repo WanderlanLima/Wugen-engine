@@ -1,0 +1,1304 @@
+# Rift: OPTIONS. Coordinates are 1280x720; the data is described in
+# ../../ink/README.md.
+background = [0.036, 0.033, 0.046, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "rift"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.94, 0.34, 0.4, 0.7]
+
+[[node]]
+kind = "text"
+text = "@options.options"
+dock = "left top"
+x = 38
+y = 14
+w = 460
+h = 56
+font = 3
+scale = 2.1
+bank = 19
+enter = "left"
+enter_time = 12
+
+[[node]]
+kind = "panel"
+dock = "left top"
+x = 40
+y = 74
+w = 300
+h = 3
+radius = 1
+color = [0.93, 0.09, 0.25, 1.0]
+color_to = [0.15, 0.33, 1.0, 0.0]
+across = true
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "hbox"
+dock = "right top"
+x = 990
+y = 30
+w = 250
+h = 32
+gap = 8
+align = "center"
+justify = "end"
+visible = "save.clean"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "check"
+  w = 14
+  h = 14
+  color = [0.2, 0.84, 0.56, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.all_saved"
+  font = 2
+  scale = 0.9
+  bank = 16
+
+[[node]]
+kind = "hbox"
+dock = "right top"
+x = 990
+y = 30
+w = 250
+h = 32
+gap = 8
+align = "center"
+justify = "end"
+visible = "save.unsaved"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "warn"
+  w = 16
+  h = 16
+  color = [1.0, 0.84, 0.16, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.unsaved_changes"
+  font = 2
+  scale = 0.9
+  bank = 14
+
+# ---- pages
+[[node]]
+kind = "vbox"
+dock = "left"
+id = "tabs"
+x = 16
+y = 98
+w = 330
+h = 496
+gap = 6
+items = "tabs"
+group = "tabs"
+enter = "left"
+enter_time = 14
+stagger = 2
+
+  [[node.children]]
+  kind = "button"
+  id = "tab"
+  w = 300
+  h = 56
+  on_press = "{item.press}"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 300
+    h = 56
+    x = -24
+    skew = 9
+    color = [0.036, 0.033, 0.046, 0.7]
+    color_to = [0.036, 0.033, 0.046, 0.35]
+    across = true
+    visible = "!item.active"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 334
+    h = 60
+    x = -24
+    y = -2
+    skew = 9
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [1.0, 0.31, 0.4, 1.0]
+    across = true
+    glow = [0.93, 0.09, 0.25, 0.5]
+    glow_w = 18
+    visible = "item.active"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 334
+    h = 60
+    x = -24
+    y = -2
+    skew = 9
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [0.68, 0.03, 0.17, 1.0]
+    across = true
+    glow = [0.93, 0.09, 0.25, 0.8]
+    glow_w = 24
+    shine = [130, 34]
+    when = "focus"
+    border = 2
+    border_color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.id}"
+    anchor = "left"
+    x = 20
+    w = 20
+    h = 20
+    color = [0.95, 0.35, 0.45, 0.95]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.id}"
+    anchor = "left"
+    x = 19
+    w = 23
+    h = 23
+    color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    anchor = "left"
+    x = 54
+    w = 230
+    font = 1
+    scale = 1.6
+    bank = 11
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    anchor = "left"
+    x = 54
+    w = 230
+    font = 1
+    scale = 1.6
+    bank = 11
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "ext"
+    anchor = "right"
+    x = 10
+    w = 14
+    h = 14
+    color = [1.0, 1.0, 1.0, 0.8]
+    visible = "item.ext"
+
+[[node]]
+kind = "button"
+id = "save"
+x = 30
+y = 606
+w = 286
+h = 56
+on_press = "save"
+dock = "left"
+group = "tabs"
+
+  [[node.children]]
+  kind = "panel"
+  skew = 8
+  color = [0.09, 0.084, 0.108, 0.92]
+  color_to = [0.036, 0.033, 0.046, 0.92]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  light = "top"
+  visible = "save.clean"
+
+  [[node.children]]
+  kind = "panel"
+  skew = 8
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  glow = [0.93, 0.09, 0.25, 0.6]
+  glow_w = 20
+  shine = [120, 30]
+  visible = "save.unsaved"
+
+  [[node.children]]
+  kind = "panel"
+  skew = 8
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.68, 0.03, 0.17, 1.0]
+  across = true
+  glow = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 24
+  when = "focus"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.save"
+  anchor = "left"
+  x = 10
+  w = 210
+  align = "center"
+  font = 1
+  scale = 1.6
+  bank = 11
+  bank_focus = 11
+  inherit_focus = true
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.save"
+  anchor = "center"
+  w = 256
+  align = "center"
+  font = 1
+  scale = 1.6
+  bank = 11
+  bank_focus = 11
+  inherit_focus = true
+  visible = "hint.touch"
+
+  [[node.children]]
+  kind = "keycap"
+  h = 24
+  w = 30
+  pad = 9
+  depth = 0
+  border = 1.5
+  color = [0.17, 0.16, 0.2, 1.0]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  text_color = [1.0, 1.0, 1.0, 0.92]
+  text_color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.15
+  bank = 9
+  bank_focus = 11
+  radius = 2
+  text = "F2"
+  anchor = "right"
+  x = 12
+  visible = "!hint.touch"
+
+# ---- the page
+[[node]]
+kind = "panel"
+dock = "stretch-x"
+x = 360
+y = 98
+w = 892
+h = 492
+enter = "right"
+enter_time = 14
+radius = 2
+color = [0.09, 0.084, 0.108, 0.97]
+color_to = [0.036, 0.033, 0.046, 0.97]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.32]
+light = "top"
+
+  [[node.children]]
+  kind = "text"
+  text = "{tab.title}"
+  x = 26
+  y = 12
+  h = 36
+  font = 3
+  scale = 1.05
+  bank = 9
+
+  [[node.children]]
+  kind = "text"
+  text = "{tab.subtitle}"
+  font = 2
+  scale = 0.9
+  bank = 8
+  dock = "stretch-x"
+  x = 300
+  y = 12
+  w = 560
+  h = 36
+  align = "right"
+  visible = "!show_themes"
+
+  [[node.children]]
+  kind = "panel"
+  dock = "stretch-x"
+  x = 0
+  y = 54
+  w = 892
+  h = 2
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.15, 0.33, 1.0, 1.0]
+  across = true
+
+  # INTERFACE: one row (LANGUAGE) above the theme cards
+  [[node.children]]
+  kind = "list"
+  dock = "stretch-x"
+  id = "rows"
+  x = 16
+  y = 62
+  w = 858
+  h = "{rows_h}"
+  items = "rows"
+  group = "rows"
+  visible = "show_rows"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "row"
+    h = 56
+    on_press = "{item.press}"
+    on_left = "{item.left}"
+    on_right = "{item.right}"
+    on_pick = "pick:{item.id}:{value}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = "100%"
+      h = 56
+      radius = 2
+      color = [0.93, 0.09, 0.25, 0.6]
+      color_to = [0.93, 0.09, 0.25, 0.03]
+      across = true
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 6
+      h = 56
+      radius = 2
+      color = [1.0, 0.31, 0.4, 1.0]
+      glow = [0.93, 0.09, 0.25, 0.9]
+      glow_w = 14
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "bl"
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.1]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      font = 2
+      scale = 1.06
+      bank = 9
+      anchor = "left"
+      x = 24
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      anchor = "right"
+      x = "{item.value_x}"
+      w = 620
+      gap = 12
+      justify = "end"
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "tri_left"
+        w = 13
+        h = 13
+        color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+        visible = "item.adjustable"
+
+        [[node.children.children.children.children]]
+        kind = "pips"
+        max_from = "item.max"
+        value = "item.on"
+        visible = "item.is_pips"
+        h = 26
+        gap = 5
+        border = 1.5
+        border_color = [0.37, 0.34, 0.43, 1.0]
+        color = [0.036, 0.033, 0.046, 0.9]
+        color2 = [1.0, 0.31, 0.4, 1.0]
+        radius = 2
+
+        [[node.children.children.children.children]]
+        kind = "choice"
+        options = "item.options"
+        value = "item.sel"
+        visible = "item.is_choice"
+        h = 40
+        pad = 15
+        font = 2
+        scale = 0.92
+        bank = 12
+        bank_focus = 11
+        color = [0.036, 0.033, 0.046, 0.9]
+        color2 = [0.34, 0.3, 0.38, 1.0]
+        color_focus = [0.93, 0.09, 0.25, 1.0]
+        border = 1.5
+        border_color = [0.37, 0.34, 0.43, 0.9]
+        inherit_focus = true
+        text_color = [1.0, 1.0, 1.0, 0.7]
+        text_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "slider"
+        w = 260
+        h = 12
+        min = 0
+        max = 1
+        value = "item.frac"
+        knob = [20, 38]
+        knob_color = [1.0, 1.0, 1.0, 1.0]
+        track_color = [0.17, 0.16, 0.2, 1.0]
+        color2 = [1.0, 0.31, 0.4, 1.0]
+        border = 0
+        radius = 2
+        focus = false
+        visible = "item.is_slider"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 1
+        bank = 14
+        scale = 1.5
+        visible = "item.has_text"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "ext"
+        w = 14
+        h = 14
+        color = [0.38, 0.68, 1.0, 1.0]
+        visible = "item.is_link"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "tri_right"
+        w = 13
+        h = 13
+        color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+        visible = "item.adjustable"
+
+      # MECHANICS: opens the window that explains the row (the whole
+      # end of the row takes the tap: a near miss must not flip it)
+      [[node.children.children.children]]
+      kind = "button"
+      id = "info"
+      anchor = "right"
+      w = 80
+      h = 56
+      group = "info"
+      on_press = "{item.info}"
+      visible = "item.has_info"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        anchor = "center"
+        w = 40
+        h = 34
+        radius = 17
+        color = [0.036, 0.033, 0.046, 0.9]
+        border = 1.5
+        border_color = [0.38, 0.68, 1.0, 1.0]
+        when = "blur"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        anchor = "center"
+        w = 42
+        h = 36
+        radius = 18
+        color = [1.0, 1.0, 1.0, 1.0]
+        glow = [0.38, 0.68, 1.0, 0.9]
+        when = "focus"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "random"
+        anchor = "center"
+        w = 18
+        h = 18
+        color = [0.38, 0.68, 1.0, 1.0]
+        when = "blur"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "random"
+        anchor = "center"
+        w = 18
+        h = 18
+        color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.ui_theme"
+  x = 26
+  y = "{themes_y}"
+  font = 1
+  scale = 1.4
+  bank = 10
+  visible = "show_themes"
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.add_your_own_in_themes_next"
+  font = 2
+  scale = 0.88
+  bank = 8
+  anchor = "tr"
+  x = 26
+  y = "{themes_y}"
+  visible = "show_themes"
+
+  # INTERFACE: theme picker (bundled, the player's own, OPEN THEMES FOLDER)
+  [[node.children]]
+  kind = "grid"
+  id = "themes"
+  x = 26
+  y = "{themes_grid_y}"
+  w = 840
+  h = 300
+  columns = 5
+  cell_w = 156
+  cell_h = 134
+  gap = 15
+  bleed = 14
+  items = "themes"
+  group = "themes"
+  visible = "show_themes"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card"
+    w = 156
+    h = 134
+    on_press = "{item.press}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 156
+      h = 90
+      radius = 2
+      color = [0.09, 0.084, 0.108, 1.0]
+      color_to = [0.036, 0.033, 0.046, 1.0]
+      border = 1.5
+      border_color = [0.37, 0.34, 0.43, 1.0]
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "{item.preview}"
+      fit = "cover"
+      x = 4
+      y = 4
+      w = 148
+      h = 82
+      visible = "item.has_preview"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 4
+      w = 148
+      h = 82
+      align = "center"
+      font = 3
+      scale = 0.8
+      bank = 9
+      visible = "item.show_name"
+
+      [[node.children.children.children]]
+      kind = "icon"
+      glyph = "plus"
+      x = 60
+      y = 27
+      w = 36
+      h = 36
+      color = [0.38, 0.68, 1.0, 0.9]
+      visible = "item.is_add"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 156
+      h = 90
+      radius = 2
+      border = 3
+      border_color = [1.0, 0.31, 0.4, 1.0]
+      glow = [0.93, 0.09, 0.25, 0.6]
+      glow_w = 16
+      visible = "item.active"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 156
+      h = 90
+      radius = 2
+      border = 4
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      glow = [1.0, 0.31, 0.4, 0.95]
+      glow_w = 22
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 66
+      y = 7
+      w = 84
+      h = 20
+      skew = 4
+      color = [0.93, 0.09, 0.25, 1.0]
+      color_to = [1.0, 0.31, 0.4, 1.0]
+      across = true
+      visible = "item.active"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "check"
+        anchor = "left"
+        x = 8
+        w = 11
+        h = 11
+        color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "@options.active"
+        anchor = "left"
+        x = 24
+        w = 58
+        font = 1
+        scale = 0.85
+        bank = 11
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      x = 4
+      y = 96
+      w = 148
+      font = 1
+      scale = 1.05
+      bank = 9
+      ellipsis = true
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 4
+      y = 119
+      w = 7
+      h = 7
+      radius = 4
+      color = [0.2, 0.84, 0.56, 1.0]
+      visible = "item.user"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.sub}"
+      font = 2
+      scale = 0.8
+      bank = 8
+      x = 4
+      y = 112
+      w = 148
+      ellipsis = true
+      visible = "!item.user"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.sub}"
+      font = 2
+      scale = 0.8
+      bank = 8
+      x = 16
+      y = 112
+      w = 136
+      ellipsis = true
+      visible = "item.user"
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.applied_at_once_save_to_keep"
+  font = 2
+  scale = 0.86
+  bank = 8
+  x = 26
+  y = 464
+  visible = "show_themes"
+
+# ---- help
+[[node]]
+kind = "panel"
+dock = "stretch-x"
+x = 360
+y = 604
+w = 892
+h = 80
+enter = "up"
+enter_time = 18
+radius = 2
+color = [0.09, 0.084, 0.108, 0.97]
+color_to = [0.036, 0.033, 0.046, 0.97]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.32]
+light = "top"
+
+  [[node.children]]
+  kind = "panel"
+  anchor = "left"
+  x = 20
+  w = 44
+  h = 44
+  radius = 22
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.38, 0.68, 1.0, 1.0]
+  glow = [0.15, 0.33, 1.0, 0.5]
+  glow_w = 14
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "random"
+    anchor = "center"
+    w = 22
+    h = 22
+    color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{help}"
+  font = 2
+  scale = 0.98
+  bank = 9
+  dock = "stretch-x"
+  x = 84
+  y = 0
+  w = 780
+  h = 80
+  wrap = true
+  line_h = 24
+
+# ---- key hints
+[[node]]
+kind = "hbox"
+dock = "left"
+x = 30
+y = 674
+w = 320
+h = 34
+gap = 9
+align = "center"
+visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "keycap"
+  h = 30
+  w = 34
+  pad = 9
+  depth = 0
+  border = 1.5
+  color = [0.17, 0.16, 0.2, 1.0]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  text_color = [1.0, 1.0, 1.0, 0.92]
+  text_color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.15
+  bank = 9
+  bank_focus = 11
+  radius = 2
+  text = "{keys.left}"
+  glyph = "{keys.left_glyph}"
+
+  [[node.children]]
+  kind = "keycap"
+  h = 30
+  w = 34
+  pad = 9
+  depth = 0
+  border = 1.5
+  color = [0.17, 0.16, 0.2, 1.0]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  text_color = [1.0, 1.0, 1.0, 0.92]
+  text_color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.15
+  bank = 9
+  bank_focus = 11
+  radius = 2
+  text = "{keys.right}"
+  glyph = "{keys.right_glyph}"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.change"
+  font = 2
+  scale = 0.9
+  bank = 12
+
+  [[node.children]]
+  kind = "keycap"
+  h = 30
+  w = 34
+  pad = 9
+  depth = 0
+  border = 1.5
+  color = [0.17, 0.16, 0.2, 1.0]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  text_color = [1.0, 1.0, 1.0, 0.92]
+  text_color_focus = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.15
+  bank = 9
+  bank_focus = 11
+  radius = 2
+  text = "@common.esc"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.back"
+  font = 2
+  scale = 0.9
+  bank = 12
+
+# ---- saved
+[[node]]
+kind = "panel"
+dock = "top"
+x = 460
+y = 20
+w = 360
+h = 44
+skew = 9
+color = [0.2, 0.84, 0.56, 1.0]
+color_to = [0.1, 0.62, 0.52, 1.0]
+across = true
+glow = [0.2, 0.84, 0.56, 0.5]
+glow_w = 22
+visible = "save.toast"
+top = true
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "check"
+  anchor = "left"
+  x = 20
+  w = 18
+  h = 18
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.saved_to_rugen_toml"
+  font = 2
+  scale = 1.0
+  bank = 11
+  anchor = "left"
+  x = 50
+
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.036, 0.033, 0.046, 0.78]
+visible = "save.confirm"
+modal = true
+top = true
+
+# ---- leaving with unsaved changes
+[[node]]
+kind = "panel"
+x = 330
+y = 210
+w = 620
+h = 300
+radius = 2
+color = [0.1, 0.09, 0.12, 1.0]
+color_to = [0.036, 0.033, 0.046, 1.0]
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.6]
+light = "top"
+glow = [0.93, 0.09, 0.25, 0.45]
+glow_w = 34
+visible = "save.confirm"
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "panel"
+  w = 620
+  h = 56
+  radius = 2
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 0.55]
+  across = true
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "warn"
+  x = 24
+  y = 18
+  w = 20
+  h = 20
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.unsaved_changes"
+  x = 56
+  y = 0
+  h = 56
+  w = 530
+  font = 1
+  scale = 1.8
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "@options.you_changed_settings_that_are_not"
+  font = 2
+  scale = 1.0
+  bank = 9
+  x = 30
+  y = 78
+  w = 560
+  h = 90
+  wrap = true
+  line_h = 25
+
+[[node]]
+kind = "button"
+id = "dlg_save"
+x = 360
+y = 424
+w = 172
+h = 54
+skew = 9.7
+radius = 2
+text = "@options.save"
+font = 1
+scale = 1.55
+color = [0.93, 0.09, 0.25, 1.0]
+color_to = [1.0, 0.31, 0.4, 1.0]
+across = true
+color_focus = [0.93, 0.09, 0.25, 1.0]
+color_to_focus = [0.68, 0.03, 0.17, 1.0]
+glow = [0.93, 0.09, 0.25, 0.4]
+glow_focus = [0.93, 0.09, 0.25, 0.8]
+glow_w = 22
+bank = 11
+bank_focus = 11
+shine = [110, 30]
+on_press = "leave:save"
+visible = "save.confirm"
+modal = true
+top = true
+group = "dialog"
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.0]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+[[node]]
+kind = "button"
+id = "dlg_discard"
+x = 554
+y = 424
+w = 172
+h = 54
+skew = 9.7
+radius = 2
+text = "@options.discard"
+font = 1
+scale = 1.55
+color = [0.09, 0.084, 0.108, 0.92]
+color_to = [0.036, 0.033, 0.046, 0.92]
+color_focus = [0.93, 0.09, 0.25, 1.0]
+color_to_focus = [0.68, 0.03, 0.17, 1.0]
+border = 1.5
+border_color = [0.37, 0.34, 0.43, 0.9]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_focus = [0.93, 0.09, 0.25, 0.8]
+glow_w = 20
+bank = 11
+bank_focus = 11
+on_press = "leave:discard"
+visible = "save.confirm"
+modal = true
+top = true
+group = "dialog"
+
+[[node]]
+kind = "button"
+id = "dlg_cancel"
+x = 748
+y = 424
+w = 172
+h = 54
+skew = 9.7
+radius = 2
+text = "@online.cancel"
+font = 1
+scale = 1.55
+color = [0.09, 0.084, 0.108, 0.92]
+color_to = [0.036, 0.033, 0.046, 0.92]
+color_focus = [0.93, 0.09, 0.25, 1.0]
+color_to_focus = [0.68, 0.03, 0.17, 1.0]
+border = 1.5
+border_color = [0.37, 0.34, 0.43, 0.9]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+light = "top"
+glow_focus = [0.93, 0.09, 0.25, 0.8]
+glow_w = 20
+bank = 11
+bank_focus = 11
+on_press = "leave:cancel"
+visible = "save.confirm"
+modal = true
+top = true
+group = "dialog"
+
+# ---- a mechanic explained
+[[node]]
+kind = "button"
+dock = "fill"
+id = "mech_out"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.036, 0.033, 0.046, 0.0]
+on_press = "mech:close"
+visible = "mech.open"
+modal = true
+top = true
+
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.036, 0.033, 0.046, 0.78]
+visible = "mech.open"
+modal = true
+top = true
+
+[[node]]
+kind = "panel"
+x = 120
+y = 88
+w = 1040
+h = 598
+radius = 2
+color = [0.1, 0.09, 0.12, 1.0]
+color_to = [0.036, 0.033, 0.046, 1.0]
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.6]
+light = "top"
+glow = [0.93, 0.09, 0.25, 0.45]
+glow_w = 34
+visible = "mech.open"
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "panel"
+  w = 1040
+  h = 56
+  radius = 2
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 0.55]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{mech.title}"
+  x = 28
+  y = 0
+  h = 56
+  w = 950
+  font = 1
+  scale = 1.8
+  bank = 11
+
+  [[node.children]]
+  kind = "panel"
+  x = 30
+  y = 72
+  w = 5
+  h = 122
+  radius = 2
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.15, 0.33, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@mech.what"
+  x = 52
+  y = 70
+  w = 960
+  h = 24
+  font = 1
+  scale = 1.4
+  bank = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "{mech.what}"
+  font = 2
+  scale = 1.04
+  bank = 9
+  x = 52
+  y = 98
+  w = 956
+  h = 100
+  wrap = true
+  line_h = 25
+
+  [[node.children]]
+  kind = "panel"
+  x = 30
+  y = 204
+  w = 5
+  h = 122
+  radius = 2
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.15, 0.33, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@mech.how"
+  x = 52
+  y = 202
+  w = 960
+  h = 24
+  font = 1
+  scale = 1.4
+  bank = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "{mech.how}"
+  font = 2
+  scale = 1.04
+  bank = 9
+  x = 52
+  y = 230
+  w = 956
+  h = 100
+  wrap = true
+  line_h = 25
+
+  [[node.children]]
+  kind = "panel"
+  x = 30
+  y = 336
+  w = 5
+  h = 122
+  radius = 2
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.15, 0.33, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@mech.when"
+  x = 52
+  y = 334
+  w = 960
+  h = 24
+  font = 1
+  scale = 1.4
+  bank = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "{mech.when}"
+  font = 2
+  scale = 1.04
+  bank = 9
+  x = 52
+  y = 362
+  w = 956
+  h = 100
+  wrap = true
+  line_h = 25
+
+  [[node.children]]
+  kind = "text"
+  text = "{mech.note}"
+  font = 2
+  scale = 0.9
+  bank = 12
+  x = 28
+  y = 472
+  w = 984
+  align = "center"
+
+[[node]]
+kind = "button"
+id = "mech_close"
+x = 530
+y = 618
+w = 220
+h = 50
+skew = 9.0
+radius = 2
+text = "@common.close"
+font = 1
+scale = 1.6
+color = [0.93, 0.09, 0.25, 1.0]
+color_to = [1.0, 0.31, 0.4, 1.0]
+across = true
+color_focus = [0.93, 0.09, 0.25, 1.0]
+color_to_focus = [0.68, 0.03, 0.17, 1.0]
+glow = [0.93, 0.09, 0.25, 0.4]
+glow_focus = [0.93, 0.09, 0.25, 0.8]
+glow_w = 22
+bank = 11
+bank_focus = 11
+shine = [110, 30]
+on_press = "mech:close"
+visible = "mech.open"
+modal = true
+top = true
+group = "dialog"
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.0]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
