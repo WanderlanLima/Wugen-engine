@@ -1427,6 +1427,19 @@ impl OnlineScreen {
         }
     }
 
+    /// Where the page has room for the fingers' BACK.
+    pub fn touch_menu(&self) -> crate::touch::Menu {
+        use crate::touch::Menu;
+        match self.state {
+            State::Lobby => Menu::Lobby,
+            State::Matchup => Menu::Matchup,
+            State::Room if self.room.as_ref().is_some_and(|r| r.tournament.is_some()) => {
+                Menu::Bracket
+            }
+            _ => Menu::Other,
+        }
+    }
+
     /// Inside a room, on whichever of its screens.
     fn in_room(&self) -> bool {
         matches!(self.state, State::Room | State::Matchup)

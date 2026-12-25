@@ -508,6 +508,12 @@ pub enum Menu {
     Select,
     Stages,
     Pause,
+    /// The online rooms: CREATE and JOIN fill the header's right side.
+    Lobby,
+    /// An online bracket: its status is a long line at the right.
+    Bracket,
+    /// The online matchup: both fighters' names fill the header.
+    Matchup,
     Other,
 }
 
@@ -524,6 +530,12 @@ pub fn corner(w: f32, h: f32, menu: Menu) -> (MenuAct, Disc) {
         // the footer, left of the hints
         Menu::Stages => (MenuAct::Back, 0.43 * w, h / 2.0 + 0.43 * u),
         Menu::Pause => (MenuAct::Back, 0.27 * w, 0.085 * u),
+        // left of CREATE
+        Menu::Lobby => (MenuAct::Back, w / 2.0 + 0.02 * u, 0.062 * u),
+        // between the room's name and the status
+        Menu::Bracket => (MenuAct::Back, w / 2.0 + 0.18 * u, 0.062 * u),
+        // the foot, under the buttons
+        Menu::Matchup => (MenuAct::Back, w / 2.0, h / 2.0 + 0.448 * u),
         Menu::Other => (MenuAct::Back, w / 2.0 + 0.444 * u, 0.062 * u),
     };
     let r = 0.052 * u;
@@ -1151,6 +1163,41 @@ mod tests {
 
     /// Every control is on the glass and presses exactly its own button, on
     /// phones, tablets and at every size the config allows.
+    /// BACK stays off what the online pages can be tapped on.
+    #[test]
+    fn back_covers_no_button_of_the_online_pages() {
+        for text in [
+            include_str!("inkscreens/online.toml"),
+            include_str!("dojoscreens/online.toml"),
+        ] {
+            let page: toml::Table = toml::from_str(text).unwrap();
+            let nodes = page["node"].as_array().unwrap();
+            let num = |n: &toml::Value, k: &str| n[k].as_integer().unwrap() as f32;
+            let clear = |menu, n: &toml::Value| {
+                let d = corner(1280.0, 720.0, menu).1;
+                let (x, y) = (num(n, "x"), num(n, "y"));
+                let near = (d.x.clamp(x, x + num(n, "w")), d.y.clamp(y, y + num(n, "h")));
+                assert!(d.dist(near.0, near.1) > d.r, "{menu:?} covers {n}");
+            };
+            for id in ["lobby_create", "lobby_join"] {
+                let n = nodes
+                    .iter()
+                    .find(|n| n.get("id").and_then(|i| i.as_str()) == Some(id));
+                clear(Menu::Lobby, n.unwrap());
+            }
+            // the row of CONFIRM, CHANGE and LEAVE
+            let row = nodes.iter().find(|n| {
+                n.get("children")
+                    .and_then(|c| c.as_array())
+                    .is_some_and(|c| {
+                        c.iter()
+                            .any(|c| c.get("id").and_then(|i| i.as_str()) == Some("mx_leave"))
+                    })
+            });
+            clear(Menu::Matchup, row.unwrap());
+        }
+    }
+
     #[test]
     fn each_button_presses_itself() {
         for (w, h) in [(W, H), (1280.0, 720.0), (2560.0, 1600.0), (2176.0, 1812.0)] {

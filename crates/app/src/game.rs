@@ -789,6 +789,7 @@ impl Shell {
             Screen::Ui(u) if u.kind == UiKind::Title => Menu::Title,
             Screen::Ui(u) if matches!(u.kind, UiKind::Select(_)) => Menu::Select,
             Screen::Ui(u) if u.kind == UiKind::Stages => Menu::Stages,
+            Screen::Online(o) => o.touch_menu(),
             _ => Menu::Other,
         }
     }
