@@ -17,7 +17,8 @@ use crate::lang::{t, tf};
 pub struct TrainingCfg {
     /// Clsn1 (attack) boxes red, Clsn2 (hurt) boxes blue, over each sprite.
     pub hitboxes: bool,
-    /// Startup / active / recovery and advantage of each fighter's last move.
+    /// Startup / active / recovery and advantage of each fighter's last move,
+    /// the damage it did and how it is guarded.
     pub frame_data: bool,
     /// A column per fighter with its inputs and how long each was held.
     pub inputs: bool,
@@ -282,9 +283,60 @@ pub enum Contact {
     Block,
 }
 
+/// How an attack can be guarded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Guard {
+    /// Standing or crouching.
+    Mid,
+    /// Standing only.
+    High,
+    /// Crouching only.
+    Low,
+    /// In the air only.
+    Air,
+    /// Not at all: a throw, or another attack without a guard.
+    Throw,
+    Never,
+}
+
+impl Guard {
+    /// From a HitDef's `guardflag` and `attr`.
+    fn of(guardflag: u32, attr: u32) -> Self {
+        use rugen_sim::hit::{attr as at, hf};
+        let has = |f: u32| guardflag & f != 0;
+        match (has(hf::H), has(hf::L), has(hf::A)) {
+            (true, true, _) => Self::Mid,
+            (true, false, _) => Self::High,
+            (false, true, _) => Self::Low,
+            (false, false, true) => Self::Air,
+            (false, false, false) if attr & at::AT_AT != 0 => Self::Throw,
+            (false, false, false) => Self::Never,
+        }
+    }
+
+    fn text(self) -> &'static str {
+        t(match self {
+            Self::Mid => "training.guard_mid",
+            Self::High => "training.guard_high",
+            Self::Low => "training.guard_low",
+            Self::Air => "training.guard_air",
+            Self::Throw => "training.guard_throw",
+            Self::Never => "training.guard_never",
+        })
+    }
+}
+
+/// An attack of the other side that met a fighter this tick, from its body, a
+/// helper or a projectile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Struck {
+    pub guarded: bool,
+    pub guard: Guard,
+}
+
 /// One fighter as the frame meter sees it on one tick (read from the sim
 /// after the step; see [`sample`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sample {
     pub state_no: i32,
     /// `MoveType = A`.
@@ -298,6 +350,10 @@ pub struct Sample {
     pub frozen: bool,
     /// The last contact of the fighter's move (`MoveContact`).
     pub contact: Option<Contact>,
+    pub life: i32,
+    /// Where it stands, in stage units.
+    pub x: f32,
+    pub struck: Option<Struck>,
 }
 
 /// Root player `i` of `world` for the frame meter.
@@ -311,6 +367,16 @@ pub fn sample(world: &rugen_sim::World, i: usize) -> Option<Sample> {
         .and_then(|d| d.air.get(p.anim.action))
         .and_then(|a| p.anim.frame(a))
         .is_some_and(|f| !f.clsn1.is_empty());
+    // (`gethit`: the tick of a hit)
+    let struck = p
+        .gethit
+        .then(|| world.players.iter().find(|o| o.id == p.ghv.playerid))
+        .flatten()
+        .filter(|o| o.root != p.root)
+        .map(|_| Struck {
+            guarded: p.ghv.guarded,
+            guard: Guard::of(p.ghv.guardflag, p.ghv.attr),
+        });
     Some(Sample {
         state_no: p.state_no,
         attacking: p.move_type == MoveType::A,
@@ -323,6 +389,9 @@ pub fn sample(world: &rugen_sim::World, i: usize) -> Option<Sample> {
             MoveContact::Guarded => Some(Contact::Block),
             MoveContact::None | MoveContact::Reversed => None,
         },
+        life: p.life,
+        x: p.pos[0] * world.local_scale(i),
+        struck,
     })
 }
 
@@ -362,6 +431,90 @@ struct Track {
     age: u32,
 }
 
+/// A side switch this many frames before a hit makes it a crossup.
+const CROSSUP_FRAMES: u32 = 10;
+
+/// What a fighter's attacks did to the other one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Blows {
+    /// Life the last hit took, the last combo and the best one.
+    pub hit: i32,
+    pub combo: i32,
+    pub best: i32,
+    /// How the last attack can be guarded.
+    pub guard: Option<Guard>,
+    /// It met the other fighter right after they switched sides.
+    pub crossup: bool,
+    /// The combo goes on: the next damage adds to it.
+    running: bool,
+    /// The last hit is still taking life (it leaves a tick or more after).
+    fresh: bool,
+    /// Which side of the other fighter this one is on, and since when.
+    right: Option<bool>,
+    crossed: Option<u32>,
+}
+
+impl Blows {
+    fn observe(&mut self, frame: u32, me: Sample, opp: Sample, was: Sample) {
+        if me.x != opp.x {
+            let right = me.x > opp.x;
+            if self.right.is_some_and(|r| r != right) {
+                self.crossed = Some(frame);
+            }
+            self.right = Some(right);
+        }
+        if !opp.hurt && opp.struck.is_none() {
+            self.running = false;
+        }
+        if let Some(s) = opp.struck {
+            // in a combo only the first hit can be a crossup
+            if !was.hurt {
+                self.crossup = !matches!(s.guard, Guard::Throw | Guard::Never)
+                    && self
+                        .crossed
+                        .is_some_and(|f| frame.saturating_sub(f) < CROSSUP_FRAMES);
+            }
+            self.guard = Some(s.guard);
+            self.fresh = true;
+        }
+        // (LIFE REFILL and a new round give life back: not damage)
+        let lost = was.life - opp.life;
+        let ours = opp.struck.is_some() || opp.hurt || was.hurt;
+        if lost > 0 && ours {
+            if !self.running {
+                self.combo = 0;
+                self.running = true;
+            }
+            self.hit = if self.fresh { lost } else { self.hit + lost };
+            self.fresh = false;
+            self.combo += lost;
+            self.best = self.best.max(self.combo);
+        }
+    }
+
+    /// The panel's lines: `DAMAGE 45  COMBO 120  BEST 230`, `GUARD: STANDING`.
+    pub fn lines(&self) -> [String; 2] {
+        let Some(guard) = self.guard else {
+            return [String::new(), String::new()];
+        };
+        let mut how = tf("training.guard_is", &[("how", &guard.text())]);
+        if self.crossup {
+            how = format!("{how}  {}", t("training.crossup"));
+        }
+        [
+            tf(
+                "training.damage_combo_best",
+                &[
+                    ("damage", &self.hit),
+                    ("combo", &self.combo),
+                    ("best", &self.best),
+                ],
+            ),
+            how,
+        ]
+    }
+}
+
 /// Longest a move (and the other fighter's recovery) is followed, in frames.
 const TRACK_LIMIT: u32 = 600;
 
@@ -373,13 +526,17 @@ const TRACK_LIMIT: u32 = 600;
 pub struct FrameMeter {
     track: Option<Track>,
     prev: Sample,
+    prev_opp: Option<Sample>,
     /// The last move measured (what the panel shows).
     pub last: Option<FrameData>,
+    pub blows: Blows,
 }
 
 impl FrameMeter {
     /// One simulated tick: `me` attacks, `opp` defends; `frame` is the world frame.
     pub fn observe(&mut self, frame: u32, me: Sample, opp: Sample) {
+        let was = self.prev_opp.replace(opp).unwrap_or(opp);
+        self.blows.observe(frame, me, opp, was);
         let prev = std::mem::replace(&mut self.prev, me);
         // a new move: the first attack frame, or a cancel into another attack state
         let starts = me.attacking
@@ -421,6 +578,19 @@ impl FrameMeter {
         if me.contact.is_some() {
             t.contact = me.contact;
             t.touched = true;
+        } else if let Some(s) = opp.struck {
+            // through a helper or a projectile: the fighter's own body may
+            // have no attack box at all, the move lands when they do
+            t.contact = Some(if s.guarded {
+                Contact::Block
+            } else {
+                Contact::Hit
+            });
+            t.touched = true;
+            if t.end.is_none() {
+                t.first.get_or_insert(t.t);
+                t.last = t.last.max(Some(t.t));
+            }
         }
         if t.touched {
             if opp.hurt {
@@ -962,19 +1132,22 @@ impl Training {
         self.inputs[side].lines.iter().map(row).collect()
     }
 
-    /// A side's FRAME DATA: what was measured, and its two lines.
-    fn meter(&self, side: usize) -> [String; 3] {
+    /// A side's FRAME DATA: what was measured, and its lines.
+    fn meter(&self, side: usize) -> [String; 5] {
         let p = side + 1;
+        let [damage, guard] = self.meters[side].blows.lines();
         match &self.meters[side].last {
             Some(fd) => {
                 let [moves, contact] = fd.lines();
                 let title = tf("training.pn_state_n", &[("p", &p), ("state", &fd.state)]);
-                [title, moves, contact]
+                [title, moves, contact, damage, guard]
             }
             None => [
                 tf("training.pn_frame_data", &[("p", &p)]),
                 t("training.attack_to_measure_a_move").to_string(),
                 String::new(),
+                damage,
+                guard,
             ],
         }
     }
@@ -1055,13 +1228,14 @@ impl Training {
         // pixel size: the same on screen whatever the stage's resolution
         let k = (hud.screen_h / 240.0).max(0.5);
         let px = k;
-        let line = 7.0 * k;
+        // (five lines end above the combo counter)
+        let line = 6.4 * k;
         let pad = 3.0 * k;
         for side in 0..2 {
             let lines = self.meter(side);
             let chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as f32;
             let w = chars * 4.0 * px + 2.0 * pad;
-            let h = 3.0 * line + 2.0 * pad - 2.0 * k;
+            let h = 5.0 * line + 2.0 * pad - 2.0 * k;
             let top = 50.0 * k;
             let (x0, x1) = if side == 0 {
                 (6.0 * k, 6.0 * k + w)
@@ -1075,8 +1249,9 @@ impl Training {
                 text_at(r, t, p[0], p[1], px * hud.u, side == 1, c);
             };
             tx(r, &lines[0], 0.0, DIM);
-            tx(r, &lines[1], 1.0, INK);
-            tx(r, &lines[2], 2.0, INK);
+            for (n, text) in lines.iter().enumerate().skip(1) {
+                tx(r, text, n as f32, INK);
+            }
         }
     }
 }
@@ -1326,6 +1501,239 @@ mod tests {
         assert_eq!(fd.on_block, Some(-2));
         assert_eq!(fd.on_hit, Some(3), "kept from the hit");
         assert_eq!(fd.lines()[1], "ON HIT +3  ON BLOCK -2");
+    }
+
+    /// A blow from a helper or a projectile: the attacker's own body shows
+    /// neither an attack box nor a contact.
+    #[test]
+    fn a_helper_hits_for_the_move() {
+        let mut m = FrameMeter::default();
+        let struck = Sample {
+            hurt: true,
+            struck: Some(Struck {
+                guarded: false,
+                guard: Guard::Mid,
+            }),
+            ..Default::default()
+        };
+        let hurt = Sample {
+            hurt: true,
+            ..Default::default()
+        };
+        let mut seq = vec![(idle(), idle())];
+        seq.extend(std::iter::repeat_n((attack(false), idle()), 3));
+        seq.push((attack(false), struck));
+        seq.extend(std::iter::repeat_n((attack(false), hurt), 4));
+        seq.push((idle(), hurt));
+        seq.push((idle(), hurt));
+        seq.push((idle(), idle()));
+        feed(&mut m, 0, &seq);
+        let fd = m.last.clone().expect("measured");
+        assert_eq!(
+            (fd.startup, fd.active, fd.recovery),
+            (Some(4), Some(1), Some(4))
+        );
+        assert_eq!(fd.on_hit, Some(2));
+    }
+
+    /// Damage per hit, per combo and the best combo; how it is guarded.
+    #[test]
+    fn blows_add_up_and_say_how_they_are_guarded() {
+        let mut m = FrameMeter::default();
+        let struck = |life, guard| Sample {
+            hurt: true,
+            life,
+            struck: Some(Struck {
+                guarded: false,
+                guard,
+            }),
+            ..Default::default()
+        };
+        let at = |life, hurt| Sample {
+            hurt,
+            life,
+            ctrl: !hurt,
+            ..Default::default()
+        };
+        let me = idle();
+        assert_eq!(m.blows.lines(), [String::new(), String::new()]);
+        let next = feed(
+            &mut m,
+            0,
+            &[
+                (me, at(1000, false)),
+                (me, struck(1000, Guard::Mid)),
+                // the life leaves a tick later
+                (me, at(950, true)),
+                (me, struck(950, Guard::Low)),
+                (me, at(920, true)),
+                (me, at(920, false)),
+                // LIFE REFILL
+                (me, at(1000, false)),
+            ],
+        );
+        let b = &m.blows;
+        assert_eq!((b.hit, b.combo, b.best), (30, 80, 80));
+        assert_eq!(b.guard, Some(Guard::Low));
+        feed(
+            &mut m,
+            next,
+            &[
+                (me, struck(1000, Guard::Throw)),
+                (me, at(940, true)),
+                (me, at(940, false)),
+            ],
+        );
+        let b = &m.blows;
+        assert_eq!((b.hit, b.combo, b.best), (60, 60, 80), "a new combo");
+        assert_eq!(b.lines()[0], "DAMAGE 60  COMBO 60  BEST 80");
+        assert_eq!(b.lines()[1], "GUARD: NONE (THROW)");
+    }
+
+    #[test]
+    fn a_hit_right_after_a_side_switch_is_a_crossup() {
+        let me = |x| Sample { x, ..idle() };
+        let struck = Sample {
+            hurt: true,
+            struck: Some(Struck {
+                guarded: true,
+                guard: Guard::Mid,
+            }),
+            ..Default::default()
+        };
+        for (wait, crossup) in [(3, true), (20, false)] {
+            let mut m = FrameMeter::default();
+            let mut seq = vec![(me(-5.0), idle())];
+            seq.extend(std::iter::repeat_n((me(5.0), idle()), wait));
+            seq.push((me(5.0), struck));
+            feed(&mut m, 0, &seq);
+            assert_eq!(m.blows.crossup, crossup, "{wait} frames after");
+        }
+    }
+
+    /// Real fighters, one move at a time, on hit and guarded; then the other
+    /// side answers the guarded ones on its first free frame, to see whether
+    /// the measured advantage is what happens. The ids in `WUGEN_FIGHTERS`
+    /// (commas) from the game folder `WUGEN_ROOT`.
+    #[test]
+    #[ignore = "needs fighters: WUGEN_ROOT=dir WUGEN_FIGHTERS=Goku,Ken"]
+    fn measure_real_fighters() {
+        use rugen_sim::Buttons;
+        let root = std::env::var("WUGEN_ROOT").unwrap();
+        let lib = rugen_content::Library::discover(Some(std::path::Path::new(&root)));
+        let data = lib.data_dir();
+        let motif = lib.motif_dir().join("system.def");
+        for name in std::env::var("WUGEN_FIGHTERS").unwrap().split(',') {
+            let (dir, m) = lib.prepare_char(&lib.find_char(name).unwrap()).unwrap();
+            let def = m.def_path(&dir);
+            let spec = rugen_sim::headless::MatchSpec {
+                life: None,
+                p1: &def,
+                p2: &def,
+                stage: None,
+                data_dir: &data,
+                motif: &motif,
+                zoom: (1.0, 1.0),
+                movement: Default::default(),
+                round_time: None,
+                ai: [0, 0],
+                fighter_size: Default::default(),
+                seed: 7,
+            };
+            let mut w = match rugen_sim::headless::build_world(&spec) {
+                Ok(w) => w,
+                Err(e) => {
+                    println!("{name}: {e}");
+                    continue;
+                }
+            };
+            for _ in 0..3000 {
+                w.step(&[Buttons::default(); 2]);
+                if w.round.round_state() == 2 && w.players[0].ctrl && w.players[1].ctrl {
+                    break;
+                }
+            }
+            let gap = 34.0 / w.local_scale(0);
+            w.players[0].pos[0] = -gap / 2.0;
+            w.players[1].pos[0] = gap / 2.0;
+            let press = |k: u32| Buttons::from_bits(1 << (4 + k));
+            let down = Buttons {
+                d: true,
+                ..Default::default()
+            };
+            // one move of P1; `answer`: what P2 presses as soon as it can act
+            let run = |k: u32, low: bool, block: bool, answer: Option<u32>| {
+                let mut w = w.clone();
+                let mut t = Training::new(TrainingCfg {
+                    block: if block { Block::All } else { Block::None },
+                    ..Default::default()
+                });
+                let mut hurt = false;
+                let mut punished = None;
+                let mut body = false;
+                for f in 0..260u32 {
+                    let mut b = [Buttons::default(); 2];
+                    if low && f < 14 {
+                        b[0] = down;
+                    }
+                    if (8..11).contains(&f) {
+                        b[0] = Buttons::from_bits(b[0].bits() | press(k).bits());
+                    }
+                    let v = DummyView::of(&w).unwrap();
+                    let mut b = t.inputs_for(b, v);
+                    if let Some(a) = answer {
+                        hurt |= v.hurt;
+                        if hurt && !v.hurt && v.ctrl {
+                            b[1] = press(a);
+                        }
+                    }
+                    let busy = !w.players[0].ctrl;
+                    w.step(&b);
+                    t.observe(&w);
+                    let me = sample(&w, 0).unwrap();
+                    body |= me.contact.is_some();
+                    // (the first blow back: later ones find it hurt anyway)
+                    if punished.is_none() && me.struck.is_some() {
+                        punished = Some(busy);
+                    }
+                }
+                (t.meters[0].clone(), punished == Some(true), body)
+            };
+            let mut moves = Vec::new();
+            for low in [false, true] {
+                for k in 0..6 {
+                    let (hit, _, body) = run(k, low, false, None);
+                    let (block, ..) = run(k, low, true, None);
+                    let Some(fd) = hit.last else { continue };
+                    let on_block = block.last.and_then(|l| l.on_block);
+                    moves.push((k, low, fd, on_block, hit.blows, body));
+                }
+            }
+            // its fastest standing button that hits
+            let fast = moves
+                .iter()
+                .filter(|m| !m.1 && m.2.on_hit.is_some())
+                .min_by_key(|m| m.2.startup.unwrap_or(99))
+                .map(|m| (m.0, m.2.startup.unwrap_or(99) as i32));
+            for (k, low, fd, on_block, blows, body) in &moves {
+                let answer = fast.zip(*on_block).map(|((a, s), adv)| {
+                    let (_, hit, _) = run(*k, *low, true, Some(a));
+                    format!("resposta {s} margem {} punido {hit}", -adv - s)
+                });
+                println!(
+                    "MOVE {name} {}{} s{} {} | hit {:?} block {on_block:?} | dano {} combo {} {:?} corpo {body} | {}",
+                    if *low { "2" } else { "5" },
+                    ["A", "B", "C", "X", "Y", "Z"][*k as usize],
+                    fd.state,
+                    fd.lines()[0],
+                    fd.on_hit,
+                    blows.hit,
+                    blows.combo,
+                    blows.guard,
+                    answer.unwrap_or_default(),
+                );
+            }
+        }
     }
 
     /// Hit out of a move: nothing to show; a cancel shows the first move cut short.

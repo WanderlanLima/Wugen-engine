@@ -19,7 +19,7 @@
 //!   hot in x}`, a team's `team[] {name state face has_face life red fallen up}`,
 //!   call-outs `calls[] {text in x}`, `chips[] {row[] {text mark}}` (items,
 //!   support, status; one of `item status world ready support class`),
-//!   TRAINING's `meter {on title moves contact}` and `inputs[] {frames dir keys
+//!   TRAINING's `meter {on title moves contact damage guard}` and `inputs[] {frames dir keys
 //!   new fade}`. What piles up under the bars has its place in `team_y chips_y
 //!   meter_y inputs_y calls_y combo_y`, `aside` is how far the last two keep from
 //!   the edge; `say {on text alpha x y}` is a bubble
@@ -77,7 +77,7 @@ const CALL_H: f32 = 36.0;
 const CHIPS: usize = 3;
 /// Letters of a chip at most.
 const CHIP_TEXT: usize = 20;
-const METER_H: f32 = 74.0;
+const METER_H: f32 = 110.0;
 /// Lines of the input display, and the room they take from the edge.
 const INPUTS: usize = 9;
 const INPUTS_W: f32 = 172.0;
@@ -188,8 +188,8 @@ pub struct Drill {
     /// INPUT DISPLAY per side, newest first: frames held, direction (numpad),
     /// keys.
     pub inputs: [Vec<(String, u8, String)>; 2],
-    /// FRAME DATA per side: what was measured, and its two lines.
-    pub meters: [Option<[String; 3]>; 2],
+    /// FRAME DATA per side: what was measured, and its lines.
+    pub meters: [Option<[String; 5]>; 2],
 }
 
 /// What a HUD screen is drawn with.
@@ -670,8 +670,9 @@ impl Hud {
             "chips": rows,
             "chips_y": chips_y,
             "meter_y": meter_y,
-            "meter": meter.map_or(json!({ "on": false }), |[title, moves, contact]| json!({
+            "meter": meter.map_or(json!({ "on": false }), |[title, moves, contact, damage, guard]| json!({
                 "on": true, "title": title, "moves": moves, "contact": contact,
+                "damage": damage, "guard": guard,
             })),
             "inputs_y": inputs_y,
             "inputs": inputs.iter().take(INPUTS).enumerate().map(|(k, (frames, dir, keys))| {
