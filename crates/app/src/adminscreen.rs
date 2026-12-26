@@ -434,8 +434,8 @@ impl Page {
             self.pin = None;
         } else if self.pin.is_some() {
             return false;
-        } else if std::mem::take(&mut self.steps) {
-        } else if self.editing.take().is_some() {
+        } else if std::mem::take(&mut self.steps) || self.editing.take().is_some() {
+            // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
         } else if self.tab == SEND && !self.asking() {
