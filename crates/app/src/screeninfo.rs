@@ -15,6 +15,8 @@ pub enum Group {
     System,
     Movement,
     Combo,
+    /// Plain attacks: one button, standing or with a held direction.
+    Normal,
     /// What every fighter of a family does ([`mechanics`]).
     Mechanic,
 }
@@ -27,6 +29,7 @@ impl Group {
             Group::System => "moves.system",
             Group::Movement => "moves.movement",
             Group::Combo => "moves.combos",
+            Group::Normal => "moves.normals",
             Group::Mechanic => "moves.mechanics",
         })
     }
@@ -48,7 +51,7 @@ pub struct Move {
     /// The same notation in pieces (buttons apart for key caps).
     pub parts: Vec<Part>,
     pub group: Group,
-    /// Power the move spends, e.g. `2 BARS` (supers only).
+    /// Power the move asks for, e.g. `2 BARS`.
     pub cost: Option<String>,
     /// What it does, in a line or two (mechanics only).
     pub note: Option<&'static str>,
@@ -255,7 +258,7 @@ fn command_refs(line: &str) -> Vec<String> {
 
 /// `power >= N` / `power > N` threshold, or `power = N` (a full-bar check:
 /// `None` threshold, `true`) of a trigger line.
-fn power_check(line: &str) -> (Option<i32>, bool) {
+fn power_check(line: &str, max: i32) -> (Option<i32>, bool) {
     let low = line.to_ascii_lowercase();
     let mut threshold = None;
     let mut full = low.contains("powermax");
@@ -276,6 +279,21 @@ fn power_check(line: &str) -> (Option<i32>, bool) {
         } else {
             continue;
         };
+        // a share of the full bar: `power >= (powermax / 2.0)`
+        let r = r.trim_start_matches([' ', '(']);
+        if let Some(share) = r.strip_prefix("powermax") {
+            let share = share.trim_start().strip_prefix('/').map(|d| {
+                let d = d.trim_start();
+                let end = d
+                    .find(|c: char| !c.is_ascii_digit() && c != '.')
+                    .unwrap_or(d.len());
+                d[..end].parse::<f32>().unwrap_or(1.0).max(1.0)
+            });
+            if op != "=" {
+                threshold = threshold.max(Some((max as f32 / share.unwrap_or(1.0)) as i32));
+            }
+            continue;
+        }
         let digits: String = r
             .trim_start()
             .chars()
@@ -320,11 +338,14 @@ struct Block {
     full: bool,
     /// Tag-team / partner system block.
     tag: bool,
+    /// Every `triggerN` there is, and those that need a partner.
+    ways: std::collections::BTreeSet<u32>,
+    tag_ways: std::collections::BTreeSet<u32>,
 }
 
 fn is_tag_title(title: &str) -> bool {
     let t = title.to_ascii_lowercase();
-    ["assist", "partner", "tag", "quick change", "cross"]
+    ["partner", "tag", "quick change", "cross"]
         .iter()
         .any(|w| t.contains(w))
 }
@@ -337,6 +358,16 @@ fn is_tag_title(title: &str) -> bool {
 pub fn parse_moves(text: &str) -> Vec<Move> {
     let mut commands: Vec<(String, String)> = Vec::new();
     let mut blocks: Vec<Block> = Vec::new();
+    // `[Data] power`: the full bar
+    let power_max = text
+        .lines()
+        .map(|l| strip(l).to_ascii_lowercase())
+        .find_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            (k.trim() == "power").then(|| v.trim().parse::<i32>().ok())?
+        })
+        .filter(|p| *p > 0)
+        .unwrap_or(3000);
     enum Sec {
         None,
         Command,
@@ -407,9 +438,22 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
                 if !low.contains("!numpartner")
                     && (low.contains("partner") || low.contains("teammode ="))
                 {
-                    b.tag = true;
+                    // (one way in of several: the others are still its own)
+                    match key[7..].trim().parse::<u32>() {
+                        Ok(n) => {
+                            b.tag_ways.insert(n);
+                        }
+                        Err(_) => b.tag = true,
+                    }
                 }
-                let refs = command_refs(line);
+                if let Ok(n) = key[7..].trim().parse::<u32>() {
+                    b.ways.insert(n);
+                }
+                let mut refs = command_refs(line);
+                // the BEYOND JUMP template: `x` alone is the computer's way
+                if refs.len() > 1 && low.contains("cond(var(59) != 0, (command") {
+                    refs.remove(0);
+                }
                 if !refs.is_empty() {
                     let reqs: Vec<Vec<String>> = if low.contains("||") {
                         vec![refs]
@@ -423,7 +467,11 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
                         b.numbered.entry(n).or_default().extend(reqs);
                     }
                 }
-                let (th, full) = power_check(line);
+                let (th, full) = if low.contains("cond(var(59) != 0, (power") {
+                    (None, false)
+                } else {
+                    power_check(line, power_max)
+                };
                 if let Some(t) = th {
                     // a numbered trigger's power check is its own; `triggerall`
                     // applies to every move of the block
@@ -452,7 +500,8 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
     };
     let mut moves: Vec<Move> = Vec::new();
     for b in blocks {
-        if b.tag || !matches!(b.kind.as_str(), "changestate" | "selfstate") {
+        let tag = b.tag || (!b.ways.is_empty() && b.ways == b.tag_ways);
+        if tag || !matches!(b.kind.as_str(), "changestate" | "selfstate") {
             continue;
         }
         // each `triggerN` is a way into the state (MUGEN ORs them): its own
@@ -462,13 +511,20 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
         } else {
             b.numbered
                 .iter()
+                .filter(|(k, _)| !b.tag_ways.contains(k))
                 .map(|(k, v)| (Some(*k), v.clone()))
                 .collect()
+        };
+        // no way in without power, whichever `triggerN`: the least one asks
+        let least = if b.numbered.is_empty() && b.numbered_power.len() == b.ways.len() {
+            b.numbered_power.values().min().copied()
+        } else {
+            None
         };
         for (key, group) in groups {
             let mut reqs = b.all.clone();
             reqs.extend(group);
-            let own = key.and_then(|k| b.numbered_power.get(&k).copied());
+            let own = key.map_or(least, |k| b.numbered_power.get(&k).copied());
             let power = match (b.power, own) {
                 (Some(a), Some(c)) => Some(a.max(c)),
                 (a, c) => a.or(c),
@@ -561,12 +617,10 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
                 Group::Movement
             } else if title.contains("COMBO") && dirs == 0 {
                 Group::Combo
-            } else if single_button {
-                // a plain normal (`STAND LIGHT PUNCH`)
-                continue;
-            } else if buttons.len() == 1 && held_only && !title.contains("THROW") {
-                // crouching / standing normals (`HOLD ↓ + [X]`)
-                continue;
+            } else if single_button || (buttons.len() == 1 && held_only && !title.contains("THROW"))
+            {
+                // `STAND LIGHT PUNCH`, crouching ones (`HOLD ↓ + [X]`)
+                Group::Normal
             } else {
                 Group::Special
             };
@@ -577,6 +631,7 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
             let name = match (group, notation.as_str()) {
                 (Group::Movement, "→→") => "RUN".to_string(),
                 (Group::Movement, "←←") => "BACK DASH".to_string(),
+                (Group::Normal, _) if title.is_empty() => crate::lang::t("moves.attack").into(),
                 _ if title.is_empty() => pretty(&first_name),
                 _ => title,
             };
@@ -592,7 +647,7 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
                 continue;
             }
             moves.push(Move {
-                cost: (group == Group::Super).then(|| bars(power.unwrap_or(1000))),
+                cost: power.filter(|p| *p >= 50).map(bars),
                 note: None,
                 name,
                 notation,
@@ -651,8 +706,42 @@ pub fn move_list(def: &Path) -> (String, Vec<Move>) {
         seen.push(path);
     }
     let mut moves = parse_moves(&text);
-    moves.extend(mechanics(&text));
+    for m in &mut moves {
+        plain_holds(m);
+    }
+    let runs = moves.iter().any(|m| m.group == Group::Movement);
+    // (its own run, from state -1, is already listed)
+    moves.extend(
+        mechanics(&text)
+            .into_iter()
+            .filter(|m| !runs || m.notation != "→→"),
+    );
     (name, moves)
+}
+
+/// `HOLD ↓ + [A]` as players write it, `↓ + [A]`; a held button in the
+/// player's language.
+fn plain_holds(m: &mut Move) {
+    let old = std::mem::take(&mut m.parts);
+    for (i, p) in old.iter().enumerate() {
+        let Part::Text(whole) = p else {
+            m.parts.push(p.clone());
+            continue;
+        };
+        let mut t = whole.clone();
+        for d in ["↓", "↑", "→", "←", "↘", "↙", "↗", "↖"] {
+            t = t.replace(&format!("HOLD {d}"), d);
+        }
+        if t != *whole
+            && !t.trim_end().ends_with('+')
+            && matches!(old.get(i + 1), Some(Part::Button(_)))
+        {
+            t.push_str(" +");
+        }
+        m.parts
+            .push(Part::Text(t.replace("HOLD", crate::lang::t("moves.hold"))));
+    }
+    m.notation = parts_text(&m.parts);
 }
 
 /// The mechanics shared by the fighters built on the BEYOND JUMP template,
@@ -786,6 +875,24 @@ fn mechanics(text: &str) -> Vec<Move> {
         t("moves.m_super_jump").into(),
         vec![Part::Text("↓↑".into())],
         t("moves.m_super_jump_desc"),
+    );
+    add(
+        state(100),
+        t("moves.m_run").into(),
+        vec![Part::Text("→→".into())],
+        t("moves.m_run_desc"),
+    );
+    add(
+        state(109),
+        t("moves.m_backjump").into(),
+        vec![Part::Text("↓↙←".into()), key("z")],
+        t("moves.m_backjump_desc"),
+    );
+    add(
+        state(80),
+        t("moves.m_taunt").into(),
+        vec![dir("↓"), key("s")],
+        t("moves.m_taunt_desc"),
     );
     out
 }
@@ -1119,6 +1226,9 @@ triggerall = command = "s"
                 "BACK DASH",
                 "SUPER JUMP",
                 "COMBO 1",
+                "KUNG FU THROW",
+                "CROUCHING LIGHT PUNCH",
+                "STAND LIGHT PUNCH",
             ]
         );
         let o = find(&m, "OODAMA RASENGAN");
@@ -1131,7 +1241,10 @@ triggerall = command = "s"
         assert_eq!(o.cost.as_deref(), Some("2 BARS"));
         assert_eq!(find(&m, "NARUTO RENDAN").cost.as_deref(), Some("2.5 BARS"));
         let s = find(&m, "SEMPOU RASENGAN");
-        assert_eq!((s.group, s.cost.clone()), (Group::Special, None));
+        assert_eq!(
+            (s.group, s.cost.as_deref()),
+            (Group::Special, Some("0.5 BARS"))
+        );
         assert_eq!(s.notation, "↓↘→ A");
         assert_eq!(find(&m, "KUNG FU THROW").notation, "HOLD → + Y");
         assert_eq!(find(&m, "POWER CHARGE").notation, "S");
@@ -1172,7 +1285,11 @@ type = ChangeState
 trigger1 = command = "a"
 "#;
         let m = parse_moves(cmd);
-        assert_eq!(m.len(), 2);
+        assert_eq!(m.len(), 3);
+        assert_eq!(
+            (m[2].name.as_str(), m[2].group),
+            ("STAND LIGHT PUNCH", Group::Normal)
+        );
         assert_eq!(m[0].name, "TRIPLE KUNG FU PALM");
         assert_eq!(m[0].group, Group::Super);
         assert_eq!(m[0].cost.as_deref(), Some("1 BAR"));
@@ -1248,6 +1365,65 @@ trigger1 = command = "skill_1"
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A move is not lost to its team condition, nor to ASSIST in its name;
+    /// its cost reads as a share of the bar too.
+    #[test]
+    fn every_way_into_a_move_counts() {
+        let cmd = r#"
+[Data]
+power = 4000
+[Command]
+name = "ultimate"
+command = ~D, DF, F, a+b
+[Command]
+name = "x"
+command = x
+[Command]
+name = "super"
+command = ~D, DF, F, c
+[Command]
+name = "holddown"
+command = /$D
+[Statedef -1]
+[State 0]
+type = changestate
+trigger1 = ((!ailevel) && (cond(var(59) != 0, (command = "x"), (command = "ultimate"))))
+trigger2 = ((teammode = simul) && (ailevel))
+trigger2 = (partner, numhelper(98510) = 1)
+[State -1, Half Bar]
+type = changestate
+trigger1 = command = "super"
+trigger1 = ((pos y = 0) && (power >= (powermax / 2.0)))
+[State -1, Rook Assist]
+type = changestate
+triggerall = command = "x"
+trigger1 = POWER >= 800
+[State -1, Team Move]
+type = changestate
+triggerall = command = "x"
+trigger1 = numpartner
+[State -1, Kick]
+type = changestate
+triggerall = command = "holddown"
+triggerall = command = "x"
+"#;
+        let mut m = parse_moves(cmd);
+        m.iter_mut().for_each(plain_holds);
+        let list: Vec<_> = m
+            .iter()
+            .map(|m| (m.name.as_str(), m.notation.as_str(), m.cost.as_deref()))
+            .collect();
+        assert_eq!(
+            list,
+            [
+                ("HALF BAR", "↓↘→ C", Some("2 BARS")),
+                ("ULTIMATE", "↓↘→ A + B", None),
+                ("ROOK ASSIST", "X", Some("0.8 BARS")),
+                ("KICK", "↓ + X", None),
+            ]
+        );
+    }
+
     /// The fighters of the BEYOND JUMP template get its mechanics explained,
     /// with their own class; a second form only where there is one.
     #[test]
@@ -1291,6 +1467,9 @@ trigger1 = command = "skill_1"
                 .map(|m| m.name.as_str())
                 .collect();
             println!("{name}: {} {:?}", mech.len(), &mech[..mech.len().min(4)]);
+            for m in moves.iter().filter(|m| m.group != Group::Mechanic) {
+                println!("    {:?} {} = {} {:?}", m.group, m.name, m.notation, m.cost);
+            }
         }
     }
 }

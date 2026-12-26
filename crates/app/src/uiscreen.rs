@@ -591,20 +591,7 @@ fn move_pages(
     moves: &[crate::screeninfo::Move],
     width: &dyn Fn(i32, &str) -> f32,
 ) -> Vec<[Vec<Value>; 2]> {
-    // combos are the optional tail: left out when they alone need a page
-    let all = layout_moves(moves, width);
-    let core: Vec<crate::screeninfo::Move> = moves
-        .iter()
-        .filter(|m| m.group != crate::screeninfo::Group::Combo)
-        .cloned()
-        .collect();
-    if core.len() < moves.len() && !core.is_empty() {
-        let without = layout_moves(&core, width);
-        if without.len() < all.len() {
-            return without;
-        }
-    }
-    all
+    layout_moves(moves, width)
 }
 
 fn layout_moves(

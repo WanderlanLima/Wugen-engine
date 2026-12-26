@@ -702,4 +702,10 @@ temas; textos `moves.m_*` nos 11 idiomas).
 - Uma mecânica cujo estado falta no lutador não aparece.
 - Ao mudar texto em japonês com letra nova: `rugen fontgen --roles` e
   `rugen ui-gen --theme` de cada tema.
-- Falta: descrição dos golpes próprios de cada lutador.
+- Descrição golpe a golpe: o dono não quer. Quer que a lista tenha TODOS os
+  comandos. Por isso ela inclui os golpes básicos (`Group::Normal`), os
+  ajudantes (ASSIST) e os golpes com condição de dupla só num dos gatilhos
+  (o Ultimate do Killer B, Sasuke e Shiryu sumia), e o custo entende
+  `powermax / 2`. Nada é cortado para caber: a lista tem páginas.
+- Conferir com `mechanics_of_real_fighters` (ignorado; `WUGEN_ROOT`,
+  `WUGEN_FIGHTERS`), que imprime a lista de cada lutador.
