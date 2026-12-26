@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::lang::{t, tf};
 
 /// What the training tools show and do. Edited from the pause menu.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrainingCfg {
     /// Clsn1 (attack) boxes red, Clsn2 (hurt) boxes blue, over each sprite.
     pub hitboxes: bool,
@@ -22,6 +22,14 @@ pub struct TrainingCfg {
     pub frame_data: bool,
     /// A column per fighter with its inputs and how long each was held.
     pub inputs: bool,
+    /// Who plays P2: the dummy's settings below, P1's controls or the computer.
+    pub control: Control,
+    /// The computer's level (1..=8) under [`Control::Cpu`].
+    pub cpu: i32,
+    /// P2 cannot be KO'd and gets its life back once a combo ends.
+    pub immortal: bool,
+    /// The button the dummy attacks with, over and over.
+    pub attack: Attack,
     /// What the dummy (P2) holds when nothing else drives it.
     pub stance: Stance,
     /// When the dummy guards.
@@ -35,6 +43,54 @@ pub struct TrainingCfg {
     /// POWER ALWAYS FULL: both fighters' power stays at the maximum.
     pub power_full: bool,
 }
+
+impl Default for TrainingCfg {
+    fn default() -> Self {
+        Self {
+            hitboxes: false,
+            frame_data: false,
+            inputs: false,
+            control: Control::Dummy,
+            cpu: 4,
+            immortal: false,
+            attack: Attack::None,
+            stance: Stance::Stand,
+            block: Block::None,
+            reversal: false,
+            slot: 0,
+            life_refill: false,
+            power_full: false,
+        }
+    }
+}
+
+/// Who plays P2.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Control {
+    #[default]
+    Dummy,
+    /// P1's controls; P1 stands still.
+    Player,
+    Cpu,
+}
+
+/// What the dummy attacks with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Attack {
+    #[default]
+    None,
+    /// A B C X Y Z: 0..6.
+    Button(u8),
+    Random,
+}
+
+const ATTACKS: [&str; 6] = ["A", "B", "C", "X", "Y", "Z"];
+/// Ticks a dummy able to act waits between two attacks, and holds the button.
+const ATTACK_EVERY: u32 = 40;
+const ATTACK_HOLD: u32 = 3;
+/// RANDOM: the wait after a button that did nothing (in many fighters only
+/// some of the six attack by themselves), before trying another.
+const ATTACK_RETRY: u32 = 6;
 
 /// The dummy's stance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -70,38 +126,79 @@ fn on_off() -> Vec<&'static str> {
 }
 
 impl TrainingCfg {
+    /// Only the rows that do something with who plays P2 now.
     fn dummy_rows(&self) -> Vec<Row> {
-        vec![
-            (
-                "stance",
-                t("training.stance"),
-                vec![t("training.stand"), t("lessons.crouch"), t("common.jump")],
-                self.stance as usize,
-            ),
-            (
-                "block",
-                t("training.block"),
-                vec![
-                    t("training.none"),
-                    t("training.all"),
-                    t("training.after_first_hit"),
-                    t("training.random"),
-                ],
-                self.block as usize,
-            ),
-            (
-                "reversal",
-                t("training.after_block_hit"),
-                vec![t("training.nothing"), t("training.reversal_slot")],
-                usize::from(self.reversal),
-            ),
-            (
-                "slot",
-                t("training.recording_slot"),
-                vec!["1", "2", "3"],
-                self.slot,
-            ),
-        ]
+        let mut rows = vec![(
+            "control",
+            t("training.control"),
+            vec![
+                t("training.control_dummy"),
+                t("training.control_you"),
+                t("training.control_cpu"),
+            ],
+            self.control as usize,
+        )];
+        if self.control == Control::Cpu {
+            rows.push((
+                "cpu",
+                t("training.cpu_level"),
+                vec!["1", "2", "3", "4", "5", "6", "7", "8"],
+                (self.cpu.clamp(1, 8) - 1) as usize,
+            ));
+        }
+        rows.push((
+            "immortal",
+            t("training.immortal"),
+            on_off(),
+            usize::from(self.immortal),
+        ));
+        if self.control == Control::Dummy {
+            let mut attacks = vec![t("training.none")];
+            attacks.extend(ATTACKS);
+            attacks.push(t("training.random"));
+            rows.extend([
+                (
+                    "stance",
+                    t("training.stance"),
+                    vec![t("training.stand"), t("lessons.crouch"), t("common.jump")],
+                    self.stance as usize,
+                ),
+                (
+                    "attack",
+                    t("training.attack"),
+                    attacks,
+                    match self.attack {
+                        Attack::None => 0,
+                        Attack::Button(k) => 1 + usize::from(k.min(5)),
+                        Attack::Random => 7,
+                    },
+                ),
+                (
+                    "block",
+                    t("training.block"),
+                    vec![
+                        t("training.none"),
+                        t("training.all"),
+                        t("training.after_first_hit"),
+                        t("training.random"),
+                    ],
+                    self.block as usize,
+                ),
+                (
+                    "reversal",
+                    t("training.after_block_hit"),
+                    vec![t("training.nothing"), t("training.reversal_slot")],
+                    usize::from(self.reversal),
+                ),
+            ]);
+        }
+        rows.push((
+            "slot",
+            t("training.recording_slot"),
+            vec!["1", "2", "3"],
+            self.slot,
+        ));
+        rows
     }
 
     fn display_rows(&self) -> Vec<Row> {
@@ -147,6 +244,18 @@ impl TrainingCfg {
             "inputs" => self.inputs = index % 2 == 1,
             "life_refill" => self.life_refill = index % 2 == 1,
             "power_full" => self.power_full = index % 2 == 1,
+            "control" => {
+                self.control = [Control::Dummy, Control::Player, Control::Cpu][index.min(2)]
+            }
+            "cpu" => self.cpu = index.min(7) as i32 + 1,
+            "immortal" => self.immortal = index % 2 == 1,
+            "attack" => {
+                self.attack = match index {
+                    0 => Attack::None,
+                    k @ 1..=6 => Attack::Button(k as u8 - 1),
+                    _ => Attack::Random,
+                }
+            }
             "stance" => self.stance = [Stance::Stand, Stance::Crouch, Stance::Jump][index.min(2)],
             "block" => {
                 self.block =
@@ -219,7 +328,8 @@ fn row_json((id, label, options, sel): Row) -> Value {
 }
 
 /// What the training lab changes in the world itself (the clock while the
-/// LESSONS run, LIFE REFILL, POWER ALWAYS FULL), applied by the match right
+/// LESSONS run, LIFE REFILL, POWER ALWAYS FULL, P2 immortal or played by the
+/// computer), applied by the match right
 /// before each step.
 /// Offline Training only. A recording keeps every change with the frame it
 /// took effect on, so a training replay plays back the same.
@@ -234,9 +344,23 @@ pub struct Edits {
     pub life: bool,
     /// Both fighters' power stays full.
     pub power: bool,
+    /// [`Edits::life`] for P2 alone.
+    pub immortal: bool,
+    /// P2's computer level; 0: played by the recorded inputs.
+    pub cpu: i32,
 }
 
 impl Edits {
+    /// The computer takes P2 over or lets go of it: only on a change, so a
+    /// match without it keeps the levels it was built with.
+    pub fn switch_cpu(&self, was: &Edits, world: &mut rugen_sim::World) {
+        if self.cpu != was.cpu
+            && let Some(p) = world.players.get_mut(1)
+        {
+            p.ai_level = self.cpu.clamp(0, 8);
+        }
+    }
+
     /// Put the edits on the world before a step.
     pub fn apply(&self, world: &mut rugen_sim::World) {
         if self.no_clock && world.round.time_left >= 0 {
@@ -250,12 +374,13 @@ impl Edits {
         {
             // LIFE REFILL also keeps the fighter from being KO'd: the sim
             // leaves it at least 1 life during the combo
-            p.no_ko = self.life;
+            let refill = self.life || self.immortal && p.team == 1;
+            p.no_ko = refill;
             if self.power {
                 p.power = p.power_max;
             }
             let hurt = p.move_type == rugen_cns::state::MoveType::H;
-            if self.life && fighting && p.alive() && !p.ko && !hurt && p.life < p.life_max {
+            if refill && fighting && p.alive() && !p.ko && !hurt && p.life < p.life_max {
                 p.life = p.life_max;
             }
         }
@@ -715,6 +840,9 @@ pub struct Training {
     pub slots: [Vec<u16>; SLOTS],
     pub rec: Rec,
     dummy: DummyMind,
+    /// The LESSONS run: they need the dummy as its own settings have it,
+    /// not attacking and not played by anyone.
+    pub lessons: bool,
 }
 
 /// What the recorder is doing.
@@ -749,8 +877,57 @@ struct DummyMind {
     calm: u32,
     /// Hit or guarding last tick (a reversal fires when that ends).
     hurt: bool,
-    /// xorshift state for BLOCK = RANDOM (never the sim's random numbers).
+    /// xorshift state for RANDOM (never the sim's random numbers).
     rng: u32,
+    /// Ticks it could have attacked since its last one.
+    idle: u32,
+    /// The button of the attack under way and the ticks left holding it.
+    swing: (u8, u32),
+    /// The last press did nothing so far: it never stopped being free.
+    dud: bool,
+    /// Ticks of its intro so far.
+    intro: u32,
+}
+
+impl DummyMind {
+    fn roll(&mut self) -> u32 {
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 17;
+        self.rng ^= self.rng << 5;
+        self.rng
+    }
+
+    /// The button of ATTACK to hold this tick.
+    fn attack(&mut self, what: Attack, view: &DummyView) -> Option<u8> {
+        if what == Attack::None || view.hurt {
+            self.idle = 0;
+            self.swing.1 = 0;
+            return None;
+        }
+        if self.swing.1 == 0 {
+            // (jumping it is free too: air attacks)
+            self.idle += u32::from(view.ctrl);
+            self.dud &= view.ctrl;
+            let wait = if self.dud && what == Attack::Random {
+                ATTACK_RETRY
+            } else {
+                ATTACK_EVERY
+            };
+            if self.idle < wait {
+                return None;
+            }
+            self.idle = 0;
+            let k = match what {
+                Attack::Button(k) => k,
+                _ => (self.roll() % 6) as u8,
+            };
+            self.swing = (k, ATTACK_HOLD);
+            self.dud = true;
+        }
+        self.dud &= view.ctrl;
+        self.swing.1 -= 1;
+        Some(self.swing.0)
+    }
 }
 
 /// Ticks of calm after which AFTER FIRST HIT lets the next first hit through.
@@ -780,6 +957,8 @@ pub struct DummyView {
     pub hurt: bool,
     pub hit: bool,
     pub ctrl: bool,
+    /// It is in its intro (some wait there for START).
+    pub intro: bool,
 }
 
 impl DummyView {
@@ -792,6 +971,7 @@ impl DummyView {
             hurt: d.move_type == MoveType::H,
             hit: d.move_type == MoveType::H && d.state_no >= 5000,
             ctrl: d.ctrl,
+            intro: world.round.round_state() < 2 && d.asserted(rugen_sim::player::assert::INTRO),
             ..Default::default()
         };
         let mut flags = 0;
@@ -852,6 +1032,17 @@ impl Training {
         let slot = self.cfg.slot.min(SLOTS - 1);
         let mind = &mut self.dummy;
         let was_hurt = std::mem::replace(&mut mind.hurt, view.hurt);
+        // nobody holds P2's pad: START for it, or the intros that ask for it
+        // (the BEYOND JUMP fighters choose their class there) wait half a minute
+        if view.intro {
+            mind.intro += 1;
+            let tap = Buttons {
+                s: mind.intro % 6 < 2,
+                ..live[1]
+            };
+            return [live[0], tap];
+        }
+        mind.intro = 0;
         match self.rec {
             Rec::Recording => {
                 // P1's controls play the dummy; P1 stands still
@@ -881,6 +1072,16 @@ impl Training {
             }
             Rec::Idle => {}
         }
+        let control = if self.lessons {
+            Control::Dummy
+        } else {
+            self.cfg.control
+        };
+        match control {
+            Control::Dummy => {}
+            Control::Player => return [Buttons::default(), live[0]],
+            Control::Cpu => return live,
+        }
         // AFTER BLOCK / HIT: the slot as a reversal, once the dummy can act again
         if self.cfg.reversal && was_hurt && !view.hurt && view.ctrl && !self.slots[slot].is_empty()
         {
@@ -896,10 +1097,7 @@ impl Training {
         }
         // guard: hold back (and down for a low), per BLOCK
         if view.threat && !mind.threat {
-            mind.rng ^= mind.rng << 13;
-            mind.rng ^= mind.rng >> 17;
-            mind.rng ^= mind.rng << 5;
-            mind.guard = mind.rng & 1 == 1;
+            mind.guard = mind.roll() & 1 == 1;
         }
         mind.threat = view.threat;
         if view.hit {
@@ -926,6 +1124,16 @@ impl Training {
             Stance::Crouch => b.d = true,
             Stance::Jump => b.u = true,
         }
+        let what = if self.lessons {
+            Attack::None
+        } else {
+            self.cfg.attack
+        };
+        if let Some(k) = mind.attack(what, &view)
+            && !guard
+        {
+            b = Buttons::from_bits(b.bits() | 1 << (4 + k));
+        }
         if guard {
             b.u = false;
             // back, as seen from the dummy (to_world turns it around when it faces left)
@@ -938,6 +1146,19 @@ impl Training {
         }
         let own = Buttons::from_bits(to_world(b).bits() | live[1].bits());
         [live[0], own]
+    }
+
+    /// The world edits the settings ask for.
+    pub fn edits(&self) -> Edits {
+        let cpu = self.cfg.control == Control::Cpu && !self.lessons && self.rec == Rec::Idle;
+        Edits {
+            no_clock: self.lessons,
+            life: self.cfg.life_refill,
+            power: self.cfg.power_full,
+            immortal: self.cfg.immortal,
+            // (the recorder's inputs reach P2 only while the computer lets go)
+            cpu: if cpu { self.cfg.cpu.clamp(1, 8) } else { 0 },
+        }
     }
 
     /// A recorder button from the pause menu. False when there is nothing to play.
@@ -1940,6 +2161,111 @@ mod tests {
             t.inputs_for([none, none], view(true));
         }
         assert_eq!(t.inputs_for([none, none], threat(true))[1], none);
+    }
+
+    /// P2 presses START through its intro, whoever plays it.
+    #[test]
+    fn the_dummy_gets_out_of_its_intro() {
+        let none = rugen_sim::Buttons::default();
+        let intro = DummyView {
+            intro: true,
+            ..view(true)
+        };
+        for control in [Control::Dummy, Control::Player, Control::Cpu] {
+            let mut t = Training::new(TrainingCfg {
+                control,
+                ..Default::default()
+            });
+            let own = press(|b| b.a = true);
+            let taps: Vec<_> = (0..12).map(|_| t.inputs_for([own, none], intro)).collect();
+            assert!(taps.iter().all(|b| b[0] == own), "P1 keeps its own");
+            // pressed and let go, again and again
+            let edges = taps.windows(2).filter(|w| !w[0][1].s && w[1][1].s).count();
+            assert!(edges >= 2, "{edges}");
+            assert!(
+                !t.inputs_for([none, none], view(true))[1].s,
+                "not in the fight"
+            );
+        }
+    }
+
+    #[test]
+    fn the_dummy_attacks_now_and_then() {
+        let none = rugen_sim::Buttons::default();
+        let free = DummyView {
+            ctrl: true,
+            ..view(true)
+        };
+        let mut t = Training::new(TrainingCfg {
+            attack: Attack::Button(3),
+            stance: Stance::Jump,
+            ..Default::default()
+        });
+        let held: Vec<bool> = (0..130)
+            .map(|_| {
+                let b = t.inputs_for([none, none], free)[1];
+                assert!(b.u, "it keeps jumping");
+                b.x
+            })
+            .collect();
+        assert_eq!(held.iter().filter(|x| **x).count() as u32, 3 * ATTACK_HOLD);
+        // RANDOM tries again at once while its buttons do nothing
+        let presses = |answers: bool| {
+            let mut t = Training::new(TrainingCfg {
+                attack: Attack::Random,
+                ..Default::default()
+            });
+            let (mut n, mut last) = (0, false);
+            for _ in 0..200 {
+                let view = DummyView {
+                    ctrl: !(answers && last),
+                    ..free
+                };
+                let now = t.inputs_for([none, none], view)[1] != none;
+                n += u32::from(now && !last);
+                last = now;
+            }
+            n
+        };
+        assert!(presses(false) > 12 && presses(true) < 6);
+        // it guards rather than attacks, and does neither in the LESSONS
+        t.cfg.block = Block::All;
+        let threat = DummyView {
+            threat: true,
+            ..free
+        };
+        assert!((0..100).all(|_| !t.inputs_for([none, none], threat)[1].x));
+        t.lessons = true;
+        assert!((0..100).all(|_| !t.inputs_for([none, none], free)[1].x));
+    }
+
+    /// CONTROL: P1's controls play P2, or the computer does.
+    #[test]
+    fn p2_is_played_by_whoever_is_chosen() {
+        let none = rugen_sim::Buttons::default();
+        let own = press(|b| b.a = true);
+        let mut t = Training::new(TrainingCfg::default());
+        let ids = |t: &Training| -> Vec<String> {
+            let rows = t.cfg.dummy_json();
+            let rows = rows.as_array().unwrap().iter();
+            rows.map(|r| r["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert!(t.cfg.action("tr:control:1"));
+        assert_eq!(t.inputs_for([own, none], view(true)), [none, own]);
+        assert_eq!(ids(&t), ["control", "immortal", "slot"]);
+        assert_eq!(t.edits().cpu, 0);
+        assert!(t.cfg.action("tr:control:1"));
+        assert_eq!(t.inputs_for([own, none], view(true)), [own, none]);
+        assert_eq!(ids(&t), ["control", "cpu", "immortal", "slot"]);
+        assert!(t.cfg.action("pick:cpu:8"));
+        assert_eq!(t.edits().cpu, 8);
+        t.rec = Rec::Recording;
+        assert_eq!(t.edits().cpu, 0, "the recorder drives it");
+        t.rec = Rec::Idle;
+        t.lessons = true;
+        assert_eq!(t.edits().cpu, 0);
+        assert_eq!(t.inputs_for([own, none], view(true)), [own, none]);
     }
 
     /// AFTER BLOCK / HIT = REVERSAL SLOT: the slot plays the tick the dummy

@@ -2122,6 +2122,7 @@ impl Match {
             && let Some(t) = self.training.as_mut()
             && let Some(view) = crate::training::DummyView::of(&self.world)
         {
+            t.lessons = self.tutorial.is_some();
             inputs = t.inputs_for(inputs, view);
         }
         // TAG belongs to offline Tag teams: never on the wire
@@ -2137,11 +2138,7 @@ impl Match {
                 (Some((_, cursor)), _) => {
                     crate::training::Edits::at(&self.edit_plan, cursor.saturating_sub(1) as u32)
                 }
-                (None, Some(t)) => crate::training::Edits {
-                    no_clock: self.tutorial.is_some(),
-                    life: t.cfg.life_refill,
-                    power: t.cfg.power_full,
-                },
+                (None, Some(t)) => t.edits(),
                 (None, None) => crate::training::Edits::default(),
             };
             if want != self.edits {
@@ -2149,6 +2146,7 @@ impl Match {
                     rec.edits.push((rec.inputs.len() as u32, want));
                 }
                 self.lessons_clock(want.no_clock);
+                want.switch_cpu(&self.edits, &mut self.world);
                 self.edits = want;
             }
             self.edits.apply(&mut self.world);
@@ -5793,10 +5791,11 @@ mod tests {
         let mut audio = None;
         // P1 walks in and jabs; the first time P2 is hit, its life drops to
         // 1 and the next hit's damage is pending (the rest of a combo)
-        let fight = |refill: bool, audio: &mut Option<Audio>| {
+        let fight = |refill: bool, immortal: bool, audio: &mut Option<Audio>| {
             let mut m = Match::load(&setup, &motif, &data, &cfg).expect("KFM match");
             let mut t = crate::training::Training::new(Default::default());
             t.cfg.life_refill = refill;
+            t.cfg.immortal = immortal;
             m.training = Some(t);
             m.record = Some(crate::replay::Replay::new(
                 &setup,
@@ -5827,10 +5826,16 @@ mod tests {
             assert!(hit, "P1's jab reached P2");
             (m, ko)
         };
-        let (off, ko) = fight(false, &mut audio);
+        let (off, ko) = fight(false, false, &mut audio);
         assert!(ko, "no refill: the hit KOs");
         assert!(!off.world.players[1].no_ko);
-        let (mut m, ko) = fight(true, &mut audio);
+        // IMMORTAL: the same for P2, and P1 keeps its own life
+        let (im, ko) = fight(false, true, &mut audio);
+        assert!(!ko, "IMMORTAL: never KO'd");
+        let [p1, p2] = [0, 1].map(|i| &im.world.players[i]);
+        assert!(p2.no_ko && !p1.no_ko);
+        assert_eq!(p2.life, p2.life_max);
+        let (mut m, ko) = fight(true, false, &mut audio);
         assert!(!ko, "LIFE REFILL: never KO'd");
         let p2 = &m.world.players[1];
         assert!(p2.no_ko);
@@ -5964,7 +5969,9 @@ mod tests {
                 && let Some(t) = m.training.as_mut()
             {
                 t.cfg.power_full = true;
-                t.cfg.life_refill = true;
+                t.cfg.immortal = true;
+                t.cfg.control = crate::training::Control::Cpu;
+                t.cfg.cpu = 8;
             }
             if f == 200 {
                 let keys =
@@ -5988,6 +5995,8 @@ mod tests {
                     before - 1,
                     "Training's clock again, from where it was"
                 ),
+                150 | 850 => assert_eq!(m.world.players[1].ai_level, 8),
+                250 => assert_eq!(m.world.players[1].ai_level, 0, "not in the lessons"),
                 _ => {}
             }
         }

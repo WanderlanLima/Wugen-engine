@@ -659,3 +659,20 @@ Objetivo: o sistema de balanceamento, para qualquer lutador. Os originais nunca 
 - **Medição:** `measure_real_fighters` (ignorado; `WUGEN_ROOT`, `WUGEN_FIGHTERS`). Nos 36 lutadores do celular, 173 golpes: com a margem da resposta em 0 ou menos, 0 de 26 punições acertaram; com 1 ou mais, 116 de 129.
 - **Achado, não mexido:** `AssertSpecial unguardable` é lido, mas nada na simulação o usa: o golpe ainda pode ser defendido. **Decisão do dono (26/12): deixar assim, não quer golpe indefensável.**
 - **Não verificado:** no celular.
+
+## Treino: controle do adversário (26/12/2026)
+
+Painel BONECO da pausa do Treino (`training.rs`; só offline):
+
+- **QUEM CONTROLA**: BONECO (as opções abaixo), VOCÊ (os controles do P1 movem
+  o P2 e o P1 fica parado) ou CPU, com NÍVEL 1 a 8. Só aparecem as linhas que
+  valem para quem está no controle.
+- **IMORTAL**: só o P2; a vida volta quando o combo acaba (`Player::no_ko`).
+- **ATACAR**: um botão ou ALEATÓRIO, a cada 40 quadros livres; junta com PULO
+  e AGACHAR. Em muitos lutadores só A e B atacam sozinhos: o ALEATÓRIO tenta
+  outro logo que um não faz nada; um botão fixo sem golpe fica sem efeito.
+- **START sozinho**: na entrada do round o P2 aperta S (a escolha de classe
+  dos lutadores do JUMP esperava uns 30 s). O P1 continua escolhendo a dele.
+- IMORTAL e o nível da CPU mudam o mundo: vão em `Edits`, gravados no replay.
+  Durante as LIÇÕES nada disso vale; gravando ou tocando um slot, a CPU solta.
+- As linhas do painel passaram de 52 para 44 px, nos 6 temas.
