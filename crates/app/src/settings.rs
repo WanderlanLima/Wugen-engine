@@ -1291,6 +1291,10 @@ pub fn options_data(
         "rows_h": if tab == INTERFACE_TAB { 48 } else { 404 },
         "themes_y": if tab == INTERFACE_TAB { 118 } else { 62 },
         "themes_grid_y": if tab == INTERFACE_TAB { 144 } else { 88 },
+        // (Strike: a row of 56 above the cards)
+        "rows_h_strike": if tab == INTERFACE_TAB { 56 } else { 404 },
+        "themes_y_strike": if tab == INTERFACE_TAB { 126 } else { 62 },
+        "themes_grid_y_strike": if tab == INTERFACE_TAB { 152 } else { 88 },
         "themes_y_dojo": if tab == INTERFACE_TAB { 130 } else { 74 },
         "themes_grid_y_dojo": if tab == INTERFACE_TAB { 156 } else { 100 },
         "themes": theme_cards,

@@ -3066,7 +3066,8 @@ impl Ui {
             } else if top < 0.0 {
                 self.scroll.insert(owner, (s + top).max(0.0));
             } else if bottom > o.rect.h {
-                self.scroll.insert(owner, s + bottom - o.rect.h);
+                // (one taller than the view shows its top, and stays there)
+                self.scroll.insert(owner, s + (bottom - o.rect.h).min(top));
             }
         }
         // focus-scoped nodes (`when`, `*_focus` sizes) follow the new focus this frame
@@ -6619,6 +6620,42 @@ exit_time = 10
 mod shelf_tests {
     use super::tests::TestPainter;
     use super::*;
+
+    /// A focused item taller than its list does not go up and down for ever.
+    #[test]
+    fn an_item_taller_than_its_list_stays_put() {
+        let def = r#"
+[[node]]
+kind = "list"
+id = "rows"
+h = 48
+items = "rows"
+  [[node.children]]
+  kind = "button"
+  id = "row"
+  h = 56
+  on_press = "ok"
+"#;
+        let data = serde_json::json!({ "rows": [1, 2] });
+        let mut ui = Ui::new(toml::from_str(def).unwrap(), data);
+        let mut p = TestPainter::new();
+        let mut y = |ui: &mut Ui, nav: Nav| {
+            ui.tick(nav, &mut p);
+            ui.tick(Nav::default(), &mut p);
+            let at = ui.find(ui.focused().unwrap()).unwrap().rect.y;
+            for _ in 0..5 {
+                ui.tick(Nav::default(), &mut p);
+                assert_eq!(ui.find(ui.focused().unwrap()).unwrap().rect.y, at);
+            }
+            at
+        };
+        assert_eq!(y(&mut ui, Nav::default()), 0.0);
+        let down = Nav {
+            down: true,
+            ..Default::default()
+        };
+        assert_eq!(y(&mut ui, down), 0.0, "the second one, from its top");
+    }
 
     const SHELVES: &str = r#"
 [[node]]
