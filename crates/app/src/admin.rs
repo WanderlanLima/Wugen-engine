@@ -29,6 +29,8 @@ use serde::Deserialize;
 
 use crate::universe::{Group, key as plain};
 
+/// Where the game itself is.
+const GAME: &str = "WanderlanLima/Wugen-engine";
 const REPO: &str = "WanderlanLima/Wugen-conteudo";
 const SOURCE: &str = "conteudo";
 /// Publishing over it would throw away what the other device decided.
@@ -125,6 +127,16 @@ pub enum Cmd {
     Empty(Vec<Asset>),
     /// The draft becomes what every player gets.
     Publish,
+    /// How often each file was downloaded.
+    Count,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Counts {
+    pub total: u64,
+    pub items: Vec<(String, u64)>,
+    /// The APK on the page now, by its name, and how often it was taken.
+    pub apk: Option<(String, u64)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -138,6 +150,10 @@ pub struct State {
     pub live: Option<crate::panel::Panel>,
     /// There is one, signed by a device this game does not know.
     pub foreign: bool,
+    /// Downloads by fighter (and stage, song), most first; the APK's.
+    pub counts: Option<Counts>,
+    /// The converter's last run: how it ended, and when (as GitHub says).
+    pub ran: Option<(String, String)>,
     /// What is going on, or how the last thing ended.
     pub line: String,
     pub bad: bool,
@@ -380,6 +396,23 @@ fn still(run: Option<(u64, bool)>, after: Option<(u64, std::time::Duration)>) ->
     }
 }
 
+/// Downloads by what each file is; the zips of portraits and the list are
+/// nothing anybody chose.
+fn counted(
+    files: impl Iterator<Item = (String, u64)>,
+    names: &std::collections::HashMap<String, String>,
+) -> Counts {
+    let mut items: Vec<(String, u64)> = files
+        .filter_map(|(file, n)| Some((names.get(&file)?.clone(), n)))
+        .collect();
+    items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    Counts {
+        total: items.iter().map(|i| i.1).sum(),
+        items,
+        apk: None,
+    }
+}
+
 /// What became of the files that waited for the converter; `true`: one of
 /// them was refused.
 fn became(before: &[Asset], now: &[Entry]) -> Option<(String, bool)> {
@@ -572,7 +605,61 @@ impl Admin {
         let text = self.call("GET", path, None).ok()?;
         let v: serde_json::Value = serde_json::from_str(&text).ok()?;
         let r = &v["workflow_runs"][0];
+        let text = |k: &str| r[k].as_str().unwrap_or_default().to_string();
+        let ran = (text("conclusion"), text("updated_at"));
+        self.lock().ran = Some(ran);
         Some((r["id"].as_u64()?, r["status"].as_str()? != "completed"))
+    }
+
+    /// The downloads of what the game offers now: GitHub counts each file from
+    /// the day it went up, so an updated fighter starts over.
+    fn count(&self) -> anyhow::Result<String> {
+        #[derive(Deserialize)]
+        struct File {
+            name: String,
+            #[serde(default)]
+            download_count: u64,
+        }
+        #[derive(Deserialize)]
+        struct Page {
+            id: u64,
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            assets: Vec<File>,
+        }
+        self.say("CONTANDO OS DOWNLOADS...");
+        let page: Page =
+            serde_json::from_str(&self.call("GET", "releases/tags/catalogo", None)?)?;
+        let mut files: Vec<File> = Vec::new();
+        for n in 1.. {
+            let path = format!("releases/{}/assets?per_page=100&page={n}", page.id);
+            let got: Vec<File> = serde_json::from_str(&self.call("GET", &path, None)?)?;
+            let last = got.len() < 100;
+            files.extend(got);
+            self.say(format!("CONTANDO OS DOWNLOADS... {} ARQUIVOS", files.len()));
+            if last {
+                break;
+            }
+        }
+        // (the converted files are named after what the catalogue lists)
+        let names: std::collections::HashMap<String, String> = crate::catalog::get()
+            .map(|c| c.names_by_file())
+            .unwrap_or_default();
+        let files = files.into_iter().map(|f| (f.name, f.download_count));
+        let mut counts = counted(files, &names);
+        // public, and not this key's: without it the rest still counts
+        let apk = format!("{}/repos/{GAME}/releases/tags/android-latest", hosts().0);
+        let apk = net::fetch_text(&apk, 4 << 20)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Page>(&t).ok());
+        counts.apk = apk.and_then(|p| {
+            let file = p.assets.iter().find(|f| f.name.ends_with(".apk"))?;
+            Some((p.name.clone(), file.download_count))
+        });
+        let line = format!("{} DOWNLOADS CONTADOS", counts.total);
+        self.with(|s| s.counts = Some(counts));
+        Ok(line)
     }
 
     /// Is the converter done? Then say what became of the files sent, and
@@ -657,6 +744,7 @@ impl Admin {
                 })
             }
             Cmd::Publish => self.publish_panel(),
+            Cmd::Count => self.count(),
             Cmd::Send {
                 path,
                 name,
@@ -1190,5 +1278,20 @@ mod tests {
         assert_eq!(of(&[1, 4]).unwrap().0, "2 ITENS JÁ ESTÃO NO JOGO");
         assert!(of(&[1, 2]).unwrap().1);
         assert_eq!(of(&[3]), None);
+    }
+
+    #[test]
+    fn downloads_are_told_by_name() {
+        let names = [("Ryo-1.rgc", "Ryo"), ("Mia-2.rgc", "Mia")];
+        let names = names.map(|(a, b)| (a.to_string(), b.to_string())).into();
+        let files = [
+            ("Ryo-1.rgc", 3),
+            ("art-9.zip", 80),
+            ("Mia-2.rgc", 7),
+            ("Old.rgc", 5),
+        ];
+        let c = counted(files.map(|(n, c)| (n.to_string(), c)).into_iter(), &names);
+        assert_eq!(c.total, 10);
+        assert_eq!(c.items, [("Mia".to_string(), 7), ("Ryo".to_string(), 3)]);
     }
 }

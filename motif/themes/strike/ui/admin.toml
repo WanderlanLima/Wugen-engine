@@ -6,7 +6,7 @@
 # dots[] {on} keys[] {label on del action} lost}, ready, tabs[] {label count
 # counted hot on action}, searches, chips_on chips[], show_cards rows[] {cards[] {name
 # second state alert face has_face no_face initial on hidden paused boss new
-# star faded placed place changed action}}, show_lines lines[] {title text wide b c},
+# star tuned faded placed place changed action}}, show_lines lines[] {title text wide b c},
 # empty, side {idle marked name long second facts listed list[] {text} initial face whole portrait pictured}, acts[], edit
 # {on title ok original cancel}, draft, refresh. A button is {on label action
 # main lit danger}.
@@ -262,7 +262,7 @@ x = 36
 y = 78
 w = 196
 h = 594
-gap = 7.5
+gap = 7
 items = "tabs"
 enter = "left"
 enter_time = 12
@@ -273,13 +273,13 @@ visible = "ready"
   kind = "button"
   id = "tab"
   w = 190
-  h = 52
+  h = 43
   on_press = "{item.action}"
 
     [[node.children.children]]
     kind = "panel"
     w = 190
-    h = 52
+    h = 43
     skew = 6
     color = [0.098, 0.098, 0.112, 0.92]
     color_to = [0.04, 0.04, 0.048, 0.92]
@@ -290,7 +290,7 @@ visible = "ready"
     [[node.children.children]]
     kind = "panel"
     w = 190
-    h = 52
+    h = 43
     skew = 6
     color = [0.93, 0.09, 0.25, 1.0]
     color_to = [0.68, 0.03, 0.17, 1.0]
@@ -302,7 +302,7 @@ visible = "ready"
     x = -1
     y = -1
     w = 192
-    h = 54
+    h = 45
     skew = 6
     border = 2.5
     border_color = [1.0, 1.0, 1.0, 1.0]
@@ -314,7 +314,7 @@ visible = "ready"
     x = 16
     y = 0
     w = 118
-    h = 52
+    h = 43
     font = 1
     scale = 1.05
     bank = 11
@@ -328,7 +328,7 @@ visible = "ready"
     x = 134
     y = 0
     w = 44
-    h = 52
+    h = 43
     align = "right"
     font = 1
     scale = 0.95
@@ -339,7 +339,7 @@ visible = "ready"
     kind = "text"
     text = "{item.count}"
     x = 138
-    y = 14
+    y = 10
     w = 40
     h = 24
     align = "center"
@@ -624,6 +624,18 @@ visible = "ready"
           scale = 0.74
           bank = 11
           visible = "item.star"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "BALANCEADO"
+          h = 18
+          pad = 6
+          skew = 3
+          color = [0.5, 0.2, 0.75, 1.0]
+          font = 1
+          scale = 0.74
+          bank = 11
+          visible = "item.tuned"
 
         [[node.children.children.children.children]]
         kind = "text"
@@ -1290,7 +1302,7 @@ enter_time = 12
   [[node.children]]
   kind = "panel"
   w = 324
-  h = 300
+  h = 258
   visible = "side.marked"
 
     [[node.children.children]]
@@ -1298,7 +1310,7 @@ enter_time = 12
     x = 2
     y = 2
     w = 320
-    h = 204
+    h = 162
     color = [0.93, 0.09, 0.25, 0.32]
     color_to = [0.04, 0.04, 0.048, 0.2]
 
@@ -1308,7 +1320,7 @@ enter_time = 12
     x = 2
     y = 2
     w = 320
-    h = 230
+    h = 188
     fit = "contain"
     fit_y = 1
     visible = "side.whole"
@@ -1319,7 +1331,7 @@ enter_time = 12
     x = 2
     y = 2
     w = 320
-    h = 204
+    h = 162
     fit = "contain"
     fit_y = 1
     visible = "side.portrait"
@@ -1330,7 +1342,7 @@ enter_time = 12
     x = 2
     y = 2
     w = 320
-    h = 170
+    h = 128
     align = "center"
     font = 3
     scale = 4.5
@@ -1341,9 +1353,9 @@ enter_time = 12
     kind = "fx"
     fx = "veil"
     x = 2
-    y = 120
+    y = 88
     w = 320
-    h = 112
+    h = 102
     color = [0.04, 0.04, 0.048, 0.98]
     n = [0.0, 0.5, 0.0, 0.0]
 
@@ -1351,7 +1363,7 @@ enter_time = 12
     kind = "text"
     text = "{side.name}"
     x = 16
-    y = 168
+    y = 126
     w = 292
     h = 38
     font = 3
@@ -1366,7 +1378,7 @@ enter_time = 12
     kind = "text"
     text = "{side.name}"
     x = 16
-    y = 168
+    y = 126
     w = 292
     h = 38
     font = 3
@@ -1381,7 +1393,7 @@ enter_time = 12
     kind = "text"
     text = "{side.second}"
     x = 16
-    y = 206
+    y = 164
     w = 292
     h = 22
     font = 1
@@ -1398,7 +1410,7 @@ enter_time = 12
     scale = 0.8
     bank = 12
     x = 16
-    y = 232
+    y = 190
     w = 292
     wrap = true
     max_lines = 3
@@ -1409,7 +1421,7 @@ enter_time = 12
     [[node.children.children]]
     kind = "vbox"
     x = 16
-    y = 230
+    y = 188
     w = 292
     h = 66
     items = "side.list"
@@ -1431,9 +1443,9 @@ enter_time = 12
   kind = "grid"
   id = "acts"
   x = 12
-  y = 304
+  y = 260
   w = 300
-  h = 284
+  h = 330
   columns = 2
   cell_w = 146
   cell_h = 42

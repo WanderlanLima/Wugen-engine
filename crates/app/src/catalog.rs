@@ -658,6 +658,13 @@ impl Catalog {
         self.has_face(&f.file).then(|| self.dir.join(&f.file))
     }
 
+    /// The name of what each file of the catalogue holds.
+    pub fn names_by_file(&self) -> HashMap<String, String> {
+        let s = self.lock();
+        let all = s.items.iter();
+        all.map(|i| (i.file.clone(), i.name.clone())).collect()
+    }
+
     /// Every file of one kind: installed, and its download if any.
     pub fn list(&self, kind: Kind) -> Vec<(Arc<Item>, bool, Option<Job>)> {
         let s = self.lock();

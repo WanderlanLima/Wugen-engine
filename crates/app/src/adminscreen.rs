@@ -15,13 +15,15 @@ use serde_json::{Value, json};
 
 use crate::admin::{self, Asset, Cmd, Entry, State};
 use crate::catalog::{Kind, size};
+use crate::control::{self, Lock};
 use crate::events::{self, Event, When};
 use crate::owner::{self, Draft};
 use crate::panel::{Fighter, Panel, id_key};
+use crate::tune;
 use crate::universe::Universes;
 use crate::variants::Variants;
 
-const TABS: [(&str, Option<Kind>); 10] = [
+const TABS: [(&str, Option<Kind>); 12] = [
     ("LUTADORES", Some(Kind::Char)),
     ("CENÁRIOS", Some(Kind::Stage)),
     ("MÚSICAS", Some(Kind::Music)),
@@ -29,6 +31,8 @@ const TABS: [(&str, Option<Kind>); 10] = [
     ("PENDENTES", None),
     ("ENVIAR", None),
     ("EVENTOS", None),
+    ("CONTROLE", None),
+    ("SAÚDE", None),
     ("LIXEIRA", None),
     ("PUBLICAR", None),
     ("REGISTRO", None),
@@ -37,21 +41,24 @@ const TABS: [(&str, Option<Kind>); 10] = [
 const WAITING: usize = 3;
 const SEND: usize = 4;
 const EVENTS: usize = 5;
-const BIN: usize = 6;
-const PUBLISH: usize = 7;
-const PAST: usize = 8;
-const SAFETY: usize = 9;
+const CONTROL: usize = 6;
+const HEALTH: usize = 7;
+const BIN: usize = 8;
+const PUBLISH: usize = 9;
+const PAST: usize = 10;
+const SAFETY: usize = 11;
 /// Letters of an event's title and text, and of a fighter's name.
 const LONG: [usize; 3] = [40, 240, 60];
 
 /// What the chip that narrows the fighters by a mark goes through.
-const MARKS: [&str; 7] = [
+const MARKS: [&str; 8] = [
     "TODOS",
     "ESCONDIDOS",
     "EM MANUTENÇÃO",
     "CHEFES",
     "NOVIDADES",
     "DESTAQUES",
+    "BALANCEADOS",
     "MUDADOS",
 ];
 const FILES: [&str; 9] = [
@@ -92,6 +99,8 @@ enum Field {
     /// Of the event in `ids`.
     Title,
     Text,
+    /// What the players read while the online is closed.
+    Message,
 }
 
 /// A text being written.
@@ -124,6 +133,10 @@ pub struct Page {
     mark: usize,
     draft: Draft,
     editing: Option<Edit>,
+    /// The fighters being made stronger or weaker, by id.
+    tuning: Vec<String>,
+    /// The fighters of this device that do not run, and why (SAÚDE).
+    sick: Vec<(String, String)>,
     /// The event being written, by its id.
     event: Option<String>,
     /// The PIN's keypad is up; the digits so far; what it says.
@@ -305,6 +318,8 @@ impl Page {
             mark: 0,
             draft: Draft::default(),
             editing: None,
+            tuning: Vec::new(),
+            sick: Vec::new(),
             event: None,
             pin: owner::has_pin(lib).then_some(Ask::Enter),
             digits: String::new(),
@@ -488,6 +503,7 @@ impl Page {
             // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
+        } else if !std::mem::take(&mut self.tuning).is_empty() {
         } else if self.event.is_some() {
             self.leave_event();
         } else if self.tab == SEND && !self.asking() {
@@ -793,6 +809,42 @@ impl Page {
                     e.move_day(end == "end", by, rugen_fair::trust::now())
                 });
             }
+            // --- what is closed
+            "shut" => {
+                let (lock, mode) = arg.split_once(':').unwrap_or_default();
+                let lock = match lock {
+                    "soon" => Lock::Soon,
+                    _ => Lock::Gone,
+                };
+                self.edit(&s, |p| {
+                    let on = p.control.lock(mode) == Some(lock);
+                    p.control.set(mode, (!on).then_some(lock));
+                });
+            }
+            "repairs" => self.edit(&s, |p| p.control.repairs = !p.control.repairs),
+            "message" => {
+                let text = self.draft.panel.control.message.clone();
+                self.fill = Some(("edit", text.clone()));
+                self.editing = Some(Edit {
+                    field: Field::Message,
+                    ids: Vec::new(),
+                    text,
+                });
+            }
+            // (never more than this APK: there would be nothing to update to)
+            "build" => {
+                let own = control::own_build().unwrap_or(0);
+                self.edit(&s, |p| {
+                    let c = &mut p.control;
+                    c.build = match arg {
+                        "own" => own,
+                        "less" => c.build.saturating_sub(1).max(1),
+                        _ => 0,
+                    };
+                    c.strict &= c.build > 0;
+                });
+            }
+            "strict" => self.edit(&s, |p| p.control.strict = !p.control.strict),
             "forever" => self.edit_event(&s, |e| e.until = 0),
             "cast" => {
                 if self.event.is_some() {
@@ -818,12 +870,15 @@ impl Page {
                     let text = e.text.split_whitespace().collect::<Vec<_>>().join(" ");
                     let long = match e.field {
                         Field::Title => LONG[0],
-                        Field::Text => LONG[1],
+                        Field::Text | Field::Message => LONG[1],
                         _ => LONG[2],
                     };
                     let text: String = text.chars().take(long).collect();
                     let said = Some(text.clone()).filter(|t| !t.is_empty() && what == "write");
                     self.edit(&s, |p| {
+                        if e.field == Field::Message {
+                            p.control.message.clone_from(&text);
+                        }
                         for id in &e.ids {
                             let event = p.events.get_mut(id);
                             match (e.field, event) {
@@ -842,6 +897,29 @@ impl Page {
             "boss" => self.flag(&s, &ids, |f| &mut f.boss),
             "new" => self.flag(&s, &ids, |f| &mut f.new),
             "star" => self.flag(&s, &ids, |f| &mut f.star),
+            "tune" if !ids.is_empty() => self.tuning = ids,
+            "more" | "less" => {
+                let all = self.tuning.clone();
+                self.edit(&s, |p| {
+                    for id in &all {
+                        p.change(id, |f| f.tune.step(arg, what == "more"));
+                    }
+                });
+            }
+            "even" => {
+                let all = self.tuning.clone();
+                self.edit(&s, |p| {
+                    for id in &all {
+                        p.change(id, |f| f.tune = tune::Tune::default());
+                    }
+                });
+            }
+            "count" if !s.busy => hub.ask(Cmd::Count),
+            "lost_ones" => {
+                self.tab = 0;
+                self.turn();
+                self.only = Some(OTHERS.into());
+            }
             "first" => self.edit(&s, |p| {
                 let all = ids.iter().all(|id| p.place(id) != usize::MAX);
                 for k in ids.iter().map(|id| id_key(id)) {
@@ -947,11 +1025,15 @@ impl Page {
                 self.editing = None;
                 self.steps = false;
                 self.leave_event();
+                self.tuning.clear();
                 self.choosing = None;
                 self.over = None;
                 self.turn();
                 if self.tab == SEND {
                     self.browse(None);
+                }
+                if self.tab == HEALTH {
+                    self.sick = self.unwell();
                 }
             }
             "sel" if self.on_files() => {
@@ -1175,6 +1257,7 @@ impl Page {
                 Field::Author => format!("AUTOR DE {of}"),
                 Field::Title => format!("TÍTULO, ATÉ {} LETRAS", LONG[0]),
                 Field::Text => format!("TEXTO, ATÉ {} LETRAS", LONG[1]),
+                Field::Message => format!("RECADO DO ONLINE, ATÉ {} LETRAS", LONG[1]),
             };
             let fighter = matches!(e.field, Field::Name | Field::Author);
             json!({
@@ -1273,6 +1356,7 @@ impl Page {
             .map_or(self.tab < EVENTS || self.tab == BIN, |c| {
                 !matches!(c, For::Order)
             })
+            && self.tuning.is_empty()
             && !(self.on_files() && self.asking())
     }
 
@@ -1307,6 +1391,13 @@ impl Page {
             (None, EVENTS) if self.event.is_some() => {
                 "TUDO FICA NO RASCUNHO. OS DIAS COMEÇAM E TERMINAM À MEIA-NOITE DE BRASÍLIA."
             }
+            (None, 0) if !self.tuning.is_empty() => {
+                "VALE FORA DO ONLINE. LÁ, O SERVIDOR REFAZ A LUTA COM OS VALORES ORIGINAIS."
+            }
+            (None, HEALTH) => "O QUE PRECISA DA SUA ATENÇÃO.",
+            (None, CONTROL) => {
+                "OPÇÕES E CATÁLOGO NUNCA FECHAM. NINGUÉM É TIRADO DE UMA LUTA EM ANDAMENTO."
+            }
             (None, EVENTS) => "O QUE OS JOGADORES VEEM NA TELA INICIAL.",
             (Some(_), _) => "ESCOLHA O UNIVERSO, OU ESCREVA NA BUSCA O NOME DE UM NOVO.",
             (None, SEND) if self.asking() => {
@@ -1337,6 +1428,9 @@ impl Page {
                 Some((_, e)) => event_view(&e, self.sure.is_some()),
                 None => self.events_view(),
             },
+            CONTROL => control_view(&self.draft.panel.control),
+            HEALTH => self.health_view(s),
+            0 if !self.tuning.is_empty() => self.tune_view(s),
             BIN => self.bin_view(s),
             PUBLISH => self.publish_view(s, changes),
             PAST => self.past_view(),
@@ -1431,6 +1525,252 @@ impl Page {
             cards,
             side,
             acts,
+            ..Default::default()
+        }
+    }
+
+    /// The four values of the fighters being tuned.
+    fn tune_view(&self, s: &State) -> View {
+        let p = &self.draft.panel;
+        let of = |id: &String| p.fighter(id).map(|f| f.tune).unwrap_or_default();
+        let all: Vec<tune::Tune> = self.tuning.iter().map(of).collect();
+        let note = |part: &str| match part {
+            "life" => "MAIS VIDA AGUENTA MAIS GOLPES",
+            "attack" => "TODO GOLPE DELE TIRA MAIS OU MENOS",
+            "defence" => "MAIS DEFESA PERDE MENOS POR GOLPE",
+            _ => "O TAMANHO DA BARRA DE ESPECIAL",
+        };
+        let lines = tune::PARTS.iter().map(|(part, name)| {
+            let vals = all.iter().map(|t| t.get(part));
+            let (low, high) = (vals.clone().min().unwrap_or(100), vals.max().unwrap_or(100));
+            let now = if low == high {
+                format!("{low}%")
+            } else {
+                format!("{low}% A {high}%")
+            };
+            let step = tune::STEP;
+            let up = if high < *tune::RANGE.end() {
+                btn(&format!("MAIS {step}%"), &format!("more:{part}"))
+            } else {
+                off()
+            };
+            let mut l = line(&format!("{name}: {now}"), note(part), up);
+            l["wide"] = json!(false);
+            if low > *tune::RANGE.start() {
+                l["c"] = btn(&format!("MENOS {step}%"), &format!("less:{part}"));
+            }
+            l
+        });
+        let who: Vec<Entry> = fighters(s)
+            .filter(|e| self.tuning.contains(&e.id))
+            .cloned()
+            .collect();
+        let all_worlds = self.worlds(s);
+        let mut acts = vec![main("PRONTO", "back")];
+        if all.iter().any(|t| !t.is_normal()) {
+            acts.push(btn("VOLTAR A 100%", "even"));
+        }
+        View {
+            lines: lines.collect(),
+            side: self.entry_side(s, &all_worlds, &who),
+            acts,
+            ..Default::default()
+        }
+    }
+
+    /// The installed fighters the check found broken.
+    fn unwell(&self) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for e in self.lib.chars() {
+            let state = crate::prepare::get().and_then(|p| p.state(false, &e.id));
+            match state {
+                Some(crate::prepare::State::Ready(r)) => {
+                    let Some(v) = r.1.verify.filter(|v| v.is_broken()) else {
+                        continue;
+                    };
+                    let why = v.issues.first().cloned().unwrap_or_default();
+                    out.push((r.1.display_name.clone(), why));
+                }
+                Some(crate::prepare::State::Failed(why)) => out.push((e.id.clone(), why)),
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn health_view(&self, s: &State) -> View {
+        let all = self.worlds(s);
+        let mut lines = Vec::new();
+        let ran = match &s.ran {
+            _ if s.converting => ("CONVERTENDO AGORA".to_string(), String::new()),
+            Some((end, at)) => {
+                let how = match end.as_str() {
+                    "success" => "FUNCIONANDO",
+                    "" => "SEM RESPOSTA",
+                    _ => "A ÚLTIMA VEZ FALHOU",
+                };
+                (how.to_string(), when_of(at))
+            }
+            None => ("NÃO DEU PARA SABER".to_string(), String::new()),
+        };
+        let mut line_of = |title: String, text: &str, b: Value| lines.push(line(&title, text, b));
+        line_of(
+            format!("CONVERSOR: {}", ran.0),
+            &if ran.1.is_empty() {
+                "TRANSFORMA O QUE VOCÊ ENVIA EM LUTADOR DO JOGO".to_string()
+            } else {
+                format!("ÚLTIMA VEZ EM {}", ran.1)
+            },
+            off(),
+        );
+        let waits = |bad: bool| {
+            let these = s.entries.iter().filter(|e| e.kind.is_none());
+            these
+                .filter(|e| e.error.is_some() == bad)
+                .collect::<Vec<_>>()
+        };
+        let see = |go: bool, to: &str| if go { btn("VER", to) } else { off() };
+        let refused = waits(true);
+        let names = |v: &[&Entry]| {
+            v.iter()
+                .map(|e| e.name.clone())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        line_of(
+            format!("RECUSADOS PELO CONVERSOR: {}", refused.len()),
+            &if refused.is_empty() {
+                "NENHUM".into()
+            } else {
+                names(&refused)
+            },
+            see(!refused.is_empty(), &format!("tab:{WAITING}")),
+        );
+        let lost = fighters(s).filter(|e| world(&all, e) == OTHERS).count();
+        line_of(
+            format!("LUTADORES SEM UNIVERSO: {lost}"),
+            "FICAM EM OUTROS, NO FIM DA SELEÇÃO",
+            see(lost > 0, "lost_ones"),
+        );
+        let bare: Vec<&Entry> = fighters(s).filter(|e| e.face.is_none()).collect();
+        line_of(
+            format!("LUTADORES SEM IMAGEM: {}", bare.len()),
+            &if bare.is_empty() {
+                "NENHUM".into()
+            } else {
+                names(&bare)
+            },
+            off(),
+        );
+        let twice = twins(s);
+        line_of(
+            format!("NOMES REPETIDOS: {}", twice.len()),
+            &if twice.is_empty() {
+                "NENHUM".into()
+            } else {
+                twice.join(", ")
+            },
+            off(),
+        );
+        let (sick, why): (Vec<&String>, Vec<&String>) =
+            self.sick.iter().map(|x| (&x.0, &x.1)).unzip();
+        let first = sick.iter().zip(&why).map(|(n, w)| format!("{n}: {w}"));
+        line_of(
+            format!("COM ERRO NESTE APARELHO: {}", sick.len()),
+            &if sick.is_empty() {
+                "TODOS OS INSTALADOS AQUI FUNCIONAM".into()
+            } else {
+                first.collect::<Vec<_>>().join(" / ")
+            },
+            off(),
+        );
+        // the files: each once
+        let mut files: Vec<&Asset> = s.assets.iter().collect();
+        files.sort_by_key(|a| std::cmp::Reverse(a.size));
+        let total: u64 = files.iter().map(|a| a.size).sum();
+        let big: Vec<String> = files
+            .iter()
+            .take(3)
+            .map(|a| format!("{} {}", a.name, size(a.size)))
+            .collect();
+        line_of(
+            format!("ARQUIVOS: {} EM {}", size(total), files.len()),
+            &format!("MAIORES: {}", big.join(", ")),
+            off(),
+        );
+        let bin: u64 = s.gone.iter().map(|a| a.size).sum();
+        line_of(
+            if s.gone.is_empty() {
+                "LIXEIRA VAZIA".into()
+            } else {
+                format!("LIXEIRA: {} EM {}", size(bin), s.gone.len())
+            },
+            "O QUE FOI APAGADO OU TROCADO OCUPA LUGAR ATÉ VOCÊ ESVAZIAR",
+            see(!s.gone.is_empty(), &format!("tab:{BIN}")),
+        );
+        // GitHub holds a thousand files a release
+        let mut full: HashMap<u64, usize> = HashMap::new();
+        for a in &s.assets {
+            *full.entry(a.release).or_default() += 1;
+        }
+        let most = full.values().max().copied().unwrap_or(0);
+        line_of(
+            format!("LUGARES USADOS: {most} DE 1000"),
+            if most > 900 {
+                "ESTÁ ACABANDO: ESVAZIE A LIXEIRA OU CRIE O RELEASE CONTEUDO-2"
+            } else {
+                "O LIMITE DO GITHUB POR RELEASE"
+            },
+            off(),
+        );
+        match &s.counts {
+            None => line_of(
+                "DOWNLOADS".into(),
+                "QUANTAS VEZES CADA UM FOI BAIXADO",
+                if s.busy {
+                    off()
+                } else {
+                    main("CONTAR", "count")
+                },
+            ),
+            Some(c) => {
+                line_of(
+                    format!("DOWNLOADS: {}", c.total),
+                    "O GITHUB RECOMEÇA A CONTA DE CADA UM QUE VOCÊ ATUALIZA",
+                    if s.busy {
+                        off()
+                    } else {
+                        btn("CONTAR DE NOVO", "count")
+                    },
+                );
+                if let Some((name, n)) = &c.apk {
+                    line_of(
+                        format!("APK ATUAL: {n} DOWNLOADS"),
+                        &format!("{}, DESDE QUE SAIU", name.to_uppercase()),
+                        off(),
+                    );
+                }
+                for (i, (name, n)) in c.items.iter().take(10).enumerate() {
+                    line_of(
+                        format!("{}. {}", i + 1, name.to_uppercase()),
+                        &plural(usize::try_from(*n).unwrap_or(0), "DOWNLOAD", "DOWNLOADS"),
+                        off(),
+                    );
+                }
+            }
+        }
+        let care = refused.len() + twice.len() + bare.len() + sick.len();
+        View {
+            lines,
+            side: if care == 0 {
+                idle("TUDO CERTO", "NADA PRECISA DE VOCÊ AGORA.")
+            } else {
+                about(
+                    &plural(care, "PONTO", "PONTOS"),
+                    "PARA OLHAR",
+                    "RECUSADOS, SEM IMAGEM, REPETIDOS OU COM ERRO NESTE APARELHO.",
+                )
+            },
             ..Default::default()
         }
     }
@@ -1563,7 +1903,7 @@ impl Page {
         let lines = changes
             .iter()
             .map(|c| {
-                let (title, text) = match c.what.starts_with(['#', '@']) {
+                let (title, text) = match c.what.starts_with(['#', '@', '$']) {
                     true => (c.line.clone(), String::new()),
                     false => {
                         let e = fighters(s).find(|e| id_key(&e.id) == c.what);
@@ -1800,7 +2140,17 @@ impl Page {
                 }
                 let f = self.draft.panel.fighter(&e.id).unwrap_or(&none);
                 let was = live.fighter(&e.id).unwrap_or(&none);
-                let marks = [true, f.hidden, f.paused, f.boss, f.new, f.star, f != was];
+                let tuned = !f.tune.is_normal();
+                let marks = [
+                    true,
+                    f.hidden,
+                    f.paused,
+                    f.boss,
+                    f.new,
+                    f.star,
+                    tuned,
+                    f != was,
+                ];
                 if !marks[self.mark] {
                     continue;
                 }
@@ -1863,6 +2213,7 @@ impl Page {
                 card["boss"] = json!(f.boss);
                 card["new"] = json!(f.new);
                 card["star"] = json!(f.star);
+                card["tuned"] = json!(!f.tune.is_normal());
                 card["faded"] = json!(f.hidden || f.paused);
                 card["placed"] = json!(place != usize::MAX);
                 card["place"] = json!(place.wrapping_add(1).to_string());
@@ -1935,6 +2286,9 @@ impl Page {
                 more.push(format!("ERA {}", e.name));
             }
             let forms = self.card_of(s, &e.id).len();
+            if !f.tune.is_normal() {
+                more.push(f.tune.said());
+            }
             if forms > 1 {
                 more.push(format!("CARD COM MAIS {}", forms - 1));
             }
@@ -1984,6 +2338,10 @@ impl Page {
             acts.push(toggle(all(|f| f.boss), "CHEFE", "boss"));
             acts.push(toggle(all(|f| f.new), "NOVIDADE", "new"));
             acts.push(toggle(all(|f| f.star), "DESTAQUE", "star"));
+            let tuned = marked
+                .iter()
+                .any(|e| p.fighter(&e.id).is_some_and(|f| !f.tune.is_normal()));
+            acts.push(toggle(tuned, "BALANCEAR", "tune"));
             let shares =
                 marked.len() < 9 && marked.iter().any(|e| self.card_of(s, &e.id).len() > 1);
             acts.push(if shares {
@@ -1997,6 +2355,10 @@ impl Page {
         } else {
             off()
         });
+        // (deleting stays in the corner)
+        if self.tab == 0 {
+            acts.push(off());
+        }
         let files = files_of(marked);
         let taken: usize = files
             .iter()
@@ -2122,6 +2484,82 @@ fn initial(name: &str) -> Option<String> {
 fn line(title: &str, text: &str, b: Value) -> Value {
     let wide = b["on"] == json!(false);
     json!({ "title": title, "text": text, "wide": wide, "b": b, "c": off() })
+}
+
+/// What the players find open.
+fn control_view(c: &control::Control) -> View {
+    let mut lines = Vec::new();
+    for (id, name) in control::MODES {
+        let lock = c.lock(id);
+        let mut l = line(
+            name,
+            control::lock_name(lock),
+            toggle(
+                lock == Some(Lock::Gone),
+                "ESCONDER",
+                &format!("shut:gone:{id}"),
+            ),
+        );
+        l["c"] = toggle(
+            lock == Some(Lock::Soon),
+            "EM BREVE",
+            &format!("shut:soon:{id}"),
+        );
+        lines.push(l);
+    }
+    let said = match (c.repairs, c.message.as_str()) {
+        (false, _) => "FUNCIONANDO",
+        (true, "") => "EM MANUTENÇÃO, COM O RECADO PADRÃO",
+        (true, m) => m,
+    };
+    let mut online = line("ONLINE", said, toggle(c.repairs, "MANUTENÇÃO", "repairs"));
+    online["c"] = btn("RECADO", "message");
+    // (the one thing people ask about: at the top)
+    lines.insert(0, online);
+    let own = control::own_build();
+    let mut version = line(
+        "VERSÃO MÍNIMA",
+        &control::build_name(c),
+        match own {
+            Some(n) if n != c.build => btn(&format!("USAR A {n}"), "build:own"),
+            _ => off(),
+        },
+    );
+    if c.build > 1 {
+        version["c"] = btn("MENOS 1", "build:less");
+        version["wide"] = json!(false);
+    }
+    lines.insert(1, version);
+    if c.build > 0 {
+        let mut old = line(
+            "QUEM ESTÁ COM VERSÃO ANTIGA",
+            if c.strict {
+                "SÓ JOGA ONLINE DEPOIS DE ATUALIZAR"
+            } else {
+                "VÊ UM AVISO AO ABRIR O JOGO"
+            },
+            toggle(c.strict, "TRAVAR O ONLINE", "strict"),
+        );
+        old["c"] = btn("TIRAR", "build:none");
+        lines.insert(2, old);
+    }
+    let shut = c.modes.len() + usize::from(c.repairs);
+    View {
+        lines,
+        side: if shut == 0 {
+            idle(
+                "CONTROLE",
+                "EM BREVE DEIXA O MODO NO MENU, MAS FECHADO. ESCONDER TIRA DO MENU. SÓ VALE DEPOIS DE PUBLICAR, E PARA QUEM TEM O BUILD DESTA VERSÃO EM DIANTE.",
+            )
+        } else {
+            about(
+                &plural(shut, "FECHADO", "FECHADOS"),
+                "NO RASCUNHO",
+                "QUEM ESTÁ SEM INTERNET CONTINUA COM A ÚLTIMA PUBLICAÇÃO QUE RECEBEU.",
+            )
+        },
+        ..Default::default()
+    }
 }
 
 /// `26/12 ATÉ 01/01`: the last day it is on, not the moment it is over.
@@ -2298,6 +2736,35 @@ fn fighters(s: &State) -> impl Iterator<Item = &Entry> {
     s.entries.iter().filter(|e| e.kind == Some(Kind::Char))
 }
 
+/// The names more than one fighter has.
+fn twins(s: &State) -> Vec<String> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for e in fighters(s) {
+        *seen.entry(e.name.trim().to_uppercase()).or_default() += 1;
+    }
+    let mut out: Vec<String> = seen.into_iter().filter(|x| x.1 > 1).map(|x| x.0).collect();
+    out.sort();
+    out
+}
+
+/// `2026-12-26T18:36:55Z`, as its owner reads it: `26/12/2026 15:36`.
+fn when_of(at: &str) -> String {
+    let n = |r: std::ops::Range<usize>| at.get(r).and_then(|t| t.parse::<i64>().ok());
+    let (Some(y), Some(m), Some(d), Some(h), Some(min)) =
+        (n(0..4), n(5..7), n(8..10), n(11..13), n(14..16))
+    else {
+        return String::new();
+    };
+    // (days since 1970, Howard Hinnant's days_from_civil)
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let secs = days * 86_400 + h * 3600 + min * 60;
+    u64::try_from(secs).map_or(String::new(), owner::say_when)
+}
+
 /// Their files, each once: a pack holds several fighters.
 fn files_of(all: &[Entry]) -> Vec<Asset> {
     let mut out: Vec<Asset> = Vec::new();
@@ -2385,5 +2852,12 @@ mod tests {
         assert_eq!(name("/storage/emulated/0"), Some("MEMÓRIA DO CELULAR"));
         assert_eq!(name("/storage/1A2B-3C4D"), Some("CARTÃO DE MEMÓRIA"));
         assert_eq!(name("/storage/emulated/0/Download"), None);
+    }
+
+    #[test]
+    fn githubs_time_is_told_as_the_owners() {
+        assert_eq!(when_of("2026-12-26T18:36:55Z"), "26/12/2026 15:36");
+        assert_eq!(when_of("2027-01-01T01:05:00Z"), "31/12/2026 22:05");
+        assert_eq!(when_of(""), "");
     }
 }

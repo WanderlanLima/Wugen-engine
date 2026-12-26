@@ -103,7 +103,7 @@ pub struct Change {
 impl Change {
     /// With whom it is about.
     pub fn said(&self) -> String {
-        match self.what.starts_with(['#', '@']) {
+        match self.what.starts_with(['#', '@', '$']) {
             true => self.line.clone(),
             false => format!("{}: {}", self.what.to_uppercase(), self.line),
         }
@@ -138,6 +138,12 @@ fn said(old: &Fighter, new: &Fighter) -> String {
     flag(old.boss, new.boss, "CHEFE", "NÃO É MAIS CHEFE");
     flag(old.new, new.new, "NOVIDADE", "SEM NOVIDADE");
     flag(old.star, new.star, "DESTAQUE", "SEM DESTAQUE");
+    if old.tune != new.tune {
+        out.push(match new.tune.is_normal() {
+            true => "FORÇA NORMAL".into(),
+            false => new.tune.said(),
+        });
+    }
     out.join(" · ")
 }
 
@@ -188,6 +194,31 @@ pub fn changes(old: &Panel, new: &Panel) -> Vec<Change> {
             });
         }
     }
+    let (a, b) = (&old.control, &new.control);
+    let mut told = |what: &str, line: String| {
+        out.push(Change {
+            what: format!("${what}"),
+            line,
+        });
+    };
+    for (id, name) in crate::control::MODES {
+        if a.lock(id) != b.lock(id) {
+            let now = crate::control::lock_name(b.lock(id));
+            told(id, format!("MODO {name}: {now}"));
+        }
+    }
+    if (a.repairs, &a.message) != (b.repairs, &b.message) {
+        let now = if b.repairs {
+            "EM MANUTENÇÃO"
+        } else {
+            "FUNCIONANDO"
+        };
+        told("online", format!("ONLINE: {now}"));
+    }
+    if (a.build, a.strict) != (b.build, b.strict) {
+        let now = crate::control::build_name(b);
+        told("build", format!("VERSÃO MÍNIMA: {now}"));
+    }
     out
 }
 
@@ -223,6 +254,15 @@ pub fn undo(live: &Panel, draft: &mut Panel, what: &str) {
                 draft.events.remove(&e[1..]);
             }
         },
+        "$online" => {
+            draft.control.repairs = live.control.repairs;
+            draft.control.message.clone_from(&live.control.message);
+        }
+        "$build" => {
+            draft.control.build = live.control.build;
+            draft.control.strict = live.control.strict;
+        }
+        m if m.starts_with('$') => draft.control.set(&m[1..], live.control.lock(&m[1..])),
         k => match live.fighters.get(k) {
             Some(f) => {
                 draft.fighters.insert(k.to_string(), f.clone());
@@ -502,6 +542,27 @@ mod tests {
         let c = changes(&live, &d.panel);
         assert_eq!(c.last().unwrap().said(), "AVISO TORNEIO: NOVO");
         undo(&live, &mut d.panel, "@7");
+        let c = &mut d.panel.control;
+        c.set("arena", Some(crate::control::Lock::Soon));
+        (c.repairs, c.build) = (true, 104);
+        let c = changes(&live, &d.panel);
+        let said: Vec<String> = c
+            .iter()
+            .filter(|c| c.what.starts_with('$'))
+            .map(Change::said)
+            .collect();
+        assert_eq!(
+            said,
+            [
+                "MODO ARENA: EM BREVE",
+                "ONLINE: EM MANUTENÇÃO",
+                "VERSÃO MÍNIMA: BUILD 104, SÓ AVISA OS ANTIGOS"
+            ]
+        );
+        for w in ["$arena", "$online", "$build"] {
+            undo(&live, &mut d.panel, w);
+        }
+        assert_eq!(d.panel.control, live.control);
         assert!(d.panel.events.is_empty());
         undo(&live, &mut d.panel, "kaito");
         undo(&live, &mut d.panel, "#first");

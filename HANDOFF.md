@@ -560,7 +560,12 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
   - ENVIAR > PROCURAR AQUI mostra as pastas do celular dentro do jogo (`storageRoots` no `RugenActivity`), porque há aparelhos sem seletor de pastas. Precisa do acesso aos arquivos. Falhas de envio ficam no REGISTRO.
   - Teste sem GitHub: `WUGEN_ADMIN_API`, `WUGEN_CATALOG`, `WUGEN_PANEL` e `--open admin`.
   - **Eventos e avisos** (`events.rs`, aba EVENTOS): aviso, evento com datas e lutador da semana dentro do painel assinado. Os dias viram à meia-noite de Brasília, pelo relógio do jogador. Título do Strike: faixa (`event` em `title.toml`) e janela; o lutador da semana fica sozinho no destaque, e um que ainda não foi baixado leva ao catálogo. Seleção do Strike: selo EVENTO. Os outros temas só mostram o lutador da semana no lugar do destaque. Um jogo de build 102 ou mais antiga ignora os eventos, e o Modo Adm dela os apagaria ao publicar.
-  - Próximas fases combinadas: Controle do jogo, Balanceamento, Saúde do jogo.
+  - **Controle do jogo** (`control.rs`, aba CONTROLE): modos do menu em breve ou escondidos (`MODES`; Opções e Catálogo nunca), online em manutenção com recado, e build mínimo que só avisa ou trava o online. `UiScreen::action` barra a entrada a partir dos menus e `Game::follow` a dos links; quem já está em uma luta ou sala não é tirado. O build é o quarto número da versão do APK (`WUGEN_BUILD` nos testes). No Strike o motivo aparece na janela do título; nos outros temas, na descrição do item e em um aviso do Android.
+  - Para testar uma publicação sem a chave do dono: um jogo de teste com uma chave inventada em `owner.keys` (nunca no commit).
+  - **Balanceamento** (`tune.rs`, LUTADORES > BALANCEAR): vida, dano, defesa e barra de 50% a 200% por lutador. Vale nas lutas deste aparelho; online e LAN não, porque o servidor refaz a luta a partir das entradas e não conhece o painel (as salas têm limites próprios, `fightrules.rs`). A gravação leva os valores em `SimRules::tuned`, por posição em `World::data`.
+  - **Saúde do jogo** (aba SAÚDE): conversor, recusados, sem universo, sem imagem, nomes repetidos, lutadores com erro neste aparelho, tamanho, lugares usados no release e downloads (contados só quando o dono pede).
+  - `panel::dir_id` reconhece o lutador pela pasta, também a cópia de um zip (`cache/rgc/chars/<id>-<hash>.rgc`).
+  - As seis partes combinadas do Modo Adm estão feitas. Em aberto: balanceamento no online (precisa do Wugen Server) e trava por digital.
 
 ## Tema Rift (25/12/2026)
 

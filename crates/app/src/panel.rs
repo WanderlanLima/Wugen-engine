@@ -58,6 +58,9 @@ pub struct Fighter {
     pub new: bool,
     #[serde(skip_serializing_if = "no")]
     pub star: bool,
+    /// Stronger or weaker, outside the online ([`crate::tune`]).
+    #[serde(skip_serializing_if = "crate::tune::Tune::is_normal")]
+    pub tune: crate::tune::Tune,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +83,8 @@ pub struct Panel {
     pub apart: Vec<String>,
     /// Notices, events and the fighter of the week, by an id of their own.
     pub events: BTreeMap<String, crate::events::Event>,
+    /// What is closed.
+    pub control: crate::control::Control,
 }
 
 /// The id a panel knows a fighter by: the copy for online play goes with the
@@ -115,6 +120,7 @@ impl Panel {
             && (&self.first, &self.worlds) == (&o.first, &o.worlds)
             && (&self.together, &self.apart) == (&o.together, &o.apart)
             && self.events == o.events
+            && self.control == o.control
     }
 
     /// Name, author, maintenance.
@@ -284,17 +290,25 @@ pub fn fight_name(d: &rugen_sim::CharData) -> String {
     name(&dir_id(&d.dir)).unwrap_or_else(|| d.display_name.clone())
 }
 
-fn dir_id(dir: &Path) -> String {
+/// The id of the fighter whose files are in `dir`: a content file of
+/// `chars/`, or the copy the game made of a zip or a folder
+/// (`cache/rgc/chars/kaito-08eecaa312.rgc`).
+pub fn dir_id(dir: &Path) -> String {
     let content = dir.ancestors().find(|p| {
         p.extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("rgc") || e.eq_ignore_ascii_case("zip"))
     });
-    let name = match content {
-        Some(p) => p.file_stem(),
-        None => dir.file_name(),
+    let Some(path) = content else {
+        let name = dir.file_name().unwrap_or_default();
+        return name.to_string_lossy().to_string();
     };
-    name.map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default()
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let copy = path.parent().is_some_and(|p| p.ends_with("rgc/chars"));
+    let hash = |h: &str| h.len() >= 8 && h.bytes().all(|b| b.is_ascii_hexdigit());
+    match name.rsplit_once('-') {
+        Some((id, h)) if copy && hash(h) => id.to_string(),
+        _ => name.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -366,5 +380,10 @@ mod tests {
         assert!(p.same(&Panel::default()));
         assert_eq!(dir_id(Path::new("/x/chars/Kaito.rgc/files")), "Kaito");
         assert_eq!(dir_id(Path::new("/x/chars/Kaito")), "Kaito");
+        let copy = "/x/cache/rgc/chars/Kaito-X-08eecaa312.rgc";
+        assert_eq!(dir_id(Path::new(copy)), "Kaito-X");
+        // (a name is a name, whatever it looks like)
+        let own = "/x/chars/Kaito-08eecaa312.rgc";
+        assert_eq!(dir_id(Path::new(own)), "Kaito-08eecaa312");
     }
 }

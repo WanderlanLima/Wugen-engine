@@ -348,6 +348,10 @@ pub struct SimRules {
     /// without it played with none of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combat: Option<CombatRules>,
+    /// Life, attack, defence and power by data slot, as the project's owner
+    /// had them ([`crate::tune`]); `None`: each fighter's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tuned: Option<crate::tune::Tuned>,
 }
 
 /// The colour each side chose for each of its fighters, 0: none.
@@ -538,6 +542,7 @@ impl SimRules {
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
             combat: None,
+            tuned: None,
         }
     }
 }
@@ -1533,6 +1538,18 @@ impl Match {
             }
         };
         world.combat = combat.into();
+        // stronger and weaker fighters: a recording's own, else the panel's;
+        // never online, where the server simulates the fight again
+        let tuned = if setup.sim.movement.is_some() {
+            setup.sim.tuned
+        } else if setup.net.is_none() && !online_rules {
+            crate::tune::of_panel(&world)
+        } else {
+            None
+        };
+        if let Some(t) = &tuned {
+            crate::tune::apply(&mut world, t);
+        }
         // what a recording of this match must play with
         let sim_rules = SimRules {
             zoom: Some([zoom.0, zoom.1]),
@@ -1543,6 +1560,7 @@ impl Match {
             colours,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
+            tuned,
         };
         // a CHALLENGE run's fight: its rounds and P1's carried life
         if let Some(rules) = setup.run.filter(|_| setup.net.is_none() && teams.is_none()) {

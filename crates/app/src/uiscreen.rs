@@ -469,6 +469,8 @@ pub struct UiScreen {
     /// whether it is open.
     event_at: usize,
     event_open: bool,
+    /// Title: why something just asked for does not open ([`crate::control`]).
+    stop: Option<crate::control::Stop>,
     /// Title: the panel and the hour its facts are of.
     told: (u64, u64),
     /// Title: arena facts, computed once.
@@ -1140,6 +1142,13 @@ impl UiScreen {
         self.featured = feats.into_iter().map(|(_, f)| f).collect();
         let (panel, now) = (crate::panel::get(), rugen_fair::trust::now());
         self.told = (panel.when, now / 3600);
+        // an APK too old says so, once each time the game opens
+        static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Some(stop) = crate::control::outdated()
+            && !SAID.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            self.stop_at(stop);
+        }
         // the owner's fighter of the week stays alone on the title
         if let Some(f) = crate::events::week(&panel, now).and_then(|k| self.of_the_week(k)) {
             self.featured = vec![f];
@@ -1187,7 +1196,39 @@ impl UiScreen {
 
     /// One of the owner's notices lies over the title.
     pub fn notice_open(&self) -> bool {
-        self.event_open
+        self.event_open || self.stop.is_some()
+    }
+
+    fn close_notice(&mut self) {
+        self.event_open = false;
+        self.stop = None;
+    }
+
+    /// Say on the title why something does not open.
+    pub fn tell(&mut self, stop: crate::control::Stop, sys: &SystemData) {
+        self.stop_at(stop);
+        self.refresh_data(sys);
+    }
+
+    /// A theme without the window has the phone say it.
+    fn stop_at(&mut self, stop: crate::control::Stop) {
+        if self.ui.has("event_close") {
+            self.stop = Some(stop);
+            return;
+        }
+        log::info!("closed: {} ({})", stop.title, stop.tag);
+        #[cfg(target_os = "android")]
+        crate::android::toast(&format!("{}: {}", stop.title, stop.text));
+    }
+
+    fn event_json(&self) -> Value {
+        let now = rugen_fair::trust::now();
+        let open = self.event_open && self.stop.is_none();
+        let v = crate::events::title_json(&crate::panel::get(), now, self.event_at, open);
+        match &self.stop {
+            Some(s) => crate::control::stop_json(s, v),
+            None => v,
+        }
     }
 
     /// Here, or still in the catalogue.
@@ -1244,6 +1285,7 @@ impl UiScreen {
                 "present": true,
                 "week": f.week,
                 "away": f.def.is_none(),
+                "here": f.def.is_some() && crate::control::training(),
             }),
             None => {
                 json!({ "name": "", "art": "", "source": "", "present": false, "week": false, "away": false })
@@ -1405,6 +1447,7 @@ impl UiScreen {
             feature_at: 0,
             event_at: 0,
             event_open: false,
+            stop: None,
             told: (0, 0),
             arenas: Value::Null,
             try_stage: None,
@@ -1837,6 +1880,7 @@ impl UiScreen {
                         m["right"] = Value::from("try");
                     }
                 }
+                crate::control::dress(&mut menu, &crate::panel::get());
                 let version = env!("CARGO_PKG_VERSION");
                 let short: Vec<&str> = version.split('.').take(2).collect();
                 let p = &self.profile;
@@ -1852,12 +1896,7 @@ impl UiScreen {
                     "profile": self.profile_json(),
                     "version": env!("CARGO_PKG_VERSION"),
                     "update": crate::update::title_json(),
-                    "event": crate::events::title_json(
-                        &crate::panel::get(),
-                        rugen_fair::trust::now(),
-                        self.event_at,
-                        self.event_open,
-                    ),
+                    "event": self.event_json(),
                 })
             }
             UiKind::Debug => self.debug.clone(),
@@ -2322,8 +2361,8 @@ impl UiScreen {
         if self.kind != UiKind::Title {
             return false;
         }
-        if let Some(sys) = sys.filter(|_| self.event_open) {
-            self.event_open = false;
+        if let Some(sys) = sys.filter(|_| self.notice_open()) {
+            self.close_notice();
             self.refresh_data(sys);
             return true;
         }
@@ -2350,9 +2389,9 @@ impl UiScreen {
         sfx: &mut dyn FnMut(Option<(i32, i32)>),
     ) -> Option<Transition> {
         match self.kind {
-            UiKind::Title if self.event_open => {
+            UiKind::Title if self.notice_open() => {
                 sfx(sys.title.cancel_snd);
-                self.event_open = false;
+                self.close_notice();
                 self.refresh_data(sys);
                 None
             }
@@ -2541,7 +2580,28 @@ impl UiScreen {
         }
     }
 
+    /// What a button leads to, unless the project's owner closed it: then the
+    /// title says why (a page of modes only stays where it is).
     fn action(&mut self, a: &str, sys: &SystemData) -> Option<Transition> {
+        let to = self.act(a, sys)?;
+        if !matches!(
+            self.kind,
+            UiKind::Title | UiKind::Challenge | UiKind::Practice
+        ) {
+            return Some(to);
+        }
+        match crate::control::stops(&to) {
+            Some(stop) => {
+                if self.kind == UiKind::Title {
+                    self.tell(stop, sys);
+                }
+                None
+            }
+            None => Some(to),
+        }
+    }
+
+    fn act(&mut self, a: &str, sys: &SystemData) -> Option<Transition> {
         // the debugger's buttons belong to the match under the panel
         if let Some(rest) = a.strip_prefix("dbg:") {
             self.debug_actions.push(rest.to_string());
@@ -2756,7 +2816,16 @@ impl UiScreen {
                     let n = crate::events::on_show(&crate::panel::get(), now).len();
                     self.event_at += n.max(1) - 1;
                 }
-                _ => self.event_open = false,
+                "update" => {
+                    self.close_notice();
+                    self.refresh_data(sys);
+                    return if cfg!(target_os = "android") {
+                        crate::update::action("now")
+                    } else {
+                        Some(Transition::OptionsTab(crate::settings::UPDATE_TAB))
+                    };
+                }
+                _ => self.close_notice(),
             }
             self.refresh_data(sys);
             return None;
@@ -2946,7 +3015,7 @@ impl UiScreen {
                 self.refresh_data(sys);
             }
         }
-        if self.kind == UiKind::Title && self.ticks % FEATURE_TICKS == 0 && !self.event_open {
+        if self.kind == UiKind::Title && self.ticks % FEATURE_TICKS == 0 && !self.notice_open() {
             self.feature_at = (self.feature_at + 1) % self.featured.len().max(1);
             self.event_at += 1;
             self.refresh_data(sys);

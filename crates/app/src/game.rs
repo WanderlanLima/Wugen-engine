@@ -941,10 +941,10 @@ impl Shell {
                 // never out of a fight
                 HostEvent::Link(url) if !self.is_match() => match crate::link::parse(&url) {
                     Ok(crate::link::Link::Watch(code)) => {
-                        self.transition(Transition::OnlineWatch(code));
+                        self.follow(Transition::OnlineWatch(code));
                     }
                     Ok(crate::link::Link::Server { host, room }) => {
-                        self.transition(Transition::OnlineServer(host, room));
+                        self.follow(Transition::OnlineServer(host, room));
                     }
                     Err(e) => log::warn!("{url}: {e}"),
                 },
@@ -2481,6 +2481,19 @@ impl Shell {
         }
         self.drop_warm_fight();
         Match::load(setup, &self.motif_dir, &self.data_dir, cfg)
+    }
+
+    /// Where a link leads, or the title and why it does not.
+    #[cfg(target_os = "android")]
+    fn follow(&mut self, to: Transition) {
+        let Some(stop) = crate::control::stops(&to) else {
+            self.transition(to);
+            return;
+        };
+        self.transition(Transition::Title);
+        if let (Screen::Ui(u), Some(sys)) = (&mut self.screen, &self.system) {
+            u.tell(stop, sys);
+        }
     }
 
     fn transition(&mut self, t: Transition) {

@@ -3220,6 +3220,11 @@ impl Ui {
         })
     }
 
+    /// The screen has a node of that id, shown or not.
+    pub fn has(&self, id: &str) -> bool {
+        self.defs.iter().any(|n| n.id.as_deref() == Some(id))
+    }
+
     /// Whether the screen has the gliding scroller `id`.
     pub fn has_glide(&self, id: &str) -> bool {
         self.defs

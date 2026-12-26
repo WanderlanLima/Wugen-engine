@@ -2,9 +2,9 @@
 # The featured fighter stands as tall as the screen on the left, its name across
 # the foot with the button that tries it; the menu runs down the right, a bar as
 # tall as a thumb needs for each entry.
-# Data: menu[] {id label action desc exit right}, featured {name art present
-# week away},
-# event {on open many count tag event title text left timed has_cast cast} (what
+# Data: menu[] {id label action desc exit right locked}, featured {name art present
+# week away here},
+# event {on open many count tag event title text left timed has_cast cast update} (what
 # the project's owner tells the players), arenas {name line counts}, vol, ranked {rating line}, profile, keys,
 # update {on line action} (a newer release, else newer fighters and stages).
 background = [0.04, 0.04, 0.048, 1.0]
@@ -300,6 +300,18 @@ enter_time = 12
     h = 24
     color = [1.0, 0.31, 0.4, 1.0]
     when = "blur"
+    visible = "!item.locked"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "clock"
+    x = 17
+    y = 14
+    w = 24
+    h = 24
+    color = [1.0, 0.84, 0.16, 1.0]
+    when = "blur"
+    visible = "item.locked"
 
     [[node.children.children]]
     kind = "icon"
@@ -321,6 +333,33 @@ enter_time = 12
     font = 3
     scale = 1.08
     bank = 11
+    visible = "!item.locked"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 76
+    y = 0
+    w = 190
+    h = 52
+    font = 3
+    scale = 1.08
+    bank = 8
+    visible = "item.locked"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.desc}"
+    x = 276
+    y = 13
+    h = 26
+    pad = 11
+    skew = 5
+    color = [1.0, 0.84, 0.16, 1.0]
+    font = 1
+    scale = 0.9
+    bank = 15
+    visible = "item.locked"
 
     [[node.children.children]]
     kind = "text"
@@ -337,6 +376,7 @@ enter_time = 12
     max_lines = 2
     ellipsis = true
     when = "blur"
+    visible = "!item.locked"
 
     [[node.children.children]]
     kind = "text"
@@ -353,6 +393,7 @@ enter_time = 12
     max_lines = 2
     ellipsis = true
     when = "focus"
+    visible = "!item.locked"
 
 # try the featured fighter in TRAINING
 [[node]]
@@ -370,7 +411,7 @@ visible = "featured.present"
   y = 0
   w = 430
   h = 54
-  visible = "!featured.away"
+  visible = "featured.here"
 
     [[node.children.children]]
     kind = "button"
@@ -1003,6 +1044,37 @@ top = true
     h = 22
     color = [1.0, 1.0, 1.0, 1.0]
     when = "focus"
+
+  [[node.children]]
+  kind = "button"
+  id = "event_update"
+  x = 40
+  y = 412
+  w = 330
+  h = 58
+  skew = 10.4
+  radius = 2
+  text = "@title.update_go"
+  font = 1
+  scale = 1.4
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "event:update"
+  visible = "event.update"
+  modal = true
+  top = true
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
 
   [[node.children]]
   kind = "button"

@@ -188,6 +188,7 @@ pub fn title_json(p: &Panel, now: u64, at: usize, open: bool) -> Value {
         "text": e.text,
         "left": e.left(now),
         "timed": !e.left(now).is_empty(),
+        "update": false,
         "has_cast": !names.is_empty(),
         "cast": tf("title.in_event", &[("who", &names.join(", "))]),
     })
