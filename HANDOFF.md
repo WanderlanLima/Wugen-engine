@@ -617,3 +617,12 @@ Objetivo: o sistema de balanceamento, para qualquer lutador. Os originais nunca 
 - LUTAR COM O BOT só responde depois que o servidor disse as suas regras; durante o preparo a página diz PREPARANDO SEU LUTADOR.
 - **Medido** com um jogo de verdade no Clash e o segundo jogador por script, bracket de 8: Equilibrado, Midoriya (EQ) contra Denji (EQ) até o fim e resultado no servidor; Solto, originais, também até o fim. **Não verificado:** celular, dois jogos de verdade, modo ARENA.
 - O aviso de regras fala do Equilibrado à parte (`balanced_note`, `FightRules::line`, `title`): ele não conta como mecânica.
+
+## Lutador preso nas regras do adversário (26/12/2026) e versão online `0.8.0-w2`
+
+- **Relato:** golpes não saíam, só o movimento e alguns comandos. Defeito antigo do motor, também offline e em Solto; não veio do Equilibrado.
+- **Causa:** quem leva um golpe comum enquanto está num estado do adversário (agarrão, cena) deve voltar às próprias regras, como no Ikemen (`changeStateEx(5000, pn)`, com `pn` do próprio). `tick` usava `change_state`, que mantém o dono. A vítima levantava com controle, mas sem o próprio estado -1, onde ficam os golpes.
+- **Conserto:** `self_state` nos estados 5000, 5010, 5020, 5070 e 5080 (`world.rs`). Teste `a_hit_out_of_a_custom_state_gives_the_player_back`.
+- **Medido:** computador contra computador, 6 sementes de 12000 quadros, Thor (EQ) x Yugi (EQ) e Midoriya x Denji: antes, alguém preso nas 12 lutas (até 821 quadros); depois, nenhuma. A gravação da partida 1007 do celular, em que ninguém ficou preso, dá o mesmo resultado.
+- `ONLINE_VERSION` subiu para `-w2`: jogo antigo e novo simulam diferente. A trava (`ONLINE_GOLDEN`) não acusou, porque não há agarrão nas lutas dela.
+- **Não é defeito:** o Yugi gasta uma carta por golpe (`var(35)` a `var(40)`) e só recupera com baixo + S (estado 900). Na primavera de ESTAÇÕES todo golpe tira metade e os dois recuperam vida.

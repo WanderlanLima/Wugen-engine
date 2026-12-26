@@ -2139,9 +2139,11 @@ impl World {
                 };
                 self.self_state(i, no, None, Some(false));
             } else if on_ground_down {
-                self.change_state(i, 5080, None, Some(false));
+                // (these too are its own states, as in Ikemen: hit out of an
+                // opponent's custom state, nobody else would give it back)
+                self.self_state(i, 5080, None, Some(false));
             } else if trip {
-                self.change_state(i, 5070, None, Some(false));
+                self.self_state(i, 5070, None, Some(false));
             } else {
                 if p.ghv.forcestand && st == StateType::C {
                     p.state_type = StateType::S;
@@ -2157,7 +2159,7 @@ impl World {
                     }
                     _ => 5020,
                 };
-                self.change_state(i, no, None, Some(false));
+                self.self_state(i, no, None, Some(false));
             }
             let p = &mut self.players[i];
             if p.state_type == StateType::L && p.pos[1] == p.ground && p.ghv.yvel != 0.0 {
@@ -6879,6 +6881,37 @@ mod tests {
         assert_eq!(p.vars[5], 0, "-3 skipped in a custom state");
         assert_eq!(p.vars[6], 10, "own -2 runs every tick");
         assert_eq!(p.vars[7], 0, "the state owner's -2 is not run");
+    }
+
+    /// Hit out of an opponent's custom state a player goes back to its own
+    /// states: left in theirs it would stand with control and no attacks (its
+    /// state -1 does not run there).
+    #[test]
+    fn a_hit_out_of_a_custom_state_gives_the_player_back() {
+        let Some(d) = kfm() else { return };
+        let held = "[Statedef 888]\ntype = S\nmovetype = H\nphysics = N\nanim = 0\nctrl = 0\n";
+        let theirs = d.with_states("b.cns", held).unwrap();
+        for (st, kind, to) in [
+            (StateType::S, HitType::High, 5000),
+            (StateType::C, HitType::High, 5010),
+            (StateType::A, HitType::High, 5020),
+            (StateType::S, HitType::Trip, 5070),
+            (StateType::L, HitType::High, 5080),
+        ] {
+            let mut w = World::new(Stage::default(), 1);
+            w.add_player(d.clone(), 0, 1);
+            w.add_player(theirs.clone(), 1, 2);
+            run(&mut w, 5, Buttons::default());
+            w.players[0].state_owner = w.players[1].data;
+            w.change_state(0, 888, None, Some(false));
+            run(&mut w, 2, Buttons::default());
+            let p = &mut w.players[0];
+            assert_ne!(p.state_owner, p.data);
+            (p.gethit, p.state_type, p.ghv.hit_type) = (true, st, kind);
+            w.tick(0);
+            let p = &w.players[0];
+            assert_eq!((p.state_no, p.state_owner), (to, p.data), "{st:?} {kind:?}");
+        }
     }
 
     #[test]
