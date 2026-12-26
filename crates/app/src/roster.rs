@@ -2736,8 +2736,11 @@ mod tests {
     /// A roster of fighters that are not there: ids and names alone.
     fn paper(mode: Mode, ids: &[&str], tag: &str) -> Roster {
         let root = std::env::temp_dir().join(format!("rugen-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+        // (without a chars/ of its own the library is looked for elsewhere,
+        // and that can be this repository)
+        std::fs::create_dir_all(root.join("chars")).unwrap();
         let lib = Library::discover(Some(&root));
+        assert_eq!(lib.root, root);
         let mut r = Roster::new(mode, &lib, 1);
         r.cells = ids
             .iter()
@@ -2758,6 +2761,11 @@ mod tests {
         r.reorder();
         r.shelve(5);
         r
+    }
+
+    fn clear_paper(r: &Roster) {
+        assert!(r.lib.root.starts_with(std::env::temp_dir()));
+        let _ = std::fs::remove_dir_all(&r.lib.root);
     }
 
     fn rows(r: &Roster) -> Vec<(String, Vec<String>)> {
@@ -2834,7 +2842,7 @@ mod tests {
         // a second player's cursor finds every one of them
         let two = paper(Mode::Versus, &ids, "forms");
         assert_eq!(two.slots.len(), 7);
-        let _ = std::fs::remove_dir_all(&r.lib.root);
+        clear_paper(&r);
     }
 
     /// The support is somebody else than the fighter, and not another form.
@@ -2859,7 +2867,7 @@ mod tests {
         r.action("look:1");
         r.action("confirm");
         assert_eq!(r.support[0], Some(Some(2)));
-        let _ = std::fs::remove_dir_all(&r.lib.root);
+        clear_paper(&r);
     }
 
     #[test]
