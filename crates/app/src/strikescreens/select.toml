@@ -13,7 +13,8 @@
 # while no team mode is on; team_on modes[] sizes[] {label on off}
 # slots[] {label face has_face picked next empty} team_hint colour colour_n},
 # lead1 / lead2 / pair (who has the stage), beside1 / beside2, ready,
-# supporting, query, sort, team_note.
+# supporting, query, sort, team_note, mark {p1 p2 duo team one_team red none}
+# (whose colour the step wears).
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
 focus_time = 5
@@ -49,6 +50,19 @@ visible = "solo1"
   color = [0.93, 0.09, 0.25, 0.5]
   color_to = [0.68, 0.03, 0.17, 0.1]
   radius = 0
+  visible = "!mark.team"
+
+  [[node.children]]
+  kind = "panel"
+  x = 150
+  y = -200
+  w = 250
+  h = 1120
+  skew = 296
+  color = [0.52, 0.16, 0.95, 0.55]
+  color_to = [0.8, 0.22, 0.86, 0.1]
+  radius = 0
+  visible = "mark.team"
 
   [[node.children]]
   kind = "panel"
@@ -150,6 +164,16 @@ visible = "solo1"
   w = 250
   h = 210
   visible = "card1.team_on"
+
+    # (its portrait may be bright)
+    [[node.children.children]]
+    kind = "panel"
+    x = -12
+    y = -8
+    w = 274
+    h = 226
+    radius = 0
+    color = [0.04, 0.04, 0.048, 0.8]
 
     [[node.children.children]]
     kind = "hbox"
@@ -289,6 +313,19 @@ visible = "solo1"
   color = [0.93, 0.09, 0.25, 1.0]
   color_to = [0.93, 0.09, 0.25, 0.35]
   across = true
+  visible = "!mark.team"
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 574
+  w = 548
+  h = 5
+  skew = 3
+  color = [0.52, 0.16, 0.95, 1.0]
+  color_to = [0.8, 0.22, 0.86, 0.35]
+  across = true
+  visible = "mark.team"
 
   [[node.children]]
   kind = "hbox"
@@ -626,6 +663,19 @@ visible = "solo2"
   color = [0.15, 0.33, 1.0, 0.5]
   color_to = [0.15, 0.33, 1.0, 0.1]
   radius = 0
+  visible = "!mark.team"
+
+  [[node.children]]
+  kind = "panel"
+  x = 150
+  y = -200
+  w = 250
+  h = 1120
+  skew = 296
+  color = [0.52, 0.16, 0.95, 0.55]
+  color_to = [0.8, 0.22, 0.86, 0.1]
+  radius = 0
+  visible = "mark.team"
 
   [[node.children]]
   kind = "panel"
@@ -730,6 +780,16 @@ visible = "solo2"
   w = 250
   h = 210
   visible = "card2.team_on"
+
+    # (its portrait may be bright)
+    [[node.children.children]]
+    kind = "panel"
+    x = -12
+    y = -8
+    w = 274
+    h = 226
+    radius = 0
+    color = [0.04, 0.04, 0.048, 0.8]
 
     [[node.children.children]]
     kind = "hbox"
@@ -869,6 +929,19 @@ visible = "solo2"
   color = [0.15, 0.33, 1.0, 1.0]
   color_to = [0.15, 0.33, 1.0, 0.35]
   across = true
+  visible = "!mark.team"
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 574
+  w = 548
+  h = 5
+  skew = 3
+  color = [0.52, 0.16, 0.95, 1.0]
+  color_to = [0.8, 0.22, 0.86, 0.35]
+  across = true
+  visible = "mark.team"
 
   [[node.children]]
   kind = "hbox"
@@ -1909,6 +1982,16 @@ visible = "pair"
   h = 210
   visible = "card1.team_on"
 
+    # (its portrait may be bright)
+    [[node.children.children]]
+    kind = "panel"
+    x = -12
+    y = -8
+    w = 274
+    h = 226
+    radius = 0
+    color = [0.04, 0.04, 0.048, 0.8]
+
     [[node.children.children]]
     kind = "hbox"
     x = 0
@@ -2466,6 +2549,16 @@ visible = "pair"
   w = 240
   h = 210
   visible = "card2.team_on"
+
+    # (its portrait may be bright)
+    [[node.children.children]]
+    kind = "panel"
+    x = -12
+    y = -8
+    w = 274
+    h = 226
+    radius = 0
+    color = [0.04, 0.04, 0.048, 0.8]
 
     [[node.children.children]]
     kind = "hbox"
@@ -4009,7 +4102,49 @@ h = 720
             skew = 17
             radius = 0
             border = 3.5
+            border_color = [1.0, 0.31, 0.4, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
+            border_color = [1.0, 0.31, 0.4, 1.0]
+            glow = [0.93, 0.09, 0.25, 0.9]
+            glow_w = 20
+            visible = "mark.p1"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
             border_color = [0.38, 0.68, 1.0, 1.0]
+            glow = [0.15, 0.33, 1.0, 0.9]
+            glow_w = 20
+            visible = "mark.p2"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
+            border_color = [0.8, 0.22, 0.86, 1.0]
+            glow = [0.52, 0.16, 0.95, 0.9]
+            glow_w = 20
+            visible = "mark.one_team"
 
             [[node.children.children.children.children.children.children]]
             kind = "panel"
@@ -4409,7 +4544,49 @@ h = 720
             skew = 17
             radius = 0
             border = 3.5
+            border_color = [0.38, 0.68, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
             border_color = [1.0, 0.31, 0.4, 1.0]
+            glow = [0.93, 0.09, 0.25, 0.9]
+            glow_w = 20
+            visible = "mark.p1"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
+            border_color = [0.38, 0.68, 1.0, 1.0]
+            glow = [0.15, 0.33, 1.0, 0.9]
+            glow_w = 20
+            visible = "mark.p2"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
+            border_color = [0.8, 0.22, 0.86, 1.0]
+            glow = [0.52, 0.16, 0.95, 0.9]
+            glow_w = 20
+            visible = "mark.one_team"
 
             [[node.children.children.children.children.children.children]]
             kind = "panel"
@@ -4602,7 +4779,111 @@ h = 720
   ellipsis = true
   wrap = true
   max_lines = 1
-  visible = "plain"
+  visible = "mark.none"
+
+  # whose turn: P1 red, P2 blue, two cursors both, a team violet, the helper gold
+  [[node.children]]
+  kind = "text"
+  text = "{prompt}"
+  x = 4
+  y = 4
+  w = "72%"
+  h = 40
+  pad = 18
+  skew = 9
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  font = 1
+  scale = 1.6
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  glow = [0.93, 0.09, 0.25, 0.55]
+  glow_w = 16
+  shine = [140, 34]
+  visible = "mark.p1"
+  enter = "left"
+  enter_time = 12
+
+  # P2
+  [[node.children]]
+  kind = "text"
+  text = "{prompt}"
+  x = 4
+  y = 4
+  w = "72%"
+  h = 40
+  pad = 18
+  skew = 9
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.38, 0.68, 1.0, 1.0]
+  across = true
+  font = 1
+  scale = 1.6
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  glow = [0.15, 0.33, 1.0, 0.55]
+  glow_w = 16
+  shine = [140, 34]
+  visible = "mark.p2"
+  enter = "left"
+  enter_time = 12
+
+  # two cursors
+  [[node.children]]
+  kind = "text"
+  text = "{prompt}"
+  x = 4
+  y = 4
+  w = "72%"
+  h = 40
+  pad = 18
+  skew = 9
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.15, 0.33, 1.0, 1.0]
+  across = true
+  font = 1
+  scale = 1.6
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  glow = [0.93, 0.09, 0.25, 0.55]
+  glow_w = 16
+  shine = [140, 34]
+  visible = "mark.duo"
+  enter = "left"
+  enter_time = 12
+
+  # a team
+  [[node.children]]
+  kind = "text"
+  text = "{prompt}"
+  x = 4
+  y = 4
+  w = "72%"
+  h = 40
+  pad = 18
+  skew = 9
+  color = [0.52, 0.16, 0.95, 1.0]
+  color_to = [0.8, 0.22, 0.86, 1.0]
+  across = true
+  font = 1
+  scale = 1.6
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  glow = [0.52, 0.16, 0.95, 0.55]
+  glow_w = 16
+  shine = [140, 34]
+  visible = "mark.team"
+  enter = "left"
+  enter_time = 12
 
   [[node.children]]
   kind = "text"
@@ -4889,7 +5170,67 @@ h = 720
   bank_focus = 11
   shine = [110, 30]
   on_press = "confirm"
-  visible = "takes"
+  visible = "mark.red"
+  anchor = "tr"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "confirm_p2"
+  x = 12
+  y = 640
+  w = 290
+  h = 66
+  skew = 10.8
+  radius = 2
+  text = "@select.confirm_pick"
+  font = 1
+  scale = 2.1
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.38, 0.68, 1.0, 1.0]
+  across = true
+  color_focus = [0.15, 0.33, 1.0, 1.0]
+  color_to_focus = [0.08, 0.18, 0.68, 1.0]
+  glow = [0.15, 0.33, 1.0, 0.45]
+  glow_focus = [0.15, 0.33, 1.0, 0.85]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "confirm"
+  visible = "mark.p2"
+  anchor = "tr"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "confirm_team"
+  x = 12
+  y = 640
+  w = 290
+  h = 66
+  skew = 10.8
+  radius = 2
+  text = "@select.confirm_pick"
+  font = 1
+  scale = 2.1
+  color = [0.52, 0.16, 0.95, 1.0]
+  color_to = [0.8, 0.22, 0.86, 1.0]
+  across = true
+  color_focus = [0.52, 0.16, 0.95, 1.0]
+  color_to_focus = [0.34, 0.08, 0.68, 1.0]
+  glow = [0.52, 0.16, 0.95, 0.45]
+  glow_focus = [0.52, 0.16, 0.95, 0.85]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "confirm"
+  visible = "mark.team"
   anchor = "tr"
   border = 2
   border_color = [1.0, 1.0, 1.0, 0.0]

@@ -2050,6 +2050,27 @@ impl Roster {
         })
     }
 
+    /// Whose colour the step on now wears, one at a time: `p1`, `p2`, both
+    /// cursors at once (`duo`) or a side filling a `team`. `none` when nobody
+    /// picks a fighter (all chosen, a support, cards being joined).
+    fn mark_json(&self, lead: Option<usize>) -> Value {
+        let on = !self.all_picked() && self.supporting(None).is_none() && self.joining.is_none();
+        let teams = |s: usize| self.team[s].0 != TeamMode::Single;
+        let team = on && lead.map_or(teams(0) || teams(1), teams);
+        let p1 = on && !team && lead == Some(0);
+        let p2 = on && !team && lead == Some(1);
+        let duo = on && !team && lead.is_none();
+        json!({
+            "p1": p1,
+            "p2": p2,
+            "duo": duo,
+            "team": team,
+            "one_team": team && lead.is_some(),
+            "red": p1 || duo,
+            "none": !on && self.supporting(None).is_none() && self.joining.is_none(),
+        })
+    }
+
     /// The support being chosen, on a theme with one fighter large: whose it
     /// is, and the fighter it helps.
     fn help_json(&self) -> Value {
@@ -2561,6 +2582,7 @@ impl Roster {
                 name.map_or(t("select.universe_others"), String::as_str).to_uppercase()
             }),
             "plain": self.supporting(None).is_none() && self.joining.is_none(),
+            "mark": self.mark_json(lead),
             "takes": !self.all_picked() && self.supporting(None).is_none() && self.joining.is_none(),
             "solo1": lead == Some(0) && self.supporting(None).is_none(),
             "solo2": lead == Some(1) && self.supporting(None).is_none(),
@@ -2902,6 +2924,7 @@ mod tests {
         }
         let d = r.data(&Profile::default(), "");
         assert_eq!((&d["aid1"], &d["solo1"]), (&json!(true), &json!(false)));
+        assert!(d["mark"].as_object().unwrap().values().all(|v| v == false));
         assert_eq!(d["rows"][0]["cells"][0]["taken"], true);
         r.action("form:1");
         r.action("confirm");
@@ -3037,6 +3060,10 @@ mod tests {
         assert_eq!(d["card1"]["slots"].as_array().unwrap().len(), 2);
         assert_eq!(d["card1"]["slots"][0]["next"], true);
         assert_eq!(d["prompt"], "PICK YOUR TEAMS");
+        assert_eq!(
+            (&d["mark"]["team"], &d["mark"]["duo"]),
+            (&json!(true), &json!(false))
+        );
         choose(&mut r, "pick:0");
         assert!(!r.done(0));
         choose(&mut r, "pick2:0");

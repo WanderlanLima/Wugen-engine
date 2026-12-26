@@ -717,3 +717,10 @@ instalado; os ainda não baixados ficavam com o retrato. O dono não gostou da
 mistura: agora `Roster::figure` mostra a arte ou o retrato grande (9000,1), e o
 sprite só quando não há nenhum dos dois. Exceção, em todos os temas: enquanto
 se escolhe a cor, aparece o sprite na cor; escolhida, volta o retrato.
+
+### Cor de cada etapa no Strike (26/12/2026)
+
+Faixa do topo, CONFIRMAR, moldura da carta, luz de fundo e linha do nome usam
+a cor da etapa: P1 vermelho, P2 azul, equipe (Turns, Simul e Tag) violeta,
+ajudante amarelo; dois cursores juntos, faixa de vermelho a azul. Vem de
+`mark` (`Roster::mark_json`), uma por vez. Só o tema Strike desenha.
