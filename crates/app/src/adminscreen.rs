@@ -15,18 +15,20 @@ use serde_json::{Value, json};
 
 use crate::admin::{self, Asset, Cmd, Entry, State};
 use crate::catalog::{Kind, size};
+use crate::events::{self, Event, When};
 use crate::owner::{self, Draft};
 use crate::panel::{Fighter, Panel, id_key};
 use crate::universe::Universes;
 use crate::variants::Variants;
 
-const TABS: [(&str, Option<Kind>); 9] = [
+const TABS: [(&str, Option<Kind>); 10] = [
     ("LUTADORES", Some(Kind::Char)),
     ("CENÁRIOS", Some(Kind::Stage)),
     ("MÚSICAS", Some(Kind::Music)),
     // what the converter refused or has not seen yet
     ("PENDENTES", None),
     ("ENVIAR", None),
+    ("EVENTOS", None),
     ("LIXEIRA", None),
     ("PUBLICAR", None),
     ("REGISTRO", None),
@@ -34,10 +36,13 @@ const TABS: [(&str, Option<Kind>); 9] = [
 ];
 const WAITING: usize = 3;
 const SEND: usize = 4;
-const BIN: usize = 5;
-const PUBLISH: usize = 6;
-const PAST: usize = 7;
-const SAFETY: usize = 8;
+const EVENTS: usize = 5;
+const BIN: usize = 6;
+const PUBLISH: usize = 7;
+const PAST: usize = 8;
+const SAFETY: usize = 9;
+/// Letters of an event's title and text, and of a fighter's name.
+const LONG: [usize; 3] = [40, 240, 60];
 
 /// What the chip that narrows the fighters by a mark goes through.
 const MARKS: [&str; 7] = [
@@ -76,13 +81,23 @@ enum For {
     Filter,
     /// The order they come in: each tap gives the next number.
     Order,
+    /// The fighters of the event being written.
+    Cast,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Field {
+    Name,
+    Author,
+    /// Of the event in `ids`.
+    Title,
+    Text,
 }
 
 /// A text being written.
 #[derive(Clone, Debug, PartialEq)]
 struct Edit {
-    /// Else the author.
-    name: bool,
+    field: Field,
     ids: Vec<String>,
     text: String,
 }
@@ -109,6 +124,8 @@ pub struct Page {
     mark: usize,
     draft: Draft,
     editing: Option<Edit>,
+    /// The event being written, by its id.
+    event: Option<String>,
     /// The PIN's keypad is up; the digits so far; what it says.
     pin: Option<Ask>,
     digits: String,
@@ -288,6 +305,7 @@ impl Page {
             mark: 0,
             draft: Draft::default(),
             editing: None,
+            event: None,
             pin: owner::has_pin(lib).then_some(Ask::Enter),
             digits: String::new(),
             pin_line: String::new(),
@@ -389,6 +407,38 @@ impl Page {
         owner::save_draft(&self.lib, &self.draft, &live);
     }
 
+    /// The event on the page, as the draft has it.
+    fn written(&self) -> Option<(String, Event)> {
+        let id = self.event.clone()?;
+        let e = self.draft.panel.events.get(&id)?.clone();
+        Some((id, e))
+    }
+
+    fn edit_event(&mut self, s: &State, f: impl FnOnce(&mut Event)) {
+        if let Some(id) = self.event.clone() {
+            self.edit(s, |p| {
+                if let Some(e) = p.events.get_mut(&id) {
+                    f(e);
+                }
+            });
+        }
+    }
+
+    /// Back to the list. One that nothing was said in is not kept.
+    fn leave_event(&mut self) {
+        let Some((id, e)) = self.written() else {
+            self.event = None;
+            return;
+        };
+        self.event = None;
+        if e.title.is_empty() && e.text.is_empty() && e.fighters.is_empty() {
+            let s = admin::get(&self.lib).state();
+            self.edit(&s, |p| {
+                p.events.remove(&id);
+            });
+        }
+    }
+
     fn turn(&mut self) {
         self.picked.clear();
         self.many = false;
@@ -438,6 +488,8 @@ impl Page {
             // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
+        } else if self.event.is_some() {
+            self.leave_event();
         } else if self.tab == SEND && !self.asking() {
             let up = self.folder.as_ref().and_then(|d| d.parent());
             let up = up.filter(|_| self.folder != self.top);
@@ -699,8 +751,63 @@ impl Page {
                     own.author.unwrap_or_else(|| author(&first.id))
                 };
                 self.fill = Some(("edit", text.clone()));
-                self.editing = Some(Edit { name, ids, text });
+                let field = if name { Field::Name } else { Field::Author };
+                self.editing = Some(Edit { field, ids, text });
             }
+            // --- the events
+            "event" => match arg {
+                "notice" | "event" | "week" => {
+                    let kind = match arg {
+                        "notice" => events::Kind::Notice,
+                        "event" => events::Kind::Event,
+                        _ => events::Kind::Week,
+                    };
+                    let id = rugen_fair::trust::random_hex(6);
+                    let new = Event::new(kind, rugen_fair::trust::now());
+                    self.edit(&s, |p| {
+                        p.events.insert(id.clone(), new);
+                    });
+                    if self.draft.panel.events.contains_key(&id) {
+                        self.event = Some(id);
+                    }
+                }
+                id => self.event = Some(id.to_string()),
+            },
+            "title" | "words" => {
+                if let Some((id, e)) = self.written() {
+                    let title = what == "title";
+                    let text = if title { e.title } else { e.text };
+                    let field = if title { Field::Title } else { Field::Text };
+                    self.fill = Some(("edit", text.clone()));
+                    self.editing = Some(Edit {
+                        field,
+                        ids: vec![id],
+                        text,
+                    });
+                }
+            }
+            "day" => {
+                let (end, by) = arg.split_once(':').unwrap_or_default();
+                let by = by.parse().unwrap_or(0);
+                self.edit_event(&s, |e| {
+                    e.move_day(end == "end", by, rugen_fair::trust::now())
+                });
+            }
+            "forever" => self.edit_event(&s, |e| e.until = 0),
+            "cast" => {
+                if self.event.is_some() {
+                    self.choosing = Some(For::Cast);
+                    self.turn();
+                }
+            }
+            "uncreate" if sure => {
+                if let Some(id) = self.event.take() {
+                    self.edit(&s, |p| {
+                        p.events.remove(&id);
+                    });
+                }
+            }
+            "uncreate" => self.sure = Some("uncreate"),
             "text" => {
                 if let Some(e) = &mut self.editing {
                     e.text = arg.to_string();
@@ -709,13 +816,23 @@ impl Page {
             "write" | "original" => {
                 if let Some(e) = self.editing.take() {
                     let text = e.text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    let text = Some(text).filter(|t| !t.is_empty() && what == "write");
+                    let long = match e.field {
+                        Field::Title => LONG[0],
+                        Field::Text => LONG[1],
+                        _ => LONG[2],
+                    };
+                    let text: String = text.chars().take(long).collect();
+                    let said = Some(text.clone()).filter(|t| !t.is_empty() && what == "write");
                     self.edit(&s, |p| {
                         for id in &e.ids {
-                            p.change(id, |f| {
-                                let to = if e.name { &mut f.name } else { &mut f.author };
-                                to.clone_from(&text);
-                            });
+                            let event = p.events.get_mut(id);
+                            match (e.field, event) {
+                                (Field::Name, _) => p.change(id, |f| f.name.clone_from(&said)),
+                                (Field::Author, _) => p.change(id, |f| f.author.clone_from(&said)),
+                                (Field::Title, Some(e)) => e.title.clone_from(&text),
+                                (Field::Text, Some(e)) => e.text.clone_from(&text),
+                                _ => {}
+                            }
                         }
                     });
                 }
@@ -829,6 +946,7 @@ impl Page {
                 self.tab = arg.parse().unwrap_or(0).min(TABS.len() - 1);
                 self.editing = None;
                 self.steps = false;
+                self.leave_event();
                 self.choosing = None;
                 self.over = None;
                 self.turn();
@@ -874,6 +992,23 @@ impl Page {
                     None => p.worlds.push(arg.to_string()),
                 }
             }),
+            "sel" if matches!(self.choosing, Some(For::Cast)) => {
+                let one = self
+                    .written()
+                    .is_some_and(|(_, e)| e.kind == events::Kind::Week);
+                let k = arg.to_string();
+                self.edit_event(&s, |e| match e.fighters.iter().position(|f| *f == k) {
+                    Some(at) => {
+                        e.fighters.remove(at);
+                    }
+                    None => {
+                        if one {
+                            e.fighters.clear();
+                        }
+                        e.fighters.push(k);
+                    }
+                });
+            }
             "sel" => self.mark(arg, &s),
             "pick" => {
                 self.empty = false;
@@ -1003,6 +1138,7 @@ impl Page {
                     (Some(k), _) => Some(count(*k)),
                     (None, WAITING) => Some(waiting),
                     (None, BIN) => Some(s.gone.len()),
+                    (None, EVENTS) => Some(self.draft.panel.events.len()),
                     (None, PUBLISH) => Some(changes.len()),
                     _ => None,
                 };
@@ -1030,15 +1166,21 @@ impl Page {
             .map(|c| json!({ "cards": c }))
             .collect();
         let edit = self.editing.as_ref().map(|e| {
-            let what = if e.name { "NOME" } else { "AUTOR" };
             let of = match e.ids.as_slice() {
                 [id] => id.to_uppercase(),
                 many => format!("{} LUTADORES", many.len()),
             };
+            let title = match e.field {
+                Field::Name => format!("NOME DE {of}"),
+                Field::Author => format!("AUTOR DE {of}"),
+                Field::Title => format!("TÍTULO, ATÉ {} LETRAS", LONG[0]),
+                Field::Text => format!("TEXTO, ATÉ {} LETRAS", LONG[1]),
+            };
+            let fighter = matches!(e.field, Field::Name | Field::Author);
             json!({
-                "on": true, "title": format!("{what} DE {of}"),
+                "on": true, "title": title,
                 "ok": main("GUARDAR", "write"),
-                "original": btn("USAR O ORIGINAL", "original"),
+                "original": if fighter { btn("USAR O ORIGINAL", "original") } else { off() },
                 "cancel": btn("CANCELAR", "back"),
             })
         });
@@ -1054,6 +1196,7 @@ impl Page {
                 Some(For::Files(l)) => format!("UNIVERSO DOS {}", l.len()),
                 Some(For::Filter) => "VER UM UNIVERSO".into(),
                 Some(For::Order) => "ORDEM DOS UNIVERSOS".into(),
+                Some(For::Cast) => "LUTADORES DO EVENTO".into(),
                 None => "MODO ADM".into(),
             },
             "needs_key": false,
@@ -1127,7 +1270,9 @@ impl Page {
     fn searches(&self) -> bool {
         self.choosing
             .as_ref()
-            .map_or(self.tab <= BIN, |c| !matches!(c, For::Order))
+            .map_or(self.tab < EVENTS || self.tab == BIN, |c| {
+                !matches!(c, For::Order)
+            })
             && !(self.on_files() && self.asking())
     }
 
@@ -1158,6 +1303,11 @@ impl Page {
             (Some(For::Files(_)), _) => {
                 "TOQUE NO UNIVERSO E EM ENVIAR, OU ESCREVA NA BUSCA O NOME DE UM NOVO."
             }
+            (Some(For::Cast), _) => "TOQUE PARA PÔR OU TIRAR DO EVENTO.",
+            (None, EVENTS) if self.event.is_some() => {
+                "TUDO FICA NO RASCUNHO. OS DIAS COMEÇAM E TERMINAM À MEIA-NOITE DE BRASÍLIA."
+            }
+            (None, EVENTS) => "O QUE OS JOGADORES VEEM NA TELA INICIAL.",
             (Some(_), _) => "ESCOLHA O UNIVERSO, OU ESCREVA NA BUSCA O NOME DE UM NOVO.",
             (None, SEND) if self.asking() => {
                 "PROCURAR AQUI MOSTRA AS PASTAS SEM SAIR DO JOGO. O OUTRO ABRE UM APP DO CELULAR."
@@ -1176,11 +1326,17 @@ impl Page {
     }
 
     fn view(&self, s: &State, changes: &[owner::Change]) -> View {
-        if let Some(c) = &self.choosing {
-            return self.universe_view(s, c);
+        match &self.choosing {
+            Some(For::Cast) => return self.cast_view(s),
+            Some(c) => return self.universe_view(s, c),
+            None => {}
         }
         match self.tab {
             SEND => self.send_view(s),
+            EVENTS => match self.written() {
+                Some((_, e)) => event_view(&e, self.sure.is_some()),
+                None => self.events_view(),
+            },
             BIN => self.bin_view(s),
             PUBLISH => self.publish_view(s, changes),
             PAST => self.past_view(),
@@ -1279,6 +1435,75 @@ impl Page {
         }
     }
 
+    fn events_view(&self) -> View {
+        let now = rugen_fair::trust::now();
+        let mut all: Vec<(&String, &Event)> = self.draft.panel.events.iter().collect();
+        all.sort_by_key(|(_, e)| (e.when(now) == When::Over, std::cmp::Reverse(e.from)));
+        let lines: Vec<Value> = all
+            .into_iter()
+            .map(|(id, e)| {
+                let state = match (e.whole(), e.when(now)) {
+                    (false, _) => "INCOMPLETO",
+                    (_, When::Ahead) => "AGENDADO",
+                    (_, When::On) => "NO AR",
+                    (_, When::Over) => "TERMINOU",
+                };
+                line(
+                    &owner::event_name(e),
+                    &format!("{state} · {}", dates(e)),
+                    btn("MUDAR", &format!("event:{id}")),
+                )
+            })
+            .collect();
+        View {
+            empty: if lines.is_empty() {
+                "NENHUM AVISO OU EVENTO"
+            } else {
+                ""
+            },
+            lines,
+            side: idle(
+                "EVENTOS",
+                "AVISO FICA ATÉ VOCÊ TIRAR. EVENTO TEM COMEÇO E FIM E DÁ UM SELO AOS LUTADORES DELE. O LUTADOR DA SEMANA APARECE GRANDE NA TELA INICIAL.",
+            ),
+            acts: vec![
+                main("NOVO EVENTO", "event:event"),
+                btn("NOVO AVISO", "event:notice"),
+                btn("DA SEMANA", "event:week"),
+            ],
+            ..Default::default()
+        }
+    }
+
+    /// The fighters to put in an event: a tap puts one in or out.
+    fn cast_view(&self, s: &State) -> View {
+        let all = self.worlds(s);
+        let hit = self.finds();
+        let event = self.written().map(|x| x.1).unwrap_or_default();
+        let mut cards = Vec::new();
+        for e in fighters(s) {
+            let k = id_key(&e.id);
+            let f = self.draft.panel.fighter(&e.id);
+            let name = f.and_then(|f| f.name.as_ref()).unwrap_or(&e.name);
+            let world = world(&all, e);
+            if !hit(name) && !hit(&e.id) && !hit(&world) {
+                continue;
+            }
+            let mut card = self.card(&k, name, &world, "", self.face(e), false);
+            let on = event.fighters.contains(&k);
+            card["on"] = json!(on);
+            cards.push(card);
+        }
+        let names: Vec<String> = event.fighters.iter().map(|k| events::name(k)).collect();
+        let n = plural(names.len(), "LUTADOR", "LUTADORES");
+        View {
+            cards,
+            side: about(&n, "NO EVENTO", &names.join(", ")),
+            acts: vec![main("PRONTO", "back")],
+            ..Default::default()
+        }
+    }
+
     fn bin_view(&self, s: &State) -> View {
         let hit = self.finds();
         let mut cards = Vec::new();
@@ -1338,7 +1563,7 @@ impl Page {
         let lines = changes
             .iter()
             .map(|c| {
-                let (title, text) = match c.what.starts_with('#') {
+                let (title, text) = match c.what.starts_with(['#', '@']) {
                     true => (c.line.clone(), String::new()),
                     false => {
                         let e = fighters(s).find(|e| id_key(&e.id) == c.what);
@@ -1837,7 +2062,7 @@ impl Page {
         let mut acts = Vec::new();
         match (self.picked.first(), c) {
             (None, For::Files(_)) => acts.push(btn("SEM UNIVERSO", "put")),
-            (None, _) | (_, For::Filter | For::Order) => {}
+            (None, _) | (_, For::Filter | For::Order | For::Cast) => {}
             (Some(n), For::Files(_)) if n.is_empty() => acts.push(main("ENVIAR", "put")),
             (Some(_), For::Files(_)) => acts.push(main("ENVIAR", "put")),
             (Some(_), For::Fighters(_)) => acts.push(main("COLOCAR", "put")),
@@ -1897,6 +2122,90 @@ fn initial(name: &str) -> Option<String> {
 fn line(title: &str, text: &str, b: Value) -> Value {
     let wide = b["on"] == json!(false);
     json!({ "title": title, "text": text, "wide": wide, "b": b, "c": off() })
+}
+
+/// `26/12 ATÉ 01/01`: the last day it is on, not the moment it is over.
+fn dates(e: &Event) -> String {
+    let day = |at: u64| owner::say_when(at).chars().take(10).collect::<String>();
+    match e.until {
+        0 => format!("DESDE {}, SEM FIM", day(e.from)),
+        end if end - e.from <= events::DAY => format!("SÓ EM {}", day(e.from)),
+        end => format!("DE {} ATÉ {}", day(e.from), day(end - events::DAY)),
+    }
+}
+
+/// One event being written: a line for each thing it says.
+fn event_view(e: &Event, sure: bool) -> View {
+    let week = e.kind == events::Kind::Week;
+    let or = |t: &str, none: &str| {
+        if t.is_empty() {
+            none.to_string()
+        } else {
+            t.to_string()
+        }
+    };
+    let day = |at: u64| owner::say_when(at).chars().take(10).collect::<String>();
+    let mut lines = Vec::new();
+    if !week {
+        lines.push(line(
+            "TÍTULO",
+            &or(&e.title, "FALTA ESCREVER"),
+            btn("ESCREVER", "title"),
+        ));
+        lines.push(line(
+            "TEXTO",
+            &or(&e.text, "OPCIONAL"),
+            btn("ESCREVER", "words"),
+        ));
+    }
+    if e.kind != events::Kind::Notice {
+        let names: Vec<String> = e.fighters.iter().map(|k| events::name(k)).collect();
+        let none = if week { "FALTA ESCOLHER" } else { "OPCIONAL" };
+        let title = if week { "LUTADOR" } else { "LUTADORES" };
+        lines.push(line(
+            title,
+            &or(&names.join(", "), none),
+            btn("ESCOLHER", "cast"),
+        ));
+    }
+    let mut from = line("COMEÇA", &day(e.from), btn("UM DIA DEPOIS", "day:start:1"));
+    from["c"] = btn("ANTES", "day:start:-1");
+    lines.push(from);
+    let last = match e.until {
+        0 => "SEM FIM".to_string(),
+        end => format!("{}, INCLUINDO ESSE DIA", day(end - events::DAY)),
+    };
+    let mut end = line("TERMINA", &last, btn("UM DIA DEPOIS", "day:end:1"));
+    if e.until != 0 {
+        end["c"] = btn("ANTES", "day:end:-1");
+    }
+    lines.push(end);
+    let mut acts = vec![main("PRONTO", "back")];
+    let drop = if sure { "APAGAR MESMO?" } else { "APAGAR" };
+    acts.push(danger(drop, "uncreate"));
+    if e.kind == events::Kind::Notice && e.until != 0 {
+        acts.push(btn("SEM FIM", "forever"));
+    }
+    let (kind, note) = match e.kind {
+        events::Kind::Week => (
+            "DA SEMANA",
+            "FICA SOZINHO E GRANDE NA TELA INICIAL ENQUANTO DURAR.",
+        ),
+        events::Kind::Event => (
+            "EVENTO",
+            "APARECE COMO AVISO DE QUE VAI COMEÇAR 7 DIAS ANTES.",
+        ),
+        _ => (
+            "AVISO",
+            "FICA NA TELA INICIAL. SEM FIM, SÓ SAI QUANDO VOCÊ APAGAR.",
+        ),
+    };
+    View {
+        lines,
+        side: idle(kind, note),
+        acts,
+        ..Default::default()
+    }
 }
 
 /// How the owner uses the page on one more device.

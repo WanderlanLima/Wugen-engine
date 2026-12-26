@@ -1855,6 +1855,8 @@ impl Roster {
             })
         };
         let panel = crate::panel::get();
+        let now = rugen_fair::trust::now();
+        let week = crate::events::week(&panel, now);
         let mut grid: Vec<Value> = self
             .slots
             .iter()
@@ -1900,8 +1902,14 @@ impl Roster {
                 let said = panel.fighter(&m.id);
                 v["paused"] = Value::from(crate::panel::is_paused(m));
                 v["bad"] = Value::from(is_broken(m) && !crate::panel::is_paused(m));
-                v["new"] = Value::from(said.is_some_and(|f| f.new && !f.star));
-                v["star"] = Value::from(said.is_some_and(|f| f.star));
+                // (one mark at a time)
+                let event = crate::events::takes_part(&panel, &m.id, now);
+                let star = !event
+                    && (said.is_some_and(|f| f.star)
+                        || week == Some(crate::panel::id_key(&m.id).as_str()));
+                v["event"] = Value::from(event);
+                v["star"] = Value::from(star);
+                v["new"] = Value::from(!event && !star && said.is_some_and(|f| f.new));
                 v["name_up"] = Value::from(m.display_name.to_uppercase());
                 // the side choosing its support has this one already
                 // (both do: only what neither may bring)

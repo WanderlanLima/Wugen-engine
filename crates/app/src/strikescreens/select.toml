@@ -4,7 +4,7 @@
 # up and down, both coast and rest on a whole card; a tap marks a fighter, a
 # tap on the marked one or CONFIRM takes it.
 # Data: title, prompt, rows[] {world named count cells[] {index kind press
-# name_up face has_face warn broken p1 p2 fighter remote preparing progress bad paused new star}},
+# name_up face has_face warn broken p1 p2 fighter remote preparing progress bad paused new star event}},
 # place {row world at}, forms {open strip can many name count cells[] {name_up
 # face body whole on press}}, join {on line done}, help {on one name_up face
 # body}, world_on (the universe shown alone), solo1 / solo2 / aid1 / aid2,
@@ -3505,6 +3505,22 @@ h = 720
 
           [[node.children.children.children.children.children]]
           kind = "text"
+          text = "@select.event_fighter"
+          x = 10
+          y = 68
+          h = 18
+          pad = 6
+          skew = 3
+          color = [0.15, 0.33, 1.0, 1.0]
+          color_to = [0.1, 0.2, 0.7, 1.0]
+          across = true
+          font = 1
+          scale = 0.8
+          bank = 11
+          visible = "item.event"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
           text = "@select.new_fighter"
           x = 10
           y = 68
@@ -3829,6 +3845,22 @@ h = 720
             h = 18
             color = [1.0, 0.84, 0.16, 1.0]
             visible = "item.warn"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "@select.event_fighter"
+            x = 10
+            y = 82
+            h = 18
+            pad = 6
+            skew = 3
+            color = [0.15, 0.33, 1.0, 1.0]
+            color_to = [0.1, 0.2, 0.7, 1.0]
+            across = true
+            font = 1
+            scale = 0.8
+            bank = 11
+            visible = "item.event"
 
             [[node.children.children.children.children.children.children]]
             kind = "text"
@@ -4213,6 +4245,22 @@ h = 720
             h = 18
             color = [1.0, 0.84, 0.16, 1.0]
             visible = "item.warn"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "@select.event_fighter"
+            x = 10
+            y = 82
+            h = 18
+            pad = 6
+            skew = 3
+            color = [0.15, 0.33, 1.0, 1.0]
+            color_to = [0.1, 0.2, 0.7, 1.0]
+            across = true
+            font = 1
+            scale = 0.8
+            bank = 11
+            visible = "item.event"
 
             [[node.children.children.children.children.children.children]]
             kind = "text"

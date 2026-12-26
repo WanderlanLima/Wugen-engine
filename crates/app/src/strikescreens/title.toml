@@ -2,8 +2,10 @@
 # The featured fighter stands as tall as the screen on the left, its name across
 # the foot with the button that tries it; the menu runs down the right, a bar as
 # tall as a thumb needs for each entry.
-# Data: menu[] {id label action desc exit right}, featured {name art present},
-# arenas {name line counts}, vol, ranked {rating line}, profile, keys,
+# Data: menu[] {id label action desc exit right}, featured {name art present
+# week away},
+# event {on open many count tag event title text left timed has_cast cast} (what
+# the project's owner tells the players), arenas {name line counts}, vol, ranked {rating line}, profile, keys,
 # update {on line action} (a newer release, else newer fighters and stages).
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
@@ -127,6 +129,26 @@ enter_time = 16
   font = 1
   scale = 1.05
   bank = 11
+  visible = "!featured.week"
+
+  [[node.children]]
+  kind = "text"
+  text = "@title.week_fighter"
+  x = 4
+  y = -3
+  h = 30
+  pad = 16
+  skew = 8
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 1.0]
+  across = true
+  font = 1
+  scale = 1.2
+  bank = 15
+  glow = [1.0, 0.84, 0.16, 0.45]
+  glow_w = 16
+  shine = [180, 30]
+  visible = "featured.week"
 
   [[node.children]]
   kind = "text"
@@ -343,46 +365,83 @@ h = 54
 visible = "featured.present"
 
   [[node.children]]
-  kind = "button"
-  id = "try"
+  kind = "panel"
   x = 0
   y = 0
   w = 430
   h = 54
-  skew = 9.7
-  radius = 2
-  text = "@title.press_to_try"
-  font = 1
-  scale = 1.15
-  color = [0.93, 0.09, 0.25, 1.0]
-  color_to = [1.0, 0.31, 0.4, 1.0]
-  across = true
-  color_focus = [0.93, 0.09, 0.25, 1.0]
-  color_to_focus = [0.68, 0.03, 0.17, 1.0]
-  glow = [0.93, 0.09, 0.25, 0.4]
-  glow_focus = [0.93, 0.09, 0.25, 0.8]
-  glow_w = 22
-  bank = 11
-  bank_focus = 11
-  shine = [110, 30]
-  on_press = "try"
-  visible = "!hint.touch"
-  border = 2
-  border_color = [1.0, 1.0, 1.0, 0.0]
-  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  visible = "!featured.away"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "try"
+    x = 0
+    y = 0
+    w = 430
+    h = 54
+    skew = 9.7
+    radius = 2
+    text = "@title.press_to_try"
+    font = 1
+    scale = 1.15
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [1.0, 0.31, 0.4, 1.0]
+    across = true
+    color_focus = [0.93, 0.09, 0.25, 1.0]
+    color_to_focus = [0.68, 0.03, 0.17, 1.0]
+    glow = [0.93, 0.09, 0.25, 0.4]
+    glow_focus = [0.93, 0.09, 0.25, 0.8]
+    glow_w = 22
+    bank = 11
+    bank_focus = 11
+    shine = [110, 30]
+    on_press = "try"
+    visible = "!hint.touch"
+    border = 2
+    border_color = [1.0, 1.0, 1.0, 0.0]
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "button"
+    id = "try_tap"
+    x = 0
+    y = 0
+    w = 340
+    h = 54
+    skew = 9.7
+    radius = 2
+    text = "@practice.training"
+    font = 1
+    scale = 1.5
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [1.0, 0.31, 0.4, 1.0]
+    across = true
+    color_focus = [0.93, 0.09, 0.25, 1.0]
+    color_to_focus = [0.68, 0.03, 0.17, 1.0]
+    glow = [0.93, 0.09, 0.25, 0.4]
+    glow_focus = [0.93, 0.09, 0.25, 0.8]
+    glow_w = 22
+    bank = 11
+    bank_focus = 11
+    shine = [110, 30]
+    on_press = "try"
+    visible = "hint.touch"
+    border = 2
+    border_color = [1.0, 1.0, 1.0, 0.0]
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
 
   [[node.children]]
   kind = "button"
-  id = "try_tap"
+  id = "see"
   x = 0
   y = 0
-  w = 340
+  w = 400
   h = 54
   skew = 9.7
   radius = 2
-  text = "@practice.training"
+  text = "@title.see_catalogue"
   font = 1
-  scale = 1.5
+  scale = 1.3
   color = [0.93, 0.09, 0.25, 1.0]
   color_to = [1.0, 0.31, 0.4, 1.0]
   across = true
@@ -395,7 +454,7 @@ visible = "featured.present"
   bank_focus = 11
   shine = [110, 30]
   on_press = "try"
-  visible = "hint.touch"
+  visible = "featured.away"
   border = 2
   border_color = [1.0, 1.0, 1.0, 0.0]
   border_color_focus = [1.0, 1.0, 1.0, 1.0]
@@ -553,6 +612,134 @@ visible = "update.on"
 enter = "fade"
 enter_delay = 12
 
+# notices and events of the project owner (crate::events), in turn
+[[node]]
+kind = "button"
+id = "event"
+dock = "left"
+x = 440
+y = 136
+w = 300
+h = 92
+on_press = "event:open"
+visible = "event.on"
+enter = "left"
+enter_time = 14
+enter_delay = 8
+
+  [[node.children]]
+  kind = "panel"
+  w = 300
+  h = 92
+  skew = 9
+  color = [0.098, 0.098, 0.112, 0.96]
+  color_to = [0.04, 0.04, 0.048, 0.94]
+  border = 1.5
+  border_color = [1.0, 1.0, 1.0, 0.3]
+  light = "top"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 8
+  h = 92
+  skew = 9
+  color = [0.15, 0.33, 1.0, 1.0]
+  visible = "event.event"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 8
+  h = 92
+  skew = 9
+  color = [1.0, 0.84, 0.16, 1.0]
+  visible = "!event.event"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.tag}"
+  x = 22
+  y = 8
+  h = 22
+  pad = 10
+  skew = 5
+  color = [0.15, 0.33, 1.0, 1.0]
+  font = 1
+  scale = 0.95
+  bank = 11
+  visible = "event.event"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.tag}"
+  x = 22
+  y = 8
+  h = 22
+  pad = 10
+  skew = 5
+  color = [1.0, 0.84, 0.16, 1.0]
+  font = 1
+  scale = 0.95
+  bank = 15
+  visible = "!event.event"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.count}"
+  font = 2
+  scale = 0.8
+  bank = 12
+  x = 220
+  y = 8
+  w = 64
+  h = 22
+  align = "right"
+  visible = "event.many"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.title}"
+  x = 22
+  y = 33
+  w = 264
+  h = 30
+  font = 1
+  scale = 1.3
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  pop = "event.title"
+  arrive = [-24, 0, 10]
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.left}"
+  font = 2
+  scale = 0.86
+  bank = 14
+  x = 22
+  y = 63
+  w = 264
+  h = 22
+  visible = "event.timed"
+
+  [[node.children]]
+  kind = "panel"
+  x = -1
+  y = -1
+  w = 302
+  h = 94
+  skew = 9
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 18
+  when = "focus"
+
 # fighters and stages still converting in the background (crate::prepare)
 [[node]]
 kind = "panel"
@@ -584,3 +771,265 @@ dock = "left"
   bank = 11
   x = 40
   y = 7
+
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.04, 0.04, 0.048, 0.86]
+visible = "event.open"
+modal = true
+top = true
+
+# ---- one of them, whole
+[[node]]
+kind = "panel"
+dock = "top"
+x = 230
+y = 112
+w = 820
+h = 496
+color = [0.1, 0.09, 0.12, 1.0]
+color_to = [0.04, 0.04, 0.048, 1.0]
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.6]
+glow = [0.93, 0.09, 0.25, 0.45]
+glow_w = 34
+visible = "event.open"
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 820
+  h = 10
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.15, 0.33, 1.0, 1.0]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.tag}"
+  x = 40
+  y = 40
+  h = 32
+  pad = 16
+  skew = 8
+  color = [0.15, 0.33, 1.0, 1.0]
+  font = 1
+  scale = 1.3
+  bank = 11
+  visible = "event.event"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.tag}"
+  x = 40
+  y = 40
+  h = 32
+  pad = 16
+  skew = 8
+  color = [1.0, 0.84, 0.16, 1.0]
+  font = 1
+  scale = 1.3
+  bank = 15
+  visible = "!event.event"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.left}"
+  x = 420
+  y = 40
+  w = 360
+  h = 32
+  align = "right"
+  font = 1
+  scale = 1.1
+  bank = 14
+  visible = "event.timed"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.title}"
+  x = 40
+  y = 86
+  w = 740
+  font = 3
+  scale = 1.7
+  bank = 19
+  wrap = true
+  max_lines = 2
+  ellipsis = true
+  line_h = 46
+
+  [[node.children]]
+  kind = "panel"
+  x = 40
+  y = 186
+  w = 740
+  h = 3
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.93, 0.09, 0.25, 0.1]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.text}"
+  font = 2
+  scale = 1.08
+  bank = 11
+  x = 40
+  y = 202
+  w = 740
+  wrap = true
+  max_lines = 5
+  ellipsis = true
+  line_h = 28
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.cast}"
+  font = 2
+  scale = 0.95
+  bank = 13
+  x = 40
+  y = 350
+  w = 740
+  wrap = true
+  max_lines = 2
+  ellipsis = true
+  line_h = 24
+  visible = "event.has_cast"
+
+  [[node.children]]
+  kind = "button"
+  id = "event_prev"
+  x = 40
+  y = 412
+  w = 72
+  h = 58
+  radius = 2
+  color = [0.098, 0.098, 0.112, 0.92]
+  color_to = [0.04, 0.04, 0.048, 0.92]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  on_press = "event:prev"
+  visible = "event.many"
+  modal = true
+  top = true
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "chev_left"
+    x = 27.0
+    y = 20.0
+    w = 18
+    h = 18
+    color = [1.0, 1.0, 1.0, 0.92]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "chev_left"
+    x = 25.0
+    y = 18.0
+    w = 22
+    h = 22
+    color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "{event.count}"
+  x = 116
+  y = 412
+  w = 90
+  h = 58
+  align = "center"
+  font = 1
+  scale = 1.1
+  bank = 11
+  visible = "event.many"
+
+  [[node.children]]
+  kind = "button"
+  id = "event_next"
+  x = 210
+  y = 412
+  w = 72
+  h = 58
+  radius = 2
+  color = [0.098, 0.098, 0.112, 0.92]
+  color_to = [0.04, 0.04, 0.048, 0.92]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  on_press = "event:next"
+  visible = "event.many"
+  modal = true
+  top = true
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "chev_right"
+    x = 27.0
+    y = 20.0
+    w = 18
+    h = 18
+    color = [1.0, 1.0, 1.0, 0.92]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "chev_right"
+    x = 25.0
+    y = 18.0
+    w = 22
+    h = 22
+    color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+  [[node.children]]
+  kind = "button"
+  id = "event_close"
+  x = 540
+  y = 412
+  w = 240
+  h = 58
+  skew = 10.4
+  radius = 2
+  text = "@common.close"
+  font = 1
+  scale = 1.6
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "event:close"
+  modal = true
+  top = true
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]

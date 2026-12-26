@@ -103,7 +103,7 @@ pub struct Change {
 impl Change {
     /// With whom it is about.
     pub fn said(&self) -> String {
-        match self.what.starts_with('#') {
+        match self.what.starts_with(['#', '@']) {
             true => self.line.clone(),
             false => format!("{}: {}", self.what.to_uppercase(), self.line),
         }
@@ -170,7 +170,40 @@ pub fn changes(old: &Panel, new: &Panel) -> Vec<Change> {
     list("#worlds", old.worlds != new.worlds, "ORDEM DOS UNIVERSOS");
     let cards = (&old.together, &old.apart) != (&new.together, &new.apart);
     list("#cards", cards, "VARIANTES AGRUPADAS OU SEPARADAS");
+    let mut ids: Vec<&String> = old.events.keys().chain(new.events.keys()).collect();
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        let (a, b) = (old.events.get(id), new.events.get(id));
+        let done = match (a, b) {
+            (a, b) if a == b => continue,
+            (None, _) => "NOVO",
+            (_, None) => "APAGADO",
+            _ => "MUDADO",
+        };
+        if let Some(e) = b.or(a) {
+            out.push(Change {
+                what: format!("@{id}"),
+                line: format!("{}: {done}", event_name(e)),
+            });
+        }
+    }
     out
+}
+
+/// An event as its owner knows it.
+pub fn event_name(e: &crate::events::Event) -> String {
+    use crate::events::Kind;
+    match e.kind {
+        Kind::Week => {
+            let who = e.fighters.first().map(|k| crate::events::name(k));
+            format!("LUTADOR DA SEMANA {}", who.unwrap_or_default())
+        }
+        Kind::Event => format!("EVENTO {}", e.title.to_uppercase()),
+        _ => format!("AVISO {}", e.title.to_uppercase()),
+    }
+    .trim_end()
+    .to_string()
 }
 
 /// Take one change back: what `live` says goes over the draft's.
@@ -182,6 +215,14 @@ pub fn undo(live: &Panel, draft: &mut Panel, what: &str) {
             draft.together.clone_from(&live.together);
             draft.apart.clone_from(&live.apart);
         }
+        e if e.starts_with('@') => match live.events.get(&e[1..]) {
+            Some(was) => {
+                draft.events.insert(e[1..].to_string(), was.clone());
+            }
+            None => {
+                draft.events.remove(&e[1..]);
+            }
+        },
         k => match live.fighters.get(k) {
             Some(f) => {
                 draft.fighters.insert(k.to_string(), f.clone());
@@ -453,6 +494,15 @@ mod tests {
             lines,
             ["ESCONDIDO", "UNIVERSO: LIGA", "ORDEM DOS LUTADORES"]
         );
+        let e = crate::events::Event {
+            title: "Torneio".into(),
+            ..Default::default()
+        };
+        d.panel.events.insert("7".into(), e);
+        let c = changes(&live, &d.panel);
+        assert_eq!(c.last().unwrap().said(), "AVISO TORNEIO: NOVO");
+        undo(&live, &mut d.panel, "@7");
+        assert!(d.panel.events.is_empty());
         undo(&live, &mut d.panel, "kaito");
         undo(&live, &mut d.panel, "#first");
         assert_eq!(changes(&live, &d.panel).len(), 1);

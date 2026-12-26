@@ -559,7 +559,8 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
   - Sem resposta do GitHub, a página diz o motivo (`net::trouble`: nome, tempo, certificado, corte) e a chave digitada fica no campo para tentar de novo.
   - ENVIAR > PROCURAR AQUI mostra as pastas do celular dentro do jogo (`storageRoots` no `RugenActivity`), porque há aparelhos sem seletor de pastas. Precisa do acesso aos arquivos. Falhas de envio ficam no REGISTRO.
   - Teste sem GitHub: `WUGEN_ADMIN_API`, `WUGEN_CATALOG`, `WUGEN_PANEL` e `--open admin`.
-  - Próximas fases combinadas: Eventos e avisos, Controle do jogo, Balanceamento, Saúde do jogo.
+  - **Eventos e avisos** (`events.rs`, aba EVENTOS): aviso, evento com datas e lutador da semana dentro do painel assinado. Os dias viram à meia-noite de Brasília, pelo relógio do jogador. Título do Strike: faixa (`event` em `title.toml`) e janela; o lutador da semana fica sozinho no destaque, e um que ainda não foi baixado leva ao catálogo. Seleção do Strike: selo EVENTO. Os outros temas só mostram o lutador da semana no lugar do destaque. Um jogo de build 102 ou mais antiga ignora os eventos, e o Modo Adm dela os apagaria ao publicar.
+  - Próximas fases combinadas: Controle do jogo, Balanceamento, Saúde do jogo.
 
 ## Tema Rift (25/12/2026)
 

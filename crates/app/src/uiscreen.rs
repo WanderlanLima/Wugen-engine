@@ -465,6 +465,12 @@ pub struct UiScreen {
     /// Title: installed fighters the feature panel cycles through (newest first).
     featured: Vec<Featured>,
     feature_at: usize,
+    /// Title: the owner's notices ([`crate::events`]): the one on show, and
+    /// whether it is open.
+    event_at: usize,
+    event_open: bool,
+    /// Title: the panel and the hour its facts are of.
+    told: (u64, u64),
     /// Title: arena facts, computed once.
     arenas: Value,
     /// Title: stage for the featured fighter's training run.
@@ -552,11 +558,17 @@ impl TrainingInfo {
 const TRAINING_PANELS: [&str; 2] = ["dummy", "display"];
 
 /// A fighter for the title's feature panel.
+#[derive(Clone)]
 struct Featured {
     name: String,
     art: String,
     source: String,
-    def: PathBuf,
+    /// `None`: it is still in the catalogue.
+    def: Option<PathBuf>,
+    /// The owner's fighter of the week.
+    week: bool,
+    /// [`crate::panel::id_key`] of its id.
+    key: String,
 }
 
 /// Pause move list layout (virtual pixels): two columns this tall per page,
@@ -1118,12 +1130,21 @@ impl UiScreen {
                     name: m.display_name.to_uppercase(),
                     art: dir.join(file).display().to_string(),
                     source,
-                    def: m.def_path(&dir),
+                    def: Some(m.def_path(&dir)),
+                    week: false,
+                    key: crate::panel::id_key(&m.id),
                 },
             ));
         }
         feats.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
         self.featured = feats.into_iter().map(|(_, f)| f).collect();
+        let (panel, now) = (crate::panel::get(), rugen_fair::trust::now());
+        self.told = (panel.when, now / 3600);
+        // the owner's fighter of the week stays alone on the title
+        if let Some(f) = crate::events::week(&panel, now).and_then(|k| self.of_the_week(k)) {
+            self.featured = vec![f];
+        }
+        self.feature_at %= self.featured.len().max(1);
         let stages = lib.stages();
         let first = stages
             .iter()
@@ -1164,6 +1185,34 @@ impl UiScreen {
         ));
     }
 
+    /// One of the owner's notices lies over the title.
+    pub fn notice_open(&self) -> bool {
+        self.event_open
+    }
+
+    /// Here, or still in the catalogue.
+    fn of_the_week(&self, key: &str) -> Option<Featured> {
+        if let Some(f) = self.featured.iter().find(|f| f.key == key) {
+            return Some(Featured {
+                week: true,
+                ..f.clone()
+            });
+        }
+        let c = crate::catalog::get()?;
+        let all = c.list(crate::catalog::Kind::Char);
+        let (item, ..) = all
+            .iter()
+            .find(|i| crate::panel::id_key(&i.0.id) == key && crate::panel::plays(&i.0.id))?;
+        Some(Featured {
+            name: crate::events::name(key),
+            art: c.face_path(item)?.display().to_string(),
+            source: String::new(),
+            def: None,
+            week: true,
+            key: key.to_string(),
+        })
+    }
+
     /// The profile for screens, plus `record` (`LV 3 · 1 WIN`).
     fn profile_json(&self) -> Value {
         let mut v = serde_json::to_value(&self.profile).unwrap_or(Value::Null);
@@ -1193,8 +1242,12 @@ impl UiScreen {
                 "art": f.art,
                 "source": f.source,
                 "present": true,
+                "week": f.week,
+                "away": f.def.is_none(),
             }),
-            None => json!({ "name": "", "art": "", "source": "", "present": false }),
+            None => {
+                json!({ "name": "", "art": "", "source": "", "present": false, "week": false, "away": false })
+            }
         }
     }
 
@@ -1350,6 +1403,9 @@ impl UiScreen {
             pause_focus: None,
             featured: Vec::new(),
             feature_at: 0,
+            event_at: 0,
+            event_open: false,
+            told: (0, 0),
             arenas: Value::Null,
             try_stage: None,
             prep_seen: None,
@@ -1365,6 +1421,11 @@ impl UiScreen {
             catalog: (kind == UiKind::Catalog).then(crate::catalogscreen::Page::open),
             admin: (kind == UiKind::Admin).then(|| crate::adminscreen::Page::open(lib)),
         };
+        if kind == UiKind::Title
+            && let Some(c) = crate::catalog::get()
+        {
+            c.renew(crate::catalog::STALE);
+        }
         if kind == UiKind::Title {
             s.load_title_facts(lib);
             s.lib = Some(lib.clone());
@@ -1791,6 +1852,12 @@ impl UiScreen {
                     "profile": self.profile_json(),
                     "version": env!("CARGO_PKG_VERSION"),
                     "update": crate::update::title_json(),
+                    "event": crate::events::title_json(
+                        &crate::panel::get(),
+                        rugen_fair::trust::now(),
+                        self.event_at,
+                        self.event_open,
+                    ),
                 })
             }
             UiKind::Debug => self.debug.clone(),
@@ -2249,10 +2316,16 @@ impl UiScreen {
         }
     }
 
-    /// Title: Esc first moves the focus onto EXIT; true when it did (stay).
-    pub fn focus_exit(&mut self) -> bool {
+    /// Title: Esc first closes a notice, then moves the focus onto EXIT; true
+    /// when it did (stay).
+    pub fn focus_exit(&mut self, sys: Option<&SystemData>) -> bool {
         if self.kind != UiKind::Title {
             return false;
+        }
+        if let Some(sys) = sys.filter(|_| self.event_open) {
+            self.event_open = false;
+            self.refresh_data(sys);
+            return true;
         }
         let Some(i) = self.ui.data()["menu"]
             .as_array()
@@ -2277,6 +2350,12 @@ impl UiScreen {
         sfx: &mut dyn FnMut(Option<(i32, i32)>),
     ) -> Option<Transition> {
         match self.kind {
+            UiKind::Title if self.event_open => {
+                sfx(sys.title.cancel_snd);
+                self.event_open = false;
+                self.refresh_data(sys);
+                None
+            }
             UiKind::Select(mode) => {
                 sfx(sys.select.cancel_snd);
                 if self.roster.as_mut().is_some_and(|r| r.cancel(side)) {
@@ -2666,6 +2745,22 @@ impl UiScreen {
                 _ => None,
             };
         }
+        if self.kind == UiKind::Title
+            && let Some(what) = a.strip_prefix("event:")
+        {
+            match what {
+                "open" => self.event_open = true,
+                "next" => self.event_at += 1,
+                "prev" => {
+                    let now = rugen_fair::trust::now();
+                    let n = crate::events::on_show(&crate::panel::get(), now).len();
+                    self.event_at += n.max(1) - 1;
+                }
+                _ => self.event_open = false,
+            }
+            self.refresh_data(sys);
+            return None;
+        }
         if self.kind == UiKind::Title && a == "try" {
             return self.try_featured();
         }
@@ -2784,15 +2879,19 @@ impl UiScreen {
     /// Title: jump into training with the featured fighter.
     fn try_featured(&self) -> Option<Transition> {
         let f = self.featured.get(self.feature_at)?;
+        // not on this device yet
+        let Some(def) = &f.def else {
+            return Some(Transition::Catalog);
+        };
         let stage = self.try_stage.clone();
-        let id = rugen_content::manifest_for(&f.def)
+        let id = rugen_content::manifest_for(def)
             .map(|(_, m)| m.id)
             .unwrap_or_default();
         Some(Transition::Fight(FightSetup {
             sim: Default::default(),
             life: None,
-            p1: f.def.clone(),
-            p2: f.def.clone(),
+            p1: def.clone(),
+            p2: def.clone(),
             stage,
             ai: [0, 0],
             net: None,
@@ -2847,10 +2946,20 @@ impl UiScreen {
                 self.refresh_data(sys);
             }
         }
-        if self.kind == UiKind::Title && self.featured.len() > 1 && self.ticks % FEATURE_TICKS == 0
-        {
-            self.feature_at = (self.feature_at + 1) % self.featured.len();
+        if self.kind == UiKind::Title && self.ticks % FEATURE_TICKS == 0 && !self.event_open {
+            self.feature_at = (self.feature_at + 1) % self.featured.len().max(1);
+            self.event_at += 1;
             self.refresh_data(sys);
+        }
+        // the owner published, or a day began: what the title tells changes
+        if self.kind == UiKind::Title && self.ticks % 30 == 0 {
+            let now = (crate::panel::get().when, rugen_fair::trust::now() / 3600);
+            if now != self.told
+                && let Some(lib) = self.lib.clone()
+            {
+                self.load_title_facts(&lib);
+                self.refresh_data(sys);
+            }
         }
         self.window = r.size();
         let (vw, vh) = viewport(self.window);

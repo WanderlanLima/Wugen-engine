@@ -897,6 +897,8 @@ impl Admin {
             !draft.panel.same(&live),
             "NADA MUDOU: NÃO HÁ O QUE PUBLICAR"
         );
+        let unfinished = draft.panel.events.values().any(|e| !e.whole());
+        anyhow::ensure!(!unfinished, "FALTA O TÍTULO OU O LUTADOR EM UM DOS EVENTOS");
         let mut p = draft.panel.clone();
         p.version = crate::panel::VERSION;
         p.serial = live.serial.max(crate::panel::get().serial) + 1;

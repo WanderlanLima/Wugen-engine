@@ -78,6 +78,8 @@ pub struct Panel {
     /// ([`crate::variants`]).
     pub together: Vec<Vec<String>>,
     pub apart: Vec<String>,
+    /// Notices, events and the fighter of the week, by an id of their own.
+    pub events: BTreeMap<String, crate::events::Event>,
 }
 
 /// The id a panel knows a fighter by: the copy for online play goes with the
@@ -112,6 +114,7 @@ impl Panel {
         self.fighters == o.fighters
             && (&self.first, &self.worlds) == (&o.first, &o.worlds)
             && (&self.together, &self.apart) == (&o.together, &o.apart)
+            && self.events == o.events
     }
 
     /// Name, author, maintenance.

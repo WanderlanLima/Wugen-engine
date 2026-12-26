@@ -801,7 +801,8 @@ impl Shell {
         use crate::touch::Menu;
         match &self.screen {
             _ if self.pause.is_some() => Menu::Pause,
-            Screen::Ui(u) if u.kind == UiKind::Title => Menu::Title,
+            // (over a notice the corner button closes it)
+            Screen::Ui(u) if u.kind == UiKind::Title && !u.notice_open() => Menu::Title,
             Screen::Ui(u) if matches!(u.kind, UiKind::Select(_)) => Menu::Select,
             Screen::Ui(u) if u.kind == UiKind::Stages => Menu::Stages,
             Screen::Online(o) => o.touch_menu(),
@@ -4692,7 +4693,7 @@ impl Shell {
             Screen::Title(_) | Screen::Blank => self.quit = true,
             // the first Esc on the title only moves to EXIT
             Screen::Ui(ref mut u) if u.kind == UiKind::Title => {
-                if !u.focus_exit() {
+                if !u.focus_exit(self.system.as_ref()) {
                     self.quit = true;
                 }
             }
