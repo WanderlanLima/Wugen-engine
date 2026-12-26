@@ -178,5 +178,7 @@ select portraits), stage thumbnails are rendered from the stages.
   and P2 in VERSUS, the round marks. Three small ones sign a page's title.
 - **Focus** is a carmine slab with a white edge over a hard blue shadow. No glow
   where the shadow already says it.
+- **The roster is for a thumb.** Shelves follow the finger, one per universe:
+  no pages, no tabs. The marked card grows over its neighbours.
 - **Its own layout.** `the_screens_are_laid_out_their_own_way` fails when a
   screen drifts back to the boxes of Clash or Rift.

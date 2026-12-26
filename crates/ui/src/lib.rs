@@ -44,6 +44,12 @@
 //! `paged` grid scrolls whole pages (publishing `pages.<id>`), with `bleed`
 //! letting cursor frames draw outside its clip.
 //!
+//! Made for a finger: a `glide` list or hbox follows it ([`Ui::grab`],
+//! [`Ui::pull`], [`Ui::release`]), coasts and rests on a whole item. An hbox
+//! of the kind inside the items of a list makes shelves, a row that scrolls
+//! sideways for each group; `bar_of` is a scroller's bar, `slides` a button
+//! that moves it.
+//!
 //! Moving backdrops: `drift` runs a tiled image, `pass` sends a node across
 //! the screen, `pulse` makes it breathe; a screen's `wipe` image is a curtain
 //! that opens and closes with it.
@@ -54,7 +60,7 @@
 //! light across it. `kind = "fx"` paints an effect of the host (`fx = "clash"`,
 //! ...), `blend = "add"` adds a node to what is behind it, `tint` turns an
 //! image into its flat silhouette. `sway` and `spin` move a node, `pop` makes it
-//! jump when a value changes, `once` shows it a single time (a flash, a shock
+//! jump when a value changes (with `arrive` it comes in from the side), `once` shows it a single time (a flash, a shock
 //! wave), `alpha_from` / `scale_from` bind its strength and size, `inside`
 //! keeps it in the window. A screen's `focus_time` eases every change of focus,
 //! its `radius` is the default of all its boxes and its `blades` are a curtain
@@ -400,12 +406,24 @@ pub struct NodeDef {
     /// Grid: scroll a whole page of rows at a time. A paged grid with an `id`
     /// publishes `{pages.<id>.page}` and `{pages.<id>.count}` (1-based).
     pub paged: bool,
-    /// Grid: the data may start each group (a universe's fighters) on a row
-    /// of its own ([`Ui::group_columns`]).
-    pub grouped: bool,
     /// Lists / grids: let children draw this many pixels outside the clip
     /// (cursor frames, tabs).
     pub bleed: Option<f32>,
+    /// List / hbox of `items` with a fixed `cell_h` / `cell_w`: it follows a
+    /// finger, coasts when let go and rests on a whole item; what is near its
+    /// edge fades, and only what is in reach is laid out. One inside the
+    /// items of another makes shelves: rows that each scroll sideways.
+    pub glide: bool,
+    /// The id of a gliding scroller: this node is its bar. A press or a drag
+    /// on it scrolls, its first child is the thumb; gone when all fits.
+    pub bar_of: Option<String>,
+    /// `<id>:<items>`: a press scrolls that gliding scroller by so many items
+    /// (one beside it in the same `items` instance comes first); gone when
+    /// there is nothing more that way.
+    pub slides: Option<String>,
+    /// With `pop`: `[dx, dy, ticks]`, the node comes in from there at every
+    /// change instead of jumping.
+    pub arrive: Option<[f32; 3]>,
     /// Frame drawn around the node's rectangle, `outline_w` pixels thick (default 3).
     pub outline: Option<[f32; 4]>,
     pub outline_w: Option<f32>,
@@ -982,6 +1000,49 @@ struct Instance {
     modal: bool,
     /// How focused it looks, 0..1 (see [`ScreenDef::focus_time`]).
     lit: f32,
+    /// How much of it a gliding scroller shows, 0..1: its strength.
+    fade: f32,
+    /// Out of a gliding scroller's sight: only its keys reach it.
+    away: bool,
+}
+
+/// What a gliding scroller holds, from the last layout.
+#[derive(Clone, Copy, Debug)]
+struct Shelf {
+    sideways: bool,
+    /// An item and its gap.
+    step: f32,
+    items: usize,
+    /// What shows of it, and how far it goes.
+    view: f32,
+    max: f32,
+}
+
+impl Shelf {
+    /// `at`, on a whole item and within the content.
+    fn rest(&self, at: f32) -> f32 {
+        (libm::roundf(at / self.step) * self.step).clamp(0.0, self.max)
+    }
+}
+
+/// Where a scroller is going, a share `rate` of the way every tick.
+#[derive(Clone, Copy, Debug)]
+struct Glide {
+    to: f32,
+    rate: f32,
+}
+
+/// The finger on a gliding scroller.
+#[derive(Clone, Debug)]
+struct Grip {
+    /// The scroller, once the finger showed which way it goes.
+    key: Option<String>,
+    /// It holds the scroller's bar.
+    bar: Option<Rect>,
+    at: (f32, f32),
+    /// Moved since the last tick, and the speed that makes.
+    moved: f32,
+    speed: f32,
 }
 
 pub struct Ui {
@@ -1042,6 +1103,15 @@ pub struct Ui {
     lights_move: bool,
     /// `pop` nodes by key: the value last seen and when it changed.
     pops: HashMap<String, (String, f32)>,
+    shelves: HashMap<String, Shelf>,
+    glides: HashMap<String, Glide>,
+    grip: Option<Grip>,
+    /// The button went down on a bar or a `slides` button and is still down.
+    scroll_held: bool,
+    /// The focus the gliding scrollers last moved to.
+    followed: Option<String>,
+    /// The elements of gliding scrollers by item path, copied once per data.
+    held: HashMap<String, std::rc::Rc<(Value, Value)>>,
 }
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -1362,6 +1432,12 @@ fn fit_lines(
     lines
 }
 
+/// Which item of the scroller `owner` the node `key` is in.
+fn item_of(key: &str, owner: &str) -> Option<usize> {
+    let rest = key.strip_prefix(owner)?.strip_prefix('[')?;
+    rest.split_once(']')?.0.parse().ok()
+}
+
 fn count(n: &NodeDef) -> usize {
     n.children.iter().map(|c| 1 + count(c)).sum()
 }
@@ -1437,6 +1513,12 @@ impl Ui {
             lights: HashMap::new(),
             lights_move: false,
             pops: HashMap::new(),
+            shelves: HashMap::new(),
+            glides: HashMap::new(),
+            grip: None,
+            scroll_held: false,
+            followed: None,
+            held: HashMap::new(),
         }
     }
 
@@ -1472,11 +1554,13 @@ impl Ui {
 
     pub fn set_data(&mut self, data: Value) {
         self.data = std::rc::Rc::new(data);
+        self.held.clear();
     }
     pub fn data(&self) -> &Value {
         &self.data
     }
     pub fn data_mut(&mut self) -> &mut Value {
+        self.held.clear();
         std::rc::Rc::make_mut(&mut self.data)
     }
 
@@ -1780,6 +1864,10 @@ impl Ui {
                 Some(id) => id.clone(),
                 None => format!("{key_prefix}#{def_idx}"),
             };
+            if (n.bar_of.is_some() || n.slides.is_some()) && !self.scrolls(n, key_prefix) {
+                *cursor += subtree;
+                continue;
+            }
             // focus scopes: `when` and the `*_focus` sizes
             let scoped = n.when.is_some()
                 || n.w_focus.is_some()
@@ -2169,7 +2257,7 @@ impl Ui {
             n.kind,
             Kind::Button | Kind::Input | Kind::Slider | Kind::Toggle
         );
-        let scroller = matches!(n.kind, Kind::List | Kind::Grid);
+        let scroller = matches!(n.kind, Kind::List | Kind::Grid) || n.glide;
         let child_clip = if scroller {
             let b = n.bleed.unwrap_or(0.0);
             let grown = Rect {
@@ -2220,6 +2308,8 @@ impl Ui {
             top: self.cur_top,
             modal: self.cur_modal,
             lit: 0.0,
+            fade: 1.0,
+            away: false,
         });
         let me = self.instances.len() - 1;
         if n.children.is_empty() {
@@ -2240,6 +2330,24 @@ impl Ui {
         } else {
             0.0
         };
+        if let Some(shelf) = n.bar_of.as_ref().and_then(|id| self.shelves.get(id)) {
+            let whole = (shelf.max + shelf.view).max(1.0);
+            let at = self
+                .scroll
+                .get(n.bar_of.as_deref().unwrap_or_default())
+                .copied()
+                .unwrap_or(0.0);
+            let thumb = Rect {
+                x: inner.x + inner.w * at / whole,
+                w: inner.w * shelf.view / whole,
+                ..inner
+            };
+            for (kids, slot) in [(&n.children[..1], thumb), (&n.children[1..], inner)] {
+                let prefix = format!("{key}.");
+                self.layout_children(cursor, kids, slot, ctx, &prefix, clip, delay, p);
+            }
+            return;
+        }
         let start_cursor = *cursor;
         let owner = if scroller {
             Some(key.clone())
@@ -2391,7 +2499,77 @@ impl Ui {
             let first = libm::roundf(scroll / (ch + gap)).max(0.0) as usize;
             (first, per)
         });
+        let shelf = (n.glide && n.items.is_some()).then(|| {
+            let sideways = n.kind == Kind::Hbox;
+            let (cell, view) = if sideways {
+                (n.cell_w, inner.w)
+            } else {
+                (n.cell_h, inner.h)
+            };
+            let step = (cell.unwrap_or(view) + gap).max(1.0);
+            Shelf {
+                sideways,
+                step,
+                items: item_count,
+                view,
+                max: (item_count as f32 * step - gap - view).max(0.0),
+            }
+        });
+        // what a cursor is on stays laid out with its neighbours
+        let held = [self.focus.as_deref(), self.focus2.as_deref()]
+            .map(|f| shelf.and_then(|_| item_of(f?, &key)));
         for i in 0..item_count {
+            if let Some(s) = shelf {
+                let from = i as f32 * s.step - scroll;
+                // how much of the item shows
+                let cell = s.step - gap;
+                let seen = (from + cell).min(s.view) - from.max(0.0);
+                let near = held.iter().flatten().any(|h| h.abs_diff(i) <= 1);
+                if !near && (from + cell + s.step < 0.0 || from - s.step > s.view) {
+                    continue;
+                }
+                let prefix = format!("{key}[{i}].");
+                let item = match self.held.get(&prefix) {
+                    Some(r) => r.clone(),
+                    None => {
+                        let v = items.map_or(Value::Null, |a| a[i].clone());
+                        let r = std::rc::Rc::new((v, Value::from(i)));
+                        self.held.insert(prefix.clone(), r.clone());
+                        r
+                    }
+                };
+                let c = Ctx {
+                    root: ctx.root.clone(),
+                    item: Some(item),
+                };
+                let slot = if s.sideways {
+                    Rect {
+                        x: inner.x + from,
+                        w: cell,
+                        ..inner
+                    }
+                } else {
+                    Rect {
+                        y: inner.y + from,
+                        h: cell,
+                        ..inner
+                    }
+                };
+                *cursor = start_cursor;
+                let before = self.instances.len();
+                let late = delay + stagger * i as f32;
+                self.layout_children(cursor, &n.children, slot, &c, &prefix, child_clip, late, p);
+                let fade = (seen / cell).clamp(0.0, 1.0);
+                for inst in &mut self.instances[before..] {
+                    inst.fade *= fade;
+                    inst.away |= fade < 0.4;
+                    inst.offpage |= fade <= 0.0;
+                    if inst.scroll_owner.is_none() {
+                        inst.scroll_owner = owner.clone();
+                    }
+                }
+                continue;
+            }
             let offpage = match page_rows {
                 Some((first, per)) => {
                     let row = i / cols;
@@ -2483,6 +2661,12 @@ impl Ui {
                 Kind::Grid => content_h = ((i / cols) as f32 + 1.0) * (ch + gap) - gap,
                 _ => {}
             }
+        }
+        if let Some(s) = shelf {
+            *cursor = start_cursor + subtree;
+            self.scroll.insert(key.clone(), scroll.clamp(0.0, s.max));
+            self.shelves.insert(key, s);
+            return;
         }
         // `justify = "center" | "end"` moves a row / column of items as a whole
         if !scroller && item_count > 0 {
@@ -2587,12 +2771,6 @@ impl Ui {
         find(&self.def.node, id)
     }
 
-    /// Columns of the paged grid `id` when its groups start on new rows.
-    pub fn group_columns(&self, id: &str) -> Option<usize> {
-        let n = self.paged_grid(id).filter(|n| n.grouped)?;
-        Some(n.columns.unwrap_or(1).max(1) as usize)
-    }
-
     /// Cells on a page of the paged grid `id` (its size given in pixels).
     pub fn page_cells(&self, id: &str) -> Option<usize> {
         let n = self.paged_grid(id)?;
@@ -2650,6 +2828,7 @@ impl Ui {
         if let Some(t) = self.leaving.as_mut() {
             *t += 1.0;
         }
+        self.glide_on();
         self.lights_move = true;
         self.layout(p);
         self.lights_move = false;
@@ -2683,7 +2862,17 @@ impl Ui {
                             })
                             .map(|i| i.key.clone())
                     });
-                if let Some(k) = owner {
+                // (a wheel turns the shelves, not the row under it)
+                let shelf = owner.as_ref().and_then(|k| {
+                    let up = |k: &String| self.find(k)?.scroll_owner.clone();
+                    let side = self.shelves.get(k)?.sideways;
+                    let list = if side { up(k)? } else { k.clone() };
+                    self.shelves.get(&list).map(|s| (list, *s))
+                });
+                if let Some((k, s)) = shelf {
+                    let to = self.bound_for(&k) - self.wheel * s.step;
+                    self.glide(&k, to, 0.22);
+                } else if let Some(k) = owner {
                     let cur = self.scroll.get(&k).copied().unwrap_or(0.0);
                     let paged = self
                         .find(&k)
@@ -2704,11 +2893,21 @@ impl Ui {
                 .find(|i| {
                     i.focusable
                         && !i.offpage
+                        && !(i.away && i.scroll_owner.is_some())
                         && self.hit_rect(i).contains(mx, my)
                         && i.clip.is_none_or(|c| c.contains(mx, my))
                 })
                 .cloned();
             let click = self.mouse_down && !self.mouse_was_down;
+            // (the arrow it pressed may be gone before the button is up)
+            self.scroll_held &= self.mouse_down;
+            if self.scroll_held || self.press_scroll(mx, my, click) {
+                self.scroll_held |= click;
+                self.mouse_was_down = self.mouse_down;
+                self.mouse_seen = self.mouse;
+                self.wheel = 0.0;
+                return events;
+            }
             // the cursor has not moved since it focused an item that then
             // moved away from under it: it still points at that item
             let hovered = hovered.or_else(|| {
@@ -2789,6 +2988,7 @@ impl Ui {
         } else {
             nav
         };
+        let pointed = (self.focus.clone(), self.focus2.clone());
         let before = self.focus.clone();
         if let Some(mut ev) = self.navigate(nav, false) {
             events.append(&mut ev);
@@ -2830,7 +3030,20 @@ impl Ui {
         } else {
             self.focus.clone()
         };
-        if let Some(i) = follow.and_then(|f| self.find(&f).cloned())
+        let gliding = follow.as_ref().and_then(|f| {
+            let owner = self.find(f)?.scroll_owner.as_ref()?;
+            self.shelves.contains_key(owner).then(|| f.clone())
+        });
+        if let Some(f) = gliding {
+            if self.followed.as_ref() != Some(&f) {
+                // a cursor keeps an item of room ahead of it; what a finger
+                // or the mouse took only has to show whole
+                let keys = (self.focus.clone(), self.focus2.clone()) != pointed;
+                let first = self.followed.is_none();
+                self.bring(&f, if keys || first { 1.0 } else { 0.0 });
+                self.followed = Some(f);
+            }
+        } else if let Some(i) = follow.and_then(|f| self.find(&f).cloned())
             && let Some(owner) = i.scroll_owner.clone()
             && let Some(o) = self.find(&owner).cloned()
         {
@@ -2855,6 +3068,282 @@ impl Ui {
             self.layout(p);
         }
         events
+    }
+
+    // ------------------------------------------------------------- gliding
+
+    /// The gliding scroller `id` means from inside `prefix`.
+    fn shelf_key(&self, id: &str, prefix: &str) -> Option<String> {
+        let beside = format!("{prefix}{id}");
+        [beside, id.to_string()]
+            .into_iter()
+            .find(|k| self.shelves.contains_key(k))
+    }
+
+    /// A bar or a `slides` button has something to do.
+    fn scrolls(&self, n: &NodeDef, prefix: &str) -> bool {
+        if let Some(id) = &n.bar_of {
+            return self.shelves.get(id).is_some_and(|s| s.max > 0.5);
+        }
+        let Some((id, by)) = n.slides.as_deref().and_then(|s| s.split_once(':')) else {
+            return false;
+        };
+        let Some(k) = self.shelf_key(id, prefix) else {
+            return false;
+        };
+        let at = self.bound_for(&k);
+        if by.starts_with('-') {
+            at > 0.5
+        } else {
+            at < self.shelves[&k].max - 0.5
+        }
+    }
+
+    /// Where the scroller is, or is going.
+    fn bound_for(&self, key: &str) -> f32 {
+        let at = self.scroll.get(key).copied().unwrap_or(0.0);
+        self.glides.get(key).map_or(at, |g| g.to)
+    }
+
+    fn glide(&mut self, key: &str, to: f32, rate: f32) {
+        if let Some(s) = self.shelves.get(key) {
+            let to = s.rest(to);
+            self.glides.insert(key.to_string(), Glide { to, rate });
+        }
+    }
+
+    /// A tick of everything that glides, and of the finger's speed.
+    fn glide_on(&mut self) {
+        if let Some(g) = self.grip.as_mut() {
+            g.speed = g.speed * 0.45 + g.moved * 0.55;
+            g.moved = 0.0;
+        }
+        let scroll = &mut self.scroll;
+        self.glides.retain(|k, g| {
+            let at = scroll.entry(k.clone()).or_insert(0.0);
+            *at += (g.to - *at) * g.rate;
+            let going = (g.to - *at).abs() > 0.4;
+            if !going {
+                *at = g.to;
+            }
+            going
+        });
+    }
+
+    /// Scroll until the item `key` is on shows, with `room` items beyond it.
+    fn bring(&mut self, key: &str, room: f32) {
+        let mut at = Some(key.to_string());
+        for _ in 0..2 {
+            let Some(owner) = at
+                .as_deref()
+                .and_then(|k| self.find(k))
+                .and_then(|i| i.scroll_owner.clone())
+            else {
+                return;
+            };
+            if let (Some(s), Some(i)) = (self.shelves.get(&owner).copied(), item_of(key, &owner)) {
+                let (from, to) = (i as f32 * s.step, (i + 1) as f32 * s.step);
+                let room = (room * s.step).min((s.view - s.step).max(0.0) / 2.0);
+                let now = self.bound_for(&owner);
+                if from - room < now {
+                    self.glide(&owner, from - room, 0.24);
+                } else if to + room > now + s.view + s.step * 0.2 {
+                    // (rounded up: the item shows whole)
+                    let want = libm::ceilf((to + room - s.view) / s.step - 0.2) * s.step;
+                    self.glide(&owner, want, 0.24);
+                }
+            }
+            at = Some(owner);
+        }
+    }
+
+    /// A press on a bar or a `slides` button: it scrolls and takes no focus.
+    fn press_scroll(&mut self, x: f32, y: f32, click: bool) -> bool {
+        let hit = self
+            .instances
+            .iter()
+            .rev()
+            .find(|i| {
+                let d = &self.defs[i.def];
+                (d.bar_of.is_some() || d.slides.is_some()) && i.rect.contains(x, y)
+            })
+            .cloned();
+        let Some(i) = hit else {
+            return false;
+        };
+        let d = self.defs[i.def].clone();
+        if let Some(id) = &d.bar_of {
+            if self.mouse_down {
+                self.bar_to(id, i.rect, x);
+            }
+            return true;
+        }
+        if click && let Some((id, by)) = d.slides.as_deref().and_then(|s| s.split_once(':')) {
+            let prefix = i.key.rfind('.').map_or("", |e| &i.key[..e + 1]);
+            if let Some(k) = self.shelf_key(id, prefix) {
+                let by: f32 = by.parse().unwrap_or(1.0);
+                let to = self.bound_for(&k) + by * self.shelves[&k].step;
+                self.glide(&k, to, 0.18);
+            }
+        }
+        true
+    }
+
+    /// The bar `rect` of the scroller `id` was taken at `x`.
+    fn bar_to(&mut self, id: &str, rect: Rect, x: f32) {
+        if let Some(s) = self.shelves.get(id) {
+            let k = (x - rect.x) / rect.w.max(1.0);
+            self.glide(id, k * (s.max + s.view) - s.view / 2.0, 0.35);
+        }
+    }
+
+    /// A gliding scroller, or its bar, is at this spot: a finger there
+    /// drives it ([`Self::grab`] ...) instead of hovering and wheeling.
+    pub fn glides_at(&self, x: f32, y: f32) -> bool {
+        self.instances.iter().any(|i| {
+            let d = &self.defs[i.def];
+            (d.glide || d.bar_of.is_some()) && i.rect.contains(x, y)
+        })
+    }
+
+    /// Whether the screen has the gliding scroller `id`.
+    pub fn has_glide(&self, id: &str) -> bool {
+        self.defs
+            .iter()
+            .any(|n| n.glide && n.id.as_deref() == Some(id))
+    }
+
+    /// How many whole items a row `id` of shelves shows at once (one a hair
+    /// out of sight counts), from the last layout.
+    pub fn glide_fits(&self, id: &str) -> Option<usize> {
+        let mine = |k: &str| k.strip_suffix(id).is_some_and(|k| k.ends_with('.'));
+        let (_, s) = self.shelves.iter().find(|(k, _)| mine(k))?;
+        Some((s.view / s.step + 0.1) as usize)
+    }
+
+    /// A finger came down: what coasts there stops.
+    pub fn grab(&mut self, x: f32, y: f32) {
+        let under: Vec<String> = self
+            .instances
+            .iter()
+            .filter(|i| self.defs[i.def].glide && i.rect.contains(x, y))
+            .map(|i| i.key.clone())
+            .collect();
+        for k in under {
+            self.glides.remove(&k);
+        }
+        let bar = self
+            .instances
+            .iter()
+            .find(|i| self.defs[i.def].bar_of.is_some() && i.rect.contains(x, y))
+            .map(|i| (self.defs[i.def].bar_of.clone(), i.rect));
+        self.grip = Some(Grip {
+            key: bar.as_ref().and_then(|b| b.0.clone()),
+            bar: bar.map(|b| b.1),
+            at: (x, y),
+            moved: 0.0,
+            speed: 0.0,
+        });
+    }
+
+    /// The finger moved: the first move tells a row from the shelves.
+    pub fn pull(&mut self, dx: f32, dy: f32) {
+        let Some(mut g) = self.grip.take() else {
+            return;
+        };
+        if g.key.is_none() {
+            let sideways = dx.abs() > dy.abs();
+            g.key = self
+                .instances
+                .iter()
+                .rev()
+                .find(|i| {
+                    let way = self.shelves.get(&i.key).map(|s| s.sideways);
+                    way == Some(sideways) && i.rect.contains(g.at.0, g.at.1)
+                })
+                .map(|i| i.key.clone());
+        }
+        g.at.0 += dx;
+        g.at.1 += dy;
+        if let Some(k) = g.key.clone() {
+            if let Some(r) = g.bar {
+                self.bar_to(&k, r, g.at.0);
+            } else if let Some(s) = self.shelves.get(&k).copied() {
+                let d = if s.sideways { dx } else { dy };
+                let at = self.scroll.entry(k).or_insert(0.0);
+                *at = (*at - d).clamp(0.0, s.max);
+                g.moved -= d;
+            }
+        }
+        self.grip = Some(g);
+    }
+
+    /// The finger lifted: what it threw coasts to a whole item.
+    pub fn release(&mut self) {
+        const RATE: f32 = 0.09;
+        let Some(g) = self.grip.take().filter(|g| g.bar.is_none()) else {
+            return;
+        };
+        // (one that only stopped a coasting row lets it settle)
+        let keys = match g.key {
+            Some(k) => vec![k],
+            None => self
+                .instances
+                .iter()
+                .filter(|i| self.shelves.contains_key(&i.key) && i.rect.contains(g.at.0, g.at.1))
+                .map(|i| i.key.clone())
+                .collect(),
+        };
+        let speed = if g.moved != 0.0 {
+            g.speed * 0.45 + g.moved * 0.55
+        } else {
+            g.speed
+        };
+        for k in keys {
+            let at = self.scroll.get(&k).copied().unwrap_or(0.0);
+            let rate = if speed.abs() < 2.0 { 0.2 } else { RATE };
+            self.glide(&k, at + speed / rate, rate);
+        }
+    }
+
+    /// The item an arrow key goes to from the focus on a shelf: the next one
+    /// of the row, or the nearest on screen of the next row. `None`: not on a
+    /// shelf, or beyond its foot.
+    fn shelf_step(&self, from: &Instance, dx: f32, dy: f32) -> Option<String> {
+        let row = from.scroll_owner.as_deref()?;
+        let s = self.shelves.get(row).filter(|s| s.sideways)?;
+        let i = item_of(&from.key, row)?;
+        if dx != 0.0 {
+            let to = i as f32 + dx;
+            if to < 0.0 || to >= s.items as f32 {
+                return Some(from.key.clone());
+            }
+            let rest = from.key[row.len()..].split_once(']')?.1;
+            return Some(format!("{row}[{}]{rest}", to as usize));
+        }
+        let list = self.find(row)?.scroll_owner.as_deref()?;
+        let rows = self.shelves.get(list)?;
+        let r = item_of(row, list)?;
+        let to = r as f32 + dy;
+        if to >= rows.items as f32 {
+            return None;
+        }
+        if to < 0.0 {
+            // over the top: the last row, where the odd cells are
+            let name = row[list.len()..].split_once(']')?.1;
+            let rest = from.key[row.len()..].split_once(']')?.1;
+            return Some(format!("{list}[{}]{name}[0]{rest}", rows.items - 1));
+        }
+        let next = format!("{list}[{}].", to as usize);
+        let x = from.rect.center().0;
+        self.instances
+            .iter()
+            .filter(|i| i.focusable && i.key.starts_with(&next))
+            .min_by(|a, b| {
+                let far = |i: &Instance| (i.rect.center().0 - x).abs();
+                far(a).total_cmp(&far(b))
+            })
+            .map(|i| i.key.clone())
     }
 
     /// Apply one player's navigation to its focus.
@@ -2908,7 +3397,10 @@ impl Ui {
                 events.push(wrap(a));
             }
         } else if let Some((dx, dy)) = dir
-            && let Some(next) = self.nearest(&ci, dx, dy)
+            && let Some(next) = self
+                .shelf_step(&ci, dx, dy)
+                .or_else(|| self.nearest(&ci, dx, dy))
+            && next != ci.key
         {
             if second {
                 self.focus2 = Some(next);
@@ -3038,6 +3530,7 @@ impl Ui {
         let mut best: Option<(f32, &Instance)> = None;
         for i in self.instances.iter().filter(|i| {
             i.focusable
+                && !i.away
                 && i.key != from.key
                 && match pool {
                     Pool::All => true,
@@ -3329,16 +3822,27 @@ impl Ui {
         if eased && n.when.as_deref() == Some("focus") {
             alpha *= inst.lit;
         }
+        alpha *= inst.fade;
+        let changed = self.pops.get(&inst.key).map(|(_, at)| *at);
+        if let (Some([dx, dy, ticks]), Some(at)) = (n.arrive, changed) {
+            let left = 1.0 - ease("out", (self.time - at) / ticks.max(1.0));
+            rect.x += dx * left;
+            rect.y += dy * left;
+            alpha *= 1.0 - left;
+        }
         // how far a node that shows once got
         let ran = n.once.map(|ticks| {
-            let start = inst.delay + n.enter_delay.unwrap_or(0.0);
+            let mut start = inst.delay + n.enter_delay.unwrap_or(0.0);
+            if n.arrive.is_some() {
+                start += changed.unwrap_or(0.0);
+            }
             (self.time - start) / ticks.max(1.0)
         });
         if let Some(k) = ran {
             if !(0.0..1.0).contains(&k) {
                 return;
             }
-            alpha = n.alpha.unwrap_or(1.0);
+            alpha = n.alpha.unwrap_or(1.0) * inst.fade;
             if n.kind != Kind::Fx {
                 alpha *= (1.0 - k) * (1.0 - k);
             }
@@ -3358,7 +3862,7 @@ impl Ui {
         }
         // the size factor of a jump, a bound size or a zoom into the screen
         let mut size = 1.0;
-        if n.pop.is_some() {
+        if n.pop.is_some() && n.arrive.is_none() {
             size *= self.pop_scale(&inst.key);
         }
         if let Some(path) = &n.scale_from {
@@ -4062,12 +4566,12 @@ impl Ui {
 mod tests {
     use super::*;
 
-    struct TestPainter {
+    pub(super) struct TestPainter {
         drawn: Vec<String>,
         rects: Vec<Rect>,
     }
     impl TestPainter {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             Self {
                 drawn: Vec::new(),
                 rects: Vec::new(),
@@ -6076,5 +6580,203 @@ exit_time = 10
         };
         p.draw_box(r, &look, None);
         assert_eq!(p.0.len(), 5, "the fill and four sides");
+    }
+}
+
+#[cfg(test)]
+mod shelf_tests {
+    use super::tests::TestPainter;
+    use super::*;
+
+    const SHELVES: &str = r#"
+[[node]]
+kind = "list"
+id = "rows"
+x = 600
+y = 100
+w = 500
+h = 300
+glide = true
+cell_h = 100
+items = "rows"
+  [[node.children]]
+  kind = "panel"
+  id = "row"
+  h = 100
+    [[node.children.children]]
+    kind = "hbox"
+    id = "rail"
+    w = 400
+    h = 100
+    glide = true
+    cell_w = 100
+    items = "item.cells"
+      [[node.children.children.children]]
+      kind = "button"
+      id = "card"
+      w = 100
+      h = 100
+      on_press = "look:{item}"
+    [[node.children.children]]
+    kind = "panel"
+    x = 350
+    w = 100
+    h = 100
+    slides = "rail:2"
+[[node]]
+kind = "panel"
+id = "bar"
+x = 600
+y = 450
+w = 400
+h = 40
+bar_of = "rows"
+  [[node.children]]
+  kind = "panel"
+  id = "thumb"
+[[node]]
+kind = "button"
+id = "ok"
+x = 600
+y = 600
+w = 400
+h = 60
+on_press = "ok"
+"#;
+
+    /// `rows` shelves of `cards` cards each.
+    fn shelves(rows: usize, cards: usize) -> (Ui, TestPainter) {
+        let rows: Vec<Value> = (0..rows)
+            .map(|r| {
+                let cells: Vec<usize> = (0..cards).map(|c| r * 100 + c).collect();
+                serde_json::json!({ "cells": cells })
+            })
+            .collect();
+        let def = toml::from_str(SHELVES).unwrap();
+        let mut ui = Ui::new(def, serde_json::json!({ "rows": rows }));
+        let mut p = TestPainter::new();
+        for _ in 0..3 {
+            ui.tick(Nav::default(), &mut p);
+        }
+        (ui, p)
+    }
+
+    fn settle(ui: &mut Ui, p: &mut TestPainter) {
+        for _ in 0..120 {
+            ui.tick(Nav::default(), p);
+        }
+    }
+
+    #[test]
+    fn a_finger_moves_a_shelf_or_all_of_them() {
+        let (mut ui, mut p) = shelves(9, 12);
+        let at = |ui: &Ui, k: &str| ui.scroll.get(k).copied().unwrap_or(0.0);
+        assert!(ui.glides_at(700.0, 250.0) && !ui.glides_at(700.0, 620.0));
+        // sideways: the row under the finger, and only it
+        ui.grab(900.0, 250.0);
+        ui.pull(-30.0, 4.0);
+        ui.pull(-30.0, -9.0);
+        assert_eq!(at(&ui, "rows[1].row.rail"), 60.0, "with the finger");
+        assert_eq!((at(&ui, "rows"), at(&ui, "rows[0].row.rail")), (0.0, 0.0));
+        // held still, then let go: it rests on the nearest card
+        settle(&mut ui, &mut p);
+        ui.release();
+        settle(&mut ui, &mut p);
+        assert_eq!(at(&ui, "rows[1].row.rail"), 100.0);
+        // thrown: it coasts further than it was pulled
+        ui.grab(900.0, 250.0);
+        for _ in 0..4 {
+            ui.pull(-25.0, 0.0);
+            ui.tick(Nav::default(), &mut p);
+        }
+        ui.release();
+        settle(&mut ui, &mut p);
+        let far = at(&ui, "rows[1].row.rail");
+        assert!(far > 300.0 && far % 100.0 == 0.0, "{far}");
+        // up: the shelves, never past their end
+        ui.grab(700.0, 250.0);
+        ui.pull(3.0, -5000.0);
+        ui.release();
+        settle(&mut ui, &mut p);
+        assert_eq!(at(&ui, "rows"), 600.0);
+        // none of it moved the focus, which is far out of sight now
+        assert_eq!(ui.focused(), Some("rows[0].row.rail[0].card"));
+        // the bar takes them back
+        ui.grab(600.0, 470.0);
+        ui.pull(-1.0, 0.0);
+        ui.release();
+        settle(&mut ui, &mut p);
+        assert_eq!(at(&ui, "rows"), 0.0);
+    }
+
+    #[test]
+    fn keys_walk_the_shelves() {
+        let (mut ui, mut p) = shelves(5, 12);
+        let nav = |d: &str| Nav {
+            up: d == "up",
+            down: d == "down",
+            left: d == "left",
+            right: d == "right",
+            ..Default::default()
+        };
+        ui.tick(nav("left"), &mut p);
+        assert_eq!(
+            ui.focused(),
+            Some("rows[0].row.rail[0].card"),
+            "the row's end"
+        );
+        for _ in 0..7 {
+            ui.tick(nav("right"), &mut p);
+        }
+        assert_eq!(ui.focused(), Some("rows[0].row.rail[7].card"));
+        settle(&mut ui, &mut p);
+        // it came along, with a card of room
+        let card = ui.find("rows[0].row.rail[7].card").unwrap().rect;
+        assert_eq!(card.x, 800.0);
+        // down: what is under it, though that row has not moved
+        ui.tick(nav("down"), &mut p);
+        assert_eq!(ui.focused(), Some("rows[1].row.rail[2].card"));
+        ui.tick(nav("up"), &mut p);
+        ui.tick(nav("up"), &mut p);
+        assert_eq!(
+            ui.focused(),
+            Some("rows[4].row.rail[0].card"),
+            "over the top"
+        );
+        settle(&mut ui, &mut p);
+        assert_eq!(ui.find("rows[4].row.rail").unwrap().rect.y, 300.0);
+        ui.tick(nav("down"), &mut p);
+        assert_eq!(ui.focused(), Some("ok"), "and out at the foot");
+    }
+
+    #[test]
+    fn shelves_lay_out_what_shows_and_their_buttons_scroll() {
+        let (mut ui, mut p) = shelves(80, 60);
+        assert_eq!(ui.glide_fits("rail"), Some(4));
+        assert!(ui.instances.len() < 80, "{} nodes", ui.instances.len());
+        // a card half out fades
+        ui.scroll.insert("rows[1].row.rail".into(), 50.0);
+        ui.tick(Nav::default(), &mut p);
+        assert_eq!(ui.find("rows[1].row.rail[0].card").unwrap().fade, 0.5);
+        assert_eq!(ui.find("rows[1].row.rail[1].card").unwrap().fade, 1.0);
+        // its button moves the row it is beside
+        ui.mouse_move(Some((970.0, 350.0)));
+        ui.mouse_button(true);
+        assert!(ui.tick(Nav::default(), &mut p).is_empty());
+        ui.mouse_button(false);
+        settle(&mut ui, &mut p);
+        assert_eq!(ui.scroll["rows[2].row.rail"], 200.0);
+        // the press that takes a row to its end marks no card there
+        let end = ui.shelves["rows[2].row.rail"].max;
+        ui.scroll.insert("rows[2].row.rail".into(), end - 100.0);
+        ui.mouse_button(true);
+        for _ in 0..5 {
+            assert!(ui.tick(Nav::default(), &mut p).is_empty());
+        }
+        assert_eq!(ui.focused(), Some("rows[0].row.rail[0].card"));
+        // all fits: no bar, no buttons
+        let (ui, _) = shelves(3, 4);
+        assert!(ui.find("bar").is_none());
+        assert!(ui.instances.iter().all(|i| ui.defs[i.def].slides.is_none()));
     }
 }

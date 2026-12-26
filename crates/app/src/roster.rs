@@ -162,10 +162,8 @@ pub struct Roster {
     cells: Vec<RosterCell>,
     /// Indices into `cells` after filter + sort.
     order: Vec<usize>,
-    /// The grid's slots: `order`, the random cell and, with `columns`, the
-    /// gaps that put each universe on rows of its own.
+    /// The slots of the grid or the shelves: `order`, then the random cell.
     slots: Vec<Slot>,
-    columns: Option<usize>,
     lib: Library,
     /// Sides a player controls in the fight (the others are the CPU).
     human: [bool; 2],
@@ -208,6 +206,16 @@ pub struct Roster {
     partner_idle: u32,
     /// Online: the opponent's name and their fighter once picked.
     foe: (String, Option<String>),
+    /// A theme with shelves: the slots of each row, and what it is called.
+    shelves: Vec<(String, std::ops::Range<usize>)>,
+    /// Cards a row of theirs shows at once (0: the theme has a grid).
+    shelf_fits: usize,
+    /// Fighters drawn whole, by cell: `None` while it is read or when there
+    /// is no such sprite (read off the game's thread, one at a time).
+    bodies: std::collections::HashMap<usize, Option<PathBuf>>,
+    body_job: Option<(usize, std::sync::mpsc::Receiver<Option<PathBuf>>)>,
+    /// The fighter a cursor rests on, and for how many ticks.
+    resting: [(Option<usize>, u32); 2],
     universes: crate::universe::Universes,
     /// Only the fighters of this universe are shown.
     universe: Option<usize>,
@@ -352,7 +360,6 @@ impl Roster {
             cells,
             order: Vec::new(),
             slots: Vec::new(),
-            columns: None,
             lib: lib.clone(),
             human,
             chooses,
@@ -377,6 +384,11 @@ impl Roster {
             foe: (String::new(), None),
             universes: load_universes(lib),
             universe: None,
+            shelves: Vec::new(),
+            shelf_fits: 0,
+            bodies: std::collections::HashMap::new(),
+            body_job: None,
+            resting: [(None, 0); 2],
             catalog_gen,
             // a fresh CPU opponent / random stage every visit
             seed: std::time::SystemTime::now()
@@ -609,17 +621,91 @@ impl Roster {
         self.lay_out();
     }
 
-    /// The theme's grid starts each universe on a new row of that many
-    /// columns (`None`: one fighter after the other).
-    pub fn group_rows(&mut self, columns: Option<usize>) {
-        self.columns = columns.filter(|&c| c > 1);
-        self.lay_out();
+    /// The theme shows shelves, `fits` cards of each at once: a row that
+    /// scrolls sideways per universe. True when that changed the rows.
+    pub fn shelve(&mut self, fits: usize) -> bool {
+        let fits = fits.max(1);
+        let news = self.shelf_fits != fits;
+        if news {
+            self.shelf_fits = fits;
+            self.lay_out();
+        }
+        news
     }
 
-    /// The rows show universes: sorted by them, nothing searched.
-    fn grouped(&self) -> Option<usize> {
-        self.columns
-            .filter(|_| self.sort == Sort::Universe && self.query.is_empty())
+    pub fn shelved(&self) -> bool {
+        self.shelf_fits > 0
+    }
+
+    /// What the focus key `f` is on: a slot of the grid or of a shelf.
+    pub fn slot_at(&self, f: &str) -> Option<usize> {
+        let number = |s: &str| s.split(']').next()?.parse::<usize>().ok();
+        if let Some(rest) = f.strip_prefix("rows[") {
+            let (_, card) = rest.split_once(".rail[")?;
+            let (_, range) = self.shelves.get(number(rest)?)?;
+            return Some(range.start + number(card)?);
+        }
+        let rest = f.strip_prefix("cells[").or_else(|| f.strip_prefix("grid["));
+        number(rest?)
+    }
+
+    /// The slots in shelves. Fighters of no known universe, and an order
+    /// with no groups, make plain rows that need no sideways scrolling.
+    fn shelve_slots(
+        &self,
+        world_of: &dyn Fn(usize) -> usize,
+    ) -> Vec<(String, std::ops::Range<usize>)> {
+        if self.shelf_fits == 0 {
+            return Vec::new();
+        }
+        let named = |c: usize| self.universes.names.get(world_of(c));
+        let label = |c: usize| match self.sort {
+            _ if !self.query.is_empty() => String::new(),
+            Sort::Universe => named(c)
+                .map_or(t("select.universe_others"), String::as_str)
+                .to_uppercase(),
+            _ => String::new(),
+        };
+        let mut rows: Vec<(String, std::ops::Range<usize>)> = Vec::new();
+        for (i, slot) in self.slots.iter().enumerate() {
+            let (name, plain) = match *slot {
+                Slot::Char(c) => {
+                    let name = label(c);
+                    let world = self.sort == Sort::Universe && named(c).is_some();
+                    let plain = name.is_empty() || (self.sort == Sort::Universe && !world);
+                    (name, plain)
+                }
+                // the random cell ends the last row, while there is room
+                _ => match rows.last_mut() {
+                    Some(r) if r.1.len() != self.shelf_fits => {
+                        r.1.end = i + 1;
+                        continue;
+                    }
+                    r => (r.map_or(String::new(), |r| r.0.clone()), true),
+                },
+            };
+            match rows.last_mut() {
+                Some(r) if r.0 == name && !(plain && r.1.len() >= self.shelf_fits) => {
+                    r.1.end = i + 1;
+                }
+                _ => rows.push((name, i..i + 1)),
+            }
+        }
+        // by name: from which initial to which
+        if self.sort == Sort::Name && self.query.is_empty() {
+            for (name, range) in &mut rows {
+                let mut of = range.clone().filter_map(|i| match self.slots[i] {
+                    Slot::Char(c) => Some(initial(&self.cells[c].manifest.display_name)),
+                    _ => None,
+                });
+                let Some(first) = of.next() else { continue };
+                *name = match of.next_back() {
+                    Some(last) if last != first => format!("{first}-{last}"),
+                    _ => first,
+                };
+            }
+        }
+        rows
     }
 
     fn world_of(&self, cell: usize) -> usize {
@@ -632,19 +718,10 @@ impl Roster {
     }
 
     fn lay_out_by(&mut self, world_of: impl Fn(usize) -> usize) {
-        let mut slots = Vec::with_capacity(self.order.len() + 1);
-        let mut last = None;
-        for &c in &self.order {
-            if let Some(columns) = self.grouped() {
-                let world = world_of(c);
-                if last.replace(world).is_some_and(|w| w != world) {
-                    slots.resize(slots.len().next_multiple_of(columns), Slot::Empty);
-                }
-            }
-            slots.push(Slot::Char(c));
-        }
+        let mut slots: Vec<Slot> = self.order.iter().map(|&c| Slot::Char(c)).collect();
         slots.push(Slot::Random);
         self.slots = slots;
+        self.shelves = self.shelve_slots(&world_of);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -937,13 +1014,7 @@ impl Roster {
             Some(l) if l.count < 2 => return self.lock(side, cell, 0),
             Some(_) => None,
             None => {
-                let m = &c.manifest;
-                let of = m.fingerprint.as_ref().unwrap_or(&m.source_hash);
-                let key: String = format!("{}-{of}", m.id)
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-                    .collect();
-                let dir = self.lib.cache_dir().join("colours").join(key);
+                let dir = self.looks_dir(cell);
                 let (tx, rx) = std::sync::mpsc::channel();
                 std::thread::spawn(move || {
                     let _ = tx.send(read_looks(&def, dir));
@@ -1028,7 +1099,7 @@ impl Roster {
 
     /// Everyone picked: count down, then move on. `Go` when it is time.
     pub fn tick(&mut self) -> Outcome {
-        if self.poll_looks() {
+        if self.poll_looks() | self.poll_bodies() {
             return Outcome::Refresh;
         }
         let Some(left) = self.ready_in.as_mut() else {
@@ -1459,15 +1530,9 @@ impl Roster {
     /// The select grid: one cell per filtered character, a random cell, then
     /// empty fillers up to a whole page of `page` cells.
     fn grid_json(&self) -> Vec<Value> {
-        // (between universes a cursor passes over the gaps)
-        let press = if self.grouped().is_some() {
-            ""
-        } else {
-            "empty"
-        };
         let empty = |i: usize| {
             json!({
-                "index": i, "kind": "empty", "press": press, "name": "",
+                "index": i, "kind": "empty", "press": "empty", "name": "",
                 "face": "", "has_face": false, "warn": false, "broken": false,
             })
         };
@@ -1514,13 +1579,6 @@ impl Roster {
                 v["kind"] = Value::from(if is_broken(m) { "broken" } else { "char" });
                 v["fighter"] = Value::from(true);
                 v["name_up"] = Value::from(m.display_name.to_uppercase());
-                // the row's universe, on its first card
-                if self.grouped().is_some_and(|columns| i % columns == 0) {
-                    let name = self.universes.names.get(self.world_of(c));
-                    let name = name.map_or(t("select.universe_others"), String::as_str);
-                    v["world"] = Value::from(name.to_uppercase());
-                    v["row_start"] = Value::from(true);
-                }
                 v
             })
             .collect();
@@ -1537,6 +1595,116 @@ impl Roster {
             grid.push(empty(grid.len()));
         }
         grid
+    }
+
+    /// The shelves: a row per group, its cards in it.
+    fn rows_json(&self) -> Vec<Value> {
+        let mut cells = self.grid_json();
+        cells.truncate(self.slots.len() + usize::from(self.supporting(None).is_some()));
+        let last = self.shelves.len().saturating_sub(1);
+        let mut seen: Option<&str> = None;
+        let mut rows = Vec::with_capacity(self.shelves.len());
+        for (k, (name, range)) in self.shelves.iter().enumerate() {
+            let (from, mut to) = (range.start, range.end);
+            // going without a support comes after the random cell
+            if k == last {
+                to = cells.len();
+            }
+            // (a group on several rows is named on its first)
+            let again = seen == Some(name.as_str());
+            seen = Some(name);
+            let of = self.shelves.iter().filter(|s| s.0 == *name).map(|s| &s.1);
+            let fighters = |i: &usize| matches!(self.slots[*i], Slot::Char(_));
+            let count = of.flat_map(|r| r.clone()).filter(fighters).count();
+            rows.push(json!({
+                "world": if again { "" } else { name.as_str() },
+                "named": !again && !name.is_empty(),
+                "count": count,
+                "cells": cells[from.min(to)..to],
+            }));
+        }
+        rows
+    }
+
+    /// Where the leading cursor is: its row of how many, the row's name and
+    /// its place in the row.
+    fn place_json(&self, side: usize) -> Value {
+        let slot = self.hover_slot[usize::from(side == 1 && self.dual())];
+        let i = self.slots.iter().position(|s| *s == slot).unwrap_or(0);
+        let Some(r) = self.shelves.iter().position(|(_, w)| w.contains(&i)) else {
+            return json!({"row": "", "world": "", "at": ""});
+        };
+        let (name, range) = &self.shelves[r];
+        json!({
+            "row": format!("{:02} / {:02}", r + 1, self.shelves.len()),
+            "world": name,
+            "at": format!("{:03} / {:03}", i - range.start + 1, range.len()),
+        })
+    }
+
+    /// Fighters drawn whole: read the one a cursor rests on. True when one
+    /// came.
+    fn poll_bodies(&mut self) -> bool {
+        // (ticks a cursor stays before its fighter's sprites are opened)
+        const REST: u32 = 8;
+        if self.shelf_fits == 0 {
+            return false;
+        }
+        let mut news = false;
+        if let Some((cell, rx)) = &self.body_job {
+            match rx.try_recv() {
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                got => {
+                    self.bodies.insert(*cell, got.ok().flatten());
+                    self.body_job = None;
+                    news = true;
+                }
+            }
+        }
+        let on = [self.hover, if self.dual() { self.hover2 } else { None }];
+        for (rest, now) in self.resting.iter_mut().zip(on) {
+            if rest.0 == now {
+                rest.1 = rest.1.saturating_add(1);
+            } else {
+                *rest = (now, 0);
+            }
+        }
+        let picked = self.picks.iter().flat_map(|p| p.first().copied());
+        let rested = self.resting.iter().filter(|r| r.1 >= REST);
+        let want = rested
+            .filter_map(|r| r.0)
+            .chain(picked)
+            .find(|c| !self.bodies.contains_key(c) && self.cells[*c].pending.is_none());
+        if self.body_job.is_none()
+            && let Some(cell) = want
+        {
+            let dir = self.looks_dir(cell);
+            let c = &self.cells[cell];
+            let def = c.manifest.def_path(&c.dir);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let file = dir.join("stand.png");
+                let there = file.exists()
+                    || rugen_content::standing_look(&def, &dir).unwrap_or_else(|e| {
+                        log::warn!("{}: standing: {e}", def.display());
+                        false
+                    });
+                let _ = tx.send(there.then_some(file));
+            });
+            self.body_job = Some((cell, rx));
+        }
+        news
+    }
+
+    /// The pictures read of the fighter `cell`, by version of it.
+    fn looks_dir(&self, cell: usize) -> PathBuf {
+        let m = &self.cells[cell].manifest;
+        let of = m.fingerprint.as_ref().unwrap_or(&m.source_hash);
+        let key: String = format!("{}-{of}", m.id)
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        self.lib.cache_dir().join("colours").join(key)
     }
 
     /// A player's card: their pick, else what their cursor is on. With a
@@ -1710,6 +1878,18 @@ impl Roster {
         let look = worn
             .zip(cell.and_then(|i| self.looks.get(&i)))
             .map(|(n, l)| l.dir.join(format!("{n}.png")).display().to_string());
+        // the fighter whole, for a theme that shows it as tall as the screen;
+        // its portrait in one colour until that is read
+        let body = look.clone().or_else(|| {
+            let b = self.bodies.get(&cell?)?.as_ref()?;
+            Some(b.display().to_string())
+        });
+        let waits = body.is_none()
+            && c.pending.is_none()
+            && cell.is_some_and(|i| !self.bodies.contains_key(&i));
+        v["body_waits"] = Value::from(waits);
+        v["body_shows"] = Value::from(!waits);
+        v["body"] = Value::from(body.unwrap_or_else(|| portrait.clone()));
         v["portrait"] = Value::from(look.unwrap_or(portrait));
         v["name_up"] = Value::from(m.display_name.to_uppercase());
         // long names drop a size so they stay on the card
@@ -1902,7 +2082,9 @@ impl Roster {
             "room": room,
             "cells": cells,
             "count": tf("select.n_of_total_fighters", &[("n", &self.order.len()), ("total", &self.cells.len())]),
-            "grid": self.grid_json(),
+            "grid": if self.shelf_fits == 0 { self.grid_json() } else { Vec::new() },
+            "rows": self.rows_json(),
+            "place": self.place_json(self.picking.min(1)),
             "roster_line": tf(
                 "select.roster_line",
                 &[
@@ -2063,32 +2245,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Online pick: one cursor, no CPU opponent, one press goes back to the matchup.
-    /// A grouped grid: every universe on rows of its own, and what is pressed
-    /// is still the fighter on that card.
+    /// A theme with shelves: a row per universe, and what the focus is on.
     #[test]
-    fn universes_start_on_their_own_rows() {
+    fn shelves_hold_a_universe_each() {
         let empty = Library::discover(Some(&std::env::temp_dir().join("rugen-no-roster")));
         let mut r = Roster::new(Mode::Arcade, &empty, 1);
-        r.order = (0..6).collect();
-        // three fighters of one universe, one of the next, two of the last
-        let worlds = [0, 0, 0, 1, 2, 2];
-        r.lay_out_by(|c| worlds[c]);
-        assert_eq!((r.slot_of(5), r.slot_of(6)), (Slot::Char(5), Slot::Random));
-        r.columns = Some(4);
-        r.lay_out_by(|c| worlds[c]);
-        let at = |i: usize| r.slot_of(i);
-        assert_eq!((at(2), at(3)), (Slot::Char(2), Slot::Empty));
-        assert_eq!((at(4), at(5)), (Slot::Char(3), Slot::Empty));
-        assert_eq!((at(8), at(9)), (Slot::Char(4), Slot::Char(5)));
-        assert_eq!((at(10), at(11)), (Slot::Random, Slot::Empty));
-        // a tap on the third row shows the fighter that is there
-        r.action("look:8");
-        assert_eq!(r.hover, Some(4));
-        // by name: no gaps
-        r.sort = Sort::Name;
-        r.lay_out_by(|c| worlds[c]);
-        assert_eq!(r.slot_of(3), Slot::Char(3));
+        r.universes.names = vec!["Alpha".into(), "Beta".into()];
+        r.order = (0..14).collect();
+        // three of Alpha, one of Beta, ten of nowhere
+        let worlds = |c: usize| match c {
+            0..3 => 0,
+            3 => 1,
+            _ => 2,
+        };
+        r.shelf_fits = 5;
+        r.lay_out_by(worlds);
+        let rows: Vec<(&str, usize)> = r
+            .shelves
+            .iter()
+            .map(|s| (s.0.as_str(), s.1.len()))
+            .collect();
+        let others = t("select.universe_others").to_uppercase();
+        let o = others.as_str();
+        // (those need no sideways scrolling; the random cell comes last)
+        assert_eq!(rows, [("ALPHA", 3), ("BETA", 1), (o, 5), (o, 5), (o, 1)]);
+        assert_eq!(r.slot_at("rows[2].rail[4].card"), Some(8));
+        assert_eq!(r.slot_of(8), Slot::Char(8));
+        assert_eq!(r.slot_at("grid[7].card"), Some(7));
+        assert_eq!(r.slot_at("confirm"), None);
+        // a search: plain rows
+        r.query = "x".into();
+        r.lay_out_by(worlds);
+        assert!(r.shelves.iter().all(|s| s.0.is_empty() && s.1.len() <= 5));
     }
 
     #[test]

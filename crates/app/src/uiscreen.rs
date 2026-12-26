@@ -396,6 +396,10 @@ pub enum MouseEvent {
     Left,
     Button(bool),
     Wheel(f32),
+    /// A finger on a scroller that follows it: down, moved by, lifted.
+    Grab(f32, f32),
+    Pull(f32, f32),
+    Release,
 }
 
 pub struct UiScreen {
@@ -1371,7 +1375,9 @@ impl UiScreen {
         }
         if let (Some(r), Some(n)) = (&mut s.roster, s.ui.page_cells("grid")) {
             r.page = n;
-            r.group_rows(s.ui.group_columns("grid"));
+        }
+        if let (Some(r), true) = (&mut s.roster, s.ui.has_glide("rows")) {
+            r.shelve(5);
         }
         if let Some(r) = &s.roster
             && r.dual()
@@ -2414,6 +2420,12 @@ impl UiScreen {
         false
     }
 
+    /// A scroller that follows the finger is there (window pixels).
+    pub fn glides_at(&self, x: f32, y: f32) -> bool {
+        let (x, y) = rugen_ui::window_to_virtual(self.window, x, y);
+        self.ui.glides_at(x, y)
+    }
+
     pub fn mouse(&mut self, ev: MouseEvent) {
         match ev {
             MouseEvent::Move(x, y) => self.mouse_px = Some((x, y)),
@@ -2425,6 +2437,16 @@ impl UiScreen {
             // the stage select's strip steps with the wheel anywhere on it
             MouseEvent::Wheel(lines) if self.stages.is_some() => self.stage_wheel += lines,
             MouseEvent::Wheel(lines) => self.ui.mouse_wheel(lines),
+            MouseEvent::Grab(x, y) => {
+                let (x, y) = rugen_ui::window_to_virtual(self.window, x, y);
+                self.ui.grab(x, y);
+            }
+            MouseEvent::Pull(x, y) => {
+                let from = rugen_ui::window_to_virtual(self.window, 0.0, 0.0);
+                let to = rugen_ui::window_to_virtual(self.window, x, y);
+                self.ui.pull(to.0 - from.0, to.1 - from.1);
+            }
+            MouseEvent::Release => self.ui.release(),
         }
     }
 
@@ -3004,6 +3026,12 @@ impl UiScreen {
             }
         }
         let accepts = [nav.accept, nav2.accept];
+        // (on shelves a tap on the marked fighter takes it)
+        let marked = self
+            .roster
+            .as_ref()
+            .filter(|r| r.shelved())
+            .and_then(|_| self.ui.focused().map(str::to_string));
         let events = {
             let mut host = Host {
                 r,
@@ -3037,8 +3065,22 @@ impl UiScreen {
         let hovered_tile =
             self.stages.is_some() && events.iter().any(|e| matches!(e, Event::Moved));
         for e in events {
+            // (the buttons beside the shelves leave the mark where it was)
+            if let (Event::Action(a), Some(m)) = (&e, &marked)
+                && matches!(a.as_str(), "sort" | "search" | "random")
+            {
+                self.ui.set_focus(Some(m));
+            }
             // a tap on a fighter only shows it, the button takes it
             let e = match e {
+                Event::Action(a)
+                    if !accepts[0]
+                        && a.starts_with("look:")
+                        && marked.is_some()
+                        && marked.as_deref() == self.ui.focused() =>
+                {
+                    Event::Action("confirm".into())
+                }
                 Event::Action(a) if accepts[0] && a.starts_with("look:") => {
                     Event::Action(a.replacen("look:", "pick:", 1))
                 }
@@ -3187,21 +3229,22 @@ impl UiScreen {
                 self.refresh_data(sys);
             }
         }
+        // the shelves are as wide as the screen lets them
+        if let Some(r) = self.roster.as_mut().filter(|r| r.shelved())
+            && let Some(n) = self.ui.glide_fits("rail")
+            && r.shelve(n)
+        {
+            self.refresh_data(sys);
+        }
         // roster: the focused cell is the character on display
         if let Some(r) = self.roster.as_mut()
-            && let Some(f) = self.ui.focused()
-            && let Some(rest) = f.strip_prefix("cells[").or_else(|| f.strip_prefix("grid["))
-            && let Some(end) = rest.find(']')
-            && let Ok(i) = rest[..end].parse::<usize>()
+            && let Some(i) = self.ui.focused().and_then(|f| r.slot_at(f))
             && r.hover_order(i)
         {
             self.refresh_data(sys);
         }
         if let Some(r) = self.roster.as_mut()
-            && let Some(f) = self.ui.focused2()
-            && let Some(rest) = f.strip_prefix("grid[")
-            && let Some(end) = rest.find(']')
-            && let Ok(i) = rest[..end].parse::<usize>()
+            && let Some(i) = self.ui.focused2().and_then(|f| r.slot_at(f))
             && r.hover2_order(i)
         {
             self.refresh_data(sys);

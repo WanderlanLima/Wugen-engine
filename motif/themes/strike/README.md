@@ -17,8 +17,14 @@ theme (`../clash/README.md`). What differs:
 - `strike-small` and `strike-title` are Montserrat Black Italic, `strike-menu`
   and `strike-code` Barlow Semi Condensed (`motif/font/src/`, SIL OFL).
 - `fx = "strike"`: the beam; `n = [where, lean, strength, light of the lines]`.
-- The roster is `grouped`: each universe starts on a row of its own, 5 x 4
-  cards a page. `lead1` / `lead2` / `pair` say who has the stage.
+- The roster is shelves: a `glide` list of rows (`rows`), each a universe with
+  a `glide` hbox of cards (`rail`). A finger drags a row sideways or all of
+  them up and down; they coast and rest on a whole card. A tap marks a
+  fighter, a tap on the marked one takes it. `bar_of` is the list's bar,
+  `slides` the arrows of a row. `lead1` / `lead2` / `pair` say who has the
+  stage.
+- `card1.body` is the fighter's stance, read from its sprites when the cursor
+  rests on it; with `pop` and `arrive` it comes in as a carmine shape.
 - A test keeps the screens laid out their own way (`strikegen.rs`).
 
 A theme of your own can start from this one: `rugen theme new neon --from strike`.

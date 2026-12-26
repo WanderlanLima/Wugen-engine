@@ -530,7 +530,12 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
 
 - `[video] theme = "strike"`. O padrão continua sendo o Clash.
 - **Gerador:** `strikegen.rs`, telas em `strikescreens/`, efeito `fx = "strike"` no shader (tipo 9). Páginas online, torneio, catálogo, manter, admin e depurador são as do Ink recoloridas, com o fundo e a letra do Strike.
-- **Grade por universo:** `grouped = true` no nó `grid`; `Roster::group_rows` / `lay_out` deixam vãos para cada universo começar numa fileira nova. `slot_of` traduz a posição da grade. Só vale na ordem por universo e sem busca. O cursor pula os vãos.
+- **Seleção em prateleiras (refeita em 25/12):** o dono pediu a seleção o mais perto possível do vídeo e feita para o toque. Cada universo é uma fileira que desliza de lado sozinha, e as fileiras rolam para cima e para baixo, sem páginas nem abas.
+  - **UI (`crates/ui`):** `glide` em `list` / `hbox` com `items` e `cell_h` / `cell_w`: segue o dedo (`grab`, `pull`, `release`), continua com o impulso e para num cartão inteiro; só monta o que está perto da vista; o que sai pela borda esmaece. `bar_of` é a barra (arrasta ou toca), `slides = "rail:3"` a seta da fileira, `arrive` com `pop` é a entrada quando o valor muda.
+  - **Toque:** `Gesture::down(true)` quando há um `glide` sob o dedo (`Ui::glides_at`); aí saem `Grab` / `Pull` / `Release` no lugar de `Hover` / `Wheel`, então arrastar não marca lutador. As outras telas seguem como antes.
+  - **Dados:** `Roster::shelve` monta `rows[]` e `place`; `slot_at` traduz `rows[2].rail[4]` para a posição do elenco. Sem universo, por nome, autor, recentes ou busca: fileiras que cabem na tela.
+  - **Tocar no lutador marcado confirma** (`shelved` em `uiscreen.rs`). Nos outros temas o toque continua só mostrando.
+  - **Corpo inteiro:** `rugen_content::standing_look` grava `cache/colours/<lutador>/stand.png` fora da thread do jogo, 8 ticks depois de o cursor parar nele. Sem esse sprite, fica o retrato.
 - **Quem está em destaque:** `lead1`, `lead2`, `pair`, `beside1`, `beside2` nos dados da seleção.
 - **UI:** texto com `angle` de 90 graus dentro de lista agora é recortado no sentido certo.
 - **Teste:** `the_screens_are_laid_out_their_own_way` compara as caixas com Clash e Rift.

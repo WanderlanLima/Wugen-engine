@@ -472,12 +472,19 @@ pub enum MenuAct {
     Click(f32, f32),
     /// Wheel lines (a drag down scrolls back, as a wheel turned up).
     Wheel(f32),
+    /// Over a scroller that follows the finger ([`Gesture::down`]): it came
+    /// down there, moved that far, lifted.
+    Grab(f32, f32),
+    Pull(f32, f32),
+    Release,
     Back,
     Import,
 }
 
 /// Share of the window height a finger travels before a tap is a drag.
 const DRAG: f32 = 0.03;
+/// The same where a scroller follows the finger: it answers sooner.
+const PULL: f32 = 0.018;
 /// Share of the window height per wheel line (the menus scroll 48 of their
 /// 720 units a line, so the list follows the finger).
 const LINE: f32 = 48.0 / 720.0;
@@ -497,6 +504,8 @@ struct Drag {
 pub struct Gesture {
     finger: Option<Drag>,
     dragging: bool,
+    /// What is under the finger follows it (set before it comes down).
+    free: bool,
     /// The own button it came down on (drawn pressed, acts on release).
     corner: Option<MenuAct>,
 }
@@ -543,6 +552,13 @@ pub fn corner(w: f32, h: f32, menu: Menu) -> (MenuAct, Disc) {
 }
 
 impl Gesture {
+    /// A finger is coming down; what is under it follows it, or does not.
+    pub fn down(&mut self, free: bool) {
+        if self.finger.is_none() {
+            self.free = free;
+        }
+    }
+
     pub fn event(&mut self, f: Finger, w: f32, h: f32, menu: Menu) -> Vec<MenuAct> {
         let (act, d) = corner(w, h, menu);
         let hit = |x: f32, y: f32| (d.dist(x, y) <= d.r * REACH).then_some(act);
@@ -556,7 +572,11 @@ impl Gesture {
                 });
                 self.dragging = false;
                 self.corner = hit(f.x, f.y);
-                if self.corner.is_none() {
+                self.free &= self.corner.is_none();
+                if self.free {
+                    // (no hover: a swipe must not mark what it starts on)
+                    out.push(MenuAct::Grab(f.x, f.y));
+                } else if self.corner.is_none() {
                     out.push(MenuAct::Hover(f.x, f.y));
                 }
             }
@@ -568,8 +588,16 @@ impl Gesture {
                 if self.corner.is_some() {
                     return out;
                 }
-                let far = libm::hypotf(f.x - t.from.0, f.y - t.from.1) > DRAG * h;
+                let slack = if self.free { PULL } else { DRAG };
+                let far = libm::hypotf(f.x - t.from.0, f.y - t.from.1) > slack * h;
                 self.dragging |= far;
+                if self.free {
+                    if self.dragging {
+                        out.push(MenuAct::Pull(f.x - t.last.0, f.y - t.last.1));
+                        t.last = (f.x, f.y);
+                    }
+                    return out;
+                }
                 if self.dragging {
                     // the stronger axis scrolls: lists up and down, the
                     // stage strip sideways
@@ -588,6 +616,9 @@ impl Gesture {
                 }
                 self.finger = None;
                 let corner = self.corner.take();
+                if self.free {
+                    out.push(MenuAct::Release);
+                }
                 if f.phase == Phase::Cancel {
                     return out;
                 }
@@ -1324,6 +1355,30 @@ mod tests {
         assert!(
             g.event(at(Phase::Up, 900.0, 600.0), W, H, Menu::Other)
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_free_scroller_follows_the_finger() {
+        let mut g = Gesture::default();
+        let mut go = |phase, x, y| g.event(f(0, phase, x, y), W, H, Menu::Select);
+        assert_eq!(
+            go(Phase::Down, 900.0, 500.0),
+            [MenuAct::Hover(900.0, 500.0)]
+        );
+        go(Phase::Up, 900.0, 500.0);
+        g.down(true);
+        let mut go = |phase, x, y| g.event(f(0, phase, x, y), W, H, Menu::Select);
+        assert_eq!(go(Phase::Down, 900.0, 500.0), [MenuAct::Grab(900.0, 500.0)]);
+        assert!(go(Phase::Move, 905.0, 503.0).is_empty(), "still a tap");
+        assert_eq!(go(Phase::Move, 860.0, 503.0), [MenuAct::Pull(-40.0, 3.0)]);
+        assert_eq!(go(Phase::Move, 850.0, 500.0), [MenuAct::Pull(-10.0, -3.0)]);
+        assert_eq!(go(Phase::Up, 850.0, 500.0), [MenuAct::Release], "no click");
+        // a tap there still clicks
+        go(Phase::Down, 900.0, 500.0);
+        assert_eq!(
+            go(Phase::Up, 902.0, 500.0),
+            [MenuAct::Release, MenuAct::Click(902.0, 500.0)]
         );
     }
 

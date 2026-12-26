@@ -778,6 +778,11 @@ impl Shell {
         }
     }
 
+    /// A scroller that follows the finger is at this spot of the screen.
+    fn glides_at(&self, x: f32, y: f32) -> bool {
+        matches!(&self.screen, Screen::Ui(u) if u.glides_at(x, y))
+    }
+
     /// Fingers drive the on-screen pad here; elsewhere they tap the menus.
     fn wants_pad(&self) -> bool {
         self.pause.is_none()
@@ -822,6 +827,9 @@ impl Shell {
             return;
         }
         let menu = self.touch_menu();
+        if f.phase == crate::touch::Phase::Down {
+            self.touch.gesture.down(self.glides_at(f.x, f.y));
+        }
         for act in self.touch.gesture.event(f, w, h, menu) {
             match act {
                 MenuAct::Hover(x, y) => self.mouse_moved(x, y),
@@ -831,6 +839,9 @@ impl Shell {
                     self.mouse_releases.push(self.key_ticks + 3);
                 }
                 MenuAct::Wheel(lines) => self.mouse_wheel(lines),
+                MenuAct::Grab(x, y) => self.mouse_to_screen(MouseEvent::Grab(x, y)),
+                MenuAct::Pull(x, y) => self.mouse_to_screen(MouseEvent::Pull(x, y)),
+                MenuAct::Release => self.mouse_to_screen(MouseEvent::Release),
                 MenuAct::Back => self.escape(),
                 // Android keeps chars/ and stages/ out of most apps' reach
                 MenuAct::Import => {

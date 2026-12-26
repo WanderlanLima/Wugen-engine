@@ -6078,6 +6078,8 @@ impl OnlineScreen {
             MouseEvent::Button(true) if self.after_fight.is_some() => self.tapped = true,
             MouseEvent::Button(down) => self.ui.mouse_button(down),
             MouseEvent::Wheel(lines) => self.ui.mouse_wheel(lines),
+            // (its screens have no scroller of the kind)
+            MouseEvent::Grab(..) | MouseEvent::Pull(..) | MouseEvent::Release => {}
         }
     }
 

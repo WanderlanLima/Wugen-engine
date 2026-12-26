@@ -1682,6 +1682,17 @@ pub fn colour_looks(def: &Path, out: &Path) -> Result<u8> {
     Ok(n)
 }
 
+/// The fighter `def` standing, in its own colours, written as
+/// `out/stand.png` (cropped to it). False when it has no such sprite.
+pub fn standing_look(def: &Path, out: &Path) -> Result<bool> {
+    let parsed = rugen_formats::def::Def::open(def)?;
+    let Some(sff) = open_sff(def, &parsed, false) else {
+        return Ok(false);
+    };
+    fs::create_dir_all(out)?;
+    Ok(stand_of(out, def, &parsed, &sff).is_some())
+}
+
 /// The stance sprite: action 0's first frame, else 0,0.
 fn stance<'a>(
     def_path: &Path,
