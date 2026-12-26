@@ -657,5 +657,5 @@ Objetivo: o sistema de balanceamento, para qualquer lutador. Os originais nunca 
 - **Jogo:** `training.rs`. `Blows` guarda o dano do último golpe, do combo e o maior combo, como se defende (`Guard`, do `guardflag` e `attr`) e a troca de lado até 10 frames antes do golpe. Painel com cinco linhas nos seis temas.
 - **Correção junto:** o medidor só via o contato do corpo; agora vê também o de ajudantes e projéteis (`Sample::struck`). Antes, 19 de 170 golpes medidos não mostravam a vantagem.
 - **Medição:** `measure_real_fighters` (ignorado; `WUGEN_ROOT`, `WUGEN_FIGHTERS`). Nos 36 lutadores do celular, 173 golpes: com a margem da resposta em 0 ou menos, 0 de 26 punições acertaram; com 1 ou mais, 116 de 129.
-- **Achado, não mexido:** `AssertSpecial unguardable` é lido, mas nada na simulação o usa: o golpe ainda pode ser defendido. Corrigir muda a simulação (versão online).
+- **Achado, não mexido:** `AssertSpecial unguardable` é lido, mas nada na simulação o usa: o golpe ainda pode ser defendido. **Decisão do dono (26/12): deixar assim, não quer golpe indefensável.**
 - **Não verificado:** no celular.
