@@ -659,6 +659,14 @@ impl Page {
             }
             "lost" => self.sure = Some("lost"),
             "steps" => self.steps = true,
+            "web" => {
+                if let Some(page) = arg.parse().ok().and_then(|i: usize| PAGES.get(i)) {
+                    // (the clipboard holds the code to paste there)
+                    if !crate::update::browser(page) {
+                        self.said = format!("NÃO DEU PARA ABRIR. O ENDEREÇO É {page}");
+                    }
+                }
+            }
             "pin" => {
                 self.pin = Some(Ask::New);
                 self.digits.clear();
@@ -788,7 +796,11 @@ impl Page {
             "code" => {
                 self.said = match owner::signing_or_new(&self.lib) {
                     Ok(k) if crate::clipboard::copy(&k.public().hex()) => {
-                        "CÓDIGO COPIADO. ELE É PÚBLICO: PODE COLAR NA CONVERSA.".into()
+                        if crate::panel::in_build(&k.public()) {
+                            "CÓDIGO COPIADO. O JOGO JÁ CONHECE ESTE APARELHO."
+                        } else {
+                            "CÓDIGO COPIADO. AGORA COLE NO ARQUIVO DO PROJETO: OUTRO APARELHO > VER PASSOS."
+                        }.into()
                     }
                     Ok(_) => "NÃO DEU PARA COPIAR. O CÓDIGO ESTÁ ESCRITO ABAIXO.".into(),
                     Err(e) => format!("{e}"),
@@ -1889,42 +1901,62 @@ fn line(title: &str, text: &str, b: Value) -> Value {
 
 /// How the owner uses the page on one more device.
 fn steps_view() -> View {
-    let steps = [
-        (
-            "1. INSTALE O JOGO NO APARELHO NOVO E ABRA O MODO ADM",
-            "DO MESMO JEITO DE SEMPRE, PELA BUSCA DO CATÁLOGO.",
+    let go = |label: &str, to: usize| btn(label, &format!("web:{to}"));
+    let lines = vec![
+        line(
+            "1. INSTALE O JOGO NO APARELHO NOVO",
+            "ABRA O MODO ADM E COLE UMA CHAVE DO GITHUB, FEITA SÓ PARA ELE.",
+            off(),
         ),
-        (
-            "2. COLE UMA CHAVE DO GITHUB",
-            "CRIE UMA PARA CADA APARELHO. SÓ COM ELA JÁ DÁ PARA ENVIAR E APAGAR ARQUIVOS.",
+        line(
+            "2. COPIE O CÓDIGO DELE",
+            "ESTE BOTÃO COPIA O CÓDIGO DO APARELHO EM QUE VOCÊ ESTÁ.",
+            main("COPIAR CÓDIGO", "code"),
         ),
-        (
-            "3. EM SEGURANÇA, TOQUE EM CRIAR E COPIAR",
-            "ESSE É O CÓDIGO DO APARELHO. É PÚBLICO, E CADA APARELHO TEM O SEU.",
+        line(
+            "3. COLE NO FIM DO ARQUIVO DO PROJETO",
+            "SOZINHO EM UMA LINHA NOVA, SEM APAGAR AS OUTRAS.",
+            go("ABRIR ARQUIVO", 0),
         ),
-        (
-            "4. COLE O CÓDIGO NA CONVERSA COM O CLAUDE",
-            "PEÇA PARA COLOCAR NO ARQUIVO owner.keys E ATUALIZAR O JOGO. NUNCA MANDE A CHAVE DO GITHUB.",
+        line(
+            "4. TOQUE EM COMMIT CHANGES",
+            "DIRETO NO MAIN. ESPERE O APK ANDROID FICAR VERDE.",
+            go("VER ANDAMENTO", 1),
         ),
-        (
+        line(
             "5. INSTALE O APK NOVO",
-            "QUANDO A ASSINATURA DISSER QUE O JOGO JÁ CONHECE ESTE APARELHO, PODE PUBLICAR.",
+            "SEGURANÇA DIZ QUANDO O JOGO JÁ CONHECE O APARELHO.",
+            go("BAIXAR APK", 2),
         ),
-        (
-            "CUIDADO: DESINSTALAR OU LIMPAR OS DADOS APAGA O CÓDIGO",
+        line(
+            "NUNCA COLOQUE A CHAVE DO GITHUB NESSE ARQUIVO",
+            "ELE É PÚBLICO. NELE VAI SÓ O CÓDIGO DO APARELHO.",
+            off(),
+        ),
+        line(
+            "DESINSTALAR OU LIMPAR OS DADOS APAGA O CÓDIGO",
             "ATUALIZAR POR CIMA NÃO APAGA. SE APAGAR, FAÇA OS PASSOS DE NOVO.",
+            off(),
         ),
     ];
     View {
-        lines: steps.iter().map(|(a, b)| line(a, b, off())).collect(),
+        lines,
         side: idle(
             "PASSOS",
-            "O RASCUNHO, O REGISTRO E O PIN FICAM EM CADA APARELHO. O QUE FOI PUBLICADO VALE PARA TODOS.",
+            "O RASCUNHO, O REGISTRO E O PIN FICAM EM CADA APARELHO. PARA TIRAR UM APARELHO, APAGUE A LINHA DELE NO ARQUIVO.",
         ),
         acts: vec![btn("VOLTAR", "back")],
         ..Default::default()
     }
 }
+
+/// The pages the steps lead to: the file with the devices, the builds, the
+/// newest APK.
+const PAGES: [&str; 3] = [
+    "https://github.com/WanderlanLima/Wugen-engine/edit/main/crates/app/src/owner.keys",
+    "https://github.com/WanderlanLima/Wugen-engine/actions",
+    "https://github.com/WanderlanLima/Wugen-engine/releases/download/android-latest/wugen-android.apk",
+];
 
 const OTHERS: &str = "OUTROS";
 

@@ -137,9 +137,6 @@ pub fn title_json() -> Value {
 /// Copy `url` to the clipboard and open it in the browser when there is one.
 pub fn open_url(url: &str) {
     let copied = crate::clipboard::copy(url);
-    #[cfg(target_os = "android")]
-    let opened = crate::android::open_url(url);
-    #[cfg(not(target_os = "android"))]
     let opened = browser(url);
     log::info!("update: {url} (clipboard {copied}, browser {opened})");
     if let Ok(mut o) = OPENED.lock() {
@@ -147,8 +144,14 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Open `url` and leave the clipboard as it is.
+#[cfg(target_os = "android")]
+pub fn browser(url: &str) -> bool {
+    crate::android::open_url(url)
+}
+
 #[cfg(not(target_os = "android"))]
-fn browser(url: &str) -> bool {
+pub fn browser(url: &str) -> bool {
     let opener = if cfg!(windows) {
         "explorer"
     } else if cfg!(target_os = "macos") {
