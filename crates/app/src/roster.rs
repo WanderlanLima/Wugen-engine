@@ -2006,7 +2006,7 @@ impl Roster {
                     p.as_ref().map(|p| dir.join(&p.file).display().to_string())
                 };
                 let face = of(&manifest.portrait_small).or_else(|| of(&manifest.portrait_big));
-                let body = self.bodies.get(&c).cloned().flatten();
+                let body = self.figure(c);
                 let whole = body.is_some();
                 json!({
                     "name_up": name(c),
@@ -2068,7 +2068,7 @@ impl Roster {
             v["face"] = Value::from(
                 face.map_or(String::new(), |p| dir.join(&p.file).display().to_string()),
             );
-            let body = self.bodies.get(&c).cloned().flatten();
+            let body = self.figure(c);
             v["body"] = Value::from(body.map_or(String::new(), |b| b.display().to_string()));
             v["whole"] = Value::from(v["body"] != "");
         }
@@ -2091,8 +2091,17 @@ impl Roster {
         })
     }
 
-    /// Fighters drawn whole: read the one a cursor rests on. True when one
-    /// came.
+    /// The large picture of a fighter: its own art or select portrait, as its
+    /// author drew it. The standing sprite only when it brings neither.
+    fn figure(&self, cell: usize) -> Option<PathBuf> {
+        let c = self.cells.get(cell)?;
+        drawn(&c.manifest)
+            .map(|f| c.dir.join(f))
+            .or_else(|| self.bodies.get(&cell).cloned().flatten())
+    }
+
+    /// Fighters with no portrait: read the standing sprite of the one a
+    /// cursor rests on. True when one came.
     fn poll_bodies(&mut self) -> bool {
         // (ticks a cursor stays before its fighter's sprites are opened)
         const REST: u32 = 8;
@@ -2126,7 +2135,12 @@ impl Roster {
             .filter_map(|r| r.0)
             .chain(picked)
             .chain(forms)
-            .find(|c| !self.bodies.contains_key(c) && self.cells[*c].pending.is_none());
+            .find(|c| {
+                let cell = &self.cells[*c];
+                !self.bodies.contains_key(c)
+                    && cell.pending.is_none()
+                    && drawn(&cell.manifest).is_none()
+            });
         if self.body_job.is_none()
             && let Some(cell) = want
         {
@@ -2265,10 +2279,7 @@ impl Roster {
             return v;
         };
         let m = &c.manifest;
-        let portrait = m
-            .art
-            .as_deref()
-            .or(m.portrait_big.as_ref().map(|p| p.file.as_str()))
+        let portrait = drawn(m)
             .map(|f| c.dir.join(f).display().to_string())
             .unwrap_or_default();
         let (status, ok) = match m.verify.as_ref() {
@@ -2329,22 +2340,19 @@ impl Roster {
         v["helping"] = Value::from(picking && self.full(side));
         let st = profile.chars.get(&m.id);
         let (plays, wins) = st.map_or((0, 0), |s| (s.plays, s.wins));
-        // the fighter itself, in the colour being chosen or the one taken
-        let worn = match colouring {
-            Some(c) => Some(c.colour),
-            None if picking => None,
-            None => self.colours[side].first().copied().filter(|&n| n > 1),
-        };
-        let look = worn
+        // while a colour is being chosen: the fighter wearing it (a portrait
+        // has only its own colours)
+        let look = colouring
             .zip(cell.and_then(|i| self.looks.get(&i)))
-            .map(|(n, l)| l.dir.join(format!("{n}.png")).display().to_string());
-        // the fighter whole, for a theme that shows it as tall as the screen;
-        // its portrait in one colour until that is read
+            .map(|(c, l)| l.dir.join(format!("{}.png", c.colour)))
+            .map(|p| p.display().to_string());
+        // for a theme that shows one fighter as tall as the screen
         let body = look.clone().or_else(|| {
-            let b = self.bodies.get(&cell?)?.as_ref()?;
+            let b = self.figure(cell?)?;
             Some(b.display().to_string())
         });
         let waits = body.is_none()
+            && self.shelf_fits > 0
             && c.pending.is_none()
             && cell.is_some_and(|i| !self.bodies.contains_key(&i));
         v["body_waits"] = Value::from(waits);
@@ -2603,6 +2611,12 @@ impl Roster {
             "rating": profile.rating_text(),
         })
     }
+}
+
+/// The file of the large picture a fighter brings: its art, else its portrait.
+fn drawn(m: &Manifest) -> Option<&str> {
+    let big = m.portrait_big.as_ref().map(|p| p.file.as_str());
+    m.art.as_deref().or(big)
 }
 
 #[cfg(test)]
@@ -3213,11 +3227,18 @@ mod tests {
         assert_eq!(d["card1"]["portrait"], "looks/2.png");
         r.action(&format!("pick:{at}"));
         assert_eq!((&r.picks[0], &r.colours[0]), (&vec![0], &vec![2]));
-        assert_eq!(
-            r.data(&Profile::default(), "")["card1"]["portrait"],
-            "looks/2.png",
-            "kept on"
-        );
+        // taken: its portrait again, as every other fighter's, never the sprite
+        r.shelve(5);
+        r.bodies.insert(0, Some(PathBuf::from("looks/stand.png")));
+        let d = r.data(&Profile::default(), "");
+        for of in ["portrait", "body"] {
+            let shown = d["card1"][of].as_str().unwrap();
+            assert!(shown.ends_with("portrait_big.png"), "{of}: {shown}");
+        }
+        // one that brings no portrait stands there instead
+        r.cells[0].manifest.portrait_big = None;
+        let d = r.data(&Profile::default(), "");
+        assert_eq!(d["card1"]["body"], "looks/stand.png");
         // the other side starts on the first colour left
         assert_eq!(step(&mut r), 1);
         assert_eq!(colour(&r, 1), Some(1));

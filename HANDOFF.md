@@ -709,3 +709,11 @@ temas; textos `moves.m_*` nos 11 idiomas).
   `powermax / 2`. Nada é cortado para caber: a lista tem páginas.
 - Conferir com `mechanics_of_real_fighters` (ignorado; `WUGEN_ROOT`,
   `WUGEN_FIGHTERS`), que imprime a lista de cada lutador.
+
+## Seleção: retrato para todos (26/12/2026)
+
+O Strike trocava o retrato pelo sprite parado assim que o lutador estava
+instalado; os ainda não baixados ficavam com o retrato. O dono não gostou da
+mistura: agora `Roster::figure` mostra a arte ou o retrato grande (9000,1), e o
+sprite só quando não há nenhum dos dois. Exceção, em todos os temas: enquanto
+se escolhe a cor, aparece o sprite na cor; escolhida, volta o retrato.
