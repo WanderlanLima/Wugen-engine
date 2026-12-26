@@ -148,6 +148,7 @@ mod tutorial;
 mod uiscreen;
 mod universe;
 mod update;
+mod variants;
 mod verify;
 mod versus;
 mod viewer;

@@ -23,6 +23,12 @@ theme (`../clash/README.md`). What differs:
   fighter, a tap on the marked one takes it. `bar_of` is the list's bar,
   `slides` the arrows of a row. `lead1` / `lead2` / `pair` say who has the
   stage.
+- The name beside a row shows that universe alone (`universe:<n>`), again all
+  of them. Forms of one fighter share a card (`variants.rs`): `forms` has
+  them for the strip beside the fighter and for the panel, which splits and
+  joins cards. `variants.json` in the game's folder keeps the changes.
+- Choosing the support is gold (`aid1` / `aid2`, `help`); whoever fights
+  already is `taken`.
 - `card1.body` is the fighter's stance, read from its sprites when the cursor
   rests on it; with `pop` and `arrive` it comes in as a carmine shape.
 - A test keeps the screens laid out their own way (`strikegen.rs`).

@@ -5,7 +5,10 @@
 # tap on the marked one or CONFIRM takes it.
 # Data: title, prompt, rows[] {world named count cells[] {index kind press
 # name_up face has_face warn broken p1 p2 fighter remote preparing progress}},
-# place {row world at}, card1/card2 {name_up author portrait body body_shows
+# place {row world at}, forms {open strip can many name count cells[] {name_up
+# face body whole on press}}, join {on line done}, help {on one name_up face
+# body}, world_on (the universe shown alone), solo1 / solo2 / aid1 / aid2,
+# card1/card2 {name_up author portrait body body_shows
 # body_waits status ok bad record picked cpu present; facts* = those flags
 # while no team mode is on; team_on modes[] sizes[] {label on off}
 # slots[] {label face has_face picked next empty} team_hint colour colour_n},
@@ -27,14 +30,14 @@ color2 = [0.15, 0.33, 1.0, 1.0]
 speed = 0.6
 n = [0.2, 0.5, 0.85, 0.9]
 
-# ---- P1 has the stage (`lead1`)
+# ---- P1 has the stage (`solo1`)
 [[node]]
 kind = "panel"
 x = 0
 y = 0
 w = "46%"
 h = 720
-visible = "lead1"
+visible = "solo1"
 
   [[node.children]]
   kind = "panel"
@@ -338,6 +341,21 @@ visible = "lead1"
     bank = 21
     visible = "card1.facts_picked"
 
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.helper"
+    w = 130
+    h = 28
+    align = "center"
+    skew = 7
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.6, 0.1, 1.0]
+    across = true
+    font = 1
+    scale = 1.15
+    bank = 15
+    visible = "card1.helping"
+
   [[node.children]]
   kind = "text"
   text = "{card1.name_up}"
@@ -589,14 +607,14 @@ visible = "lead1"
   w = 340
   visible = "card1.team_on"
 
-# ---- P2 has the stage (`lead2`)
+# ---- P2 has the stage (`solo2`)
 [[node]]
 kind = "panel"
 x = 0
 y = 0
 w = "46%"
 h = 720
-visible = "lead2"
+visible = "solo2"
 
   [[node.children]]
   kind = "panel"
@@ -903,6 +921,21 @@ visible = "lead2"
     bank = 21
     visible = "card2.facts_picked"
 
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.helper"
+    w = 130
+    h = 28
+    align = "center"
+    skew = 7
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.6, 0.1, 1.0]
+    across = true
+    font = 1
+    scale = 1.15
+    bank = 15
+    visible = "card2.helping"
+
   [[node.children]]
   kind = "text"
   text = "{card2.name_up}"
@@ -1153,6 +1186,618 @@ visible = "lead2"
   y = 592
   w = 340
   visible = "card2.team_on"
+
+# ---- P1 chooses its support (`aid1`)
+[[node]]
+kind = "panel"
+x = 0
+y = 0
+w = "46%"
+h = 720
+visible = "aid1"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 190
+  y = -200
+  w = 250
+  h = 1120
+  skew = 296
+  color = [1.0, 0.6, 0.1, 0.42]
+  color_to = [1.0, 0.84, 0.16, 0.08]
+  radius = 0
+
+  [[node.children]]
+  kind = "panel"
+  x = 150
+  y = -200
+  w = 26
+  h = 1120
+  skew = 296
+  color = [1.0, 1.0, 1.0, 0.1]
+  color_to = [1.0, 1.0, 1.0, 0.0]
+  radius = 0
+
+  # the fighter it helps
+  [[node.children]]
+  kind = "image"
+  image = "{help.body}"
+  x = "-12%"
+  y = 150
+  w = "62%"
+  h = 520
+  fit = "contain"
+  fit_y = 1
+  alpha = 0.5
+  visible = "help.whole"
+
+  [[node.children]]
+  kind = "image"
+  tint = [1.0, 0.6, 0.1, 0.7]
+  visible = "card1.body_shows"
+  pop = "card1.body"
+  arrive = [150, 0, 20]
+  sway = [-7, 4, 240]
+  image = "{card1.body}"
+  x = "14%"
+  y = 58
+  w = "86%"
+  h = 660
+  fit = "contain"
+  fit_y = 1
+
+  [[node.children]]
+  kind = "image"
+  visible = "card1.body_shows"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+  image = "{card1.body}"
+  x = "14%"
+  y = 58
+  w = "86%"
+  h = 660
+  fit = "contain"
+  fit_y = 1
+
+  [[node.children]]
+  kind = "image"
+  tint = [1.0, 0.84, 0.16, 0.95]
+  visible = "card1.body_shows"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+  once = 18
+  blend = "add"
+  image = "{card1.body}"
+  x = "14%"
+  y = 58
+  w = "86%"
+  h = 660
+  fit = "contain"
+  fit_y = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "?"
+  x = "14%"
+  y = 110
+  w = "86%"
+  h = 360
+  align = "center"
+  font = 3
+  scale = 11
+  bank = 20
+  alpha = 0.75
+  visible = "card1.blank"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "veil"
+  x = -60
+  y = 400
+  w = 860
+  h = 340
+  color = [0.04, 0.04, 0.048, 0.97]
+  n = [0.0, 0.6, 0.0, 0.0]
+
+  [[node.children]]
+  kind = "hbox"
+  x = 16
+  y = 58
+  w = 520
+  h = 32
+  gap = 5
+  align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "P1"
+    w = 42
+    h = 30
+    align = "center"
+    skew = 6
+    color = [0.93, 0.09, 0.25, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.step_fighter"
+    h = 30
+    pad = 14
+    skew = 6
+    color = [0.185, 0.185, 0.205, 1.0]
+    font = 1
+    scale = 1.05
+    bank = 12
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "check"
+    w = 20
+    h = 20
+    color = [0.2, 0.84, 0.56, 1.0]
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "chev_right"
+    w = 16
+    h = 16
+    color = [1.0, 0.84, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.helper"
+    h = 30
+    pad = 11
+    skew = 6
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.6, 0.1, 1.0]
+    across = true
+    font = 1
+    scale = 1.2
+    bank = 15
+    glow = [1.0, 0.84, 0.16, 0.6]
+    glow_w = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 24
+  y = 98
+  w = 214
+  h = 50
+  color = [0.04, 0.04, 0.048, 0.88]
+  color_to = [0.93, 0.09, 0.25, 0.45]
+  across = true
+  border = 1.5
+  border_color = [0.93, 0.09, 0.25, 0.8]
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{help.face}"
+    x = 3
+    y = 3
+    w = 44
+    h = 44
+    fit = "cover"
+    fit_y = 0.08
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{help.name_up}"
+    x = 56
+    y = 0
+    w = 150
+    h = 50
+    font = 1
+    scale = 1.05
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 492
+  w = 560
+  h = 84
+  skew = 26
+  color = [0.04, 0.04, 0.048, 0.94]
+  color_to = [0.04, 0.04, 0.048, 0.55]
+  across = true
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 574
+  w = 548
+  h = 5
+  skew = 3
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 0.35]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  text = "@select.helper"
+  x = 30
+  y = 456
+  h = 32
+  pad = 14
+  skew = 7
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 1.0]
+  across = true
+  font = 1
+  scale = 1.35
+  bank = 15
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.name_up}"
+  x = 30
+  y = 486
+  w = 516
+  h = 84
+  font = 3
+  scale = 3.3
+  bank = 20
+  visible = "card1.name_big"
+  pop = "card1.name_up"
+  arrive = [-120, 0, 14]
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.name_up}"
+  x = 30
+  y = 486
+  w = 516
+  h = 84
+  font = 3
+  scale = 2.25
+  bank = 20
+  visible = "card1.name_small"
+  pop = "card1.name_up"
+  arrive = [-120, 0, 14]
+
+  [[node.children]]
+  kind = "text"
+  text = "@select.helper_how"
+  x = 30
+  y = 588
+  w = 340
+  h = 48
+  font = 2
+  scale = 0.92
+  bank = 11
+  wrap = true
+  line_h = 22
+  max_lines = 2
+  visible = "!card1.bad"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.status}"
+  x = 30
+  y = 588
+  w = 340
+  h = 48
+  font = 2
+  scale = 1.0
+  bank = 10
+  wrap = true
+  line_h = 23
+  max_lines = 2
+  visible = "card1.bad"
+
+# ---- P2 chooses its support (`aid2`)
+[[node]]
+kind = "panel"
+x = 0
+y = 0
+w = "46%"
+h = 720
+visible = "aid2"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 190
+  y = -200
+  w = 250
+  h = 1120
+  skew = 296
+  color = [1.0, 0.6, 0.1, 0.42]
+  color_to = [1.0, 0.84, 0.16, 0.08]
+  radius = 0
+
+  [[node.children]]
+  kind = "panel"
+  x = 150
+  y = -200
+  w = 26
+  h = 1120
+  skew = 296
+  color = [1.0, 1.0, 1.0, 0.1]
+  color_to = [1.0, 1.0, 1.0, 0.0]
+  radius = 0
+
+  # the fighter it helps
+  [[node.children]]
+  kind = "image"
+  image = "{help.body}"
+  x = "-12%"
+  y = 150
+  w = "62%"
+  h = 520
+  fit = "contain"
+  fit_y = 1
+  alpha = 0.5
+  visible = "help.whole"
+
+  [[node.children]]
+  kind = "image"
+  tint = [1.0, 0.6, 0.1, 0.7]
+  visible = "card2.body_shows"
+  pop = "card2.body"
+  arrive = [150, 0, 20]
+  sway = [-7, 4, 240]
+  image = "{card2.body}"
+  x = "14%"
+  y = 58
+  w = "86%"
+  h = 660
+  fit = "contain"
+  fit_y = 1
+
+  [[node.children]]
+  kind = "image"
+  visible = "card2.body_shows"
+  pop = "card2.body"
+  arrive = [60, 0, 12]
+  image = "{card2.body}"
+  x = "14%"
+  y = 58
+  w = "86%"
+  h = 660
+  fit = "contain"
+  fit_y = 1
+
+  [[node.children]]
+  kind = "image"
+  tint = [1.0, 0.84, 0.16, 0.95]
+  visible = "card2.body_shows"
+  pop = "card2.body"
+  arrive = [60, 0, 12]
+  once = 18
+  blend = "add"
+  image = "{card2.body}"
+  x = "14%"
+  y = 58
+  w = "86%"
+  h = 660
+  fit = "contain"
+  fit_y = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "?"
+  x = "14%"
+  y = 110
+  w = "86%"
+  h = 360
+  align = "center"
+  font = 3
+  scale = 11
+  bank = 20
+  alpha = 0.75
+  visible = "card2.blank"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "veil"
+  x = -60
+  y = 400
+  w = 860
+  h = 340
+  color = [0.04, 0.04, 0.048, 0.97]
+  n = [0.0, 0.6, 0.0, 0.0]
+
+  [[node.children]]
+  kind = "hbox"
+  x = 16
+  y = 58
+  w = 520
+  h = 32
+  gap = 5
+  align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "P2"
+    w = 42
+    h = 30
+    align = "center"
+    skew = 6
+    color = [0.15, 0.33, 1.0, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.step_fighter"
+    h = 30
+    pad = 14
+    skew = 6
+    color = [0.185, 0.185, 0.205, 1.0]
+    font = 1
+    scale = 1.05
+    bank = 12
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "check"
+    w = 20
+    h = 20
+    color = [0.2, 0.84, 0.56, 1.0]
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "chev_right"
+    w = 16
+    h = 16
+    color = [1.0, 0.84, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.helper"
+    h = 30
+    pad = 11
+    skew = 6
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.6, 0.1, 1.0]
+    across = true
+    font = 1
+    scale = 1.2
+    bank = 15
+    glow = [1.0, 0.84, 0.16, 0.6]
+    glow_w = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 24
+  y = 98
+  w = 214
+  h = 50
+  color = [0.04, 0.04, 0.048, 0.88]
+  color_to = [0.15, 0.33, 1.0, 0.45]
+  across = true
+  border = 1.5
+  border_color = [0.15, 0.33, 1.0, 0.8]
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{help.face}"
+    x = 3
+    y = 3
+    w = 44
+    h = 44
+    fit = "cover"
+    fit_y = 0.08
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{help.name_up}"
+    x = 56
+    y = 0
+    w = 150
+    h = 50
+    font = 1
+    scale = 1.05
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 492
+  w = 560
+  h = 84
+  skew = 26
+  color = [0.04, 0.04, 0.048, 0.94]
+  color_to = [0.04, 0.04, 0.048, 0.55]
+  across = true
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 574
+  w = 548
+  h = 5
+  skew = 3
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 0.35]
+  across = true
+
+  [[node.children]]
+  kind = "text"
+  text = "@select.helper"
+  x = 30
+  y = 456
+  h = 32
+  pad = 14
+  skew = 7
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 1.0]
+  across = true
+  font = 1
+  scale = 1.35
+  bank = 15
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.name_up}"
+  x = 30
+  y = 486
+  w = 516
+  h = 84
+  font = 3
+  scale = 3.3
+  bank = 20
+  visible = "card2.name_big"
+  pop = "card2.name_up"
+  arrive = [-120, 0, 14]
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.name_up}"
+  x = 30
+  y = 486
+  w = 516
+  h = 84
+  font = 3
+  scale = 2.25
+  bank = 20
+  visible = "card2.name_small"
+  pop = "card2.name_up"
+  arrive = [-120, 0, 14]
+
+  [[node.children]]
+  kind = "text"
+  text = "@select.helper_how"
+  x = 30
+  y = 588
+  w = 340
+  h = 48
+  font = 2
+  scale = 0.92
+  bank = 11
+  wrap = true
+  line_h = 22
+  max_lines = 2
+  visible = "!card2.bad"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.status}"
+  x = 30
+  y = 588
+  w = 340
+  h = 48
+  font = 2
+  scale = 1.0
+  bank = 10
+  wrap = true
+  line_h = 23
+  max_lines = 2
+  visible = "card2.bad"
 
 # ---- P1 beside the other (`pair`)
 [[node]]
@@ -1453,6 +2098,21 @@ visible = "pair"
     scale = 1.2
     bank = 21
     visible = "card1.facts_picked"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.helper"
+    w = 130
+    h = 28
+    align = "center"
+    skew = 7
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.6, 0.1, 1.0]
+    across = true
+    font = 1
+    scale = 1.15
+    bank = 15
+    visible = "card1.helping"
 
   [[node.children]]
   kind = "text"
@@ -1997,6 +2657,21 @@ visible = "pair"
     bank = 21
     visible = "card2.facts_picked"
 
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.helper"
+    w = 130
+    h = 28
+    align = "center"
+    skew = 7
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.6, 0.1, 1.0]
+    across = true
+    font = 1
+    scale = 1.15
+    bank = 15
+    visible = "card2.helping"
+
   [[node.children]]
   kind = "text"
   text = "{card2.name_up}"
@@ -2237,171 +2912,239 @@ visible = "pair"
     bank = 14
     pop = "card2.colour_n"
 
-# ---- P1, while the other side chooses
 [[node]]
 kind = "panel"
-x = "27%"
-y = 62
-w = 204
-h = 62
-color = [0.04, 0.04, 0.048, 0.88]
-color_to = [0.93, 0.09, 0.25, 0.4]
-across = true
-border = 1.5
-border_color = [0.93, 0.09, 0.25, 0.8]
-visible = "beside1"
-enter = "left"
-enter_time = 14
+x = 0
+y = 0
+w = "44%"
+h = 720
 
+  # ---- P1, while the other side chooses
   [[node.children]]
-  kind = "image"
-  image = "{card1.portrait}"
-  x = 4
-  y = 4
-  w = 54
-  h = 54
-  fit = "cover"
-  fit_y = 0.08
-  visible = "card1.present"
+  kind = "panel"
+  anchor = "tr"
+  x = 12
+  y = 62
+  w = 204
+  h = 62
+  color = [0.04, 0.04, 0.048, 0.88]
+  color_to = [0.93, 0.09, 0.25, 0.4]
+  across = true
+  border = 1.5
+  border_color = [0.93, 0.09, 0.25, 0.8]
+  visible = "beside1"
+  enter = "left"
+  enter_time = 14
 
+    [[node.children.children]]
+    kind = "image"
+    image = "{card1.portrait}"
+    x = 4
+    y = 4
+    w = 54
+    h = 54
+    fit = "cover"
+    fit_y = 0.08
+    visible = "card1.present"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "?"
+    x = 4
+    y = 4
+    w = 54
+    h = 54
+    align = "center"
+    font = 3
+    scale = 1.5
+    bank = 10
+    visible = "!card1.present"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "P1"
+    x = 66
+    y = 6
+    w = 36
+    h = 20
+    align = "center"
+    skew = 4
+    color = [0.93, 0.09, 0.25, 1.0]
+    font = 1
+    scale = 0.95
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.cpu"
+    x = 108
+    y = 6
+    w = 44
+    h = 20
+    align = "center"
+    skew = 4
+    color = [0.04, 0.04, 0.048, 0.9]
+    font = 1
+    scale = 0.9
+    bank = 10
+    visible = "card1.cpu"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{card1.name_up}"
+    x = 66
+    y = 29
+    w = 130
+    h = 28
+    font = 1
+    scale = 1.1
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+  # ---- P2, while the other side chooses
   [[node.children]]
-  kind = "text"
-  text = "?"
-  x = 4
-  y = 4
-  w = 54
-  h = 54
-  align = "center"
-  font = 3
-  scale = 1.5
-  bank = 10
-  visible = "!card1.present"
+  kind = "panel"
+  anchor = "tr"
+  x = 12
+  y = 62
+  w = 204
+  h = 62
+  color = [0.04, 0.04, 0.048, 0.88]
+  color_to = [0.15, 0.33, 1.0, 0.4]
+  across = true
+  border = 1.5
+  border_color = [0.15, 0.33, 1.0, 0.8]
+  visible = "beside2"
+  enter = "left"
+  enter_time = 14
 
-  [[node.children]]
-  kind = "text"
-  text = "P1"
-  x = 66
-  y = 6
-  w = 36
-  h = 20
-  align = "center"
-  skew = 4
-  color = [0.93, 0.09, 0.25, 1.0]
-  font = 1
-  scale = 0.95
-  bank = 11
+    [[node.children.children]]
+    kind = "image"
+    image = "{card2.portrait}"
+    x = 4
+    y = 4
+    w = 54
+    h = 54
+    fit = "cover"
+    fit_y = 0.08
+    visible = "card2.present"
 
-  [[node.children]]
-  kind = "text"
-  text = "@common.cpu"
-  x = 108
-  y = 6
-  w = 44
-  h = 20
-  align = "center"
-  skew = 4
-  color = [0.04, 0.04, 0.048, 0.9]
-  font = 1
-  scale = 0.9
-  bank = 10
-  visible = "card1.cpu"
+    [[node.children.children]]
+    kind = "text"
+    text = "?"
+    x = 4
+    y = 4
+    w = 54
+    h = 54
+    align = "center"
+    font = 3
+    scale = 1.5
+    bank = 13
+    visible = "!card2.present"
 
-  [[node.children]]
-  kind = "text"
-  text = "{card1.name_up}"
-  x = 66
-  y = 29
-  w = 130
-  h = 28
-  font = 1
-  scale = 1.1
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
+    [[node.children.children]]
+    kind = "text"
+    text = "P2"
+    x = 66
+    y = 6
+    w = 36
+    h = 20
+    align = "center"
+    skew = 4
+    color = [0.15, 0.33, 1.0, 1.0]
+    font = 1
+    scale = 0.95
+    bank = 11
 
-# ---- P2, while the other side chooses
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.cpu"
+    x = 108
+    y = 6
+    w = 44
+    h = 20
+    align = "center"
+    skew = 4
+    color = [0.04, 0.04, 0.048, 0.9]
+    font = 1
+    scale = 0.9
+    bank = 13
+    visible = "card2.cpu"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{card2.name_up}"
+    x = 66
+    y = 29
+    w = 130
+    h = 28
+    font = 1
+    scale = 1.1
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+# key hints
 [[node]]
 kind = "panel"
-x = "27%"
-y = 62
-w = 204
-h = 62
-color = [0.04, 0.04, 0.048, 0.88]
-color_to = [0.15, 0.33, 1.0, 0.4]
-across = true
-border = 1.5
-border_color = [0.15, 0.33, 1.0, 0.8]
-visible = "beside2"
-enter = "left"
-enter_time = 14
+x = 30
+y = 664
+w = 300
+h = 30
+visible = "!searching"
 
   [[node.children]]
-  kind = "image"
-  image = "{card2.portrait}"
-  x = 4
-  y = 4
-  w = 54
-  h = 54
-  fit = "cover"
-  fit_y = 0.08
-  visible = "card2.present"
-
-  [[node.children]]
-  kind = "text"
-  text = "?"
-  x = 4
-  y = 4
-  w = 54
-  h = 54
+  kind = "hbox"
+  x = 0
+  y = 0
+  w = 300
+  h = 30
+  gap = 7
   align = "center"
-  font = 3
-  scale = 1.5
-  bank = 13
-  visible = "!card2.present"
+  visible = "!query"
 
-  [[node.children]]
-  kind = "text"
-  text = "P2"
-  x = 66
-  y = 6
-  w = 36
-  h = 20
-  align = "center"
-  skew = 4
-  color = [0.15, 0.33, 1.0, 1.0]
-  font = 1
-  scale = 0.95
-  bank = 11
+    [[node.children.children]]
+    kind = "text"
+    text = "{pick_key}"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [1.0, 1.0, 1.0, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 15
+    visible = "pick_key"
 
-  [[node.children]]
-  kind = "text"
-  text = "@common.cpu"
-  x = 108
-  y = 6
-  w = 44
-  h = 20
-  align = "center"
-  skew = 4
-  color = [0.04, 0.04, 0.048, 0.9]
-  font = 1
-  scale = 0.9
-  bank = 13
-  visible = "card2.cpu"
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.pick"
+    font = 2
+    scale = 0.9
+    bank = 12
+    visible = "pick_key"
 
-  [[node.children]]
-  kind = "text"
-  text = "{card2.name_up}"
-  x = 66
-  y = 29
-  w = 130
-  h = 28
-  font = 1
-  scale = 1.1
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
+    [[node.children.children]]
+    kind = "text"
+    text = "@common.tab"
+    h = 28
+    pad = 11
+    skew = 5
+    color = [0.185, 0.185, 0.205, 1.0]
+    font = 1
+    scale = 1.2
+    bank = 11
+    visible = "!hint.touch"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@select.search"
+    font = 2
+    scale = 0.9
+    bank = 12
+    visible = "!hint.touch"
 
 # ---- header
 [[node]]
@@ -2502,50 +3245,9 @@ h = 720
 
     [[node.children.children]]
     kind = "panel"
+    id = "row"
     w = "100%"
     h = 122
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 2
-      w = 52
-      h = 118
-      skew = 6
-      radius = 0
-      color = [0.04, 0.04, 0.048, 0.7]
-      visible = "item.named"
-
-      # the universe, up the row's side
-      [[node.children.children.children]]
-      kind = "text"
-      text = "{item.world}"
-      x = -36
-      y = 47.0
-      w = 116
-      h = 28
-      align = "center"
-      angle = -90
-      font = 1
-      scale = 1.15
-      bank = 11
-      ellipsis = true
-      wrap = true
-      max_lines = 1
-      visible = "item.named"
-
-      [[node.children.children.children]]
-      kind = "text"
-      text = "{item.count}"
-      x = 36
-      y = 94
-      w = 24
-      h = 20
-      align = "center"
-      font = 1
-      scale = 0.9
-      bank = 10
-      visible = "item.named"
 
       [[node.children.children.children]]
       kind = "panel"
@@ -2582,6 +3284,32 @@ h = 720
         border = 1.2
         border_color = [0.4, 0.4, 0.44, 0.22]
         on_press = "{item.press}"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 8
+          y = -7
+          w = 118
+          h = 116
+          skew = 14
+          radius = 0
+          color = [0.04, 0.04, 0.048, 1.0]
+          border = 1.2
+          border_color = [0.93, 0.09, 0.25, 0.7]
+          visible = "item.stacked"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 4
+          y = -3
+          w = 121
+          h = 119
+          skew = 14
+          radius = 0
+          color = [0.04, 0.04, 0.048, 1.0]
+          border = 1.2
+          border_color = [0.4, 0.4, 0.44, 0.9]
+          visible = "item.stacked"
 
           [[node.children.children.children.children.children]]
           kind = "panel"
@@ -2788,6 +3516,84 @@ h = 720
           visible = "item.p2"
 
           [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.forms}"
+          x = 9
+          y = 3
+          w = 40
+          h = 24
+          align = "center"
+          skew = 5
+          color = [1.0, 0.42, 0.12, 1.0]
+          color_to = [0.93, 0.09, 0.25, 1.0]
+          across = true
+          font = 1
+          scale = 1.1
+          bank = 11
+          visible = "item.stacked"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 3
+          y = 2
+          w = 119
+          h = 118
+          skew = 14
+          radius = 0
+          color = [0.04, 0.04, 0.048, 0.78]
+          visible = "item.taken"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "@select.taken"
+          x = 2
+          y = 31.0
+          w = 120
+          h = 26
+          align = "center"
+          skew = 5
+          color = [0.185, 0.185, 0.205, 1.0]
+          font = 1
+          scale = 0.9
+          bank = 12
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+          visible = "item.taken"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 1
+          y = 0
+          w = 122
+          h = 122
+          skew = 14
+          radius = 0
+          color = [0.15, 0.33, 1.0, 0.35]
+          border = 4
+          border_color = [0.38, 0.68, 1.0, 1.0]
+          visible = "item.ticked"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 41.0
+          y = 23.0
+          w = 42
+          h = 42
+          radius = 21
+          color = [0.15, 0.33, 1.0, 1.0]
+          visible = "item.ticked"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "icon"
+            glyph = "check"
+            x = 8
+            y = 8
+            w = 26
+            h = 26
+            color = [1.0, 1.0, 1.0, 1.0]
+
+          [[node.children.children.children.children.children]]
           kind = "panel"
           x = -11
           y = -9
@@ -2989,6 +3795,84 @@ h = 720
             visible = "item.p2"
 
             [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.forms}"
+            x = 9
+            y = 3
+            w = 40
+            h = 24
+            align = "center"
+            skew = 5
+            color = [1.0, 0.42, 0.12, 1.0]
+            color_to = [0.93, 0.09, 0.25, 1.0]
+            across = true
+            font = 1
+            scale = 1.1
+            bank = 11
+            visible = "item.stacked"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 3
+            y = 2
+            w = 141
+            h = 136
+            skew = 14
+            radius = 0
+            color = [0.04, 0.04, 0.048, 0.78]
+            visible = "item.taken"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "@select.taken"
+            x = 2
+            y = 38.0
+            w = 142
+            h = 26
+            align = "center"
+            skew = 5
+            color = [0.185, 0.185, 0.205, 1.0]
+            font = 1
+            scale = 0.9
+            bank = 12
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+            visible = "item.taken"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 1
+            y = 0
+            w = 144
+            h = 140
+            skew = 14
+            radius = 0
+            color = [0.15, 0.33, 1.0, 0.35]
+            border = 4
+            border_color = [0.38, 0.68, 1.0, 1.0]
+            visible = "item.ticked"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 52.0
+            y = 30.0
+            w = 42
+            h = 42
+            radius = 21
+            color = [0.15, 0.33, 1.0, 1.0]
+            visible = "item.ticked"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "icon"
+              glyph = "check"
+              x = 8
+              y = 8
+              w = 26
+              h = 26
+              color = [1.0, 1.0, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
             kind = "panel"
             x = -3
             y = -3
@@ -2998,6 +3882,20 @@ h = 720
             radius = 0
             border = 3.5
             border_color = [0.38, 0.68, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
+            border_color = [1.0, 0.84, 0.16, 1.0]
+            glow = [1.0, 0.6, 0.1, 0.9]
+            glow_w = 20
+            visible = "help.one"
 
             [[node.children.children.children.children.children.children]]
             kind = "text"
@@ -3012,6 +3910,24 @@ h = 720
             font = 1
             scale = 1.1
             bank = 11
+            visible = "!help.one"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "@select.helper"
+            x = 14
+            y = -15
+            w = 118
+            h = 22
+            align = "center"
+            skew = 5
+            color = [1.0, 0.84, 0.16, 1.0]
+            color_to = [1.0, 0.6, 0.1, 1.0]
+            across = true
+            font = 1
+            scale = 1.05
+            bank = 15
+            visible = "help.one"
 
           [[node.children.children.children.children.children]]
           kind = "panel"
@@ -3215,6 +4131,84 @@ h = 720
             visible = "item.p2"
 
             [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.forms}"
+            x = 9
+            y = 3
+            w = 40
+            h = 24
+            align = "center"
+            skew = 5
+            color = [1.0, 0.42, 0.12, 1.0]
+            color_to = [0.93, 0.09, 0.25, 1.0]
+            across = true
+            font = 1
+            scale = 1.1
+            bank = 11
+            visible = "item.stacked"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 3
+            y = 2
+            w = 141
+            h = 136
+            skew = 14
+            radius = 0
+            color = [0.04, 0.04, 0.048, 0.78]
+            visible = "item.taken"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "@select.taken"
+            x = 2
+            y = 38.0
+            w = 142
+            h = 26
+            align = "center"
+            skew = 5
+            color = [0.185, 0.185, 0.205, 1.0]
+            font = 1
+            scale = 0.9
+            bank = 12
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+            visible = "item.taken"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 1
+            y = 0
+            w = 144
+            h = 140
+            skew = 14
+            radius = 0
+            color = [0.15, 0.33, 1.0, 0.35]
+            border = 4
+            border_color = [0.38, 0.68, 1.0, 1.0]
+            visible = "item.ticked"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 52.0
+            y = 30.0
+            w = 42
+            h = 42
+            radius = 21
+            color = [0.15, 0.33, 1.0, 1.0]
+            visible = "item.ticked"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "icon"
+              glyph = "check"
+              x = 8
+              y = 8
+              w = 26
+              h = 26
+              color = [1.0, 1.0, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
             kind = "panel"
             x = -3
             y = -3
@@ -3224,6 +4218,20 @@ h = 720
             radius = 0
             border = 3.5
             border_color = [1.0, 0.31, 0.4, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -3
+            y = -3
+            w = 152
+            h = 146
+            skew = 17
+            radius = 0
+            border = 4
+            border_color = [1.0, 0.84, 0.16, 1.0]
+            glow = [1.0, 0.6, 0.1, 0.9]
+            glow_w = 20
+            visible = "help.one"
 
             [[node.children.children.children.children.children.children]]
             kind = "text"
@@ -3238,6 +4246,24 @@ h = 720
             font = 1
             scale = 1.1
             bank = 11
+            visible = "!help.one"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "@select.helper"
+            x = 14
+            y = -15
+            w = 118
+            h = 22
+            align = "center"
+            skew = 5
+            color = [1.0, 0.84, 0.16, 1.0]
+            color_to = [1.0, 0.6, 0.1, 1.0]
+            across = true
+            font = 1
+            scale = 1.05
+            bank = 15
+            visible = "help.one"
 
       [[node.children.children.children]]
       kind = "panel"
@@ -3300,12 +4326,83 @@ h = 720
         h = 26
         color = [1.0, 0.31, 0.4, 1.0]
 
+      # the universe, up the row's side: a tap shows it alone, another one all of them
+      [[node.children.children.children]]
+      kind = "button"
+      id = "world"
+      x = 0
+      y = 2
+      w = 57
+      h = 118
+      skew = 6
+      radius = 0
+      color = [0.098, 0.098, 0.112, 0.92]
+      color_to = [0.04, 0.04, 0.048, 0.9]
+      border = 1.6
+      border_color = [0.4, 0.4, 0.44, 0.6]
+      color_focus = [0.93, 0.09, 0.25, 1.0]
+      color_to_focus = [0.68, 0.03, 0.17, 1.0]
+      border_color_focus = [1.0, 1.0, 1.0, 1.0]
+      on_press = "{item.press}"
+      visible = "item.named"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 1
+        y = 0
+        w = 55
+        h = 118
+        skew = 6
+        radius = 0
+        color = [0.93, 0.09, 0.25, 1.0]
+        color_to = [0.68, 0.03, 0.17, 1.0]
+        visible = "world_on"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.world}"
+        x = -41
+        y = 45.0
+        w = 112
+        h = 28
+        align = "center"
+        angle = -90
+        font = 1
+        scale = 1.08
+        bank = 11
+        ellipsis = true
+        wrap = true
+        max_lines = 1
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.count}"
+        x = 34
+        y = 94
+        w = 24
+        h = 20
+        align = "center"
+        font = 1
+        scale = 0.9
+        bank = 10
+        visible = "!world_on"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "cross"
+        x = 19
+        y = 3
+        w = 18
+        h = 18
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "world_on"
+
   [[node.children]]
   kind = "text"
   text = "{prompt}"
   x = 8
   y = 8
-  w = "76%"
+  w = "50%"
   h = 34
   font = 1
   scale = 1.35
@@ -3313,6 +4410,102 @@ h = 720
   ellipsis = true
   wrap = true
   max_lines = 1
+  visible = "plain"
+
+  [[node.children]]
+  kind = "text"
+  text = "{prompt}"
+  x = 4
+  y = 4
+  w = "72%"
+  h = 40
+  pad = 18
+  skew = 9
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 1.0]
+  across = true
+  font = 1
+  scale = 1.6
+  bank = 15
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  glow = [1.0, 0.84, 0.16, 0.5]
+  glow_w = 16
+  shine = [140, 34]
+  visible = "help.on"
+  enter = "left"
+  enter_time = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{join.line}"
+  x = 4
+  y = 4
+  w = "72%"
+  h = 40
+  pad = 18
+  skew = 9
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.38, 0.68, 1.0, 1.0]
+  across = true
+  font = 1
+  scale = 1.3
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  visible = "join.on"
+
+  # one universe alone: a tap brings the others back
+  [[node.children]]
+  kind = "button"
+  id = "all_worlds"
+  anchor = "tr"
+  x = 178
+  y = 4
+  w = 182
+  h = 38
+  skew = 6
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.68, 0.03, 0.17, 1.0]
+  across = true
+  on_press = "universe:all"
+  visible = "world_chip"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "cross"
+    x = 11
+    y = 10
+    w = 18
+    h = 18
+    color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{world_on}"
+    x = 36
+    y = 0
+    w = 136
+    h = 38
+    font = 1
+    scale = 1.05
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -1
+    y = -1
+    w = 184
+    h = 40
+    skew = 6
+    border = 2.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
 
   [[node.children]]
   kind = "panel"
@@ -3455,7 +4648,7 @@ h = 720
   border = 1.5
   border_color = [0.4, 0.4, 0.44, 0.9]
   on_press = "random"
-  visible = "!ready"
+  visible = "loose"
   border_color_focus = [1.0, 1.0, 1.0, 1.0]
   glow_focus = [0.93, 0.09, 0.25, 0.8]
 
@@ -3504,11 +4697,128 @@ h = 720
   bank_focus = 11
   shine = [110, 30]
   on_press = "confirm"
-  visible = "!ready"
+  visible = "takes"
   anchor = "tr"
   border = 2
   border_color = [1.0, 1.0, 1.0, 0.0]
   border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "take_help"
+  x = 12
+  y = 640
+  w = 290
+  h = 66
+  skew = 10.8
+  radius = 2
+  text = "@select.pick_helper"
+  font = 1
+  scale = 1.7
+  color = [1.0, 0.84, 0.16, 1.0]
+  color_to = [1.0, 0.6, 0.1, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [1.0, 0.84, 0.16, 0.45]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 15
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "confirm"
+  visible = "help.on"
+  anchor = "tr"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  # the forms of the marked fighter: look at them, split and join cards
+  [[node.children]]
+  kind = "button"
+  id = "variants"
+  x = 470
+  y = 642
+  w = 150
+  h = 62
+  skew = 10.8
+  radius = 2
+  text = "@select.variants"
+  font = 1
+  scale = 1.2
+  color = [0.098, 0.098, 0.112, 0.92]
+  color_to = [0.04, 0.04, 0.048, 0.92]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 20
+  bank = 11
+  bank_focus = 11
+  on_press = "forms:open"
+  visible = "forms.can"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "button"
+  id = "join_done"
+  x = 12
+  y = 640
+  w = 290
+  h = 66
+  skew = 10.8
+  radius = 2
+  text = "{join.done}"
+  font = 1
+  scale = 1.9
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.38, 0.68, 1.0, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [0.15, 0.33, 1.0, 0.5]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "join:done"
+  visible = "join.on"
+  anchor = "tr"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "button"
+  id = "join_drop"
+  x = 312
+  y = 642
+  w = 150
+  h = 62
+  skew = 10.8
+  radius = 2
+  text = "@select.join_drop"
+  font = 1
+  scale = 1.2
+  color = [0.098, 0.098, 0.112, 0.92]
+  color_to = [0.04, 0.04, 0.048, 0.92]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 20
+  bank = 11
+  bank_focus = 11
+  on_press = "join:drop"
+  visible = "join.on"
+  anchor = "tr"
 
   # while a support is being chosen: go on without one
   [[node.children]]
@@ -3516,7 +4826,7 @@ h = 720
   id = "nosupport"
   x = 392
   y = 642
-  w = 130
+  w = 170
   h = 62
   skew = 10.8
   radius = 2
@@ -3536,7 +4846,7 @@ h = 720
   bank = 11
   bank_focus = 11
   on_press = "nosupport"
-  visible = "supporting"
+  visible = "help.on"
   anchor = "tr"
 
   # both fighters are locked
@@ -3644,7 +4954,7 @@ h = 720
   bank_focus = 11
   on_press = "search"
   anchor = "tr"
-  visible = "!supporting"
+  visible = "plain"
 
   [[node.children]]
   kind = "icon"
@@ -3655,7 +4965,7 @@ h = 720
   w = 28
   h = 28
   color = [0.38, 0.68, 1.0, 1.0]
-  visible = "!supporting"
+  visible = "plain"
 
   [[node.children]]
   kind = "input"
@@ -3672,64 +4982,422 @@ h = 720
   caret = [0.38, 0.68, 1.0, 1.0]
   on_change = "query:{value}"
 
-  # key hints
+# ---- the forms of the marked fighter: a tap changes the card
+[[node]]
+kind = "panel"
+x = 0
+y = 0
+w = "44%"
+h = 720
+
   [[node.children]]
-  kind = "panel"
-  x = 8
-  y = 656
-  w = 300
-  h = 30
-  visible = "!searching"
+  kind = "list"
+  id = "strip"
+  anchor = "tr"
+  x = 12
+  y = 134
+  w = 60
+  h = 322
+  glide = true
+  cell_h = 60
+  gap = 5.5
+  bleed = 8
+  items = "forms.cells"
+  visible = "forms.strip"
+  enter = "left"
+  enter_time = 10
 
     [[node.children.children]]
-    kind = "hbox"
-    x = 0
-    y = 0
-    w = 300
-    h = 30
-    gap = 7
-    align = "center"
-    visible = "!query"
+    kind = "button"
+    id = "face"
+    w = 60
+    h = 60
+    radius = 0
+    color = [0.185, 0.185, 0.205, 0.95]
+    color_to = [0.04, 0.04, 0.048, 0.95]
+    border = 1.2
+    border_color = [0.4, 0.4, 0.44, 0.8]
+    on_press = "{item.press}"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "{item.face}"
+      x = 2
+      y = 2
+      w = 56
+      h = 56
+      fit = "cover"
+      fit_y = 0.08
+      visible = "item.has_face"
 
       [[node.children.children.children]]
       kind = "text"
-      text = "{pick_key}"
-      h = 28
-      pad = 11
-      skew = 5
-      color = [1.0, 1.0, 1.0, 1.0]
-      font = 1
-      scale = 1.2
-      bank = 15
-      visible = "pick_key"
-
-      [[node.children.children.children]]
-      kind = "text"
-      text = "@select.pick"
-      font = 2
-      scale = 0.9
+      text = "{item.initial}"
+      x = 0
+      y = 0
+      w = 60
+      h = 60
+      align = "center"
+      font = 3
+      scale = 1.4
       bank = 12
-      visible = "pick_key"
+      visible = "item.no_face"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 60
+      h = 60
+      radius = 0
+      border = 3.5
+      border_color = [0.38, 0.68, 1.0, 1.0]
+      glow = [0.15, 0.33, 1.0, 0.9]
+      glow_w = 14
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = -2
+      y = -2
+      w = 64
+      h = 64
+      radius = 0
+      border = 3
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      when = "focus"
+
+# ---- the forms
+[[node]]
+kind = "panel"
+anchor = "right"
+x = 0
+y = 0
+w = "56%"
+h = 720
+modal = true
+visible = "forms.open"
+enter = "right"
+enter_time = 12
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = -240
+  w = "100%"
+  h = 1200
+  radius = 0
+  color = [0.05, 0.045, 0.055, 0.985]
+  color_to = [0.09, 0.03, 0.045, 0.985]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = -240
+  w = 5
+  h = 1200
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{forms.name}"
+  x = 32
+  y = 26
+  w = "62%"
+  h = 66
+  font = 3
+  scale = 2.7
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{forms.count}"
+  anchor = "tr"
+  x = 26
+  y = 36
+  h = 42
+  pad = 18
+  skew = 8
+  color = [1.0, 0.42, 0.12, 1.0]
+  color_to = [0.93, 0.09, 0.25, 1.0]
+  across = true
+  font = 1
+  scale = 1.5
+  bank = 11
+  visible = "forms.many"
+
+  [[node.children]]
+  kind = "text"
+  text = "@select.variants_note"
+  font = 2
+  scale = 0.95
+  bank = 12
+  x = 34
+  y = 96
+  w = 600
+  visible = "forms.many"
+
+  [[node.children]]
+  kind = "panel"
+  x = 32
+  y = 128
+  w = "92%"
+  h = 3
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.93, 0.09, 0.25, 0.1]
+  across = true
+
+  [[node.children]]
+  kind = "hbox"
+  id = "forms"
+  x = 32
+  y = 156
+  w = "92%"
+  h = 400
+  glide = true
+  cell_w = 150
+  gap = 8
+  bleed = 14
+  items = "forms.cells"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "form"
+    w = 150
+    h = 400
+    skew = 18
+    radius = 0
+    color = [0.185, 0.185, 0.205, 0.95]
+    color_to = [0.04, 0.04, 0.048, 0.95]
+    border = 1.2
+    border_color = [0.4, 0.4, 0.44, 0.7]
+    on_press = "{item.press}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 150
+      h = 400
+      skew = 18
+      radius = 0
+      color = [1.0, 1.0, 1.0, 1.0]
+      color_to = [0.93, 0.09, 0.25, 1.0]
+      glow = [0.15, 0.33, 1.0, 0.9]
+      glow_w = 22
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "{item.body}"
+      x = 8
+      y = 16
+      w = 134
+      h = 334
+      fit = "contain"
+      fit_y = 1
+      visible = "item.whole"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "{item.face}"
+      x = 14
+      y = 90
+      w = 122
+      h = 210
+      fit = "contain"
+      fit_y = 0.5
+      visible = "item.part"
 
       [[node.children.children.children]]
       kind = "text"
-      text = "@common.tab"
-      h = 28
-      pad = 11
+      text = "{item.initial}"
+      x = 0
+      y = 60
+      w = 150
+      h = 220
+      align = "center"
+      font = 3
+      scale = 3.4
+      bank = 12
+      visible = "item.no_face"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 352
+      w = 146
+      h = 46
       skew = 5
-      color = [0.185, 0.185, 0.205, 1.0]
+      radius = 0
+      color = [0.04, 0.04, 0.048, 0.96]
+      color_to = [0.04, 0.04, 0.048, 0.96]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 352
+      w = 146
+      h = 46
+      skew = 5
+      radius = 0
+      color = [0.93, 0.09, 0.25, 1.0]
+      color_to = [0.68, 0.03, 0.17, 1.0]
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 2
+      y = 350
+      w = 146
+      h = 3
+      radius = 0
+      color = [0.93, 0.09, 0.25, 1.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name_up}"
+      x = 10
+      y = 354
+      w = 128
+      h = 42
       font = 1
       scale = 1.2
       bank = 11
-      visible = "!hint.touch"
+      ellipsis = true
+      wrap = true
+      max_lines = 1
 
       [[node.children.children.children]]
-      kind = "text"
-      text = "@select.search"
-      font = 2
-      scale = 0.9
-      bank = 12
-      visible = "!hint.touch"
+      kind = "panel"
+      x = 118
+      y = 8
+      w = 26
+      h = 26
+      color = [0.15, 0.33, 1.0, 1.0]
+      visible = "item.remote"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "catalog"
+        x = 4
+        y = 4
+        w = 18
+        h = 18
+        color = [1.0, 1.0, 1.0, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = -2
+      y = -2
+      w = 154
+      h = 404
+      skew = 18
+      radius = 0
+      border = 4
+      border_color = [0.38, 0.68, 1.0, 1.0]
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = -4
+      y = -4
+      w = 158
+      h = 408
+      skew = 18
+      radius = 0
+      border = 2.5
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      when = "focus"
+
+  [[node.children]]
+  kind = "button"
+  id = "forms_close"
+  x = 26
+  y = 622
+  w = 230
+  h = 70
+  skew = 10.8
+  radius = 2
+  text = "@common.close"
+  font = 1
+  scale = 1.9
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [1.0, 0.31, 0.4, 1.0]
+  across = true
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 22
+  bank = 11
+  bank_focus = 11
+  shine = [110, 30]
+  on_press = "forms:close"
+  anchor = "tr"
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+  # the marked form gets a card of its own
+  [[node.children]]
+  kind = "button"
+  id = "split"
+  x = 32
+  y = 622
+  w = 180
+  h = 70
+  skew = 10.8
+  radius = 2
+  text = "@select.split"
+  font = 1
+  scale = 1.45
+  color = [0.098, 0.098, 0.112, 0.92]
+  color_to = [0.04, 0.04, 0.048, 0.92]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 20
+  bank = 11
+  bank_focus = 11
+  on_press = "split"
+  visible = "forms.many"
+
+  # tap the fighters that share its card
+  [[node.children]]
+  kind = "button"
+  id = "join"
+  x = 222
+  y = 622
+  w = 180
+  h = 70
+  skew = 10.8
+  radius = 2
+  text = "@select.join"
+  font = 1
+  scale = 1.45
+  color = [0.098, 0.098, 0.112, 0.92]
+  color_to = [0.04, 0.04, 0.048, 0.92]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.9]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  light = "top"
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 20
+  bank = 11
+  bank_focus = 11
+  on_press = "join:start"
 
 # fighters and stages still converting in the background (crate::prepare)
 [[node]]

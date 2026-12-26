@@ -536,6 +536,9 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
   - **Dados:** `Roster::shelve` monta `rows[]` e `place`; `slot_at` traduz `rows[2].rail[4]` para a posição do elenco. Sem universo, por nome, autor, recentes ou busca: fileiras que cabem na tela.
   - **Tocar no lutador marcado confirma** (`shelved` em `uiscreen.rs`). Nos outros temas o toque continua só mostrando.
   - **Corpo inteiro:** `rugen_content::standing_look` grava `cache/colours/<lutador>/stand.png` fora da thread do jogo, 8 ticks depois de o cursor parar nele. Sem esse sprite, fica o retrato.
+- **Universo sozinho:** tocar no nome ao lado da fileira mostra só aquele universo (`universe:<n>`); de novo, ou no botão com X, volta tudo.
+- **Variantes (`variants.rs`, `variants.json`):** formas do mesmo lutador dividem um cartão com "×N". A lista pronta usa os ids de `universes.json`; id formado por outro id mais nome de forma (`SSJ`, `Boss`, número...) entra sozinho, no mesmo universo. O que o jogador separa ou agrupa vai para `variants.json` na pasta do jogo e vale por cima. Só nas prateleiras, com um cursor e sem busca (`Roster::stacks`): com dois jogadores cada forma tem o próprio cartão. Ainda não há lista de variantes no catálogo.
+- **Ajudante:** não pode ser o lutador já escolhido nem outra forma dele (`Roster::taken`), nem no sorteio, nem o da CPU. Vale em todos os temas; no Strike a etapa fica dourada e o cursor sai do lutador escolhido. Em português o apoio agora se chama AJUDANTE.
 - **Quem está em destaque:** `lead1`, `lead2`, `pair`, `beside1`, `beside2` nos dados da seleção.
 - **UI:** texto com `angle` de 90 graus dentro de lista agora é recortado no sentido certo.
 - **Teste:** `the_screens_are_laid_out_their_own_way` compara as caixas com Clash e Rift.

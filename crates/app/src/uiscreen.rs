@@ -3030,7 +3030,7 @@ impl UiScreen {
         let marked = self
             .roster
             .as_ref()
-            .filter(|r| r.shelved())
+            .filter(|r| r.tap_takes())
             .and_then(|_| self.ui.focused().map(str::to_string));
         let events = {
             let mut host = Host {
@@ -3234,6 +3234,12 @@ impl UiScreen {
             && let Some(n) = self.ui.glide_fits("rail")
             && r.shelve(n)
         {
+            self.refresh_data(sys);
+        }
+        if !self.ui.text_focused()
+            && let Some(k) = self.roster.as_mut().and_then(|r| r.take_refocus())
+        {
+            self.ui.set_focus(Some(&k));
             self.refresh_data(sys);
         }
         // roster: the focused cell is the character on display

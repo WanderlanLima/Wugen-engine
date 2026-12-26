@@ -216,6 +216,21 @@ pub struct Roster {
     body_job: Option<(usize, std::sync::mpsc::Receiver<Option<PathBuf>>)>,
     /// The fighter a cursor rests on, and for how many ticks.
     resting: [(Option<usize>, u32); 2],
+    /// Which fighters are forms of one another, the cards that makes of
+    /// `cells` and each cell's card.
+    variants: crate::variants::Variants,
+    cards: Vec<Vec<usize>>,
+    card_of: Vec<usize>,
+    /// The form a card shows, by its first cell (its first one else).
+    form: std::collections::HashMap<usize, usize>,
+    /// The panel with the forms of the fighter on display is open.
+    forms_open: bool,
+    /// Joining: the fighter whose card takes the ones ticked (cells).
+    joining: Option<(usize, Vec<usize>)>,
+    /// The support being chosen, last tick.
+    was_supporting: Option<usize>,
+    /// The cursor has to go where the fighter on display is now.
+    refocus: bool,
     universes: crate::universe::Universes,
     /// Only the fighters of this universe are shown.
     universe: Option<usize>,
@@ -382,6 +397,14 @@ impl Roster {
             ready_in: None,
             partner_idle: 0,
             foe: (String::new(), None),
+            variants: crate::variants::Variants::load(&lib.root),
+            cards: Vec::new(),
+            card_of: Vec::new(),
+            form: Default::default(),
+            forms_open: false,
+            joining: None,
+            was_supporting: None,
+            refocus: false,
             universes: load_universes(lib),
             universe: None,
             shelves: Vec::new(),
@@ -400,7 +423,7 @@ impl Roster {
         // opponent brings their own, unknown until the matchup)
         for side in 0..2 {
             if !r.chooses[side] && !matches!(mode, Mode::Online | Mode::Netplay) {
-                r.picks[side] = r.random_ok().into_iter().collect();
+                r.picks[side] = r.random_of(None, None).into_iter().collect();
             }
         }
         // Boss Rush: the first boss is the opponent
@@ -540,23 +563,38 @@ impl Roster {
     }
 
     /// A player's RANDOM: among the universe on display.
-    fn random_shown(&mut self) -> Option<usize> {
-        self.random_of(self.universe)
+    fn random_shown(&mut self, side: usize) -> Option<usize> {
+        let support = self.full(side);
+        self.random_of(self.universe, support.then_some(side))
     }
 
-    fn random_ok(&mut self) -> Option<usize> {
-        self.random_of(None)
+    /// The computer's support.
+    fn random_support(&mut self, side: usize) -> Option<usize> {
+        self.random_of(None, Some(side))
     }
 
-    fn random_of(&mut self, universe: Option<usize>) -> Option<usize> {
+    /// Two forms of one fighter, or the same one.
+    fn kin(&self, a: usize, b: usize) -> bool {
+        a == b || (self.card_of.get(a).is_some() && self.card_of.get(a) == self.card_of.get(b))
+    }
+
+    /// `cell` fights for `side` already: it cannot be its support too.
+    fn taken(&self, side: usize, cell: usize) -> bool {
+        self.picks[side].iter().any(|&p| self.kin(p, cell))
+    }
+
+    /// `support`: for that side's support, none of its fighters.
+    fn random_of(&mut self, universe: Option<usize>, support: Option<usize>) -> Option<usize> {
+        let free = |i: &usize| support.is_none_or(|s| !self.taken(s, *i));
         let ok: Vec<usize> = (0..self.cells.len())
             .filter(|&i| {
                 universe.is_none_or(|u| u == self.universes.of(&self.cells[i].manifest.id))
             })
             .filter(|&i| !is_broken(&self.cells[i].manifest) && self.cells[i].pending.is_none())
+            .filter(free)
             .collect();
         let pool = if ok.is_empty() {
-            (0..self.cells.len()).collect()
+            (0..self.cells.len()).filter(free).collect()
         } else {
             ok
         };
@@ -567,7 +605,89 @@ impl Roster {
         Some(pool[k])
     }
 
+    /// Forms share a card: on shelves with one cursor (a second player has no
+    /// button to open them), and not in what a search finds.
+    fn stacks(&self) -> bool {
+        self.shelved() && !self.dual() && self.query.is_empty()
+    }
+
+    /// Sort the cells into cards again.
+    fn deal(&mut self) {
+        let ids: Vec<(&str, usize)> = self
+            .cells
+            .iter()
+            .map(|c| {
+                let id = c.manifest.id.as_str();
+                (id, self.universes.of(id))
+            })
+            .collect();
+        self.cards = self.variants.cards(&ids);
+        self.card_of = vec![0; self.cells.len()];
+        for (k, card) in self.cards.iter().enumerate() {
+            for &i in card {
+                self.card_of[i] = k;
+            }
+        }
+    }
+
+    /// The fighters on `cell`'s card, the first one in front.
+    fn card(&self, cell: usize) -> &[usize] {
+        match self.card_of.get(cell) {
+            Some(&k) => &self.cards[k],
+            None => &[],
+        }
+    }
+
+    /// The form the card of `cell` shows: the one last looked at, else the
+    /// first that is on the device.
+    fn front(&self, cell: usize) -> usize {
+        let card = self.card(cell);
+        let Some(&first) = card.first() else {
+            return cell;
+        };
+        self.form.get(&first).copied().unwrap_or_else(|| {
+            let here = |i: &&usize| self.cells[**i].remote.is_none();
+            card.iter().find(here).copied().unwrap_or(first)
+        })
+    }
+
+    /// The card of `cell` shows that form.
+    fn turn_card(&mut self, cell: usize) {
+        if let Some(&first) = self.card(cell).first() {
+            self.form.insert(first, cell);
+            if self.stacks() {
+                self.lay_out();
+            }
+        }
+    }
+
+    /// Look at `cell`, wherever its card is; the cursor goes there.
+    fn show(&mut self, cell: usize) {
+        self.turn_card(cell);
+        self.hover = Some(cell);
+        self.hover_slot[0] = Slot::Char(cell);
+        self.refocus = true;
+    }
+
+    /// The focus key of the fighter on display, when the cursor has to go
+    /// there (its card moved, or another one was put on display).
+    pub fn take_refocus(&mut self) -> Option<String> {
+        if !std::mem::take(&mut self.refocus) {
+            return None;
+        }
+        if self.forms_open {
+            let c = self.hover?;
+            let k = self.card(c).iter().position(|&i| i == c)?;
+            return Some(format!("forms[{k}].form"));
+        }
+        let i = self.slots.iter().position(|s| *s == self.hover_slot[0])?;
+        let r = self.shelves.iter().position(|(_, w)| w.contains(&i))?;
+        let c = i - self.shelves[r].1.start;
+        Some(format!("rows[{r}].row.rail[{c}].card"))
+    }
+
     fn reorder(&mut self) {
+        self.deal();
         let q = self.query.to_ascii_lowercase();
         let mut order: Vec<usize> = (0..self.cells.len())
             .filter(|&i| {
@@ -619,6 +739,8 @@ impl Roster {
         }
         self.order = order;
         self.lay_out();
+        // its card may be somewhere else now
+        self.refocus = self.shelved();
     }
 
     /// The theme shows shelves, `fits` cards of each at once: a row that
@@ -629,12 +751,18 @@ impl Roster {
         if news {
             self.shelf_fits = fits;
             self.lay_out();
+            self.refocus = true;
         }
         news
     }
 
     pub fn shelved(&self) -> bool {
         self.shelf_fits > 0
+    }
+
+    /// A tap on the marked fighter takes it (while joining cards it ticks).
+    pub fn tap_takes(&self) -> bool {
+        self.shelved() && self.joining.is_none()
     }
 
     /// What the focus key `f` is on: a slot of the grid or of a shelf.
@@ -659,6 +787,12 @@ impl Roster {
             return Vec::new();
         }
         let named = |c: usize| self.universes.names.get(world_of(c));
+        let stacks = self.stacks();
+        // (a card stands where its first fighter does)
+        let named = |c: usize| {
+            let first = self.card(c).first().filter(|_| stacks);
+            named(first.copied().unwrap_or(c))
+        };
         let label = |c: usize| match self.sort {
             _ if !self.query.is_empty() => String::new(),
             Sort::Universe => named(c)
@@ -671,7 +805,10 @@ impl Roster {
             let (name, plain) = match *slot {
                 Slot::Char(c) => {
                     let name = label(c);
-                    let world = self.sort == Sort::Universe && named(c).is_some();
+                    // (one universe alone fills the screen: all of it at once)
+                    let world = self.sort == Sort::Universe
+                        && named(c).is_some()
+                        && self.universe.is_none();
                     let plain = name.is_empty() || (self.sort == Sort::Universe && !world);
                     (name, plain)
                 }
@@ -718,7 +855,23 @@ impl Roster {
     }
 
     fn lay_out_by(&mut self, world_of: impl Fn(usize) -> usize) {
-        let mut slots: Vec<Slot> = self.order.iter().map(|&c| Slot::Char(c)).collect();
+        let mut slots: Vec<Slot> = if self.stacks() {
+            let mut seen = std::collections::HashSet::new();
+            let mut heads: Vec<(usize, usize)> = Vec::new();
+            for &c in &self.order {
+                let first = self.card(c).first().copied().unwrap_or(c);
+                if seen.insert(first) {
+                    heads.push((first, self.front(c)));
+                }
+            }
+            if self.sort == Sort::Universe && self.universe.is_none() {
+                // (stable: by name within one)
+                heads.sort_by_key(|h| world_of(h.0));
+            }
+            heads.into_iter().map(|h| Slot::Char(h.1)).collect()
+        } else {
+            self.order.iter().map(|&c| Slot::Char(c)).collect()
+        };
         slots.push(Slot::Random);
         self.slots = slots;
         self.shelves = self.shelve_slots(&world_of);
@@ -878,6 +1031,10 @@ impl Roster {
     /// Back / Esc: take back `side`'s pick (None: the last pick made on this
     /// screen). False when there was nothing to take back (leave the screen).
     pub fn cancel(&mut self, side: Option<usize>) -> bool {
+        if self.joining.take().is_some() || std::mem::take(&mut self.forms_open) {
+            self.refocus = true;
+            return true;
+        }
         // back from the colours to the fighters
         if let Some(s) = self.colouring(side.filter(|_| self.dual())) {
             self.colouring[s] = None;
@@ -942,6 +1099,9 @@ impl Roster {
             // (one that is gone is asked for again)
             (id.is_empty() || cell.is_some()).then_some(cell)
         });
+        if let Some(h) = self.hover {
+            self.show(h);
+        }
         self.picking = self.next_picking();
         self.ready_in = None;
     }
@@ -1099,7 +1259,7 @@ impl Roster {
 
     /// Everyone picked: count down, then move on. `Go` when it is time.
     pub fn tick(&mut self) -> Outcome {
-        if self.poll_looks() | self.poll_bodies() {
+        if self.poll_looks() | self.poll_bodies() | self.start_support() {
             return Outcome::Refresh;
         }
         let Some(left) = self.ready_in.as_mut() else {
@@ -1115,6 +1275,31 @@ impl Roster {
         } else {
             Outcome::Refresh
         }
+    }
+
+    /// The support comes next: the cursor leaves the fighter just taken, on
+    /// a theme that can move it. True when that changed something.
+    fn start_support(&mut self) -> bool {
+        let now = self.supporting(None).filter(|_| !self.dual());
+        let begins = now.is_some() && now != self.was_supporting;
+        self.was_supporting = now;
+        let Some(side) = now.filter(|_| begins && self.shelved()) else {
+            return false;
+        };
+        let at = self.slots.iter().position(|s| *s == self.hover_slot[0]);
+        let at = at.unwrap_or(0);
+        let free = (0..self.slots.len())
+            .filter_map(|i| match self.slots[i] {
+                Slot::Char(c) if !self.taken(side, c) && !is_broken(&self.cells[c].manifest) => {
+                    Some((i.abs_diff(at), c))
+                }
+                _ => None,
+            })
+            .min();
+        if let Some((_, c)) = free {
+            self.show(c);
+        }
+        true
     }
 
     /// Online: who the opponent card shows.
@@ -1151,6 +1336,10 @@ impl Roster {
         let Slot::Char(cell) = self.slot_of(i) else {
             return Outcome::None;
         };
+        if self.joining.is_some() {
+            self.tick_joined(cell);
+            return Outcome::Refresh;
+        }
         if is_broken(&self.cells[cell].manifest) {
             return Outcome::None;
         }
@@ -1178,7 +1367,10 @@ impl Roster {
             None => None,
         };
         if let Some(s) = target.filter(|&s| self.full(s)) {
-            self.lock_support(s, Some(cell));
+            // (its card says that this one fights already)
+            if !self.taken(s, cell) {
+                self.lock_support(s, Some(cell));
+            }
         } else if let Some(s) = target {
             // the same fighter again takes the colour, another starts over
             match &self.colouring[s] {
@@ -1193,6 +1385,103 @@ impl Roster {
         Outcome::Refresh
     }
 
+    /// Joining: tick a fighter's card, or take the tick off.
+    fn tick_joined(&mut self, cell: usize) {
+        let Some((to, mut ticked)) = self.joining.take() else {
+            return;
+        };
+        if ticked.iter().any(|&t| self.kin(t, cell)) {
+            ticked.retain(|&t| !self.kin(t, cell));
+        } else if !self.kin(to, cell) {
+            ticked.push(cell);
+        }
+        self.joining = Some((to, ticked));
+    }
+
+    /// The ids on the card of `cell`.
+    fn card_ids(&self, cell: usize) -> Vec<String> {
+        let id = |&i: &usize| self.cells[i].manifest.id.clone();
+        self.card(cell).iter().map(id).collect()
+    }
+
+    /// The buttons of the forms: open and close the panel, look at one,
+    /// split it off, join others.
+    fn forms(&mut self, head: &str, arg: &str) -> Outcome {
+        match (head, arg) {
+            ("form", _) => {
+                let Some(cell) = arg.parse().ok().filter(|&c| c < self.cells.len()) else {
+                    return Outcome::None;
+                };
+                if self.forms_open && self.hover == Some(cell) {
+                    // the one on display again takes it
+                    self.forms_open = false;
+                    self.refocus = true;
+                    return self.action("confirm");
+                }
+                self.colouring[self.picking.min(1)] = None;
+                self.show(cell);
+            }
+            ("forms", "open") => {
+                self.colouring[self.picking.min(1)] = None;
+                self.forms_open = self.hover.is_some() && !self.dual();
+                self.refocus = true;
+            }
+            ("forms", _) => {
+                self.forms_open = false;
+                self.refocus = true;
+            }
+            ("split", _) => {
+                let Some(cell) = self.hover else {
+                    return Outcome::None;
+                };
+                let ids = self.card_ids(cell);
+                if ids.len() < 2 {
+                    return Outcome::None;
+                }
+                let card: Vec<&str> = ids.iter().map(String::as_str).collect();
+                let id = self.cells[cell].manifest.id.clone();
+                // the panel goes on with the ones that stay together
+                let stay = self.card(cell).iter().copied().find(|&i| i != cell);
+                self.variants.split(&id, &card);
+                self.deal_again(stay.filter(|_| ids.len() > 2).unwrap_or(cell));
+                self.forms_open = ids.len() > 2;
+            }
+            ("join", "start") => {
+                self.joining = self.hover.map(|h| (h, Vec::new()));
+                self.forms_open = false;
+                self.refocus = true;
+            }
+            ("join", "done") => {
+                let Some((to, ticked)) = self.joining.take() else {
+                    return Outcome::None;
+                };
+                if !ticked.is_empty() {
+                    let ids: Vec<String> = std::iter::once(to)
+                        .chain(ticked)
+                        .flat_map(|c| self.card_ids(c))
+                        .collect();
+                    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+                    self.variants.join(&ids);
+                    self.forms_open = true;
+                }
+                self.deal_again(to);
+            }
+            _ => {
+                self.joining = None;
+                self.refocus = true;
+            }
+        }
+        Outcome::Refresh
+    }
+
+    /// The player changed the cards: keep it, and look at `cell`.
+    fn deal_again(&mut self, cell: usize) {
+        self.variants.save(&self.lib.root);
+        self.form.clear();
+        self.reorder();
+        self.show(cell);
+    }
+
     pub fn action(&mut self, a: &str) -> Outcome {
         let (head, arg) = a.split_once(':').unwrap_or((a, ""));
         match head {
@@ -1201,6 +1490,7 @@ impl Roster {
                 Err(_) => Outcome::None,
             },
             "look" => match arg.parse::<usize>() {
+                Ok(i) if self.joining.is_some() => self.pick(i, None),
                 Ok(i) => {
                     // a tap on another fighter while choosing a colour
                     let side = self.dual().then_some(0);
@@ -1223,8 +1513,16 @@ impl Roster {
                 self.universe = arg.parse().ok();
                 self.query.clear();
                 self.reorder();
+                // the fighter on display stays when it is one of these
+                let there = |s: &Slot| self.shelved() && *s == self.hover_slot[0];
+                if self.slots.iter().any(there) {
+                    return Outcome::Refresh;
+                }
                 // CONFIRM takes the fighter on display: one of these
-                self.hover = self.order.first().copied();
+                self.hover = self.slots.iter().find_map(|s| match s {
+                    Slot::Char(c) => Some(*c),
+                    _ => None,
+                });
                 self.hover2 = self.hover;
                 self.hover_slot = [self.hover.map_or(Slot::Random, Slot::Char); 2];
                 Outcome::Refresh
@@ -1247,6 +1545,9 @@ impl Roster {
                 }
                 Outcome::Refresh
             }
+            "form" | "forms" | "split" | "join" => self.forms(head, arg),
+            // (nothing is taken while cards are being joined)
+            "confirm" | "random" | "nosupport" if self.joining.is_some() => Outcome::None,
             "confirm" => {
                 if let Some(s) = self.colouring(None) {
                     self.take_colour(s);
@@ -1264,7 +1565,7 @@ impl Roster {
             _ if head.starts_with("random") && self.all_picked() => self.go(),
             "random2" => {
                 if self.dual() && !self.done(1) {
-                    let r = self.random_shown();
+                    let r = self.random_shown(1);
                     self.lock_random(1, r);
                     self.hover2 = r;
                 }
@@ -1272,7 +1573,7 @@ impl Roster {
             }
             "random" if self.dual() => {
                 if !self.done(0) {
-                    let r = self.random_shown();
+                    let r = self.random_shown(0);
                     self.lock_random(0, r);
                     self.hover = r;
                 }
@@ -1280,9 +1581,12 @@ impl Roster {
             }
             "random" => {
                 if self.picking < 2 {
-                    let r = self.random_shown();
+                    let r = self.random_shown(self.picking);
                     self.lock_random(self.picking, r);
-                    self.hover = r;
+                    if let Some(c) = r.filter(|_| self.shelved()) {
+                        self.show(c);
+                    }
+                    self.hover = r.or(self.hover);
                 }
                 Outcome::Refresh
             }
@@ -1382,7 +1686,7 @@ impl Roster {
             let cell = if self.asks_support(side) {
                 self.support[side].flatten()
             } else if self.has_support(side) && self.mode != Mode::Training {
-                self.random_ok()
+                self.random_support(side)
             } else {
                 None
             };
@@ -1579,6 +1883,26 @@ impl Roster {
                 v["kind"] = Value::from(if is_broken(m) { "broken" } else { "char" });
                 v["fighter"] = Value::from(true);
                 v["name_up"] = Value::from(m.display_name.to_uppercase());
+                // the side choosing its support has this one already
+                // (both do: only what neither may bring)
+                let one = self.supporting(None).filter(|_| !self.dual());
+                let mut sides = (0..2).filter(|&s| match one {
+                    Some(o) => s == o,
+                    None => self.supporting(Some(s)).is_some(),
+                });
+                let first = sides.next();
+                let taken =
+                    first.is_some_and(|s| self.taken(s, c)) && sides.all(|s| self.taken(s, c));
+                v["taken"] = Value::from(taken);
+                let ticked = |(_, t): &(usize, Vec<usize>)| t.iter().any(|&t| self.kin(t, c));
+                v["ticked"] = Value::from(self.joining.as_ref().is_some_and(ticked));
+                if self.stacks() && self.card(c).len() > 1 {
+                    v["stacked"] = Value::from(true);
+                    v["forms"] = Value::from(format!("×{}", self.card(c).len()));
+                    for (side, k) in ["p1", "p2"].into_iter().enumerate() {
+                        v[k] = Value::from(self.taken(side, c));
+                    }
+                }
                 v
             })
             .collect();
@@ -1616,7 +1940,18 @@ impl Roster {
             let of = self.shelves.iter().filter(|s| s.0 == *name).map(|s| &s.1);
             let fighters = |i: &usize| matches!(self.slots[*i], Slot::Char(_));
             let count = of.flat_map(|r| r.clone()).filter(fighters).count();
+            // a tap on the name: that universe alone, or all of them again
+            let press = match self.slots[from] {
+                Slot::Char(_) if self.sort != Sort::Universe || name.is_empty() => String::new(),
+                Slot::Char(_) if self.universe.is_some() => "universe:all".into(),
+                Slot::Char(c) => {
+                    let first = self.card(c).first().filter(|_| self.stacks());
+                    format!("universe:{}", self.world_of(*first.unwrap_or(&c)))
+                }
+                _ => String::new(),
+            };
             rows.push(json!({
+                "press": press,
                 "world": if again { "" } else { name.as_str() },
                 "named": !again && !name.is_empty(),
                 "count": count,
@@ -1624,6 +1959,92 @@ impl Roster {
             }));
         }
         rows
+    }
+
+    /// The forms of the fighter on display, for the strip beside it and the
+    /// panel.
+    fn forms_json(&self) -> Value {
+        let on = self.hover.filter(|_| !self.dual() && self.shelved());
+        let Some(cell) = on else {
+            return json!({"open": false, "strip": false, "can": false, "cells": []});
+        };
+        let card = self.card(cell);
+        let name = |c: usize| self.cells[c].manifest.display_name.to_uppercase();
+        let cells: Vec<Value> = card
+            .iter()
+            .map(|&c| {
+                let RosterCell { dir, manifest, .. } = &self.cells[c];
+                let of = |p: &Option<rugen_content::PortraitInfo>| {
+                    p.as_ref().map(|p| dir.join(&p.file).display().to_string())
+                };
+                let face = of(&manifest.portrait_small).or_else(|| of(&manifest.portrait_big));
+                let body = self.bodies.get(&c).cloned().flatten();
+                let whole = body.is_some();
+                json!({
+                    "name_up": name(c),
+                    "initial": initial(&manifest.display_name),
+                    "face": face.clone().unwrap_or_default(),
+                    "has_face": face.is_some(),
+                    "no_face": face.is_none(),
+                    "body": body.map(|b| b.display().to_string()).unwrap_or_default(),
+                    "whole": whole,
+                    "part": !whole && face.is_some(),
+                    "on": c == cell,
+                    "remote": self.cells[c].remote.is_some(),
+                    "press": format!("form:{c}"),
+                })
+            })
+            .collect();
+        let many = card.len() > 1;
+        let picking = self.joining.is_none() && self.picking < 2;
+        json!({
+            "open": self.forms_open,
+            "strip": many && picking && !self.forms_open && self.stacks(),
+            "can": picking && self.supporting(None).is_none(),
+            "many": many,
+            "name": card.first().map_or(String::new(), |&c| name(c)),
+            "count": tf("select.n_variants", &[("n", &card.len())]),
+            "cells": cells,
+        })
+    }
+
+    /// Joining: whose card takes how many.
+    fn join_json(&self) -> Value {
+        let Some((to, ticked)) = &self.joining else {
+            return json!({"on": false});
+        };
+        let name = self.cells[*to].manifest.display_name.to_uppercase();
+        json!({
+            "on": true,
+            "line": tf("select.join_with", &[("name", &name)]),
+            "done": tf("select.join_n", &[("n", &ticked.len())]),
+            "some": !ticked.is_empty(),
+        })
+    }
+
+    /// The support being chosen, on a theme with one fighter large: whose it
+    /// is, and the fighter it helps.
+    fn help_json(&self) -> Value {
+        let side = self.supporting(None);
+        let mate = side.and_then(|s| self.picks[s].first()).copied();
+        let mut v = json!({
+            "on": side.is_some() && self.joining.is_none(),
+            "one": side.is_some() && !self.dual(),
+            "side": side.map_or(String::new(), |s| format!("P{}", s + 1)),
+        });
+        if let Some(c) = mate {
+            let RosterCell { dir, manifest, .. } = &self.cells[c];
+            let face = manifest.portrait_small.as_ref();
+            let face = face.or(manifest.portrait_big.as_ref());
+            v["name_up"] = Value::from(manifest.display_name.to_uppercase());
+            v["face"] = Value::from(
+                face.map_or(String::new(), |p| dir.join(&p.file).display().to_string()),
+            );
+            let body = self.bodies.get(&c).cloned().flatten();
+            v["body"] = Value::from(body.map_or(String::new(), |b| b.display().to_string()));
+            v["whole"] = Value::from(v["body"] != "");
+        }
+        v
     }
 
     /// Where the leading cursor is: its row of how many, the row's name and
@@ -1671,9 +2092,12 @@ impl Roster {
         }
         let picked = self.picks.iter().flat_map(|p| p.first().copied());
         let rested = self.resting.iter().filter(|r| r.1 >= REST);
+        let forms = self.hover.filter(|_| self.forms_open);
+        let forms = forms.map_or(&[][..], |h| self.card(h)).iter().copied();
         let want = rested
             .filter_map(|r| r.0)
             .chain(picked)
+            .chain(forms)
             .find(|c| !self.bodies.contains_key(c) && self.cells[*c].pending.is_none());
         if self.body_job.is_none()
             && let Some(cell) = want
@@ -1867,6 +2291,14 @@ impl Roster {
             Some(why) => (tf("select.official_block", &[("why", &why)]), false),
             None => (status, ok),
         };
+        // it fights already: another one has to help it
+        let (status, ok) = match cell {
+            Some(c) if picking && self.full(side) && self.taken(side, c) => {
+                (t("select.taken_help").to_string(), false)
+            }
+            _ => (status, ok),
+        };
+        v["helping"] = Value::from(picking && self.full(side));
         let st = profile.chars.get(&m.id);
         let (plays, wins) = st.map_or((0, 0), |s| (s.plays, s.wins));
         // the fighter itself, in the colour being chosen or the one taken
@@ -2085,6 +2517,25 @@ impl Roster {
             "grid": if self.shelf_fits == 0 { self.grid_json() } else { Vec::new() },
             "rows": self.rows_json(),
             "place": self.place_json(self.picking.min(1)),
+            "forms": self.forms_json(),
+            "join": self.join_json(),
+            "help": self.help_json(),
+            "world_on": self.universe.filter(|_| self.query.is_empty()).map(|u| {
+                let name = self.universes.names.get(u);
+                name.map_or(t("select.universe_others"), String::as_str).to_uppercase()
+            }),
+            "plain": self.supporting(None).is_none() && self.joining.is_none(),
+            "takes": !self.all_picked() && self.supporting(None).is_none() && self.joining.is_none(),
+            "solo1": lead == Some(0) && self.supporting(None).is_none(),
+            "solo2": lead == Some(1) && self.supporting(None).is_none(),
+            "aid1": lead == Some(0) && self.supporting(None).is_some(),
+            "aid2": lead == Some(1) && self.supporting(None).is_some(),
+            "loose": !self.all_picked() && self.joining.is_none(),
+            // (the prompts of these two need its place)
+            "world_chip": self.universe.is_some()
+                && self.query.is_empty()
+                && self.supporting(None).is_none()
+                && self.joining.is_none(),
             "roster_line": tf(
                 "select.roster_line",
                 &[
@@ -2259,6 +2710,9 @@ mod tests {
             _ => 2,
         };
         r.shelf_fits = 5;
+        r.card_of = (0..14).collect();
+        r.cards = (0..14).map(|c| vec![c]).collect();
+        r.human = [true; 2];
         r.lay_out_by(worlds);
         let rows: Vec<(&str, usize)> = r
             .shelves
@@ -2277,6 +2731,135 @@ mod tests {
         r.query = "x".into();
         r.lay_out_by(worlds);
         assert!(r.shelves.iter().all(|s| s.0.is_empty() && s.1.len() <= 5));
+    }
+
+    /// A roster of fighters that are not there: ids and names alone.
+    fn paper(mode: Mode, ids: &[&str], tag: &str) -> Roster {
+        let root = std::env::temp_dir().join(format!("rugen-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let lib = Library::discover(Some(&root));
+        let mut r = Roster::new(mode, &lib, 1);
+        r.cells = ids
+            .iter()
+            .map(|id| {
+                let e = rugen_content::Entry {
+                    id: id.to_string(),
+                    source: PathBuf::new(),
+                    kind: rugen_content::Kind::Content,
+                };
+                RosterCell {
+                    dir: PathBuf::new(),
+                    manifest: crate::prepare::placeholder(&e, false),
+                    pending: None,
+                    remote: None,
+                }
+            })
+            .collect();
+        r.reorder();
+        r.shelve(5);
+        r
+    }
+
+    fn rows(r: &Roster) -> Vec<(String, Vec<String>)> {
+        let name = |s: &Slot| match s {
+            Slot::Char(c) => r.cells[*c].manifest.id.clone(),
+            _ => "?".into(),
+        };
+        let row = |(n, w): &(String, std::ops::Range<usize>)| {
+            (n.clone(), r.slots[w.clone()].iter().map(name).collect())
+        };
+        r.shelves.iter().map(row).collect()
+    }
+
+    /// Forms share a card that turns, splits and joins; a universe alone.
+    #[test]
+    fn forms_share_a_card_and_a_universe_shows_alone() {
+        let ids = ["Goku", "Naruto", "GokuSSB", "GokuUI", "Sasuke", "Piccolo"];
+        let mut r = paper(Mode::Arcade, &ids, "forms");
+        let of = |v: &[(&str, &[&str])]| -> Vec<(String, Vec<String>)> {
+            let ids = |w: &[&str]| w.iter().map(|i| i.to_string()).collect();
+            v.iter().map(|(n, w)| (n.to_string(), ids(w))).collect()
+        };
+        let all = |goku: &str| {
+            of(&[
+                ("DRAGON BALL", &[goku, "Piccolo"]),
+                ("NARUTO", &["Naruto", "Sasuke", "?"]),
+            ])
+        };
+        assert_eq!(rows(&r), all("Goku"));
+        // the card turns, the cursor stays with it
+        r.action("look:0");
+        r.take_refocus();
+        r.action("form:3");
+        assert_eq!(rows(&r), all("GokuUI"));
+        assert_eq!(
+            r.take_refocus().as_deref(),
+            Some("rows[0].row.rail[0].card")
+        );
+        // a tap on the universe's name, and another
+        let d = r.data(&Profile::default(), "");
+        let press = d["rows"][1]["press"].as_str().unwrap().to_string();
+        r.action(&press);
+        assert_eq!(rows(&r), of(&[("NARUTO", &["Naruto", "Sasuke", "?"])]));
+        assert_eq!(r.hover, Some(1));
+        let d = r.data(&Profile::default(), "");
+        assert_eq!(d["rows"][0]["press"], "universe:all");
+        assert_eq!(d["world_on"], "NARUTO");
+        r.action("universe:all");
+        assert_eq!(rows(&r), all("GokuUI"));
+        // split off, then joined to somebody else
+        r.action("form:3");
+        r.action("forms:open");
+        assert_eq!(r.take_refocus().as_deref(), Some("forms[2].form"));
+        r.action("split");
+        assert_eq!(rows(&r)[0].1, ["Goku", "GokuUI", "Piccolo"]);
+        assert!(r.forms_open, "two are left on the card");
+        assert!(r.cancel(None) && !r.forms_open);
+        let at = |r: &Roster, id: &str| {
+            let here = |s: &Slot| matches!(s, Slot::Char(c) if r.cells[*c].manifest.id == id);
+            r.slots.iter().position(here).unwrap()
+        };
+        r.action(&format!("look:{}", at(&r, "Piccolo")));
+        r.action("join:start");
+        r.action(&format!("look:{}", at(&r, "GokuUI")));
+        r.action(&format!("look:{}", at(&r, "Goku")));
+        r.action(&format!("pick:{}", at(&r, "Goku")));
+        assert!(r.picks[0].is_empty(), "nothing is taken meanwhile");
+        r.action("join:done");
+        assert_eq!(rows(&r)[0].1, ["Goku", "Piccolo"]);
+        assert_eq!(r.card(5), [5, 3]);
+        // kept for the next visit
+        let again = paper(Mode::Arcade, &ids, "forms");
+        assert_eq!(rows(&again), rows(&r));
+        // a second player's cursor finds every one of them
+        let two = paper(Mode::Versus, &ids, "forms");
+        assert_eq!(two.slots.len(), 7);
+        let _ = std::fs::remove_dir_all(&r.lib.root);
+    }
+
+    /// The support is somebody else than the fighter, and not another form.
+    #[test]
+    fn a_support_is_never_the_fighter() {
+        let ids = ["Goku", "GokuSSB", "Naruto", "Sasuke"];
+        let mut r = paper(Mode::Arcade, &ids, "nosame");
+        r.set_supports(true);
+        r.hover_order(0);
+        r.lock(0, 0, 0);
+        assert!(matches!(r.tick(), Outcome::Refresh));
+        assert_eq!(r.hover, Some(2), "the cursor moves on");
+        for _ in 0..40 {
+            assert!(r.random_shown(0).unwrap() >= 2);
+        }
+        let d = r.data(&Profile::default(), "");
+        assert_eq!((&d["aid1"], &d["solo1"]), (&json!(true), &json!(false)));
+        assert_eq!(d["rows"][0]["cells"][0]["taken"], true);
+        r.action("form:1");
+        r.action("confirm");
+        assert_eq!(r.support[0], None);
+        r.action("look:1");
+        r.action("confirm");
+        assert_eq!(r.support[0], Some(Some(2)));
+        let _ = std::fs::remove_dir_all(&r.lib.root);
     }
 
     #[test]
@@ -2467,6 +3050,9 @@ mod tests {
             std::env::temp_dir().join(format!("rugen-roster-support-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         copy_dir(&reference.join("chars/kfm"), &root.join("chars/kfm"));
+        copy_dir(&reference.join("chars/kfm"), &root.join("chars/rival"));
+        let def = |n: &str| root.join("chars/rival").join(n);
+        std::fs::rename(def("kfm.def"), def("rival.def")).unwrap();
         copy_dir(&reference.join("data"), &root.join("data"));
         let lib = Library::discover(Some(&root));
         let p = Profile::default();
@@ -2490,16 +3076,22 @@ mod tests {
         assert!(!r.all_picked());
         assert_eq!(r.data(&p, "")["supporting"], true);
         let d = r.data(&p, "");
-        assert_eq!(d["grid"][2]["press"], "nosupport", "next to RANDOM");
+        assert_eq!(d["grid"][3]["press"], "nosupport", "next to RANDOM");
         assert_eq!(d["grid"].as_array().unwrap().len(), GRID_PAGE);
-        choose(&mut r, "pick:0");
+        // not the fighter itself
+        assert_eq!(d["grid"][0]["taken"], true);
+        r.action("pick:0");
+        assert!(!r.done(0));
+        assert_eq!(r.data(&p, "")["card1"]["status"], t("select.taken_help"));
+        choose(&mut r, "pick:1");
         assert!(r.done(0) && !r.done(1));
         r.action("nosupport2");
         assert!(r.all_picked());
-        assert_eq!(r.data(&p, "")["grid"][2]["press"], "empty");
+        assert_eq!(r.data(&p, "")["grid"][3]["press"], "empty");
         assert!(r.cancel(Some(0)), "back: the support first");
         assert_eq!((r.support[0], r.picks[0].len()), (None, 1));
         choose(&mut r, "random");
+        assert_eq!(r.support[0], Some(Some(1)), "RANDOM neither");
         let (teams, picks) = go(&mut r);
         let teams = teams.expect("a support");
         assert!(teams.supports[0].is_some() && teams.supports[1].is_none());
@@ -2518,10 +3110,12 @@ mod tests {
         a.action("nosupport");
         let teams = go(&mut a).0.expect("the computer's");
         assert!(teams.supports[0].is_none() && teams.supports[1].is_some());
+        let helper = a.random_support(1).unwrap();
+        assert!(!a.taken(1, helper));
         // Training: the player's alone, ready at once
         let mut t = new(Mode::Training);
-        for _ in 0..3 {
-            choose(&mut t, "pick:0");
+        for a in ["pick:0", "pick:1", "pick:0"] {
+            choose(&mut t, a);
         }
         let teams = go(&mut t).0.expect("the player's");
         assert!(teams.supports[0].is_some() && teams.supports[1].is_none());

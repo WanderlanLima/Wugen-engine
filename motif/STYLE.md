@@ -180,5 +180,7 @@ select portraits), stage thumbnails are rendered from the stages.
   where the shadow already says it.
 - **The roster is for a thumb.** Shelves follow the finger, one per universe:
   no pages, no tabs. The marked card grows over its neighbours.
+- **Gold is the helper.** Choosing the support changes the colour of the whole
+  screen; nothing else there is gold.
 - **Its own layout.** `the_screens_are_laid_out_their_own_way` fails when a
   screen drifts back to the boxes of Clash or Rift.

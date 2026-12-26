@@ -1106,8 +1106,9 @@ pub struct Ui {
     shelves: HashMap<String, Shelf>,
     glides: HashMap<String, Glide>,
     grip: Option<Grip>,
-    /// The button went down on a bar or a `slides` button and is still down.
-    scroll_held: bool,
+    /// The button is still down from a press that did its work: on a bar, a
+    /// `slides` button, or one that sent the focus elsewhere.
+    press_spent: bool,
     /// The focus the gliding scrollers last moved to.
     followed: Option<String>,
     /// The elements of gliding scrollers by item path, copied once per data.
@@ -1516,7 +1517,7 @@ impl Ui {
             shelves: HashMap::new(),
             glides: HashMap::new(),
             grip: None,
-            scroll_held: false,
+            press_spent: false,
             followed: None,
             held: HashMap::new(),
         }
@@ -1586,6 +1587,11 @@ impl Ui {
     /// Focus the node with this key (ids of instanced children are `<list>[i].<id>`).
     pub fn set_focus(&mut self, key: Option<&str>) {
         self.focus = key.map(str::to_string);
+        // (shelves go there again, a modal that closes leaves it there)
+        self.followed = None;
+        self.modal_return = None;
+        // the press that led here does not point at anything else
+        self.press_spent |= self.mouse_down;
     }
     pub fn set_focus2(&mut self, key: Option<&str>) {
         self.focus2 = key.map(str::to_string);
@@ -2900,9 +2906,9 @@ impl Ui {
                 .cloned();
             let click = self.mouse_down && !self.mouse_was_down;
             // (the arrow it pressed may be gone before the button is up)
-            self.scroll_held &= self.mouse_down;
-            if self.scroll_held || self.press_scroll(mx, my, click) {
-                self.scroll_held |= click;
+            self.press_spent &= self.mouse_down;
+            if self.press_spent || self.press_scroll(mx, my, click) {
+                self.press_spent |= click;
                 self.mouse_was_down = self.mouse_down;
                 self.mouse_seen = self.mouse;
                 self.wheel = 0.0;
@@ -3099,6 +3105,11 @@ impl Ui {
         }
     }
 
+    /// Not under a modal subtree.
+    fn reachable(&self, i: &Instance) -> bool {
+        i.modal || !self.instances.iter().any(|i| i.modal && i.focusable)
+    }
+
     /// Where the scroller is, or is going.
     fn bound_for(&self, key: &str) -> f32 {
         let at = self.scroll.get(key).copied().unwrap_or(0.0);
@@ -3165,7 +3176,9 @@ impl Ui {
             .rev()
             .find(|i| {
                 let d = &self.defs[i.def];
-                (d.bar_of.is_some() || d.slides.is_some()) && i.rect.contains(x, y)
+                (d.bar_of.is_some() || d.slides.is_some())
+                    && i.rect.contains(x, y)
+                    && self.reachable(i)
             })
             .cloned();
         let Some(i) = hit else {
@@ -3202,7 +3215,7 @@ impl Ui {
     pub fn glides_at(&self, x: f32, y: f32) -> bool {
         self.instances.iter().any(|i| {
             let d = &self.defs[i.def];
-            (d.glide || d.bar_of.is_some()) && i.rect.contains(x, y)
+            self.reachable(i) && (d.glide || d.bar_of.is_some()) && i.rect.contains(x, y)
         })
     }
 
@@ -3226,7 +3239,7 @@ impl Ui {
         let under: Vec<String> = self
             .instances
             .iter()
-            .filter(|i| self.defs[i.def].glide && i.rect.contains(x, y))
+            .filter(|i| self.defs[i.def].glide && i.rect.contains(x, y) && self.reachable(i))
             .map(|i| i.key.clone())
             .collect();
         for k in under {
@@ -3235,7 +3248,9 @@ impl Ui {
         let bar = self
             .instances
             .iter()
-            .find(|i| self.defs[i.def].bar_of.is_some() && i.rect.contains(x, y))
+            .find(|i| {
+                self.defs[i.def].bar_of.is_some() && i.rect.contains(x, y) && self.reachable(i)
+            })
             .map(|i| (self.defs[i.def].bar_of.clone(), i.rect));
         self.grip = Some(Grip {
             key: bar.as_ref().and_then(|b| b.0.clone()),
@@ -3259,7 +3274,7 @@ impl Ui {
                 .rev()
                 .find(|i| {
                     let way = self.shelves.get(&i.key).map(|s| s.sideways);
-                    way == Some(sideways) && i.rect.contains(g.at.0, g.at.1)
+                    way == Some(sideways) && i.rect.contains(g.at.0, g.at.1) && self.reachable(i)
                 })
                 .map(|i| i.key.clone());
         }
@@ -3311,17 +3326,33 @@ impl Ui {
     /// shelf, or beyond its foot.
     fn shelf_step(&self, from: &Instance, dx: f32, dy: f32) -> Option<String> {
         let row = from.scroll_owner.as_deref()?;
-        let s = self.shelves.get(row).filter(|s| s.sideways)?;
+        let s = self.shelves.get(row)?;
+        if !s.sideways {
+            // beside a row's cards (its name): the same thing of the next one
+            let next = item_of(&from.key, row)?.checked_add_signed(dy as isize)?;
+            let rest = from.key[row.len()..].split_once(']')?.1;
+            let next = format!("{row}[{next}]{rest}");
+            let there = dy != 0.0 && self.find(&next).is_some_and(|i| i.focusable);
+            return there.then_some(next);
+        }
         let i = item_of(&from.key, row)?;
         if dx != 0.0 {
             let to = i as f32 + dx;
-            if to < 0.0 || to >= s.items as f32 {
+            if to < 0.0 {
+                // (what is beside the row's first card, or nothing)
+                return self
+                    .nearest_in(from, dx, dy, Pool::All)
+                    .or(Some(from.key.clone()));
+            }
+            if to >= s.items as f32 {
                 return Some(from.key.clone());
             }
             let rest = from.key[row.len()..].split_once(']')?.1;
             return Some(format!("{row}[{}]{rest}", to as usize));
         }
-        let list = self.find(row)?.scroll_owner.as_deref()?;
+        let list = self.find(row)?.scroll_owner.as_deref();
+        // a row alone: what is above or below it on the screen
+        let list = list?;
         let rows = self.shelves.get(list)?;
         let r = item_of(row, list)?;
         let to = r as f32 + dy;
@@ -3339,6 +3370,7 @@ impl Ui {
         self.instances
             .iter()
             .filter(|i| i.focusable && i.key.starts_with(&next))
+            .filter(|i| i.scroll_owner.as_deref() != Some(list))
             .min_by(|a, b| {
                 let far = |i: &Instance| (i.rect.center().0 - x).abs();
                 far(a).total_cmp(&far(b))
