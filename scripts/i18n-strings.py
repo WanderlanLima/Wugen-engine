@@ -33,7 +33,7 @@ APP = ROOT / "crates" / "app" / "src"
 # screen TOML sources (the motif copies are generated from these)
 TOML_SOURCES = sorted(
     path
-    for theme in ("inkscreens", "dojoscreens", "clashscreens", "riftscreens")
+    for theme in ("inkscreens", "dojoscreens", "clashscreens", "riftscreens", "strikescreens")
     for path in (APP / theme).glob("*.toml")
 )
 # Rust files holding TOML text (raw string constants)

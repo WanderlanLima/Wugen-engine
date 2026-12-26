@@ -1,0 +1,1167 @@
+# Strike: TEAM MODE. Coordinates are 1280x720.
+# VS MODE / WATCH, TEAM MODE, fighter select. Left / right mode, up / down team
+# size (2-4), A / Enter READY, B / Esc back (un-ready first). The players drive
+# the step; clicks send tm:<side>:<mode> / size:<side>:<n>.
+# Data: title note p1/p2 {tag status ready choosing active idle title rules next
+# cards[] {name desc press plain lit chosen dim show_sizes pix[] {x y w h main red
+# white mute} sizes[] {label on off press}} slots[]}, keys, hint.
+background = [0.04, 0.04, 0.048, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "strike"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.86, 0.5, 0.7, 0.9]
+
+[[node]]
+kind = "text"
+text = "{title}"
+x = 48
+y = 12
+w = 520
+h = 46
+font = 3
+scale = 1.8
+bank = 19
+enter = "left"
+enter_time = 12
+
+[[node]]
+kind = "panel"
+x = 50
+y = 62
+w = 26
+h = 13
+radius = 0
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = 0.0
+  y = 0
+  w = 4.7
+  h = 13
+  skew = 4.2
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 8.06
+  y = 0
+  w = 4.7
+  h = 13
+  skew = 4.2
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 16.12
+  y = 0
+  w = 4.7
+  h = 13
+  skew = 4.2
+  radius = 0
+  color = [0.15, 0.33, 1.0, 1.0]
+
+[[node]]
+kind = "text"
+text = "@teams.step_1_choose_how_you_fight"
+font = 2
+scale = 0.9
+bank = 12
+x = 94
+y = 58
+w = 520
+h = 22
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "text"
+text = "{note}"
+font = 2
+scale = 0.86
+bank = 12
+x = 600
+y = 18
+w = 300
+h = 48
+wrap = true
+line_h = 20
+max_lines = 2
+
+# ---- P1
+[[node]]
+kind = "panel"
+x = 48
+y = 98
+w = 1184
+h = 258
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 1184
+  h = 258
+  skew = 0
+  color = [0.04, 0.04, 0.048, 0.9]
+  color_to = [0.93, 0.09, 0.25, 0.32]
+  across = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 8
+  h = 258
+  color = [0.93, 0.09, 0.25, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.tag}"
+  x = 28
+  y = 16
+  w = 150
+  h = 40
+  font = 3
+  scale = 1.7
+  bank = 17
+
+  [[node.children]]
+  kind = "panel"
+  w = 220
+  h = 110
+  visible = "p1.toggle"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.93, 0.09, 0.25, 1.0]
+    bank = 11
+    visible = "p1.human"
+    x = 28
+    y = 66
+    w = 92
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p1.flip}"
+    text = "@teams.human"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.04, 0.04, 0.048, 0.8]
+    border = 1.5
+    border_color = [0.4, 0.4, 0.44, 1.0]
+    bank = 12
+    visible = "p1.cpu"
+    x = 28
+    y = 66
+    w = 92
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p1.flip}"
+    text = "@teams.human"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.93, 0.09, 0.25, 1.0]
+    bank = 11
+    visible = "p1.cpu"
+    x = 128
+    y = 66
+    w = 62
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p1.flip}"
+    text = "@common.cpu"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.04, 0.04, 0.048, 0.8]
+    border = 1.5
+    border_color = [0.4, 0.4, 0.44, 1.0]
+    bank = 12
+    visible = "p1.human"
+    x = 128
+    y = 66
+    w = 62
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p1.flip}"
+    text = "@common.cpu"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.status}"
+  x = 28
+  y = 112
+  w = 190
+  h = 30
+  font = 1
+  scale = 1.05
+  bank = 10
+  visible = "p1.choosing"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.status}"
+  x = 28
+  y = 112
+  h = 32
+  pad = 16
+  skew = 7
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.1
+  bank = 21
+  pop = "p1.ready"
+  visible = "p1.ready"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.next}"
+  font = 2
+  scale = 0.8
+  bank = 8
+  x = 28
+  y = 212
+  w = 196
+  h = 34
+  wrap = true
+  line_h = 17
+  max_lines = 2
+
+  [[node.children]]
+  kind = "hbox"
+  x = 28
+  y = 162
+  w = 200
+  h = 36
+  gap = 8
+  items = "p1.slots"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 36
+    h = 36
+    skew = 5
+    color = [0.93, 0.09, 0.25, 0.25]
+    border = 2
+    border_color = [1.0, 0.31, 0.4, 1.0]
+    visible = "p1.choosing"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 36
+    h = 36
+    skew = 5
+    color = [0.93, 0.09, 0.25, 1.0]
+    border = 2
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    visible = "p1.ready"
+
+  [[node.children]]
+  kind = "hbox"
+  x = 236
+  y = 24
+  w = 630
+  h = 206
+  gap = 10
+  items = "p1.cards"
+
+    [[node.children.children]]
+    kind = "button"
+    w = 146
+    h = 206
+    on_press = "{item.press}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.lit"
+      x = 6
+      y = 6
+      color = [1.0, 1.0, 1.0, 0.9]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.plain"
+      color = [0.098, 0.098, 0.112, 0.98]
+      border = 1.5
+      border_color = [0.4, 0.4, 0.44, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.dim"
+      color = [0.04, 0.04, 0.048, 0.6]
+      border = 1
+      border_color = [0.4, 0.4, 0.44, 0.5]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.lit"
+      color = [0.93, 0.09, 0.25, 1.0]
+      color_to = [0.04, 0.04, 0.048, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.chosen"
+      color = [0.93, 0.09, 0.25, 1.0]
+      border = 3
+      border_color = [1.0, 1.0, 1.0, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 46
+      y = 12
+      w = 56
+      h = 56
+      items = "item.pix"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "item.main"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [1.0, 0.31, 0.4, 1.0]
+        visible = "item.red"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [0.04, 0.04, 0.048, 1.0]
+        visible = "item.white"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [0.6, 0.6, 0.66, 1.0]
+        visible = "item.mute"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 9
+      visible = "item.plain"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 9
+      alpha = 0.45
+      visible = "item.dim"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 11
+      visible = "item.lit"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 11
+      visible = "item.chosen"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 12
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      visible = "item.plain"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 12
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      alpha = 0.45
+      visible = "item.dim"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 9
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      visible = "item.lit"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 11
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      visible = "item.chosen"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      x = 4
+      y = 162
+      w = 132
+      h = 36
+      gap = 4
+      justify = "center"
+      items = "item.sizes"
+      visible = "item.show_sizes"
+
+        [[node.children.children.children.children]]
+        kind = "button"
+        w = 38
+        h = 36
+        skew = 4
+        color = [0.04, 0.04, 0.048, 0.9]
+        border = 1.5
+        border_color = [0.4, 0.4, 0.44, 1.0]
+        text = "{item.label}"
+        align = "center"
+        font = 1
+        scale = 1.1
+        bank = 12
+        on_press = "{item.press}"
+        visible = "item.off"
+
+        [[node.children.children.children.children]]
+        kind = "button"
+        w = 38
+        h = 36
+        skew = 4
+        color = [1.0, 1.0, 1.0, 1.0]
+        text = "{item.label}"
+        align = "center"
+        font = 1
+        scale = 1.1
+        bank = 21
+        on_press = "{item.press}"
+        visible = "item.on"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.title}"
+  x = 884
+  y = 26
+  w = 284
+  h = 34
+  font = 3
+  scale = 1.0
+  bank = 17
+  pop = "p1.title"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.rules}"
+  font = 2
+  scale = 0.96
+  bank = 9
+  x = 884
+  y = 70
+  w = 280
+  h = 150
+  wrap = true
+  line_h = 24
+
+# ---- P2
+[[node]]
+kind = "panel"
+x = 48
+y = 372
+w = 1184
+h = 258
+enter = "right"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 1184
+  h = 258
+  skew = 0
+  color = [0.04, 0.04, 0.048, 0.9]
+  color_to = [0.15, 0.33, 1.0, 0.32]
+  across = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 8
+  h = 258
+  color = [0.15, 0.33, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.tag}"
+  x = 28
+  y = 16
+  w = 150
+  h = 40
+  font = 3
+  scale = 1.7
+  bank = 18
+
+  [[node.children]]
+  kind = "panel"
+  w = 220
+  h = 110
+  visible = "p2.toggle"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.15, 0.33, 1.0, 1.0]
+    bank = 11
+    visible = "p2.human"
+    x = 28
+    y = 66
+    w = 92
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p2.flip}"
+    text = "@teams.human"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.04, 0.04, 0.048, 0.8]
+    border = 1.5
+    border_color = [0.4, 0.4, 0.44, 1.0]
+    bank = 12
+    visible = "p2.cpu"
+    x = 28
+    y = 66
+    w = 92
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p2.flip}"
+    text = "@teams.human"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.15, 0.33, 1.0, 1.0]
+    bank = 11
+    visible = "p2.cpu"
+    x = 128
+    y = 66
+    w = 62
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p2.flip}"
+    text = "@common.cpu"
+
+    [[node.children.children]]
+    kind = "button"
+    color = [0.04, 0.04, 0.048, 0.8]
+    border = 1.5
+    border_color = [0.4, 0.4, 0.44, 1.0]
+    bank = 12
+    visible = "p2.human"
+    x = 128
+    y = 66
+    w = 62
+    h = 36
+    align = "center"
+    skew = 6
+    font = 1
+    scale = 1.0
+    on_press = "{p2.flip}"
+    text = "@common.cpu"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.status}"
+  x = 28
+  y = 112
+  w = 190
+  h = 30
+  font = 1
+  scale = 1.05
+  bank = 13
+  visible = "p2.choosing"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.status}"
+  x = 28
+  y = 112
+  h = 32
+  pad = 16
+  skew = 7
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.1
+  bank = 21
+  pop = "p2.ready"
+  visible = "p2.ready"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.next}"
+  font = 2
+  scale = 0.8
+  bank = 8
+  x = 28
+  y = 212
+  w = 196
+  h = 34
+  wrap = true
+  line_h = 17
+  max_lines = 2
+
+  [[node.children]]
+  kind = "hbox"
+  x = 28
+  y = 162
+  w = 200
+  h = 36
+  gap = 8
+  items = "p2.slots"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 36
+    h = 36
+    skew = 5
+    color = [0.15, 0.33, 1.0, 0.25]
+    border = 2
+    border_color = [0.38, 0.68, 1.0, 1.0]
+    visible = "p2.choosing"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 36
+    h = 36
+    skew = 5
+    color = [0.15, 0.33, 1.0, 1.0]
+    border = 2
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    visible = "p2.ready"
+
+  [[node.children]]
+  kind = "hbox"
+  x = 236
+  y = 24
+  w = 630
+  h = 206
+  gap = 10
+  items = "p2.cards"
+
+    [[node.children.children]]
+    kind = "button"
+    w = 146
+    h = 206
+    on_press = "{item.press}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.lit"
+      x = 6
+      y = 6
+      color = [1.0, 1.0, 1.0, 0.9]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.plain"
+      color = [0.098, 0.098, 0.112, 0.98]
+      border = 1.5
+      border_color = [0.4, 0.4, 0.44, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.dim"
+      color = [0.04, 0.04, 0.048, 0.6]
+      border = 1
+      border_color = [0.4, 0.4, 0.44, 0.5]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.lit"
+      color = [0.15, 0.33, 1.0, 1.0]
+      color_to = [0.04, 0.04, 0.048, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 146
+      h = 206
+      skew = 12
+      visible = "item.chosen"
+      color = [0.15, 0.33, 1.0, 1.0]
+      border = 3
+      border_color = [1.0, 1.0, 1.0, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 46
+      y = 12
+      w = 56
+      h = 56
+      items = "item.pix"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "item.main"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [0.38, 0.68, 1.0, 1.0]
+        visible = "item.red"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [0.04, 0.04, 0.048, 1.0]
+        visible = "item.white"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{item.x}"
+        y = "{item.y}"
+        w = "{item.w}"
+        h = "{item.h}"
+        color = [0.6, 0.6, 0.66, 1.0]
+        visible = "item.mute"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 9
+      visible = "item.plain"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 9
+      alpha = 0.45
+      visible = "item.dim"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 11
+      visible = "item.lit"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 4
+      y = 70
+      w = 134
+      h = 30
+      align = "center"
+      font = 1
+      scale = 1.25
+      bank = 11
+      visible = "item.chosen"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 12
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      visible = "item.plain"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 12
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      alpha = 0.45
+      visible = "item.dim"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 9
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      visible = "item.lit"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.desc}"
+      font = 2
+      scale = 0.78
+      bank = 11
+      x = 10
+      y = 102
+      w = 122
+      h = 18
+      wrap = true
+      line_h = 17
+      align = "center"
+      visible = "item.chosen"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      x = 4
+      y = 162
+      w = 132
+      h = 36
+      gap = 4
+      justify = "center"
+      items = "item.sizes"
+      visible = "item.show_sizes"
+
+        [[node.children.children.children.children]]
+        kind = "button"
+        w = 38
+        h = 36
+        skew = 4
+        color = [0.04, 0.04, 0.048, 0.9]
+        border = 1.5
+        border_color = [0.4, 0.4, 0.44, 1.0]
+        text = "{item.label}"
+        align = "center"
+        font = 1
+        scale = 1.1
+        bank = 12
+        on_press = "{item.press}"
+        visible = "item.off"
+
+        [[node.children.children.children.children]]
+        kind = "button"
+        w = 38
+        h = 36
+        skew = 4
+        color = [1.0, 1.0, 1.0, 1.0]
+        text = "{item.label}"
+        align = "center"
+        font = 1
+        scale = 1.1
+        bank = 21
+        on_press = "{item.press}"
+        visible = "item.on"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.title}"
+  x = 884
+  y = 26
+  w = 284
+  h = 34
+  font = 3
+  scale = 1.0
+  bank = 18
+  pop = "p2.title"
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.rules}"
+  font = 2
+  scale = 0.96
+  bank = 9
+  x = 884
+  y = 70
+  w = 280
+  h = 150
+  wrap = true
+  line_h = 24
+
+[[node]]
+kind = "text"
+text = "@common.vs"
+x = 590
+y = 346
+w = 100
+h = 36
+align = "center"
+skew = 9
+color = [1.0, 1.0, 1.0, 1.0]
+font = 3
+scale = 1.0
+bank = 21
+enter = "zoom"
+enter_time = 12
+enter_delay = 6
+
+# ---- key hints
+[[node]]
+kind = "hbox"
+x = 28
+y = 664
+w = 1204
+h = 36
+gap = 9
+justify = "end"
+align = "center"
+visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "{keys.x}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.185, 0.185, 0.205, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "toggle"
+
+  [[node.children]]
+  kind = "text"
+  text = "@teams.human_cpu  "
+  font = 2
+  scale = 0.9
+  bank = 12
+  visible = "toggle"
+
+  [[node.children]]
+  kind = "text"
+  text = "◀ ▶"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.185, 0.185, 0.205, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.mode  "
+  font = 2
+  scale = 0.9
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "↑ ↓"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.185, 0.185, 0.205, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "@teams.team_size  "
+  font = 2
+  scale = 0.9
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{keys.a}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 15
+
+  [[node.children]]
+  kind = "text"
+  text = "@teams.ready  "
+  font = 2
+  scale = 0.9
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.back}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.185, 0.185, 0.205, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.back"
+  font = 2
+  scale = 0.9
+  bank = 12

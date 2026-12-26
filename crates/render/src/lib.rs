@@ -352,6 +352,8 @@ pub enum Effect {
     Veil,
     /// A dark ground torn in two: `[where, lean, colour, light]`.
     Rift,
+    /// A graphite ground under a leaning beam: `[where, lean, strength, lines]`.
+    Strike,
 }
 
 /// An [`Effect`] and its look.
@@ -1677,6 +1679,7 @@ impl Renderer {
             Effect::Dots => 6,
             Effect::Veil => 7,
             Effect::Rift => 8,
+            Effect::Strike => 9,
         };
         let look = [x.a, [x.b[0], x.b[1], x.b[2], x.time], x.n];
         let rect = [units(size[0]), units(size[1]), kind, u16::from(x.add)];

@@ -127,7 +127,7 @@ fn ground(w: usize, h: usize, seam: f32) -> Canvas {
 }
 
 /// The player's picture until they have one (64 x 64 units, two pixels each).
-fn avatar() -> Canvas {
+pub(crate) fn avatar() -> Canvas {
     let mut c = Canvas::new(128, 128);
     for y in 0..128 {
         for x in 0..128 {
@@ -241,7 +241,7 @@ const COLOURS: [(&str, &str); 14] = [
 
 /// A page in Clash's look turned into this one: its colours, square corners,
 /// the torn ground, and a focus that is a carmine slab with white letters.
-fn recolour(page: &str) -> String {
+pub(crate) fn recolour(page: &str) -> String {
     let mut out = String::with_capacity(page.len());
     for line in page.lines() {
         let body = line.trim_start();

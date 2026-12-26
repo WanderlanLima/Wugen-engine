@@ -400,6 +400,9 @@ pub struct NodeDef {
     /// Grid: scroll a whole page of rows at a time. A paged grid with an `id`
     /// publishes `{pages.<id>.page}` and `{pages.<id>.count}` (1-based).
     pub paged: bool,
+    /// Grid: the data may start each group (a universe's fighters) on a row
+    /// of its own ([`Ui::group_columns`]).
+    pub grouped: bool,
     /// Lists / grids: let children draw this many pixels outside the clip
     /// (cursor frames, tabs).
     pub bleed: Option<f32>,
@@ -2102,7 +2105,7 @@ impl Ui {
         key: String,
         rect: Rect,
         ctx: &Ctx,
-        clip: Option<Rect>,
+        mut clip: Option<Rect>,
         delay: f32,
         cursor: &mut usize,
         subtree: usize,
@@ -2129,6 +2132,17 @@ impl Ui {
         {
             let (cx, cy) = rect.center();
             self.cur_rot = Some(Rot { deg: a, cx, cy });
+            // what is drawn is clipped before it turns: a label on its side
+            // takes the clip turned back
+            if a.abs() == 90.0 {
+                let up = a < 0.0;
+                clip = clip.map(|c| Rect {
+                    x: cx + if up { cy - c.y - c.h } else { c.y - cy },
+                    y: cy + if up { c.x - cx } else { cx - c.x - c.w },
+                    w: c.h,
+                    h: c.w,
+                });
+            }
         }
         self.place_inner(n, def_idx, key, rect, ctx, clip, delay, cursor, subtree, p);
         self.cur_quad = saved_quad;
@@ -2563,15 +2577,25 @@ impl Ui {
     }
 
     /// Advance one tick, apply both players' navigation and the mouse, return events.
-    /// Cells on a page of the paged grid `id` (its size given in pixels).
-    pub fn page_cells(&self, id: &str) -> Option<usize> {
+    fn paged_grid(&self, id: &str) -> Option<&NodeDef> {
         fn find<'a>(nodes: &'a [NodeDef], id: &str) -> Option<&'a NodeDef> {
             nodes.iter().find_map(|n| {
                 let me = n.paged && n.id.as_deref() == Some(id);
                 me.then_some(n).or_else(|| find(&n.children, id))
             })
         }
-        let n = find(&self.def.node, id)?;
+        find(&self.def.node, id)
+    }
+
+    /// Columns of the paged grid `id` when its groups start on new rows.
+    pub fn group_columns(&self, id: &str) -> Option<usize> {
+        let n = self.paged_grid(id).filter(|n| n.grouped)?;
+        Some(n.columns.unwrap_or(1).max(1) as usize)
+    }
+
+    /// Cells on a page of the paged grid `id` (its size given in pixels).
+    pub fn page_cells(&self, id: &str) -> Option<usize> {
+        let n = self.paged_grid(id)?;
         let Some(Dim::Px(h)) = n.h else { return None };
         let h = Rect {
             x: 0.0,

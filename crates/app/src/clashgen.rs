@@ -556,7 +556,7 @@ mod tests {
             let def = rugen_formats::def::Def::open(&path).unwrap();
             rugen_sim::round::RoundConfig::from_fight_def(&def)
         };
-        for theme in ["dojo", "beyond", "clash", "rift"] {
+        for theme in ["dojo", "beyond", "clash", "rift", "strike"] {
             assert_eq!(rounds(theme), rounds("ink"), "{theme}");
         }
     }

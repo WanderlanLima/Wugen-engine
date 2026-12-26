@@ -1,0 +1,470 @@
+# Strike: VERSUS. Coordinates are 1280x720.
+# One slash across the whole screen: P1 under it, P2 over it, their names in
+# opposite corners.
+# Data: p1/p2 {name name_up art has_art team}, stage {name thumb has_thumb},
+# countdown, waiting {on line progress}.
+background = [0.04, 0.04, 0.048, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "strike"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.5, 0.5, 0.0, 0.0]
+
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+
+  # ---- P1
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "56%"
+  h = "100%"
+  cut = [0, 0, 0, 158]
+  enter = "left"
+  enter_time = 16
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    color = [0.93, 0.09, 0.25, 0.92]
+    color_to = [0.25, 0.01, 0.05, 1.0]
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "burst"
+    x = -60
+    y = -60
+    w = 860
+    h = 820
+    color = [1.0, 0.31, 0.4, 0.45]
+    color2 = [0.93, 0.09, 0.25, 0.0]
+    n = [30.0, 0.12, 0.012, 0.0]
+    blend = "add"
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "dots"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    color = [0.04, 0.04, 0.048, 0.26]
+    n = [15.0, 0.0, 0.8, 0.0]
+    speed = 0.0
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{p1.art}"
+    x = 0
+    y = 0
+    w = 660
+    h = 660
+    fit = "contain"
+    fit_y = 1
+    anchor = "bl"
+    tint = [0.04, 0.04, 0.048, 0.7]
+    sway = [10, 4, 220]
+    visible = "p1.has_art"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{p1.art}"
+    x = 24
+    y = 0
+    w = 660
+    h = 660
+    fit = "contain"
+    fit_y = 1
+    anchor = "bl"
+    visible = "p1.has_art"
+
+  # ---- P2
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "56%"
+  h = "100%"
+  cut = [158, 0, 0, 0]
+  anchor = "tr"
+  enter = "right"
+  enter_time = 16
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    color = [0.15, 0.33, 1.0, 0.92]
+    color_to = [0.02, 0.05, 0.32, 1.0]
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "burst"
+    x = -20
+    y = -60
+    w = 860
+    h = 820
+    color = [0.38, 0.68, 1.0, 0.45]
+    color2 = [0.15, 0.33, 1.0, 0.0]
+    n = [30.0, 0.12, -0.012, 0.0]
+    blend = "add"
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "dots"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    color = [0.04, 0.04, 0.048, 0.26]
+    n = [15.0, 0.0, 0.8, 0.0]
+    speed = 0.0
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{p2.art}"
+    x = -4
+    y = 0
+    w = 660
+    h = 660
+    fit = "contain"
+    fit_y = 1
+    flip = true
+    anchor = "br"
+    tint = [0.04, 0.04, 0.048, 0.7]
+    sway = [10, 4, 220]
+    visible = "p2.has_art"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{p2.art}"
+    x = 20
+    y = 0
+    w = 660
+    h = 660
+    fit = "contain"
+    fit_y = 1
+    flip = true
+    anchor = "br"
+    visible = "p2.has_art"
+
+# ---- the slash
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+enter = "fade"
+enter_time = 10
+enter_delay = 4
+
+  [[node.children]]
+  kind = "panel"
+  anchor = "top"
+  x = -83
+  y = -14
+  w = 26
+  h = "104%"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -14
+    y = 0
+    w = 54
+    h = "100%"
+    skew = 166
+    color = [0.04, 0.04, 0.048, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 7
+    y = 0
+    w = 12
+    h = "100%"
+    skew = 166
+    color = [1.0, 1.0, 1.0, 1.0]
+    glow = [1.0, 1.0, 1.0, 0.7]
+    glow_w = 26
+
+[[node]]
+kind = "panel"
+dock = "left bottom"
+x = 0
+y = 560
+w = 620
+h = 120
+enter = "left"
+enter_time = 14
+enter_delay = 6
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 26
+  w = 660
+  h = 88
+  skew = 26
+  color = [0.04, 0.04, 0.048, 0.92]
+
+  [[node.children]]
+  kind = "panel"
+  x = -60
+  y = 110
+  w = 660
+  h = 6
+  skew = 2
+  color = [0.93, 0.09, 0.25, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{p1.name_up}"
+  x = 24
+  y = 30
+  w = 556
+  h = 80
+  align = "left"
+  font = 3
+  scale = 2.9
+  bank = 17
+
+  [[node.children]]
+  kind = "text"
+  text = "1P"
+  x = 24
+  y = 0
+  w = 66
+  h = 34
+  align = "center"
+  skew = 8
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 3
+  scale = 0.85
+  bank = 21
+
+  # a team: its mode and partners
+  [[node.children]]
+  kind = "text"
+  text = "{p1.team}"
+  x = 100
+  y = 3
+  h = 28
+  pad = 12
+  skew = 6
+  color = [0.04, 0.04, 0.048, 0.88]
+  font = 1
+  scale = 1.05
+  bank = 10
+  visible = "p1.team"
+
+[[node]]
+kind = "panel"
+dock = "right top"
+x = 660
+y = 40
+w = 620
+h = 120
+enter = "right"
+enter_time = 14
+enter_delay = 6
+
+  [[node.children]]
+  kind = "panel"
+  x = 20
+  y = 26
+  w = 660
+  h = 88
+  skew = 26
+  color = [0.04, 0.04, 0.048, 0.92]
+
+  [[node.children]]
+  kind = "panel"
+  x = 20
+  y = 110
+  w = 660
+  h = 6
+  skew = 2
+  color = [0.15, 0.33, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{p2.name_up}"
+  x = 24
+  y = 30
+  w = 556
+  h = 80
+  align = "right"
+  font = 3
+  scale = 2.9
+  bank = 18
+
+  [[node.children]]
+  kind = "text"
+  text = "2P"
+  x = 510
+  y = 0
+  w = 66
+  h = 34
+  align = "center"
+  skew = 8
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 3
+  scale = 0.85
+  bank = 21
+
+  # a team: its mode and partners
+  [[node.children]]
+  kind = "text"
+  text = "{p2.team}"
+  x = 116
+  y = 3
+  h = 28
+  pad = 12
+  skew = 6
+  color = [0.04, 0.04, 0.048, 0.88]
+  font = 1
+  scale = 1.05
+  bank = 13
+  anchor = "tr"
+  visible = "p2.team"
+
+[[node]]
+kind = "fx"
+fx = "ring"
+x = 140
+y = -140
+w = 1000
+h = 1000
+color = [1.0, 1.0, 1.0, 0.95]
+color2 = [0.93, 0.09, 0.25, 1.0]
+once = 26
+enter_delay = 10
+blend = "add"
+
+[[node]]
+kind = "panel"
+x = 520
+y = 268
+w = 240
+h = 170
+skew = 38
+color = [0.04, 0.04, 0.048, 0.94]
+border = 3
+border_color = [1.0, 1.0, 1.0, 1.0]
+enter = "zoom"
+enter_time = 10
+enter_delay = 8
+
+[[node]]
+kind = "text"
+text = "@common.vs"
+x = 500
+y = 262
+w = 280
+h = 180
+align = "center"
+font = 3
+scale = 6.0
+bank = 19
+enter = "zoom"
+enter_time = 12
+enter_delay = 8
+pulse = [0.02, 70.0]
+
+[[node]]
+kind = "panel"
+w = "100%"
+h = "100%"
+color = [1.0, 1.0, 1.0, 0.85]
+once = 14
+enter_delay = 10
+
+# where they fight
+[[node]]
+kind = "panel"
+dock = "right bottom"
+x = 850
+y = 650
+w = 400
+h = 42
+skew = 8
+color = [0.04, 0.04, 0.048, 0.92]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.4]
+enter = "up"
+enter_time = 14
+enter_delay = 10
+visible = "!waiting.on"
+
+  [[node.children]]
+  kind = "icon"
+  glyph = "arena"
+  x = 20
+  y = 11
+  w = 20
+  h = 20
+  color = [1.0, 0.31, 0.4, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "@vs.round_1_name"
+  x = 52
+  y = 0
+  w = 330
+  h = 42
+  font = 1
+  scale = 1.2
+  bank = 11
+
+# the fight waits for a fighter (or stage) still converting in the background
+[[node]]
+kind = "panel"
+dock = "right bottom"
+x = 830
+y = 632
+w = 420
+h = 64
+skew = 9
+color = [0.04, 0.04, 0.048, 0.94]
+border = 1.5
+border_color = [1.0, 0.31, 0.4, 0.9]
+visible = "waiting.on"
+
+  [[node.children]]
+  kind = "ring"
+  x = 16
+  y = 10
+  w = 44
+  h = 44
+  value = "waiting.progress"
+  border = 6
+  color = [1.0, 1.0, 1.0, 0.18]
+  color2 = [1.0, 0.31, 0.4, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{waiting.line}"
+  font = 2
+  scale = 0.9
+  bank = 11
+  x = 76
+  y = 0
+  w = 310
+  h = 64

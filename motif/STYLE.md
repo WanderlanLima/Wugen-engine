@@ -1,13 +1,14 @@
 # rugen art direction
 
 rugen ships five UI themes, picked in OPTIONS → INTERFACE or with
-`[video] theme = "ink" | "dojo" | "beyond" | "clash" | "rift"` in `rugen.toml`:
+`[video] theme = "ink" | "dojo" | "beyond" | "clash" | "rift" | "strike"` in `rugen.toml`:
 
 - **Shonen Ink** (`themes/ink/`, the default): a manga page.
 - **Dojo** (`themes/dojo/`): a training hall at night.
 - **Beyond** (`themes/beyond/`): Ink with a wall of moving panels behind it.
 - **Clash** (`themes/clash/`): two energies meeting, smooth instead of pixels.
 - **Rift** (`themes/rift/`): a dark ground torn in two, made for thumbs.
+- **Strike** (`themes/strike/`): one leaning beam, one fighter large, a row a universe.
 
 All are drawn in code and share the same data and behaviour; only the skin
 differs. The fight HUD (`fight.def`) and the screenpack (`system.def`) come
@@ -168,3 +169,14 @@ select portraits), stage thumbnails are rendered from the stages.
 `motif/stages/` holds the bundled stages (`training`, `ink_dojo`,
 `ink_arena`), drawn by `rugen stage-gen`. See
 `stages/README.md` for the `[Arena]` section the arena uses.
+
+## Strike
+
+- **One large, the rest beside it.** The fighter, the stage or the winner takes
+  one side whole; lists and cards take the other. Never two equal columns.
+- **Slashes.** Things lean the same way: the beam, the bars, the cut between P1
+  and P2 in VERSUS, the round marks. Three small ones sign a page's title.
+- **Focus** is a carmine slab with a white edge over a hard blue shadow. No glow
+  where the shadow already says it.
+- **Its own layout.** `the_screens_are_laid_out_their_own_way` fails when a
+  screen drifts back to the boxes of Clash or Rift.

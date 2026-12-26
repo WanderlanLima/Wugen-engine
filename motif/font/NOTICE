@@ -32,3 +32,11 @@ fields for the smooth ones).
   numbers and titles of the Rift theme (its text and room codes are Barlow Semi
   Condensed). From google/fonts, sha256
   e1ed5d7e50c6a4498454d40509ce2362384a2c7870df3418fdbd010f81dffad3.
+- Montserrat (Montserrat-BlackItalic.ttf, OFL-Montserrat.txt): Copyright 2024
+  The Montserrat.Git Project Authors
+  (https://github.com/JulietaUla/Montserrat.git). Labels, numbers and titles of
+  the Strike theme (its text and room codes are Barlow Semi Condensed). From
+  the npm package @expo-google-fonts/montserrat 0.4.2, sha256
+  0630ee6bc069c14d288cdec9e35227e140dd9272dd43db3e54a0e78ea3db3052.
+  Changed here: overlapping contours joined (fontTools removeOverlaps), sha256
+  3eba37c69aefd3e536377d3d679271251787f55420191e3fb024870852d27d2d.

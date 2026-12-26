@@ -35,10 +35,12 @@ e **Ikemen GO** sem conversão manual. Você traz o conteúdo, ele cuida do rest
 | ![Tela de título no tema Clash](docs/img/tema-clash.jpg) | ![Tela de prática no tema Clash](docs/img/tema-clash-pratica.jpg) |
 | **Rift** | **Rift, tela de prática** |
 | ![Tela de título no tema Rift](docs/img/tema-rift.jpg) | ![Tela de prática no tema Rift](docs/img/tema-rift-pratica.jpg) |
+| **Strike** | **Strike, tela de prática** |
+| ![Tela de título no tema Strike](docs/img/tema-strike.jpg) | ![Tela de prática no tema Strike](docs/img/tema-strike-pratica.jpg) |
 
 O Clash é o tema de quem instala o jogo agora. Ele muda também a luta: barras, avisos e os botões da tela. O Rift faz o mesmo e foi desenhado
 para o toque: menu em blocos, linhas e células maiores. Troque em
-**Opções › Interface**. Os menus estão em português e em outros idiomas.
+**Opções › Interface**. Os menus estão em português e em outros idiomas. O Strike também: o lutador ocupa um lado inteiro da tela e o elenco fica em cartões com nome, uma fileira por universo.
 
 ## Comece em três passos
 

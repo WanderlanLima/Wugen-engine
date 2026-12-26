@@ -524,6 +524,18 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - `AfterFight` conta também os direcionais e pede 45 ticks sem apertar.
 - Sair da sala sempre pergunta antes. O voltar não vale enquanto `AfterFight` segura os toques que sobram (no máximo 10 s).
 
+## Tema Strike (25/12/2026)
+
+Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção tinha 72% dos elementos na mesma posição e tamanho). O dono quis um tema novo no jeito do vídeo do SHONENBREAK CRUSADERS (XxayPixX), sem mexer em Clash nem em Rift. O Strike segue a organização de lá (lutador gigante de um lado, cartões com nome do outro, uma fileira por universo); logo, arte, ícones e textos dele não entraram aqui.
+
+- `[video] theme = "strike"`. O padrão continua sendo o Clash.
+- **Gerador:** `strikegen.rs`, telas em `strikescreens/`, efeito `fx = "strike"` no shader (tipo 9). Páginas online, torneio, catálogo, manter, admin e depurador são as do Ink recoloridas, com o fundo e a letra do Strike.
+- **Grade por universo:** `grouped = true` no nó `grid`; `Roster::group_rows` / `lay_out` deixam vãos para cada universo começar numa fileira nova. `slot_of` traduz a posição da grade. Só vale na ordem por universo e sem busca. O cursor pula os vãos.
+- **Quem está em destaque:** `lead1`, `lead2`, `pair`, `beside1`, `beside2` nos dados da seleção.
+- **UI:** texto com `angle` de 90 graus dentro de lista agora é recortado no sentido certo.
+- **Teste:** `the_screens_are_laid_out_their_own_way` compara as caixas com Clash e Rift.
+- **Falta ver:** no celular; páginas online com servidor.
+
 ## Torneio: continuar depois e configuração em etapas (25/12/2026)
 
 - **Salvar:** `cupsave.rs` grava `cup_save.json` na pasta do jogo (escrito ao lado e trocado) no sorteio, depois de cada luta e a cada passo da tela. Guarda configuração, times, chave com a semente, apoio, cores, cenários e chefe, tudo por id. Some quando o torneio acaba. Uma luta interrompida recomeça do início.

@@ -279,6 +279,31 @@ fn rift(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: v
     return vec4<f32>(rgb, 1.0);
 }
 
+// A graphite ground under one leaning beam, with a thin line of each other
+// colour beside it. n: where the beam is (share of the width), its lean (in
+// heights), how strong it is, the light of the lines. No noise on purpose.
+fn strike(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: vec4<f32>) -> vec4<f32> {
+    let p = uv / size.y;
+    let q = p.x + p.y * n.y;
+    let s = q - n.x * size.x / size.y - 0.5 * n.y;
+    // the ground: wide planes, lighter at the top
+    let plane = step(0.5, fract(q * 0.55 + 0.3)) * 0.014;
+    var rgb = vec3<f32>(0.05, 0.05, 0.058) * (1.35 - 0.8 * p.y) + vec3<f32>(plane);
+    // the beam fades towards the foot; fine stripes run down in it
+    let half_w = 0.085;
+    let body = 1.0 - smoothstep(half_w, half_w + 0.003, abs(s));
+    let stripes = 0.86 + 0.14 * step(0.5, fract(s * 46.0));
+    let run = 0.82 + 0.18 * smoothstep(0.75, 1.0, fract(p.y * 0.7 - t * 0.09 + floor(s * 23.0) * 0.37));
+    rgb = mix(rgb, a * stripes * run, body * n.z * (1.0 - 0.62 * p.y));
+    // its glow on the ground, and the two lines
+    rgb = rgb + a * n.z * 0.16 * exp(-max(abs(s) - half_w, 0.0) * 5.0) * (1.0 - body);
+    let white = 1.0 - smoothstep(0.0022, 0.0045, abs(s - half_w - 0.026));
+    let other = 1.0 - smoothstep(0.005, 0.0075, abs(s - half_w - 0.05));
+    rgb = mix(rgb, vec3<f32>(1.0), white * n.w * (1.0 - 0.5 * p.y));
+    rgb = mix(rgb, b, other * n.w * (1.0 - 0.4 * p.y));
+    return vec4<f32>(rgb, 1.0);
+}
+
 // Energy running along a bar. n: speed, how much of it shows, how many times
 // longer than high its streaks are (0: one).
 fn flow(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: vec4<f32>) -> vec4<f32> {
@@ -384,6 +409,8 @@ fn fs_fx(in: VsOut) -> @location(0) vec4<f32> {
         c = sheen(in.uv, size, a, n, px);
     } else if (kind == 8u) {
         c = rift(in.uv, size, a, b, t, n);
+    } else if (kind == 9u) {
+        c = strike(in.uv, size, a, b, t, n);
     } else if (kind == 7u) {
         c = veil(in.uv, size, a, n);
     } else {

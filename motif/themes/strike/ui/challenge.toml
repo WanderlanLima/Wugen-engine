@@ -1,0 +1,356 @@
+# Strike: CHALLENGE. Coordinates are 1280x720.
+# Title menu, CHALLENGE, fighter select, the run: three bands. Up / down choose,
+# A / Enter starts its fighter select, B / Esc goes back.
+# Data: cards[] {id title desc note hud_l hud_r best action}, profile, keys, hint.
+background = [0.04, 0.04, 0.048, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "strike"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.86, 0.5, 0.9, 0.9]
+
+[[node]]
+kind = "text"
+text = "@challenge.challenge"
+x = 48
+y = 16
+w = 700
+h = 46
+font = 3
+scale = 1.9
+bank = 19
+enter = "left"
+enter_time = 12
+
+[[node]]
+kind = "panel"
+x = 50
+y = 66
+w = 26
+h = 13
+radius = 0
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = 0.0
+  y = 0
+  w = 4.7
+  h = 13
+  skew = 4.2
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 8.06
+  y = 0
+  w = 4.7
+  h = 13
+  skew = 4.2
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 16.12
+  y = 0
+  w = 4.7
+  h = 13
+  skew = 4.2
+  radius = 0
+  color = [0.15, 0.33, 1.0, 1.0]
+
+[[node]]
+kind = "text"
+text = "@challenge.pick_a_run_and_a_fighter"
+font = 2
+scale = 0.9
+bank = 12
+x = 94
+y = 62
+w = 700
+h = 22
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "vbox"
+id = "cards"
+x = 48
+y = 98
+w = 1200
+h = 540
+gap = 16
+items = "cards"
+stagger = 4
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "button"
+  id = "card"
+  w = 1184
+  h = 164
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 8
+    y = 8
+    w = 1184
+    h = 164
+    skew = 30
+    color = [0.15, 0.33, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 1184
+    h = 164
+    skew = 30
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    across = true
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 1184
+    h = 164
+    skew = 30
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [0.16, 0.02, 0.05, 1.0]
+    across = true
+    border = 2.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 130
+    h = 164
+    skew = 30
+    color = [0.185, 0.185, 0.205, 1.0]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 130
+    h = 164
+    skew = 30
+    color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.id}"
+    x = 38
+    y = 54
+    w = 56
+    h = 56
+    color = [1.0, 0.31, 0.4, 1.0]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.id}"
+    x = 36
+    y = 52
+    w = 60
+    h = 60
+    color = [0.93, 0.09, 0.25, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.title}"
+    x = 168
+    y = 16
+    w = 380
+    h = 48
+    font = 3
+    scale = 1.75
+    bank = 19
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.desc}"
+    font = 2
+    scale = 0.94
+    bank = 9
+    x = 170
+    y = 70
+    w = 390
+    h = 76
+    wrap = true
+    line_h = 23
+    max_lines = 3
+    ellipsis = true
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.note}"
+    font = 2
+    scale = 0.9
+    bank = 14
+    x = 590
+    y = 18
+    w = 300
+    h = 66
+    wrap = true
+    line_h = 21
+    max_lines = 3
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 580
+    y = 104
+    w = 306
+    h = 36
+    skew = 6
+    color = [0.04, 0.04, 0.048, 0.8]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.hud_l}"
+      font = 2
+      scale = 0.88
+      bank = 11
+      x = 12
+      y = 0
+      w = 146
+      h = 36
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.hud_r}"
+      font = 2
+      scale = 0.88
+      bank = 13
+      x = 162
+      y = 0
+      w = 132
+      h = 36
+      align = "right"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@challenge.your_best"
+    font = 2
+    scale = 0.92
+    bank = 12
+    x = 924
+    y = 30
+    h = 24
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.best}"
+    x = 922
+    y = 56
+    w = 226
+    h = 48
+    font = 3
+    scale = 1.3
+    bank = 20
+
+[[node]]
+kind = "text"
+text = "@challenge.best_scores_are_saved_per_fighter"
+font = 2
+scale = 0.88
+bank = 8
+x = 48
+y = 660
+w = 520
+h = 36
+
+# ---- key hints
+[[node]]
+kind = "hbox"
+x = 560
+y = 660
+w = 672
+h = 36
+gap = 9
+justify = "end"
+align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "↑ ↓"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.185, 0.185, 0.205, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.choose  "
+  font = 2
+  scale = 0.9
+  bank = 12
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.ok}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 15
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.start  "
+  font = 2
+  scale = 0.9
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{hint.back}"
+  h = 28
+  pad = 11
+  skew = 5
+  color = [0.185, 0.185, 0.205, 1.0]
+  font = 1
+  scale = 1.2
+  bank = 11
+  visible = "!hint.touch"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.back"
+  font = 2
+  scale = 0.9
+  bank = 12
+  visible = "!hint.touch"

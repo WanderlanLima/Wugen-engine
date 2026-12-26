@@ -1,0 +1,571 @@
+# Strike: RESULT. Coordinates are 1280x720.
+# The winner fills the right side past the slash (`hot` P1, `cold` P2), the name
+# and the numbers are on the left and what to do next runs along the foot.
+# Data: winner, winner_line (NAME WINS), winner_art, has_art, hot, cold, draw,
+# quote, stats[] {label value}, full[] {label won lost} (both sides' numbers),
+# loser {name art has_art}, menu[] {id label action}, rounds, rank.
+background = [0.04, 0.04, 0.048, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "strike"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.5, 0.5, 0.0, 0.0]
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 560
+y = -10
+w = 900
+h = 740
+skew = 200
+color = [0.93, 0.09, 0.25, 0.95]
+color_to = [0.3, 0.01, 0.06, 1.0]
+visible = "hot"
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 528
+y = -10
+w = 12
+h = 740
+skew = 200
+color = [1.0, 1.0, 1.0, 1.0]
+visible = "hot"
+
+[[node]]
+kind = "fx"
+fx = "burst"
+dock = "right"
+x = 560
+y = -40
+w = 860
+h = 800
+color = [1.0, 0.31, 0.4, 0.5]
+color2 = [0.93, 0.09, 0.25, 0.0]
+n = [30.0, 0.12, 0.012, 0.0]
+blend = "add"
+visible = "hot"
+
+[[node]]
+kind = "fx"
+fx = "dots"
+dock = "right bottom"
+x = 560
+y = 200
+w = 720
+h = 520
+color = [0.04, 0.04, 0.048, 0.3]
+n = [16.0, 0.0, 0.8, 0.0]
+speed = 0.0
+visible = "hot"
+
+[[node]]
+kind = "image"
+image = "{winner_art}"
+dock = "right bottom"
+x = 606
+y = 30
+w = 640
+h = 690
+fit = "contain"
+fit_y = 1
+flip = true
+tint = [0.04, 0.04, 0.048, 0.7]
+sway = [12, 5, 240]
+visible = "hot"
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 560
+y = -10
+w = 900
+h = 740
+skew = 200
+color = [0.15, 0.33, 1.0, 0.95]
+color_to = [0.02, 0.05, 0.35, 1.0]
+visible = "cold"
+
+[[node]]
+kind = "panel"
+dock = "right"
+x = 528
+y = -10
+w = 12
+h = 740
+skew = 200
+color = [1.0, 1.0, 1.0, 1.0]
+visible = "cold"
+
+[[node]]
+kind = "fx"
+fx = "burst"
+dock = "right"
+x = 560
+y = -40
+w = 860
+h = 800
+color = [0.38, 0.68, 1.0, 0.5]
+color2 = [0.15, 0.33, 1.0, 0.0]
+n = [30.0, 0.12, 0.012, 0.0]
+blend = "add"
+visible = "cold"
+
+[[node]]
+kind = "fx"
+fx = "dots"
+dock = "right bottom"
+x = 560
+y = 200
+w = 720
+h = 520
+color = [0.04, 0.04, 0.048, 0.3]
+n = [16.0, 0.0, 0.8, 0.0]
+speed = 0.0
+visible = "cold"
+
+[[node]]
+kind = "image"
+image = "{winner_art}"
+dock = "right bottom"
+x = 606
+y = 30
+w = 640
+h = 690
+fit = "contain"
+fit_y = 1
+flip = true
+tint = [0.04, 0.04, 0.048, 0.7]
+sway = [12, 5, 240]
+visible = "cold"
+
+# ---- the winner
+[[node]]
+kind = "image"
+image = "{winner_art}"
+dock = "right bottom"
+x = 580
+y = 30
+w = 640
+h = 690
+fit = "contain"
+fit_y = 1
+flip = true
+visible = "has_art"
+enter = "right"
+enter_time = 18
+
+[[node]]
+kind = "fx"
+fx = "veil"
+x = -20
+y = 500
+w = "103%"
+h = 225
+color = [0.04, 0.04, 0.048, 0.96]
+n = [0.0, 0.6, 0.0, 0.0]
+dock = "fill-x bottom"
+
+[[node]]
+kind = "text"
+text = "{winner_line}"
+dock = "left"
+x = 36
+y = 66
+w = 660
+h = 88
+font = 3
+scale = 2.8
+bank = 17
+enter = "left"
+enter_time = 16
+enter_delay = 4
+visible = "hot"
+
+[[node]]
+kind = "text"
+text = "{winner_line}"
+dock = "left"
+x = 36
+y = 66
+w = 660
+h = 88
+font = 3
+scale = 2.8
+bank = 18
+enter = "left"
+enter_time = 16
+enter_delay = 4
+visible = "cold"
+
+[[node]]
+kind = "text"
+text = "@result.draw"
+dock = "left"
+x = 36
+y = 60
+w = 700
+h = 100
+font = 3
+scale = 4.0
+bank = 19
+visible = "draw"
+enter = "zoom"
+enter_time = 14
+
+[[node]]
+kind = "hbox"
+dock = "left"
+x = 40
+y = 24
+w = 560
+h = 36
+gap = 14
+align = "center"
+visible = "!draw"
+enter = "left"
+enter_time = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.winner"
+  h = 36
+  pad = 18
+  skew = 9
+  color = [1.0, 1.0, 1.0, 1.0]
+  font = 3
+  scale = 1.0
+  bank = 21
+  shine = [120, 34]
+
+  [[node.children]]
+  kind = "text"
+  text = "{rounds}"
+  h = 36
+  pad = 16
+  skew = 9
+  color = [0.04, 0.04, 0.048, 0.9]
+  font = 3
+  scale = 1.0
+  bank = 20
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 52
+  h = 26
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0.0
+    y = 0
+    w = 9.4
+    h = 26
+    skew = 8.3
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 16.12
+    y = 0
+    w = 9.4
+    h = 26
+    skew = 8.3
+    radius = 0
+    color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 32.24
+    y = 0
+    w = 9.4
+    h = 26
+    skew = 8.3
+    radius = 0
+    color = [0.15, 0.33, 1.0, 1.0]
+
+# what they say
+[[node]]
+kind = "text"
+text = "{quote}"
+font = 2
+scale = 0.98
+bank = 12
+dock = "left"
+x = 42
+y = 160
+w = 540
+h = 52
+wrap = true
+line_h = 24
+max_lines = 2
+visible = "!draw"
+enter = "fade"
+enter_delay = 12
+
+# ---- match report
+[[node]]
+kind = "panel"
+dock = "left"
+x = 34
+y = 220
+w = 560
+h = 308
+color = [0.04, 0.04, 0.048, 0.9]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.22]
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 560
+  h = 40
+  skew = 9
+  color = [1.0, 1.0, 1.0, 0.1]
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.match_report"
+  x = 22
+  y = 0
+  w = 300
+  h = 40
+  font = 1
+  scale = 1.35
+  bank = 14
+
+  # whose numbers they are
+  [[node.children]]
+  kind = "panel"
+  w = 560
+  h = 40
+  visible = "has_full"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{winner_art}"
+    x = 404
+    y = 2
+    w = 44
+    h = 36
+    fit = "cover"
+    fit_y = 0.1
+    outline = [1.0, 0.31, 0.4, 1.0]
+    outline_w = 2
+    visible = "hot"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{winner_art}"
+    x = 404
+    y = 2
+    w = 44
+    h = 36
+    fit = "cover"
+    fit_y = 0.1
+    outline = [0.38, 0.68, 1.0, 1.0]
+    outline_w = 2
+    visible = "cold"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{loser.art}"
+    x = 488
+    y = 2
+    w = 44
+    h = 36
+    fit = "cover"
+    fit_y = 0.1
+    grey = true
+    outline = [0.4, 0.4, 0.44, 1.0]
+    outline_w = 2
+    visible = "loser.has_art"
+
+  [[node.children]]
+  kind = "vbox"
+  x = 20
+  y = 50
+  w = 520
+  gap = 6
+  items = "stats"
+  stagger = 2
+  visible = "!has_full"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 520
+    h = 32
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      font = 2
+      scale = 0.9
+      bank = 12
+      h = 30
+      x = 0
+      y = 0
+      w = 300
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.value}"
+      x = 0
+      y = 0
+      w = 516
+      h = 30
+      align = "right"
+      font = 1
+      scale = 1.4
+      bank = 9
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 31
+      w = 520
+      h = 1
+      color = [1.0, 1.0, 1.0, 0.14]
+
+  # both sides' numbers (the winner's, then the loser's)
+  [[node.children]]
+  kind = "vbox"
+  x = 20
+  y = 46
+  w = 520
+  gap = 1
+  items = "full"
+  stagger = 2
+  visible = "has_full"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 520
+    h = 30
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      font = 2
+      scale = 0.92
+      bank = 12
+      x = 0
+      y = 0
+      w = 330
+      h = 28
+      ellipsis = true
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.won}"
+      x = 340
+      y = 0
+      w = 90
+      h = 28
+      align = "right"
+      font = 1
+      scale = 1.25
+      bank = 9
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.lost}"
+      x = 430
+      y = 0
+      w = 86
+      h = 28
+      align = "right"
+      font = 1
+      scale = 1.25
+      bank = 8
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 29
+      w = 520
+      h = 1
+      color = [1.0, 1.0, 1.0, 0.14]
+
+# EXP and rank
+[[node]]
+kind = "text"
+text = "{rank}"
+font = 2
+scale = 0.9
+bank = 15
+dock = "left"
+x = 36
+y = 540
+w = 556
+h = 34
+pad = 16
+skew = 7
+color = [1.0, 0.84, 0.16, 1.0]
+visible = "has_rank"
+enter = "left"
+enter_time = 16
+enter_delay = 4
+
+# ---- what next
+[[node]]
+kind = "hbox"
+dock = "left bottom"
+id = "menu"
+x = 40
+y = 630
+w = 1200
+h = 62
+gap = 14
+items = "menu"
+stagger = 3
+enter = "up"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "slab"
+  w = 286
+  h = 62
+  skew = 16
+  color = [0.098, 0.098, 0.112, 0.97]
+  color_to = [0.04, 0.04, 0.048, 0.97]
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  across = true
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.3]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_focus = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 24
+  shine = [130, 34]
+  text = "{item.label}"
+  font = 3
+  scale = 0.92
+  bank = 11
+  align = "center"
+  on_press = "{item.action}"
+
+[[node]]
+kind = "panel"
+w = "100%"
+h = "100%"
+color = [1.0, 1.0, 1.0, 0.8]
+once = 16
