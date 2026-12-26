@@ -70,7 +70,14 @@ impl Page {
     fn rows(&self, c: &Catalog) -> Vec<Row> {
         let q = self.query.trim().to_lowercase();
         let mut rows = c.list(KINDS[self.tab].0);
-        rows.retain(|r| matches(&r.0, &q));
+        if KINDS[self.tab].0 == Kind::Char {
+            // (hidden by the project's owner: not on offer)
+            rows.retain(|r| !crate::panel::hidden(&r.0.id));
+        }
+        rows.retain(|r| {
+            let name = shown(&r.0);
+            matches(&r.0, &q) || name.to_lowercase().contains(&q)
+        });
         // what has a newer version comes first
         let old = c.outdated(KINDS[self.tab].0);
         rows.sort_by_key(|r| !old.contains(&r.0.id));
@@ -132,7 +139,7 @@ impl Page {
             .enumerate()
             .map(|(i, (kind, label))| {
                 json!({
-                    "label": format!("{} · {}", crate::lang::t(label), c.list(*kind).len()),
+                    "label": format!("{} · {}", crate::lang::t(label), offered(c, *kind)),
                     "on": i == self.tab,
                     "off": i != self.tab,
                     "action": format!("cat:tab:{i}"),
@@ -155,19 +162,19 @@ impl Page {
                 "on": true,
                 "label": tf(
                     "catalog.update_one",
-                    &[("name", &r.0.name.to_uppercase()), ("size", &size(r.0.size))],
+                    &[("name", &shown(&r.0).to_uppercase()), ("size", &size(r.0.size))],
                 ),
             }),
             // a temporary fighter (brought for a fight): KEEP makes it the player's
             Some(r) if temp(r) => json!({
                 "on": true,
-                "label": tf("catalog.keep_one", &[("name", &r.0.name.to_uppercase())]),
+                "label": tf("catalog.keep_one", &[("name", &shown(&r.0).to_uppercase())]),
             }),
             Some(r) if missing(r) => json!({
                 "on": true,
                 "label": tf(
                     "catalog.get_one",
-                    &[("name", &r.0.name.to_uppercase()), ("size", &size(r.0.size))],
+                    &[("name", &shown(&r.0).to_uppercase()), ("size", &size(r.0.size))],
                 ),
             }),
             _ => json!({ "on": false, "label": "" }),
@@ -223,6 +230,18 @@ impl Page {
     }
 }
 
+/// How many of a kind are on offer.
+fn offered(c: &crate::catalog::Catalog, kind: Kind) -> usize {
+    let hidden = |i: &Item| kind == Kind::Char && crate::panel::hidden(&i.id);
+    c.list(kind).iter().filter(|r| !hidden(&r.0)).count()
+}
+
+/// Its name, as the project's owner wants it.
+fn shown(i: &Item) -> String {
+    let own = (i.kind == Kind::Char).then(|| crate::panel::name(&i.id));
+    own.flatten().unwrap_or_else(|| i.name.clone())
+}
+
 /// More than the twelve cards of one page.
 fn cards_paged(n: usize) -> bool {
     n > 12
@@ -256,7 +275,7 @@ fn card(c: &Catalog, (i, here, job): &Row, temp: bool, old: bool) -> Value {
     };
     let failed = !here && matches!(job, Some(Job::Failed(_)));
     json!({
-        "name": i.name.to_uppercase(),
+        "name": shown(i).to_uppercase(),
         "author": i.author.to_uppercase(),
         "initial": i.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()),
         "face": face,

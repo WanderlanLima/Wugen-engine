@@ -262,6 +262,7 @@ fn verdict_of(m: &Manifest) -> (&'static str, String) {
                 )],
             ),
         ),
+        Some(_) if crate::panel::is_paused(m) => ("ui/badge_warn.webp", t("select.paused").into()),
         Some(v) if v.verdict == "broken" => ("ui/badge_bad.webp", t("select.broken").into()),
         _ => ("", t("select.not_checked").into()),
     }
@@ -334,6 +335,10 @@ impl Roster {
                     }
                 }
             }
+        }
+        cells.retain(|c| !crate::panel::hidden(&c.manifest.id));
+        for c in &mut cells {
+            crate::panel::dress(&mut c.manifest);
         }
         crate::timing::took(
             &format!("the roster ({} fighters)", cells.len()),
@@ -535,11 +540,18 @@ impl Roster {
             let Some(item) = away else {
                 continue;
             };
-            let cell = remote_cell(&item, &st);
+            if crate::panel::hidden(&item.id) {
+                continue;
+            }
+            let mut cell = remote_cell(&item, &st);
+            crate::panel::dress(&mut cell.manifest);
             match at.get(&e.id) {
                 Some(&i) => self.cells[i] = cell,
                 None => self.cells.push(cell),
             }
+        }
+        for c in &mut self.cells {
+            crate::panel::dress(&mut c.manifest);
         }
         // a finished download stays where the player sees it
         if self.cells.len() != had || self.universes != was {
@@ -708,11 +720,13 @@ impl Roster {
             .collect();
         // what is on the device first, the catalogue after it
         let away = |i: usize| self.cells[i].remote.is_some();
+        let panel = crate::panel::get();
         match self.sort {
             Sort::Universe => order.sort_by_key(|&i| {
                 let m = &self.cells[i].manifest;
                 (
                     self.universes.of(&m.id),
+                    panel.place(&m.id),
                     away(i),
                     m.display_name.to_ascii_lowercase(),
                 )
@@ -1840,6 +1854,7 @@ impl Roster {
                 "face": "", "has_face": false, "warn": false, "broken": false,
             })
         };
+        let panel = crate::panel::get();
         let mut grid: Vec<Value> = self
             .slots
             .iter()
@@ -1882,6 +1897,11 @@ impl Roster {
                 v["press"] = Value::from(format!("look:{i}"));
                 v["kind"] = Value::from(if is_broken(m) { "broken" } else { "char" });
                 v["fighter"] = Value::from(true);
+                let said = panel.fighter(&m.id);
+                v["paused"] = Value::from(crate::panel::is_paused(m));
+                v["bad"] = Value::from(is_broken(m) && !crate::panel::is_paused(m));
+                v["new"] = Value::from(said.is_some_and(|f| f.new && !f.star));
+                v["star"] = Value::from(said.is_some_and(|f| f.star));
                 v["name_up"] = Value::from(m.display_name.to_uppercase());
                 // the side choosing its support has this one already
                 // (both do: only what neither may bring)

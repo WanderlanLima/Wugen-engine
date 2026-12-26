@@ -384,6 +384,7 @@ impl Catalog {
         {
             self.show(l.items, l.universes);
         }
+        crate::panel::refresh(&self.lib);
         let status = match self.download_list(&kept) {
             Ok(()) => Status::Ready,
             Err(e) => {

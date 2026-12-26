@@ -24,3 +24,5 @@ online_history.json*
 
 # the owner's GitHub key (admin.rs), on a computer
 /admin.key
+/admin-*
+/admin.pin

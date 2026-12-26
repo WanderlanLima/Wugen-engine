@@ -499,7 +499,7 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 - O servidor confia no resultado que o celular manda. Os outros não assistem à luta contra bot.
 - **Medido** com um jogo de verdade no Clash e o segundo jogador por script: sorteio, lutas ao mesmo tempo, fim por tempo, desistência pela pausa e volta à sala. Telas vistas em Clash, Dojo e Ink. **Não verificado:** celular, dois jogos de verdade até a final, modo ARENA e bracket de 16 no jogo.
 - Etapa 7 completa: era a última do plano do Wugen Server.
-- O tema principal agora é o **Clash**: desenhe e confira telas novas nele primeiro. É também o padrão de `[video] theme`, só em instalações novas: o `rugen.toml` guarda o tema desde a primeira abertura, então quem já tinha o jogo continua no que está gravado (até o ink que nunca escolheu).
+- O tema principal agora é o **Strike** (26/12/2026; antes era o Clash): desenhe e confira telas novas nele primeiro. É também o padrão de `[video] theme`, só em instalações novas: o `rugen.toml` guarda o tema desde a primeira abertura, então quem já tinha o jogo continua no que está gravado (até o ink que nunca escolheu).
 - **Botão de voltar no toque:** nas páginas online ele muda de lugar para não cobrir nada (`OnlineScreen::touch_menu`, `touch::corner`): SALAS (à esquerda de CRIAR SALA), bracket (antes do aviso da fase) e confronto (rodapé). Um teste confere contra os botões de Ink e Dojo; mudou o cabeçalho de uma página, confira ali.
 - **Transparência dos botões no editor (`touchedit.rs`):** `-` e `+` na primeira linha mudam `touch.opacity` (nada selecionado: todos, apagando os valores próprios) ou só a do controle selecionado (`opacity` em `[touch.places.*]` e `[[touch.macros]]`, opcional). O editor mostra a opacidade real; a seleção é uma moldura de cantos. Nos temas com aparência própria, `touch::solid` faz cada passo até 100% aparecer (antes parava em 67%).
 - **Toques que sobram da luta (`AfterFight` em `online.rs`):** voltando de uma luta, a página da sala vazia só tem SAIR; quem ainda apertava golpe saía, e se fosse o dono a sala ou o torneio fechava para todos. Agora confirmar, B e toques não valem até a sala carregar e passarem 30 ticks sem apertar (no máximo 600). Esc e o voltar da tela valem sempre. No confronto, o foco começa em MUDAR LUTADOR e SAIR só aceita confirmar depois de o jogador ir até ele.
@@ -528,8 +528,8 @@ Pedido: "eu quero que voce crie uma theme para ele, quero algo moderno, bonito e
 
 Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção tinha 72% dos elementos na mesma posição e tamanho). O dono quis um tema novo no jeito do vídeo do SHONENBREAK CRUSADERS (XxayPixX), sem mexer em Clash nem em Rift. O Strike segue a organização de lá (lutador gigante de um lado, cartões com nome do outro, uma fileira por universo); logo, arte, ícones e textos dele não entraram aqui.
 
-- `[video] theme = "strike"`. O padrão continua sendo o Clash.
-- **Gerador:** `strikegen.rs`, telas em `strikescreens/`, efeito `fx = "strike"` no shader (tipo 9). Páginas online, torneio, catálogo, manter, admin e depurador são as do Ink recoloridas, com o fundo e a letra do Strike.
+- `[video] theme = "strike"`. É o padrão desde 26/12/2026.
+- **Gerador:** `strikegen.rs`, telas em `strikescreens/`, efeito `fx = "strike"` no shader (tipo 9). Páginas online, torneio, catálogo, manter e depurador são as do Ink recoloridas, com o fundo e a letra do Strike.
 - **Seleção em prateleiras (refeita em 25/12):** o dono pediu a seleção o mais perto possível do vídeo e feita para o toque. Cada universo é uma fileira que desliza de lado sozinha, e as fileiras rolam para cima e para baixo, sem páginas nem abas.
   - **UI (`crates/ui`):** `glide` em `list` / `hbox` com `items` e `cell_h` / `cell_w`: segue o dedo (`grab`, `pull`, `release`), continua com o impulso e para num cartão inteiro; só monta o que está perto da vista; o que sai pela borda esmaece. `bar_of` é a barra (arrasta ou toca), `slides = "rail:3"` a seta da fileira, `arrive` com `pop` é a entrada quando o valor muda.
   - **Toque:** `Gesture::down(true)` quando há um `glide` sob o dedo (`Ui::glides_at`); aí saem `Grab` / `Pull` / `Release` no lugar de `Hover` / `Wheel`, então arrastar não marca lutador. As outras telas seguem como antes.
@@ -552,13 +552,19 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
 - **Chave:** `Bracket::with_seeding` separa os mais fortes; no sorteio livre, SORTEAR DE NOVO (`CupRedraw`) aparece até a primeira luta.
 - **Telas:** `inkscreens/cup.toml` e `dojoscreens/cup.toml`; mudou uma, gere os cinco temas. `ROSTER_PAGE` precisa bater com a grade `roster` (há teste).
 - **Falta ver:** no celular; torneio salvo com lutadores ainda baixando do catálogo.
-- **Modo Adm** (busca do catálogo) já é a tela de elenco; o dono quer polir depois. Não criar outra.
+- **Modo Adm** (busca do catálogo): sempre na tela do Strike (`strikescreens/admin.toml`, `OWNER_THEME` em `game.rs`), seja qual for o tema. Os `admin.toml` dos outros temas ficaram sem uso.
+  - `panel.rs`: o painel publicado (`painel.json` no release `conteudo`, assinado Ed25519). Nome, autor, universo, escondido, manutenção, chefe, novidade, destaque, ordem e variantes. O jogo só aceita chaves de `owner.keys` (uma pública por linha) ou a do próprio aparelho, e recusa um `serial` menor. **`owner.keys` está vazio até o dono mandar o código público dele** (Modo Adm > SEGURANÇA > COPIAR CÓDIGO); sem isso, só o aparelho dele obedece.
+  - `owner.rs`: no aparelho do dono, chave que assina, rascunho, registro, cópias (`admin-copias/`) e PIN. Trocar de celular pede um código novo e um APK novo.
+  - `admin.rs`: apagar ou trocar um arquivo renomeia o antigo para `.lixo` (LIXEIRA); o conversor ignora `.lixo` e `painel.json`.
+  - Sem resposta do GitHub, a página diz o motivo (`net::trouble`: nome, tempo, certificado, corte) e a chave digitada fica no campo para tentar de novo.
+  - Teste sem GitHub: `WUGEN_ADMIN_API`, `WUGEN_CATALOG`, `WUGEN_PANEL` e `--open admin`.
+  - Próximas fases combinadas: Eventos e avisos, Controle do jogo, Balanceamento, Saúde do jogo.
 
 ## Tema Rift (25/12/2026)
 
 Pedido: recriar para o jogo, adaptado para mobile, a direção visual de um screenpack mostrado em vídeo (SHONENBREAK CRUSADERS, de XxayPixX). Decisão: tema original na mesma direção (fundo quase preto, carmim, azul, letras pesadas inclinadas); nada do pacote dele (logo, arte, ícones, telas) entrou aqui.
 
-- `[video] theme = "rift"`. O padrão continua sendo o Clash.
+- `[video] theme = "rift"`.
 - **Gerador:** `crates/app/src/riftgen.rs`, telas em `riftscreens/`. Usa o kit de desenho do `clashgen.rs` e o `clashskin.rs`; `recolour` troca as cores, os cantos e o foco nas páginas online, torneio, catálogo, manter, admin e depurador.
 - **Toque:** título em blocos de 112 unidades, abas e linhas das opções com 56, pausa com 50, células da seleção com 78 (8 x 5 por página). A página da seleção agora sai do nó `grid` da tela (`Ui::page_cells`, `Roster::page`); antes eram sempre 60 células.
 - **Efeito novo** `fx = "rift"` em `shader.wgsl`, sem ruído.

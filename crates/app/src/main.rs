@@ -110,6 +110,8 @@ mod music;
 mod official;
 mod online;
 mod options;
+mod owner;
+mod panel;
 mod perkhud;
 mod pixelize;
 mod play;
@@ -1256,6 +1258,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 (None, Some("online")) => game::Transition::Online,
                 (None, Some("profile")) => game::Transition::Profile,
                 (None, Some("catalog")) => game::Transition::Catalog,
+                (None, Some("admin")) => game::Transition::Admin,
                 (None, Some("practice")) => game::Transition::Practice,
                 (None, Some("challenge")) => game::Transition::Challenge,
                 (None, Some("options")) => game::Transition::Options,

@@ -716,8 +716,17 @@ pub fn bosses(lib: &rugen_content::Library) -> (Vec<String>, bool) {
         .and_then(|p| std::fs::read(p).ok())
         .map(|b| select_def_bosses(&String::from_utf8_lossy(&b)))
         .unwrap_or_default();
+    let all = crate::panel::chars(lib);
+    // (the player's own select.def, else the ones the owner marked)
+    let flagged = if flagged.is_empty() {
+        let p = crate::panel::get();
+        let boss = |e: &&rugen_content::Entry| p.fighter(&e.id).is_some_and(|f| f.boss);
+        all.iter().filter(boss).map(|e| e.id.clone()).collect()
+    } else {
+        flagged
+    };
     let mut cands = Vec::new();
-    for e in lib.chars() {
+    for e in all {
         let Some((_, m)) = crate::prepare::ready_char(lib, &e) else {
             continue;
         };

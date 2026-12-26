@@ -1094,7 +1094,7 @@ impl UiScreen {
         let mut feats: Vec<(std::time::SystemTime, Featured)> = Vec::new();
         // only what is prepared: the rest is converting in the background
         // (crate::prepare) and joins when ready
-        for e in lib.chars() {
+        for e in crate::panel::chars(lib) {
             let Some((dir, m)) = crate::prepare::ready_char(lib, &e) else {
                 continue;
             };
@@ -2464,16 +2464,23 @@ impl UiScreen {
         }
         if let (Some(p), Some(rest)) = (self.admin.as_mut(), a.strip_prefix("adm:")) {
             p.action(rest);
+            let fill = p.fill.take();
+            let home = std::mem::take(&mut p.home);
             if std::mem::take(&mut p.clear) {
                 self.ui.set_input("search", "");
             }
             self.refresh_data(sys);
+            if home {
+                self.ui.set_focus(Some("tabs[0].tab"));
+            }
+            if let Some((id, text)) = fill {
+                self.ui.set_input(id, &text);
+                self.ui.edit(id);
+            }
             return None;
         }
         if let (Some(p), Some(rest)) = (self.catalog.as_mut(), a.strip_prefix("cat:")) {
-            if rest.strip_prefix("query:").is_some_and(crate::admin::opens)
-                && Self::available(&self.motif, UiKind::Admin)
-            {
+            if rest.strip_prefix("query:").is_some_and(crate::admin::opens) {
                 return Some(Transition::Admin);
             }
             if rest == "search" {
@@ -2817,6 +2824,12 @@ impl UiScreen {
         if self.ticks % 6 == 0
             && let Some(p) = self.admin.as_mut()
             && p.moved()
+        {
+            self.refresh_data(sys);
+        }
+        if let Some(p) = self.admin.as_mut()
+            && let Some(n) = self.ui.glide_fits("shelf")
+            && p.fit(n)
         {
             self.refresh_data(sys);
         }
@@ -3435,7 +3448,10 @@ fn stage_card(def: &Path) -> (String, String) {
     }
     let found = rugen_content::manifest_for(def);
     let dir = found.as_ref().map(|(d, _)| d.as_path());
-    let man = found.as_ref().map(|(_, m)| m.clone());
+    let mut man = found.as_ref().map(|(_, m)| m.clone());
+    if let Some(m) = &mut man {
+        crate::panel::dress(m);
+    }
     let name = man
         .as_ref()
         .map(|m| m.display_name.clone())

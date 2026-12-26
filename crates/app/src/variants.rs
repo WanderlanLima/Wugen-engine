@@ -1,8 +1,9 @@
 //! The forms of one fighter (Goku, Goku SSJ...) share a card on the
 //! character select. The known ones are built in (`variants.json`), an id
 //! made of another's and a form's name joins it (`Broly` and `BrolySS2`),
-//! and what the player joins or splits is kept in the game's folder, over
-//! both.
+//! the project's owner arranges more in the panel ([`crate::panel`]), and
+//! what the player joins or splits is kept in the game's folder, over all
+//! of them.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -32,6 +33,8 @@ struct Own {
 #[derive(Default)]
 pub struct Variants {
     known: HashMap<String, (usize, usize)>,
+    /// What the project's owner arranged for every player.
+    panel: Own,
     own: Own,
 }
 
@@ -68,6 +71,15 @@ impl Variants {
                 .unwrap_or_default(),
             Err(_) => Own::default(),
         };
+        let p = crate::panel::get();
+        Self {
+            own,
+            ..Self::known(p.together.clone(), p.apart.clone())
+        }
+    }
+
+    /// The built-in cards and the owner's, without a player's.
+    fn known(together: Vec<Vec<String>>, apart: Vec<String>) -> Self {
         let lists: Vec<Vec<String>> =
             serde_json::from_str(include_str!("variants.json")).unwrap_or_default();
         let mut known = HashMap::new();
@@ -76,7 +88,47 @@ impl Variants {
                 known.insert(key(id), (g, k));
             }
         }
-        Self { known, own }
+        Self {
+            known,
+            panel: Own { together, apart },
+            own: Own::default(),
+        }
+    }
+
+    /// For the owner, who changes the panel itself.
+    pub fn of_panel(p: &crate::panel::Panel) -> Self {
+        Self {
+            own: Own {
+                together: p.together.clone(),
+                apart: p.apart.clone(),
+            },
+            ..Self::known(Vec::new(), Vec::new())
+        }
+    }
+
+    /// The changes made, for the panel: shared cards, cards apart.
+    pub fn into_lists(self) -> (Vec<Vec<String>>, Vec<String>) {
+        (self.own.together, self.own.apart)
+    }
+
+    /// The owner's arrangement with the player's over it.
+    fn arranged(&self) -> Own {
+        let mine: HashSet<&String> = self
+            .own
+            .together
+            .iter()
+            .flatten()
+            .chain(&self.own.apart)
+            .collect();
+        let mut all = self.panel.clone();
+        for g in &mut all.together {
+            g.retain(|k| !mine.contains(k));
+        }
+        all.together.retain(|g| g.len() > 1);
+        all.apart.retain(|k| !mine.contains(k));
+        all.together.extend(self.own.together.iter().cloned());
+        all.apart.extend(self.own.apart.iter().cloned());
+        all
     }
 
     pub fn save(&self, root: &Path) {
@@ -117,11 +169,12 @@ impl Variants {
                 None => Card::Of(format!("{world}:{of}")),
             }
         };
+        let arranged = self.arranged();
         let mut own: HashMap<&str, (usize, usize)> = HashMap::new();
-        for (g, ids) in self.own.together.iter().enumerate() {
+        for (g, ids) in arranged.together.iter().enumerate() {
             own.extend(ids.iter().enumerate().map(|(k, id)| (id.as_str(), (g, k))));
         }
-        let apart: HashSet<&str> = self.own.apart.iter().map(String::as_str).collect();
+        let apart: HashSet<&str> = arranged.apart.iter().map(String::as_str).collect();
         // a form that comes later joins the card the player arranged
         let mut led: HashMap<Card, usize> = HashMap::new();
         for (i, k) in keys.iter().enumerate() {
@@ -262,5 +315,15 @@ mod tests {
         assert_eq!(cards(&v, &ids[..2]), [vec!["Goku", "GokuSS"]]);
         assert!(v.own.apart.is_empty());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// What the owner arranged holds until the player says otherwise.
+    #[test]
+    fn the_player_is_over_the_owner() {
+        let ids = [("Ryo", 9), ("Mia", 9), ("Kai", 9)];
+        let mut v = Variants::known(vec![vec!["ryo".into(), "mia".into()]], Vec::new());
+        assert_eq!(cards(&v, &ids), [vec!["Ryo", "Mia"], vec!["Kai"]]);
+        v.split("Mia", &["Ryo", "Mia"]);
+        assert_eq!(cards(&v, &ids), [vec!["Ryo"], vec!["Mia"], vec!["Kai"]]);
     }
 }

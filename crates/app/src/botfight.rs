@@ -159,6 +159,9 @@ fn fighters(lib: &Library, seed: u32, bot: u64) -> impl Iterator<Item = (Entry, 
     let from = hash(seed, bot);
     (0..all.len()).filter_map(move |k| {
         let e = &all[(from % all.len() + k) % all.len()];
+        if !crate::panel::plays(&e.id) {
+            return None;
+        }
         let (dir, m) = crate::prepare::ready_char(lib, e)?;
         let broken = m.verify.as_ref().is_some_and(|v| v.is_broken());
         (!broken).then(|| (e.clone(), m.def_path(&dir)))

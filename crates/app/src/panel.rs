@@ -1,0 +1,347 @@
+//! The owner's panel: what the project's owner decides about the game for
+//! every player (names, universes, who is hidden or under maintenance, which
+//! forms share a card...), written in the Modo Adm ([`crate::adminscreen`]).
+//!
+//! `painel.json` lies on the `conteudo` release of Wugen-conteudo. It is
+//! signed: the code is public, so the game takes it only from a key of
+//! `owner.keys`, or from the one kept on this very device (the owner sees
+//! what was published before a build knows the key). An older one than the
+//! one held is refused.
+//!
+//! A fighter is dressed ([`dress`]) wherever its manifest is read for the
+//! menus; the files and the fight itself never change.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+
+use rugen_content::{Entry, Library, Manifest};
+use rugen_fair::trust::{self, PublicKey};
+use rugen_proto::SignedBlob;
+use serde::{Deserialize, Serialize};
+
+use crate::universe::key;
+
+pub const FILE: &str = "painel.json";
+pub const PURPOSE: &str = "wugen-panel";
+const URL: &str =
+    "https://github.com/WanderlanLima/Wugen-conteudo/releases/download/conteudo/painel.json";
+pub const VERSION: u32 = 1;
+const MAX: u64 = 8 << 20;
+/// The verdict of a fighter under maintenance: greyed and passed over like
+/// one that does not run.
+const PAUSED: &str = "paused";
+
+fn no(b: &bool) -> bool {
+    !*b
+}
+
+/// What the owner says about one fighter; what is not said stays as it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Fighter {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world: Option<String>,
+    /// Not in the game's menus, though its file stays.
+    #[serde(skip_serializing_if = "no")]
+    pub hidden: bool,
+    /// On show, but nobody can take it.
+    #[serde(skip_serializing_if = "no")]
+    pub paused: bool,
+    #[serde(skip_serializing_if = "no")]
+    pub boss: bool,
+    #[serde(skip_serializing_if = "no")]
+    pub new: bool,
+    #[serde(skip_serializing_if = "no")]
+    pub star: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Panel {
+    pub version: u32,
+    /// Goes up with every publication.
+    pub serial: u64,
+    /// Unix seconds.
+    pub when: u64,
+    /// By [`key`] of the id.
+    pub fighters: BTreeMap<String, Fighter>,
+    /// Fighters that come before the others of their universe, in order.
+    pub first: Vec<String>,
+    /// The same for the universes.
+    pub worlds: Vec<String>,
+    /// Forms that share a card, and fighters with a card of their own
+    /// ([`crate::variants`]).
+    pub together: Vec<Vec<String>>,
+    pub apart: Vec<String>,
+}
+
+/// The id a panel knows a fighter by: the copy for online play goes with the
+/// original.
+pub fn id_key(id: &str) -> String {
+    key(id.trim_end_matches(rugen_content::fit::ID))
+}
+
+impl Panel {
+    pub fn fighter(&self, id: &str) -> Option<&Fighter> {
+        self.fighters.get(&id_key(id))
+    }
+
+    /// Change what is said about `id`; saying nothing is not kept.
+    pub fn change(&mut self, id: &str, f: impl FnOnce(&mut Fighter)) {
+        let k = id_key(id);
+        let mut it = self.fighters.remove(&k).unwrap_or_default();
+        f(&mut it);
+        if it != Fighter::default() {
+            self.fighters.insert(k, it);
+        }
+    }
+
+    pub fn place(&self, id: &str) -> usize {
+        let k = id_key(id);
+        let at = self.first.iter().position(|f| *f == k);
+        at.unwrap_or(usize::MAX)
+    }
+
+    /// The same decisions, whenever they were published.
+    pub fn same(&self, o: &Panel) -> bool {
+        self.fighters == o.fighters
+            && (&self.first, &self.worlds) == (&o.first, &o.worlds)
+            && (&self.together, &self.apart) == (&o.together, &o.apart)
+    }
+
+    /// Name, author, maintenance.
+    fn dress(&self, m: &mut Manifest) {
+        let Some(f) = self.fighter(&m.id) else { return };
+        if let Some(n) = &f.name {
+            m.display_name.clone_from(n);
+        }
+        if let Some(a) = &f.author {
+            m.author.clone_from(a);
+        }
+        if f.paused {
+            m.verify = Some(rugen_content::VerifyInfo {
+                verdict: "broken".into(),
+                issues: vec![PAUSED.into()],
+                engine_version: String::new(),
+                schema: String::new(),
+                when: 0,
+            });
+        }
+    }
+}
+
+/// Is this one of the owner's keys?
+fn trusted(k: &PublicKey, own: Option<&PublicKey>) -> bool {
+    own == Some(k) || in_build(k)
+}
+
+/// This build takes the panels `k` signs.
+pub fn in_build(k: &PublicKey) -> bool {
+    include_str!("owner.keys")
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .any(|l| PublicKey::parse(l).as_ref() == Some(k))
+}
+
+/// A signed panel's content, if its owner signed it.
+pub fn open(text: &str, own: Option<&PublicKey>) -> anyhow::Result<Panel> {
+    let blob: SignedBlob = serde_json::from_str(text)?;
+    let (p, k) = trust::open::<Panel>(&blob, PURPOSE, None)?;
+    anyhow::ensure!(trusted(&k, own), "signed by {k}, not by the owner");
+    anyhow::ensure!(
+        p.version == VERSION,
+        "version {}, this game reads {VERSION}",
+        p.version
+    );
+    Ok(p)
+}
+
+static NOW: RwLock<Option<Arc<Panel>>> = RwLock::new(None);
+
+/// The panel in force (an empty one before any).
+pub fn get() -> Arc<Panel> {
+    let now = NOW.read().unwrap_or_else(|e| e.into_inner());
+    now.clone().unwrap_or_default()
+}
+
+/// Put `p` in force; the menus look again when it says something else.
+pub fn set(p: Panel) {
+    let new = {
+        let mut now = NOW.write().unwrap_or_else(|e| e.into_inner());
+        let new = now.as_ref().is_none_or(|n| !n.same(&p));
+        *now = Some(Arc::new(p));
+        new
+    };
+    if new {
+        crate::prepare::catalog_moved();
+    }
+}
+
+fn kept(lib: &Library) -> PathBuf {
+    lib.cache_dir().join("catalog").join(FILE)
+}
+
+/// Read the panel kept here (at launch, before the menus).
+pub fn read_kept(lib: &Library) {
+    if let Ok(text) = std::fs::read_to_string(kept(lib)) {
+        match open(&text, crate::admin::own_key(lib).as_ref()) {
+            Ok(p) => set(p),
+            Err(e) => log::warn!("{FILE}: {e:#}"),
+        }
+    }
+}
+
+/// Take a panel as it was published: it is checked, newer than the one in
+/// force, and kept.
+pub fn take(lib: &Library, text: &str) -> anyhow::Result<()> {
+    let p = open(text, crate::admin::own_key(lib).as_ref())?;
+    let have = get().serial;
+    anyhow::ensure!(p.serial >= have, "serial {} after {have}", p.serial);
+    let file = kept(lib);
+    if let Some(d) = file.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &file)?;
+    log::info!("panel {} ({} fighters)", p.serial, p.fighters.len());
+    set(p);
+    Ok(())
+}
+
+/// The published one, from the catalogue's thread. None there yet is no
+/// error: the one kept stays.
+pub fn refresh(lib: &Library) {
+    let url = std::env::var("WUGEN_PANEL").unwrap_or_else(|_| URL.into());
+    if url.is_empty() {
+        return;
+    }
+    let got = rugen_update::net::fetch_text(&url, MAX).and_then(|t| take(lib, &t));
+    if let Err(e) = got {
+        log::info!("panel: {e:#}");
+    }
+}
+
+// ------------------------------------------------------------- the menus
+
+/// As the owner wants it shown.
+pub fn dress(m: &mut Manifest) {
+    get().dress(m);
+}
+
+pub fn hidden(id: &str) -> bool {
+    get().fighter(id).is_some_and(|f| f.hidden)
+}
+
+/// Its owner closed it for now (not a fighter that does not run).
+pub fn is_paused(m: &Manifest) -> bool {
+    let v = m.verify.as_ref();
+    v.is_some_and(|v| v.is_broken() && v.issues.iter().any(|i| i == PAUSED))
+}
+
+/// Neither hidden nor under maintenance.
+pub fn plays(id: &str) -> bool {
+    get().fighter(id).is_none_or(|f| !f.hidden && !f.paused)
+}
+
+/// The fighters here the computer may bring.
+pub fn chars(lib: &Library) -> Vec<Entry> {
+    let p = get();
+    let all = lib.chars();
+    let free = |e: &&Entry| p.fighter(&e.id).is_none_or(|f| !f.hidden && !f.paused);
+    let some: Vec<Entry> = all.iter().filter(free).cloned().collect();
+    // (somebody has to fight)
+    if some.is_empty() { all } else { some }
+}
+
+/// The name of a fighter by its id, when the owner gave it one.
+pub fn name(id: &str) -> Option<String> {
+    get().fighter(id)?.name.clone()
+}
+
+/// A fighter in a fight, by its folder (`chars/Kaito.rgc/...`).
+pub fn fight_name(d: &rugen_sim::CharData) -> String {
+    name(&dir_id(&d.dir)).unwrap_or_else(|| d.display_name.clone())
+}
+
+fn dir_id(dir: &Path) -> String {
+    let content = dir.ancestors().find(|p| {
+        p.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("rgc") || e.eq_ignore_ascii_case("zip"))
+    });
+    let name = match content {
+        Some(p) => p.file_stem(),
+        None => dir.file_name(),
+    };
+    name.map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rugen_fair::trust::SigningKey;
+
+    fn signed(p: &Panel, k: &SigningKey) -> String {
+        serde_json::to_string(&k.sign(PURPOSE, p).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn only_the_owner_is_believed() {
+        let (owner, other) = (
+            SigningKey::from_seed([7; 32]),
+            SigningKey::from_seed([8; 32]),
+        );
+        let mut p = Panel {
+            version: VERSION,
+            serial: 3,
+            ..Default::default()
+        };
+        p.change("Kaito", |f| f.name = Some("KAITO REI".into()));
+        let own = owner.public();
+        assert_eq!(open(&signed(&p, &owner), Some(&own)).unwrap(), p);
+        assert!(open(&signed(&p, &other), Some(&own)).is_err(), "a stranger");
+        assert!(open(&signed(&p, &owner), None).is_err(), "not in the build");
+        // the development key is public: it must never be the owner's
+        assert!(!in_build(&SigningKey::dev().public()));
+        let forged = signed(&p, &owner).replace("KAITO REI", "KAITO MAU");
+        assert!(open(&forged, Some(&own)).is_err(), "changed on the way");
+        let feed = owner.sign("truth", &p).unwrap();
+        let feed = serde_json::to_string(&feed).unwrap();
+        assert!(
+            open(&feed, Some(&own)).is_err(),
+            "signed for something else"
+        );
+        p.version = 9;
+        assert!(open(&signed(&p, &owner), Some(&own)).is_err(), "too new");
+    }
+
+    #[test]
+    fn a_fighter_is_dressed_and_nothing_is_kept_of_nothing() {
+        let mut p = Panel::default();
+        p.change("Zero (MMZ)", |f| {
+            f.name = Some("ZERO".into());
+            f.author = Some("Eu".into());
+            f.paused = true;
+        });
+        let e = Entry {
+            id: "zero_mmz".into(),
+            source: PathBuf::new(),
+            kind: rugen_content::Kind::Content,
+        };
+        let mut m = crate::prepare::placeholder(&e, false);
+        p.dress(&mut m);
+        assert_eq!((m.display_name.as_str(), m.author.as_str()), ("ZERO", "Eu"));
+        assert!(is_paused(&m));
+        p.change("zero_mmz", |f| *f = Fighter::default());
+        assert!(p.same(&Panel::default()));
+        assert_eq!(dir_id(Path::new("/x/chars/Kaito.rgc/files")), "Kaito");
+        assert_eq!(dir_id(Path::new("/x/chars/Kaito")), "Kaito");
+    }
+}

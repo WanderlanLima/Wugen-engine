@@ -20,6 +20,42 @@ fn agent(global: Duration) -> ureq::Agent {
         .into()
 }
 
+/// Why a call got no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// The name was not found: no internet, or something blocks it.
+    Name,
+    Timeout,
+    /// The secure connection was refused: a wrong clock, or a network that
+    /// puts itself in between.
+    Secure,
+    /// The connection was refused or cut.
+    Cut,
+    Other,
+}
+
+/// What went wrong in a call that ended without an answer.
+pub fn trouble(e: &anyhow::Error) -> Trouble {
+    let said = format!("{e:#}").to_lowercase();
+    if said.contains("certificate") {
+        return Trouble::Secure;
+    }
+    let of_io = |e: &std::io::Error| match e.kind() {
+        std::io::ErrorKind::TimedOut => Trouble::Timeout,
+        _ if said.contains("lookup address") => Trouble::Name,
+        _ => Trouble::Cut,
+    };
+    let known = e.chain().find_map(|c| c.downcast_ref::<ureq::Error>());
+    match known {
+        Some(ureq::Error::HostNotFound) => Trouble::Name,
+        Some(ureq::Error::Timeout(_)) => Trouble::Timeout,
+        Some(ureq::Error::Tls(_) | ureq::Error::Rustls(_)) => Trouble::Secure,
+        Some(ureq::Error::ConnectionFailed) => Trouble::Cut,
+        Some(ureq::Error::Io(io)) => of_io(io),
+        _ => Trouble::Other,
+    }
+}
+
 /// `GET url` as text (the release JSON, `SHA256SUMS`); at most `limit` bytes.
 pub fn fetch_text(url: &str, limit: u64) -> anyhow::Result<String> {
     let mut resp = agent(Duration::from_secs(30))
@@ -184,4 +220,24 @@ pub fn upload(
         .send(ureq::SendBody::from_reader(&mut body))
         .with_context(|| format!("POST {url}"))?;
     reply(resp)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn trouble_has_a_name() {
+        use super::{Trouble, trouble};
+        let e = |e: ureq::Error| anyhow::Error::from(e).context("GET x");
+        let io = |k: std::io::ErrorKind, m: &str| e(std::io::Error::new(k, m.to_string()).into());
+        use std::io::ErrorKind::{ConnectionReset, InvalidData, Other, TimedOut};
+        assert_eq!(trouble(&e(ureq::Error::HostNotFound)), Trouble::Name);
+        assert_eq!(
+            trouble(&io(Other, "failed to lookup address")),
+            Trouble::Name
+        );
+        assert_eq!(trouble(&io(TimedOut, "slow")), Trouble::Timeout);
+        assert_eq!(trouble(&io(ConnectionReset, "reset")), Trouble::Cut);
+        let clock = "invalid peer certificate: NotValidYet";
+        assert_eq!(trouble(&io(InvalidData, clock)), Trouble::Secure);
+    }
 }

@@ -5,7 +5,7 @@
 //!
 //! It draws with what the Clash theme brought ([`crate::clashgen`]). The
 //! screens in `crates/app/src/strikescreens/` are its own; the online pages,
-//! the cup, the catalogue, KEEP, the admin page and the debugger are Ink's,
+//! the cup, the catalogue, KEEP and the debugger are Ink's,
 //! dressed by [`crate::clashskin`] and [`crate::riftgen::recolour`].
 
 use std::path::Path;
@@ -187,7 +187,7 @@ fn fonts(flat: &Path, dir: &Path) -> anyhow::Result<()> {
 }
 
 /// The theme's own screens.
-const SCREENS: [(&str, &str); 13] = [
+const SCREENS: [(&str, &str); 14] = [
     ("title.toml", include_str!("strikescreens/title.toml")),
     ("select.toml", include_str!("strikescreens/select.toml")),
     ("stages.toml", include_str!("strikescreens/stages.toml")),
@@ -204,7 +204,14 @@ const SCREENS: [(&str, &str); 13] = [
     ("teams.toml", include_str!("strikescreens/teams.toml")),
     ("hud.toml", include_str!("strikescreens/hud.toml")),
     ("super.toml", include_str!("strikescreens/super.toml")),
+    ("admin.toml", include_str!("strikescreens/admin.toml")),
 ];
+
+/// Ink's pages this theme has none of its own for.
+fn from_ink() -> impl Iterator<Item = (&'static str, &'static str)> {
+    let own = |name: &str| SCREENS.iter().any(|s| s.0 == name);
+    FROM_INK.into_iter().filter(move |s| !own(s.0))
+}
 
 /// The sprites of `system.def`: what shows when a screen is missing.
 fn screenpack(font: &FontRef<'_>) -> Sff {
@@ -270,7 +277,7 @@ pub fn generate(flat: &Path, out: &Path) -> anyhow::Result<()> {
     for (name, text) in SCREENS {
         std::fs::write(ui.join(name), text)?;
     }
-    for (name, ink) in FROM_INK {
+    for (name, ink) in from_ink() {
         let page = crate::clashskin::restyle(ink, "[0.94, 0.34, 0.3, 0.7]");
         let page = crate::riftgen::recolour(&page).replace("fx = \"rift\"", "fx = \"strike\"");
         std::fs::write(ui.join(name), page)?;
@@ -306,7 +313,7 @@ mod tests {
     /// Clash's colours is left on a borrowed page.
     #[test]
     fn screens_use_what_there_is() {
-        for (name, _) in SCREENS.iter().chain(&FROM_INK) {
+        for (name, _) in SCREENS.into_iter().chain(from_ink()) {
             let text = std::fs::read_to_string(dir().join("ui").join(name)).unwrap();
             rugen_ui::ScreenDef::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
             walk(&nodes(name), &mut |t| {

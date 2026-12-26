@@ -9,7 +9,13 @@
 //!
 //! One worker thread does the calls in order. A file goes up under a name
 //! ending in [`PART`], which the converter ignores, and takes its real name
-//! last: what is there already is deleted only once the new file is complete.
+//! last: what is there already is put aside only once the new file is complete.
+//!
+//! Nothing is lost by a wrong tap: a file deleted or replaced stays on the
+//! release under a name ending in [`GONE`], which the converter ignores too,
+//! until the owner empties the bin. What the owner says about fighters is the
+//! signed panel ([`crate::panel`]), a draft on this device ([`crate::owner`])
+//! until it is published.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -25,7 +31,10 @@ use crate::universe::{Group, key as plain};
 
 const REPO: &str = "WanderlanLima/Wugen-conteudo";
 const SOURCE: &str = "conteudo";
+/// Publishing over it would throw away what the other device decided.
+pub const FOREIGN: &str = "O QUE ESTÁ PUBLICADO FOI ASSINADO POR OUTRO APARELHO SEU. O JOGO PRECISA CONHECER O CÓDIGO DESTE: VEJA SEGURANÇA.";
 const PART: &str = ".part";
+const GONE: &str = ".lixo";
 const LISTS: [&str; 2] = ["universos.txt", "universes.txt"];
 const JSON: &str = "application/vnd.github+json";
 /// GitHub's own limit for one file.
@@ -46,11 +55,9 @@ pub struct Asset {
     pub size: u64,
     #[serde(default)]
     pub state: String,
-    /// The release it is on, and whether that one is for stages.
+    /// The release it is on.
     #[serde(skip)]
     pub release: u64,
-    #[serde(skip)]
-    pub stage: bool,
 }
 
 impl Asset {
@@ -110,18 +117,27 @@ pub enum Cmd {
         universe: Option<String>,
         over: Option<Asset>,
     },
-    Delete(Asset),
-    Assign {
-        entry: Box<Entry>,
-        universe: String,
-    },
+    /// To the bin.
+    Delete(Vec<Asset>),
+    /// Out of it.
+    Restore(Vec<Asset>),
+    /// For good.
+    Empty(Vec<Asset>),
+    /// The draft becomes what every player gets.
+    Publish,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct State {
     pub key: String,
     pub entries: Vec<Entry>,
+    /// The bin: deleted or replaced, by the name each had.
+    pub gone: Vec<Asset>,
     pub groups: Vec<Group>,
+    /// The panel every player has now (`None`: none was published).
+    pub live: Option<crate::panel::Panel>,
+    /// There is one, signed by a device this game does not know.
+    pub foreign: bool,
     /// What is going on, or how the last thing ended.
     pub line: String,
     pub bad: bool,
@@ -129,8 +145,8 @@ pub struct State {
     pub loaded: bool,
     /// The converter on GitHub is at work.
     pub converting: bool,
-    assets: Vec<Asset>,
-    notes: Vec<String>,
+    pub assets: Vec<Asset>,
+    pub notes: Vec<String>,
     release: u64,
     body: String,
 }
@@ -165,12 +181,22 @@ pub fn get(lib: &Library) -> &'static Arc<Admin> {
     })
 }
 
-fn key_file(lib: &Library) -> PathBuf {
+/// A file of the owner's: in the app's private folder, out of the Wugen one.
+pub fn private(lib: &Library, name: &str) -> PathBuf {
     #[cfg(target_os = "android")]
     if let Some(d) = crate::android::app().internal_data_path() {
-        return d.join("admin.key");
+        return d.join(name);
     }
-    lib.root.join("admin.key")
+    lib.root.join(name)
+}
+
+fn key_file(lib: &Library) -> PathBuf {
+    private(lib, "admin.key")
+}
+
+/// The public half of the key this device signs panels with, if it has one.
+pub fn own_key(lib: &Library) -> Option<rugen_fair::trust::PublicKey> {
+    crate::owner::signing(lib).map(|k| k.public())
 }
 
 fn read_key(lib: &Library) -> String {
@@ -179,13 +205,16 @@ fn read_key(lib: &Library) -> String {
         .unwrap_or_default()
 }
 
-fn write_key(lib: &Library, key: &str) -> std::io::Result<()> {
+/// Write a file only this app reads, whole or not at all.
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
+    let tmp = path.with_extension("tmp");
     let mut o = std::fs::OpenOptions::new();
     o.create(true).write(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o.open(key_file(lib))?.write_all(key.as_bytes())
+    o.open(&tmp)?.write_all(text.as_bytes())?;
+    std::fs::rename(tmp, path)
 }
 
 /// GitHub's address; `WUGEN_ADMIN_API` stands in for it in tests.
@@ -227,7 +256,7 @@ pub fn group_name(name: &str) -> String {
 
 /// `universos.txt` as `scripts/catalog.py` reads it: the groups and the
 /// lines that are notes.
-fn read_groups(text: &str) -> (Vec<Group>, Vec<String>) {
+pub fn read_groups(text: &str) -> (Vec<Group>, Vec<String>) {
     let (mut out, mut notes) = (Vec::<Group>::new(), Vec::new());
     for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
         if line.starts_with('#') {
@@ -253,7 +282,7 @@ fn read_groups(text: &str) -> (Vec<Group>, Vec<String>) {
     (out, notes)
 }
 
-fn write_groups(groups: &[Group], notes: &[String]) -> String {
+pub fn write_groups(groups: &[Group], notes: &[String]) -> String {
     let mut out: Vec<String> = notes.to_vec();
     for g in groups.iter().filter(|g| !g.chars.is_empty()) {
         out.push(format!("{}: {}", g.name, g.chars.join(", ")));
@@ -282,7 +311,9 @@ fn entries(assets: &[Asset], l: &Listing) -> Vec<Entry> {
     let mut out = Vec::new();
     for a in assets {
         let ext = a.name.rsplit_once('.').map_or("", |x| x.1).to_lowercase();
-        if ext == "part" || LISTS.contains(&a.name.to_lowercase().as_str()) {
+        let name = a.name.to_lowercase();
+        let own = [LISTS[0], LISTS[1], crate::panel::FILE].contains(&name.as_str());
+        if own || ["part", "lixo"].contains(&ext.as_str()) {
             continue;
         }
         let source = a.source();
@@ -327,6 +358,22 @@ fn drop_copy(path: &Path, sent: bool) {
     if let Some(home) = home.filter(|_| ours.is_some_and(|p| p.ends_with("wugen-send"))) {
         let _ = std::fs::remove_dir_all(home);
     }
+}
+
+/// GitHub gave no answer: it says nothing about the key.
+fn unreached(e: anyhow::Error) -> anyhow::Error {
+    use net::Trouble;
+    let why = match net::trouble(&e) {
+        Trouble::Name => "SEM INTERNET, OU A REDE BLOQUEIA O GITHUB",
+        Trouble::Timeout => "O GITHUB DEMOROU DEMAIS. TENTE EM OUTRA REDE",
+        Trouble::Secure => "A CONEXÃO SEGURA FALHOU. CONFIRA A DATA E A HORA DO CELULAR",
+        Trouble::Cut => "A REDE CORTOU A CONEXÃO COM O GITHUB. TENTE EM OUTRA REDE",
+        Trouble::Other => {
+            let said = format!("SEM RESPOSTA DO GITHUB: {}", e.root_cause());
+            return e.context(said);
+        }
+    };
+    e.context(format!("{why}. A CHAVE NÃO É O PROBLEMA."))
 }
 
 fn why(status: u16) -> &'static str {
@@ -392,14 +439,19 @@ impl Admin {
         // several files are sent in a row: one that fails does not hide
         let (mut done, mut failed) = (0, Vec::<String>::new());
         while let Some(c) = next {
-            let change = !matches!(c, Cmd::Refresh | Cmd::Key(_));
+            // (the converter has nothing to do with the panel or the bin)
+            let change = matches!(c, Cmd::Send { .. } | Cmd::Delete(_) | Cmd::Restore(_));
             let what = match &c {
                 Cmd::Send { name, .. } => name.clone(),
-                Cmd::Delete(a) => a.name.clone(),
                 _ => String::new(),
             };
             let sent = matches!(c, Cmd::Send { .. });
             let mut result = self.run(c);
+            if let Ok(line) = &result
+                && change
+            {
+                crate::owner::note(&self.lib, line.clone());
+            }
             match &result {
                 Ok(_) => done += usize::from(sent),
                 Err(e) => failed.push(format!("{what}: {e}")),
@@ -457,7 +509,7 @@ impl Admin {
                     });
                     return Err(e);
                 }
-                write_key(&self.lib, &k).context("NÃO DEU PARA GUARDAR A CHAVE")?;
+                write_private(&key_file(&self.lib), &k).context("NÃO DEU PARA GUARDAR A CHAVE")?;
                 Ok("TUDO CERTO: A CHAVE FICOU GUARDADA SÓ NESTE APARELHO".into())
             }
             Cmd::Refresh => {
@@ -465,32 +517,29 @@ impl Admin {
                 self.pull()?;
                 Ok(String::new())
             }
-            Cmd::Delete(a) => {
-                self.say(format!("APAGANDO {}...", a.name.to_uppercase()));
-                self.pull()?;
-                self.delete(&a)?;
-                Ok(format!("{} FOI APAGADO", a.name.to_uppercase()))
+            Cmd::Delete(all) => {
+                self.each("LEVANDO PARA A LIXEIRA", &all, |a| self.bin(a))?;
+                Ok(match all.as_slice() {
+                    [a] => format!("{} FOI PARA A LIXEIRA", a.name.to_uppercase()),
+                    _ => format!("{} FORAM PARA A LIXEIRA", all.len()),
+                })
             }
-            Cmd::Assign { entry, universe } => {
-                self.say("GUARDANDO O UNIVERSO...");
-                self.pull()?;
-                let id = match entry.kind {
-                    Some(_) => entry.id.clone(),
-                    None => stem(&entry.asset.name).to_string(),
-                };
-                let names = [entry.id.as_str(), &entry.name, stem(&entry.asset.name)];
-                // a pack's name stands for all its fighters: only its own
-                let names = if entry.shared > 1 {
-                    &names[..2]
-                } else {
-                    &names
-                };
-                self.group(names, &id, &universe)?;
-                Ok(format!(
-                    "{} AGORA ESTÁ EM {universe}",
-                    entry.name.to_uppercase()
-                ))
+            Cmd::Restore(all) => {
+                self.each("TRAZENDO DE VOLTA", &all, |a| self.unbin(a))?;
+                Ok(match all.as_slice() {
+                    [a] => format!("{} VOLTOU", was(&a.name).to_uppercase()),
+                    _ => format!("{} VOLTARAM", all.len()),
+                })
             }
+            Cmd::Empty(all) => {
+                self.each("APAGANDO DE VEZ", &all, |a| self.delete(a))?;
+                self.pull()?;
+                Ok(match all.as_slice() {
+                    [a] => format!("{} FOI APAGADO DE VEZ", was(&a.name).to_uppercase()),
+                    _ => format!("{} FORAM APAGADOS DE VEZ", all.len()),
+                })
+            }
+            Cmd::Publish => self.publish_panel(),
             Cmd::Send {
                 path,
                 name,
@@ -532,7 +581,7 @@ impl Admin {
     ) -> anyhow::Result<String> {
         let key = self.lock().key.clone();
         let url = format!("{}/repos/{REPO}/{path}", hosts().0);
-        let r = net::api(method, &url, &key, accept, body).context("SEM CONEXÃO COM O GITHUB")?;
+        let r = net::api(method, &url, &key, accept, body).map_err(unreached)?;
         if !(200..300).contains(&r.status) {
             log::warn!("admin: {method} {path}: http {}", r.status);
             anyhow::bail!(why(r.status));
@@ -567,11 +616,7 @@ impl Admin {
                 let path = format!("releases/{}/assets?per_page=100&page={page}", r.id);
                 let got: Vec<Asset> = serde_json::from_str(&self.call("GET", &path, None)?)?;
                 let n = got.len();
-                assets.extend(got.into_iter().map(|a| Asset {
-                    release: r.id,
-                    stage: r.tag_name.to_lowercase().contains("stage"),
-                    ..a
-                }));
+                assets.extend(got.into_iter().map(|a| Asset { release: r.id, ..a }));
                 if n < 100 {
                     break;
                 }
@@ -598,6 +643,20 @@ impl Admin {
             text.push('\n');
         }
         let (groups, notes) = read_groups(&text);
+        let panel = assets.iter().find(|a| a.name == crate::panel::FILE);
+        let live = match panel {
+            Some(a) => {
+                let path = format!("releases/assets/{}", a.id);
+                let text = self.call_as("GET", &path, "application/octet-stream", None)?;
+                crate::panel::open(&text, own_key(&self.lib).as_ref())
+                    .inspect_err(|e| log::warn!("admin: {}: {e:#}", crate::panel::FILE))
+                    .ok()
+            }
+            None => None,
+        };
+        let foreign = panel.is_some() && live.is_none();
+        let gone = assets.iter().filter(|a| a.name.ends_with(GONE));
+        let gone: Vec<Asset> = gone.cloned().collect();
         // public and only for show: without them the files still list
         let list: Listing = net::fetch_text(&crate::catalog::url(), 32 << 20)
             .ok()
@@ -619,6 +678,7 @@ impl Admin {
         self.with(|s| {
             s.entries = entries(&assets, &list);
             (s.assets, s.groups, s.notes) = (assets, groups, notes);
+            (s.gone, s.live, s.foreign) = (gone, live, foreign);
             (s.release, s.body, s.converting, s.loaded) = (release, body, converting, true);
         });
         Ok(())
@@ -660,8 +720,97 @@ impl Admin {
         Ok(())
     }
 
-    /// Upload `file` as `name`; what has the name now, and `over`, go once
-    /// it is up. The name it got.
+    /// Do `f` to each file, saying how far it is.
+    fn each(
+        &self,
+        what: &str,
+        all: &[Asset],
+        f: impl Fn(&Asset) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.pull()?;
+        for (i, a) in all.iter().enumerate() {
+            let of = match all.len() {
+                1 => String::new(),
+                n => format!(" {} DE {n}", i + 1),
+            };
+            self.say(format!("{what}{of}..."));
+            f(a)?;
+        }
+        Ok(())
+    }
+
+    fn rename(&self, a: &Asset, name: &str) -> anyhow::Result<()> {
+        let to = serde_json::json!({ "name": name }).to_string();
+        self.call("PATCH", &format!("releases/assets/{}", a.id), Some(&to))?;
+        self.with(|s| {
+            for x in s.assets.iter_mut().filter(|x| x.id == a.id) {
+                x.name = name.to_string();
+            }
+        });
+        Ok(())
+    }
+
+    /// Put a file aside, under a name nothing has.
+    fn bin(&self, a: &Asset) -> anyhow::Result<()> {
+        let names: Vec<String> = {
+            let s = self.lock();
+            if !s.assets.iter().any(|x| x.id == a.id) {
+                return Ok(());
+            }
+            s.assets.iter().map(|x| x.name.to_lowercase()).collect()
+        };
+        self.rename(a, &bin_name(&a.name, &names))
+    }
+
+    /// The other way: what took its name meanwhile goes to the bin.
+    fn unbin(&self, a: &Asset) -> anyhow::Result<()> {
+        let name = was(&a.name);
+        let there = self.lock().assets.clone();
+        for x in there.iter().filter(|x| x.name.eq_ignore_ascii_case(&name)) {
+            self.bin(x)?;
+        }
+        self.rename(a, &name)
+    }
+
+    /// Sign the draft, put it on the release and in force here.
+    fn publish_panel(&self) -> anyhow::Result<String> {
+        self.say("PUBLICANDO...");
+        self.pull()?;
+        let (live, foreign) = {
+            let s = self.lock();
+            (s.live.clone().unwrap_or_default(), s.foreign)
+        };
+        anyhow::ensure!(!foreign, "{FOREIGN}");
+        let draft = crate::owner::draft(&self.lib, &live);
+        anyhow::ensure!(
+            !draft.panel.same(&live),
+            "NADA MUDOU: NÃO HÁ O QUE PUBLICAR"
+        );
+        let mut p = draft.panel.clone();
+        p.version = crate::panel::VERSION;
+        p.serial = live.serial.max(crate::panel::get().serial) + 1;
+        p.when = rugen_fair::trust::now();
+        let key = crate::owner::signing_or_new(&self.lib)?;
+        let blob = key.sign(crate::panel::PURPOSE, &p)?;
+        let text = serde_json::to_string(&blob)?;
+        let dir = self.lib.cache_dir();
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join("admin-painel.json");
+        std::fs::write(&file, &text)?;
+        let done = self.send(&file, crate::panel::FILE, None);
+        let _ = std::fs::remove_file(&file);
+        done?;
+        crate::panel::take(&self.lib, &text)?;
+        crate::owner::published(&self.lib, &live, &p);
+        Ok(if crate::panel::in_build(&key.public()) {
+            "PUBLICADO: OS JOGADORES RECEBEM QUANDO ABRIREM O JOGO".into()
+        } else {
+            "PUBLICADO, MAS SÓ ESTE APARELHO ACEITA POR ENQUANTO. VEJA SEGURANÇA".into()
+        })
+    }
+
+    /// Upload `file` as `name`; what has the name now, and `over`, make way
+    /// once it is up (to the bin, the lists aside). The name it got.
     fn send(&self, file: &Path, name: &str, over: Option<Asset>) -> anyhow::Result<String> {
         let size = std::fs::metadata(file)
             .context("NÃO DEU PARA ABRIR O ARQUIVO")?
@@ -685,6 +834,8 @@ impl Admin {
             let mut homes: Vec<u64> = s.assets.iter().map(|a| a.release).collect();
             homes.insert(0, s.release);
             let home = old.iter().map(|a| a.release).next();
+            // (the game looks for the panel on the first release alone)
+            let home = home.or_else(|| (name == crate::panel::FILE).then_some(s.release));
             let home = home.or_else(|| homes.into_iter().find(|r| room(*r)));
             (
                 old,
@@ -718,7 +869,11 @@ impl Admin {
             "O ENVIO CHEGOU INCOMPLETO. TENTE DE NOVO."
         );
         for a in &old {
-            self.delete(a)?;
+            if is_list(&a.name) || a.name == crate::panel::FILE {
+                self.delete(a)?;
+            } else {
+                self.bin(a)?;
+            }
         }
         let rename = serde_json::json!({ "name": name }).to_string();
         let path = format!("releases/assets/{}", new.id);
@@ -783,6 +938,25 @@ impl Admin {
     }
 }
 
+/// What a file of the bin was called. (`Kaito.zip.2.lixo`: the second one)
+pub fn was(name: &str) -> String {
+    let s = name.strip_suffix(GONE).unwrap_or(name);
+    match s.rsplit_once('.') {
+        Some((s, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => s.to_string(),
+        _ => s.to_string(),
+    }
+}
+
+fn bin_name(name: &str, taken: &[String]) -> String {
+    (1..)
+        .map(|n| match n {
+            1 => format!("{name}{GONE}"),
+            _ => format!("{name}.{n}{GONE}"),
+        })
+        .find(|n| !taken.contains(&n.to_lowercase()))
+        .unwrap_or_default()
+}
+
 fn is_list(name: &str) -> bool {
     LISTS.contains(&name.to_lowercase().as_str())
 }
@@ -815,7 +989,6 @@ mod tests {
             size: 5,
             state: "uploaded".into(),
             release: 1,
-            stage: false,
         };
         let assets = [
             asset(1, "Kaito.zip"),
@@ -823,6 +996,8 @@ mod tests {
             asset(3, "ruim.zip"),
             asset(4, "universos.txt"),
             asset(5, "x.zip.part"),
+            asset(6, "velho.zip.lixo"),
+            asset(7, "painel.json"),
         ];
         let l: Listing = serde_json::from_str(
             r#"{"items":[{"kind":"char","id":"Kaito","name":"Kaito K","source":"1:5"}],
@@ -835,5 +1010,17 @@ mod tests {
         assert!(e[0].error.is_none() && e[1].error.is_some() && e[2].kind.is_some());
         assert_eq!(asset_name("Meu Herói (v2).zip"), "Meu_Her_i__v2_.zip");
         assert!(!opens("") && !opens("naruto"));
+    }
+
+    #[test]
+    fn the_bin_keeps_every_version() {
+        let mut taken = vec!["kaito.zip".to_string()];
+        for want in ["Kaito.zip.lixo", "Kaito.zip.2.lixo", "Kaito.zip.3.lixo"] {
+            let n = bin_name("Kaito.zip", &taken);
+            assert_eq!(n, want);
+            assert_eq!(was(&n), "Kaito.zip");
+            taken.push(n.to_lowercase());
+        }
+        assert_eq!(was("Kaito.v2.zip.lixo"), "Kaito.v2.zip");
     }
 }

@@ -138,7 +138,7 @@ pub fn lines(w: &World, side: usize) -> Vec<Line> {
         }
     }
     if let Some(s) = &w.supports[side] {
-        let name = w.data[w.players[s.who].data].display_name.to_uppercase();
+        let name = crate::panel::fight_name(&w.data[w.players[s.who].data]).to_uppercase();
         if s.cool == 0 && !s.on {
             add(LineKind::SupportReady, "down", name, none());
         } else {

@@ -27,6 +27,8 @@ use crate::title::TitleScreen;
 use crate::uiscreen::{MouseEvent, UiKind, UiScreen};
 use crate::versus::{Portrait, VersusScreen};
 
+/// The theme the owner's page belongs to, whatever theme is on.
+const OWNER_THEME: &str = "strike";
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
 
 /// Win lines for characters without `[Quotes]`.
@@ -428,6 +430,8 @@ pub struct Shell {
         bool,
     )>,
     motif_dir: PathBuf,
+    /// The owner's page is on: it is always [`OWNER_THEME`]'s.
+    owner_page: bool,
     /// The active user theme's files, watched for live reload.
     theme_watch: Option<crate::themes::Watch>,
     /// `motif/lang/`, watched so a saved translation shows at once.
@@ -589,6 +593,7 @@ impl Shell {
         if !quick {
             lib.tidy();
             crate::prepare::start(&lib);
+            crate::panel::read_kept(&lib);
             crate::catalog::start(&lib);
         }
         let data_dir = lib.data_dir();
@@ -627,6 +632,7 @@ impl Shell {
             config,
             lib,
             data_dir,
+            owner_page: false,
             theme_watch: crate::themes::is_user(&motif_dir)
                 .then(|| crate::themes::Watch::new(&motif_dir)),
             lang_watch,
@@ -1290,7 +1296,12 @@ impl Shell {
 
     /// Switch to the configured UI theme: new motif dir, screenpack and fonts.
     fn reload_motif(&mut self) {
-        self.motif_dir = self.lib.motif_dir_for(&self.config.video.theme);
+        let theme = if self.owner_page {
+            OWNER_THEME
+        } else {
+            &self.config.video.theme
+        };
+        self.motif_dir = self.lib.motif_dir_for(theme);
         match SystemData::load(&self.motif_dir, &self.data_dir) {
             Ok(s) => self.system = Some(s),
             Err(e) => log::warn!("system.def not loaded: {e:#}"),
@@ -1499,6 +1510,7 @@ impl Shell {
                     .filter(|(e, st, item)| {
                         item.is_some()
                             && matches!(st, crate::prepare::State::Remote)
+                            && crate::panel::plays(&e.id)
                             && !mine(&e.id)
                     })
                     .map(|(e, ..)| e.id)
@@ -1750,9 +1762,7 @@ impl Shell {
     /// The run's next fight on `stage` (else the ladder's next stage).
     fn run_fight(&mut self, stage: Option<PathBuf>) -> Option<Transition> {
         // opponents among the fighters ready to fight (crate::prepare)
-        let chars: Vec<_> = self
-            .lib
-            .chars()
+        let chars: Vec<_> = crate::panel::chars(&self.lib)
             .into_iter()
             .filter(|e| {
                 crate::prepare::get().is_none_or(|p| {
@@ -1842,7 +1852,7 @@ impl Shell {
         let mut dice = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |d| d.subsec_nanos() as usize);
-        let mut chars = self.lib.chars();
+        let mut chars = crate::panel::chars(&self.lib);
         while !chars.is_empty() {
             let e = chars.swap_remove(dice % chars.len());
             dice = dice.rotate_right(7) ^ 0x9e37_79b9;
@@ -1934,7 +1944,8 @@ impl Shell {
         }
         let item = crate::catalog::get().and_then(|c| {
             let i = c.char_item(id)?;
-            Some((i.name.clone(), c.face_path(&i)))
+            let name = crate::panel::name(id).unwrap_or_else(|| i.name.clone());
+            Some((name, c.face_path(&i)))
         });
         (
             item.as_ref()
@@ -2057,7 +2068,7 @@ impl Shell {
     /// The fighters here by name: SETUP's ENTRANTS (one still being prepared
     /// is waited for on the versus screen).
     fn cup_roster(&self) -> Vec<(String, crate::cupscreen::Fighter)> {
-        let chars = self.lib.chars();
+        let chars = crate::panel::chars(&self.lib);
         let mut v: Vec<_> = chars
             .iter()
             .map(|e| {
@@ -2285,6 +2296,7 @@ impl Shell {
             .find(|e| e.id.eq_ignore_ascii_case(id))
             .and_then(|e| crate::prepare::ready_char(&self.lib, &e))
             .map(|(_, m)| m.display_name)
+            .or_else(|| crate::panel::name(id))
             .or_else(|| crate::catalog::get()?.char_item(id).map(|i| i.name.clone()))
             .unwrap_or_else(|| id.replace('_', " "))
     }
@@ -2485,6 +2497,17 @@ impl Shell {
             }
             t => t,
         };
+        let owner_page = matches!(t, Transition::Admin);
+        if std::mem::replace(&mut self.owner_page, owner_page) != owner_page
+            && !self
+                .config
+                .video
+                .theme
+                .trim()
+                .eq_ignore_ascii_case(OWNER_THEME)
+        {
+            self.reload_motif();
+        }
         if !matches!(t, Transition::Fight(_)) {
             self.drop_warm_fight();
             // leaving gives the fight that waited up

@@ -639,7 +639,7 @@ impl Hud {
         let combo_y = (calls_y + more.calls[side].len() as f32 * CALL_H).max(232.0);
         json!({
             "on": true,
-            "name": w.data[p.data].display_name.to_uppercase(),
+            "name": crate::panel::fight_name(&w.data[p.data]).to_uppercase(),
             "face": format!("face:{i}"),
             "has_face": has(i),
             "life": s.life * 100.0,
@@ -949,7 +949,7 @@ fn team(w: &World, side: usize, leader: usize, has: &dyn Fn(usize) -> bool) -> V
                 _ => "",
             };
             json!({
-                "name": w.data[p.data].display_name.to_uppercase(),
+                "name": crate::panel::fight_name(&w.data[p.data]).to_uppercase(),
                 "state": state,
                 "face": format!("face:{i}"),
                 "has_face": has(i),

@@ -59,7 +59,7 @@ impl SelectScreen {
             }
         };
         let mut cells = Vec::new();
-        for e in lib.chars() {
+        for e in crate::panel::chars(lib) {
             match crate::verify::prepare_verified(lib, &e) {
                 Ok((dir, m)) => {
                     let load = |p: &Option<rugen_content::PortraitInfo>| {

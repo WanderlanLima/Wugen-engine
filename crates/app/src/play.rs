@@ -2675,7 +2675,7 @@ impl Match {
         for side in 0..2 {
             let Some((data, name, palmap)) = self.world.side_leader(side).map(|i| {
                 let p = &self.world.players[i];
-                let name = self.world.data[p.data].display_name.to_uppercase();
+                let name = crate::panel::fight_name(&self.world.data[p.data]).to_uppercase();
                 (p.data, name, p.palmap.clone())
             }) else {
                 continue;
@@ -2849,7 +2849,7 @@ impl Match {
         let art = self.sprite_from(r, Some(data), 9000, 1, &palmap);
         if let Some(lb) = lifebar {
             let ([left, top], [right, bottom]) = (hud(0.0, 0.0), hud(w, h));
-            let name = self.world.data[data].display_name.to_uppercase();
+            let name = crate::panel::fight_name(&self.world.data[data]).to_uppercase();
             if lb.draw_super(r, side, &name, art, k, [left, top, right, bottom]) {
                 return 0.8 * k;
             }
@@ -3495,9 +3495,9 @@ impl Match {
                 Event::RoundWon(_) => {}
                 Event::MatchOver(t) => {
                     let name = if t >= 0 {
-                        self.world.data[self.world.players[t as usize].data]
-                            .display_name
-                            .clone()
+                        crate::panel::fight_name(
+                            &self.world.data[self.world.players[t as usize].data],
+                        )
                     } else {
                         crate::lang::t("result.draw").into()
                     };

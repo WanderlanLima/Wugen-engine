@@ -29,9 +29,8 @@ pub fn key(id: &str) -> String {
 
 impl Universes {
     pub fn load(root: &Path, catalog: Vec<Group>) -> Self {
-        let mut u = Self::default();
-        u.add(include_str!("universes.json"));
-        u.add_groups(catalog);
+        let mut u = Self::known(catalog);
+        u.settle(&crate::panel::get());
         let own = root.join("universes.json");
         if let Ok(text) = std::fs::read_to_string(&own)
             && !u.add(text.trim_start_matches('\u{feff}'))
@@ -39,6 +38,42 @@ impl Universes {
             log::warn!("{}: not a list of {{name, chars}}", own.display());
         }
         u
+    }
+
+    /// The built-in groups and the catalogue's, before what the owner's
+    /// panel and the player say.
+    pub fn known(catalog: Vec<Group>) -> Self {
+        let mut u = Self::default();
+        u.add(include_str!("universes.json"));
+        u.add_groups(catalog);
+        u
+    }
+
+    /// What the owner's panel says: the fighters' groups and the groups that
+    /// come first.
+    pub fn settle(&mut self, p: &crate::panel::Panel) {
+        for (id, f) in &p.fighters {
+            if let Some(w) = &f.world {
+                self.add_groups(vec![Group {
+                    name: w.clone(),
+                    chars: vec![id.clone()],
+                }]);
+            }
+        }
+        let place = |n: &String| {
+            let at = p.worlds.iter().position(|w| w == n);
+            at.unwrap_or(usize::MAX)
+        };
+        let mut order: Vec<usize> = (0..self.names.len()).collect();
+        order.sort_by_key(|&i| place(&self.names[i]));
+        let mut now = vec![0; order.len()];
+        for (to, &from) in order.iter().enumerate() {
+            now[from] = to;
+        }
+        self.names = order.iter().map(|&i| self.names[i].clone()).collect();
+        for at in self.of.values_mut() {
+            *at = now[*at];
+        }
     }
 
     fn add(&mut self, text: &str) -> bool {
@@ -106,5 +141,28 @@ mod tests {
         let u = Universes::load(Path::new("/nowhere"), vec![league]);
         assert_eq!(name(&u, "kaito").as_deref(), Some("SMASH LEAGUE"));
         assert_eq!(name(&u, "Ichigo").as_deref(), Some("SMASH LEAGUE"));
+    }
+
+    /// The owner's panel moves a fighter and puts a group first, over the
+    /// catalogue's list.
+    #[test]
+    fn the_panel_has_the_last_word() {
+        let g = |n: &str, c: &[&str]| Group {
+            name: n.into(),
+            chars: c.iter().map(|c| c.to_string()).collect(),
+        };
+        let mut u = Universes::known(vec![g("LIGA", &["Ryo", "Mia"]), g("ARENA", &["Kai"])]);
+        let mut p = crate::panel::Panel::default();
+        p.change("Mia", |f| f.world = Some("ARENA".into()));
+        p.change("Zed", |f| f.world = Some("NOVO MUNDO".into()));
+        p.worlds = vec!["NOVO MUNDO".into(), "ARENA".into()];
+        u.settle(&p);
+        let name = |id: &str| u.names[u.of(id)].as_str();
+        assert_eq!(
+            ["Ryo", "Mia", "Kai", "Zed"].map(name),
+            ["LIGA", "ARENA", "ARENA", "NOVO MUNDO"]
+        );
+        assert_eq!(u.names[..2], ["NOVO MUNDO", "ARENA"]);
+        assert_eq!(u.of("ninguem"), u.others());
     }
 }

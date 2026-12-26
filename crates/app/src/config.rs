@@ -987,7 +987,7 @@ impl Default for Video {
             width: 1280,
             height: 720,
             fullscreen: false,
-            theme: "clash".into(),
+            theme: "strike".into(),
             low_latency: true,
             profile: "auto".into(),
             render_scale: "auto".into(),
@@ -1334,11 +1334,11 @@ mod tests {
         assert!(back.update.check);
     }
 
-    /// New installs open in Clash; a saved theme stays.
+    /// New installs open in Strike; a saved theme stays.
     #[test]
-    fn clash_is_the_default_theme() {
+    fn strike_is_the_default_theme() {
         let c: Config = toml::from_str("[video]\nfullscreen = true\n").unwrap();
-        assert_eq!(c.video.theme, "clash");
+        assert_eq!(c.video.theme, "strike");
         let c: Config = toml::from_str("[video]\ntheme = \"ink\"\n").unwrap();
         assert_eq!(c.video.theme, "ink");
     }

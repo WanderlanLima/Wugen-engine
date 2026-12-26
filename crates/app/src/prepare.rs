@@ -533,6 +533,12 @@ pub fn replaced(item: &crate::catalog::Item, path: &Path) {
 /// while it is still being prepared, after asking for it next), else
 /// prepared and verified on the spot.
 pub fn ready_char(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
+    let mut ready = ready_as_made(lib, entry)?;
+    crate::panel::dress(&mut ready.1);
+    Some(ready)
+}
+
+fn ready_as_made(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
     match get().and_then(|p| p.state(false, &entry.id).map(|s| (p, s))) {
         Some((_, State::Ready(r))) => Some(*r),
         // listing the catalogue's never downloads them
