@@ -14,7 +14,8 @@ use rugen_cns::state::{Controller, StateDef};
 use rugen_formats::text::{decode, section, strip_comment};
 use rugen_proto::FairnessProfile;
 
-use crate::profile::{Consts, Site, can_fire, examine, konst_i, num};
+use crate::peak;
+use crate::profile::{Consts, Reading, Site, can_fire, examine, konst_i, num};
 
 /// Longest pause a move keeps: under the 600 of the rule, and long enough for
 /// a super with a scene.
@@ -70,7 +71,14 @@ pub fn fit(texts: &mut [Text], cns: usize, localcoord: f32) -> Fit {
         let states = parse(texts);
         let defs: BTreeMap<i32, StateDef> =
             states.iter().map(|(n, (_, s))| (*n, s.clone())).collect();
-        let (p, sites) = examine(consts(texts, cns, localcoord), &defs);
+        let c = consts(texts, cns, localcoord);
+        let (p, mut sites) = examine(c, &defs, Reading::Servers);
+        // what they miss goes too: the copy is meant to be fair
+        for s in examine(c, &defs, Reading::Exact).1 {
+            if !sites.contains(&s) {
+                sites.push(s);
+            }
+        }
         if round == 0 {
             out.before = p.clone();
         }
@@ -96,6 +104,13 @@ pub type Edited = (std::path::PathBuf, Vec<u8>);
 
 /// What would make the character of `files` fit: the files that change.
 pub fn plan(files: &crate::ContentFiles) -> crate::Result<(Vec<Edited>, Fit)> {
+    plan_with(files, fit)
+}
+
+pub(crate) fn plan_with(
+    files: &crate::ContentFiles,
+    fit: impl Fn(&mut [Text], usize, f32) -> Fit,
+) -> crate::Result<(Vec<Edited>, Fit)> {
     let src = crate::profile::sources(files)?;
     let mut paths: Vec<std::path::PathBuf> = Vec::new();
     let mut texts: Vec<Text> = Vec::new();
@@ -127,13 +142,13 @@ pub fn plan(files: &crate::ContentFiles) -> crate::Result<(Vec<Edited>, Fit)> {
     Ok((edited, fit))
 }
 
-fn consts(texts: &[Text], cns: usize, localcoord: f32) -> Consts {
+pub(crate) fn consts(texts: &[Text], cns: usize, localcoord: f32) -> Consts {
     let text = texts.get(cns).map(|t| decode(&t.bytes)).unwrap_or_default();
     Consts::from_cns(&rugen_formats::def::Def::parse(&text), localcoord)
 }
 
 /// The states in use, each with the index of its file.
-fn parse(texts: &[Text]) -> BTreeMap<i32, (usize, StateDef)> {
+pub(crate) fn parse(texts: &[Text]) -> BTreeMap<i32, (usize, StateDef)> {
     let mut out = BTreeMap::new();
     for (i, t) in texts.iter().enumerate() {
         for s in rugen_cns::state::parse_states(&t.name, &decode(&t.bytes)).states {
@@ -167,11 +182,11 @@ fn mend(
             .controllers
             .iter()
             .filter(|c| c.kind == "lifeadd" && can_fire(c))
-            .filter_map(|c| Some((c, num(c, "value")? as i32)))
+            .filter_map(|c| Some((c, taken_by(c)?)))
             .filter(|(_, v)| *v < 0)
             .collect();
         scale_down(*file, &taken, edits);
-        let total: i32 = taken.iter().map(|(_, v)| -v).sum();
+        let total = losses(&taken);
         changes.push(less(&total.to_string(), DRAIN));
         return;
     }
@@ -189,15 +204,21 @@ fn mend(
         }
         "one_hit_kill" => {
             let raw = c.param("damage").unwrap_or("").to_string();
-            let hit = num(c, "damage").unwrap_or(0.0) as i32;
-            if hit > HIT {
-                changes.push(less(&raw, HIT));
-                let guard = raw.split_once(',').map(|(_, g)| g.trim());
-                let mut v = HIT.to_string();
-                if let Some(g) = guard.filter(|g| !g.is_empty()) {
-                    v = format!("{v}, {g}");
+            // the hit, and what goes through a guard
+            let args = peak::split_args(&raw);
+            let hit = args.first().and_then(|a| peak::capped(a, HIT));
+            if let Some(hit) = hit {
+                let mut v = vec![hit];
+                for a in &args[1..] {
+                    v.push(peak::capped(a, HIT).unwrap_or_else(|| (*a).into()));
                 }
-                edits.set(*file, c.line, "damage", v);
+                let top = |t: &str| peak::of_text(t).map(|r| r.hi.ceil() as i32);
+                let to = top(&v[0]).unwrap_or(HIT);
+                // (only a number the servers misread: nothing changes)
+                if top(args[0]) != Some(to) {
+                    changes.push(less(&raw, to));
+                }
+                edits.set(*file, c.line, "damage", v.join(", "));
             } else if let Some((f, s)) = konst_i(c, "p2stateno").and_then(|n| states.get(&n)) {
                 let site = Site {
                     code: site.code,
@@ -214,6 +235,18 @@ fn mend(
             edits.set(*file, c.line, "value", (-DRAIN).to_string());
             edits.once(*file, c.line);
         }
+        // the opponent's life set to nothing: the move still hurts, once
+        "custom_state_kill" | "target_life_set" if c.kind.ends_with("lifeset") => {
+            let kind = if c.kind == "lifeset" {
+                "LifeAdd"
+            } else {
+                "TargetLifeAdd"
+            };
+            changes.push(less(c.param("value").unwrap_or(""), -DRAIN));
+            edits.set(*file, c.line, "type", kind.into());
+            edits.set(*file, c.line, "value", (-DRAIN).to_string());
+            edits.once(*file, c.line);
+        }
         _ => {
             if edits.off(*file, c.line) {
                 changes.push(Change::Off {
@@ -225,8 +258,21 @@ fn mend(
     }
 }
 
+fn losses(taken: &[(&Controller, i32)]) -> i32 {
+    taken
+        .iter()
+        .fold(0, |t: i32, (_, v)| t.saturating_add(v.saturating_neg()))
+}
+
+/// The most a `LifeAdd` takes, by either reading.
+fn taken_by(c: &Controller) -> Option<i32> {
+    let read = num(c, "value").map(|v| v as i32);
+    let exact = peak::of_param(c, "value").map(|r| r.lo as i32);
+    read.into_iter().chain(exact).min()
+}
+
 fn scale_down(file: usize, taken: &[(&Controller, i32)], edits: &mut Edits) {
-    let total: i32 = taken.iter().map(|(_, v)| -v).sum();
+    let total = losses(taken);
     for (c, v) in taken {
         let new = (i64::from(*v) * i64::from(DRAIN) / i64::from(total.max(1))) as i32;
         edits.set(file, c.line, "value", new.min(-1).to_string());
@@ -238,7 +284,7 @@ fn scale_down(file: usize, taken: &[(&Controller, i32)], edits: &mut Edits) {
 
 /// Life, attack and defence: into the usual range, then together until the
 /// power score is one the servers pair with most others.
-fn stats(texts: &mut [Text], cns: usize, localcoord: f32, out: &mut Fit) {
+pub(crate) fn stats(texts: &mut [Text], cns: usize, localcoord: f32, out: &mut Fit) {
     let usual = Consts::default();
     let old = consts(texts, cns, localcoord);
     let was = [old.life, old.attack, old.defence];
@@ -334,17 +380,17 @@ fn line(key: &str, value: &str, like: &[u8]) -> Vec<u8> {
 
 /// What to write in which controller: file, line of its header.
 #[derive(Default)]
-struct Edits(HashMap<(usize, usize), BTreeMap<String, String>>);
+pub(crate) struct Edits(HashMap<(usize, usize), BTreeMap<String, String>>);
 
 impl Edits {
-    fn set(&mut self, file: usize, line: usize, key: &str, value: String) {
+    pub(crate) fn set(&mut self, file: usize, line: usize, key: &str, value: String) {
         self.0
             .entry((file, line))
             .or_default()
             .insert(key.into(), value);
     }
 
-    fn once(&mut self, file: usize, line: usize) {
+    pub(crate) fn once(&mut self, file: usize, line: usize) {
         self.set(file, line, "persistent", "0".into());
     }
 
@@ -354,7 +400,7 @@ impl Edits {
         e.insert("triggerall".into(), "0".into()).is_none()
     }
 
-    fn apply(&self, texts: &mut [Text]) {
+    pub(crate) fn apply(&self, texts: &mut [Text]) {
         for (i, t) in texts.iter_mut().enumerate() {
             if !self.0.keys().any(|(f, _)| *f == i) {
                 continue;
@@ -458,6 +504,7 @@ value = 0
                 .into_iter()
                 .map(|s| (s.no, s))
                 .collect(),
+            Reading::Servers,
         );
         assert!(again.1.is_empty(), "{:?}", again.1);
         assert_eq!(again.0.power_score, f.after.power_score);
@@ -468,6 +515,34 @@ value = 0
         assert!(text.contains("v = 1\nvalue = 2"), "{text}");
         // a second pass has nothing to do
         assert_eq!(run(&text).0.changes, []);
+    }
+
+    /// A number in a condition is no damage: the copy must not hit harder.
+    #[test]
+    fn a_misread_hit_keeps_its_damage() {
+        let hit = |damage: &str| {
+            run(&format!(
+                "[Data]\nlife = 1000\n\n[Statedef 200]\n[State 200, a]\ntype = HitDef\n\
+                 trigger1 = 1\ndamage = {damage}\nguardflag = MA\n"
+            ))
+        };
+        // (a fighter with one weak hit also gets better constants)
+        let moves = |f: &Fit| {
+            let stat = |c: &&Change| matches!(c, Change::Stat { .. });
+            f.changes.iter().filter(|c| !stat(c)).count()
+        };
+        let (f, text) = hit("cond(numhelper(1520), 14, 12), 6");
+        assert!(f.before.blocked() && !f.after.blocked());
+        assert_eq!(moves(&f), 0);
+        assert_eq!(f.after.max_hit_damage, 14);
+        let kept = "damage = cond(14, cond(numhelper(1520), 14, 12), 14), 6\n";
+        assert!(text.contains(kept), "{text}");
+        // a deadly branch the servers do not see; and through a guard
+        let (f, text) = hit("cond(var(1), 1, 5000), 9999");
+        assert!(!f.before.blocked());
+        assert_eq!(moves(&f), 1);
+        let kept = "damage = cond(350, cond(var(1), 1, 350), 350), 350\n";
+        assert!(text.contains(kept), "{text}");
     }
 
     #[test]

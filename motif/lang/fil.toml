@@ -343,6 +343,9 @@ help = "Ipinapaliwanag ng OPTIONS ang bawat isa."
 more = "TINGNAN PA"
 line = "{n} MEKANIKONG BUKAS SA MGA LABAN"
 update = "May mga patakaran sa laban ang server na ito na hindi alam ng bersyon mo ng Wugen. I-update ang laro."
+balanced = "BALANSENG MGA FIGHTER"
+balanced_note = "Ang mga sobrang lakas na fighter ay lumalaban bilang inayos na kopya (EQ). Hindi nagbabago ang orihinal mong fighter."
+not_balanced = "Hindi pasok sa balanse ng server na ito ang fighter ng kalaban. Hindi magsisimula ang laban."
 
 [matchup]
 a_fighter = "ISANG FIGHTER"

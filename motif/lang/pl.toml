@@ -343,6 +343,9 @@ help = "OPCJE wyjaśniają działanie każdej z nich."
 more = "WIĘCEJ"
 line = "WŁĄCZONE MECHANIKI W WALKACH: {n}"
 update = "Ten serwer ma zasady walki, których twoja wersja Wugen nie zna. Zaktualizuj grę."
+balanced = "ZBALANSOWANE POSTACIE"
+balanced_note = "Zbyt silne postacie grają jako dostosowana kopia (EQ). Twoja oryginalna postać się nie zmienia."
+not_balanced = "Postać przeciwnika nie mieści się w balansie tego serwera. Walka się nie rozpocznie."
 
 [matchup]
 a_fighter = "POSTAĆ"

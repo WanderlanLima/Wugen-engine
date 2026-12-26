@@ -343,6 +343,9 @@ help = "SEÇENEKLER her birinin ne yaptığını anlatır."
 more = "DAHA FAZLA"
 line = "DÖVÜŞLERDE {n} MEKANİK AÇIK"
 update = "Bu sunucuda Wugen sürümünün bilmediği dövüş kuralları var. Oyunu güncelle."
+balanced = "DENGELİ DÖVÜŞÇÜLER"
+balanced_note = "Fazla güçlü dövüşçüler ayarlanmış bir kopyayla (EQ) oynar. Orijinal dövüşçün değişmez."
+not_balanced = "Rakibin dövüşçüsü bu sunucunun dengesine uymuyor. Dövüş başlamayacak."
 
 [matchup]
 a_fighter = "BİR DÖVÜŞÇÜ"

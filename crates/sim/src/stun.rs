@@ -102,6 +102,9 @@ pub struct Combat {
     /// ([`crate::breaks`]).
     pub break_system: bool,
     pub critical_blow: bool,
+    /// The longer a combo, the less each hit of it takes, past the first
+    /// quarter of the life (the balanced servers; nothing sets it yet).
+    pub combo_ease: bool,
     /// Every round opens with the camera back between the fighters, and the
     /// ones after the first give their ROUND n time before FIGHT.
     pub round_ready: bool,
@@ -131,6 +134,7 @@ impl Combat {
             || self.links()
             || self.rush()
             || self.break_system
+            || self.combo_ease
             || self.perks()
     }
 

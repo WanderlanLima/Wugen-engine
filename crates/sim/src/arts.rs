@@ -88,6 +88,15 @@ mod k {
     pub const ROMAN_PAUSE: i32 = 50;
     /// Combo damage (of 1000 life) at which a cancelled combo does half.
     pub const SCALING: f32 = 500.0;
+    /// `combo_ease`: what a combo takes (of 1000 life) before its hits
+    /// weaken, and how much more until they do half.
+    pub const EASE_FROM: f32 = 250.0;
+    pub const EASE_HALF: f32 = 250.0;
+    /// `combo_ease`: the most the scenes of a combo take without a hit. (A
+    /// few points a tick for seconds kill as well as one blow.)
+    /// The hits of the combo count in it, but this much is always left.
+    pub const SCENE_MOST: f32 = 450.0;
+    pub const SCENE_LEAST: f32 = 100.0;
     pub const AI_DASH_WAIT: i32 = 300;
     pub const AI_ROMAN_WAIT: i32 = 900;
     /// Ticks back + START are held for the Heat Drive.
@@ -189,6 +198,8 @@ pub struct Art {
     cancelled: bool,
     /// Damage taken in the running combo.
     taken: i32,
+    /// The part of it no hit took ([`World::eased_loss`]).
+    scene: i32,
     /// Hits it takes without flinching.
     pub armor: i32,
     rage_hits: i32,
@@ -234,6 +245,7 @@ impl Default for Art {
             ai_roman: 0,
             cancelled: false,
             taken: 0,
+            scene: 0,
             armor: 0,
             rage_hits: 0,
             rage: 0,
@@ -442,7 +454,7 @@ impl World {
             }
             if self.players[i].move_type != MoveType::H {
                 let a = self.arts.at(i);
-                (a.cancelled, a.taken) = (false, 0);
+                (a.cancelled, a.taken, a.scene) = (false, 0, 0);
             }
             if c.gauge() {
                 self.gauge_step(i);
@@ -1844,6 +1856,40 @@ impl World {
         self.heat_step(i);
     }
 
+    /// What is left of a hit on `g` this far into the combo.
+    fn combo_ease(&self, g: usize) -> f32 {
+        if !self.combat.combo_ease {
+            return 1.0;
+        }
+        let life = self.players[g].life_max.max(1) as f32 / 1000.0;
+        let past = (self.arts.get(g).taken as f32 - k::EASE_FROM * life).max(0.0);
+        k::EASE_HALF * life / (k::EASE_HALF * life + past)
+    }
+
+    /// Life `v` (negative) a move takes from `g` without a hit: it counts in
+    /// the combo like one.
+    pub(crate) fn eased_loss(&mut self, g: usize, v: i32) -> i32 {
+        if v >= 0 || !self.combat.combo_ease || self.players[g].helper_index != 0 {
+            return v;
+        }
+        let p = &self.players[g];
+        let (life, unit) = (p.life.max(0), p.life_max.max(1) as f32 / 1000.0);
+        // (what finishes someone with next to no life left still does)
+        if -v >= life && life as f32 <= 50.0 * unit {
+            return v;
+        }
+        let (scene, taken) = (self.arts.get(g).scene as f32, self.arts.get(g).taken as f32);
+        let most = (k::SCENE_MOST * unit - (taken - scene)).max(k::SCENE_LEAST * unit);
+        let left = most - scene;
+        let slow = (left / ((k::SCENE_MOST - k::EASE_FROM) * unit)).clamp(0.0, 1.0);
+        let lost = libm::ceilf(-(v as f32) * self.combo_ease(g) * slow);
+        let lost = (lost.min(left.max(0.0)) as i32).min(life);
+        let a = self.arts.at(g);
+        a.taken = a.taken.saturating_add(lost);
+        a.scene = a.scene.saturating_add(lost);
+        -lost
+    }
+
     /// The damage of a hit after the cancel scaling and the Heat Drive.
     pub(crate) fn arts_damage(&mut self, c: usize, g: usize, damage: i32) -> i32 {
         let r = self.combat;
@@ -1863,6 +1909,7 @@ impl World {
             let half = k::SCALING * self.players[g].life_max.max(1) as f32 / 1000.0;
             d *= half / (half + art.taken as f32);
         }
+        d *= self.combo_ease(g);
         let p = &self.players[root];
         if self.arts.get(root).heat && p.life * 2 <= p.life_max {
             d *= 1.25;

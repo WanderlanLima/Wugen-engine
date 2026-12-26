@@ -23,9 +23,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod balance;
 pub mod files;
 pub mod fit;
 pub mod package;
+mod peak;
 pub mod profile;
 pub mod trust;
 pub mod verdict;

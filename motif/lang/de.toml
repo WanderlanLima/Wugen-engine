@@ -343,6 +343,9 @@ help = "OPTIONEN erklärt, was jede bewirkt."
 more = "MEHR"
 line = "{n} MECHANIKEN IN KÄMPFEN AKTIV"
 update = "Dieser Server hat Kampfregeln, die deine Wugen-Version nicht kennt. Aktualisiere das Spiel."
+balanced = "AUSGEGLICHENE CHARAKTERE"
+balanced_note = "Zu starke Charaktere spielen als angepasste Kopie (EQ). Dein Original bleibt unverändert."
+not_balanced = "Der Charakter des Gegners hält sich nicht an die Balance dieses Servers. Der Kampf beginnt nicht."
 
 [matchup]
 a_fighter = "EIN CHARAKTER"

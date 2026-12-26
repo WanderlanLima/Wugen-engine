@@ -570,3 +570,50 @@ Pedido: recriar para o jogo, adaptado para mobile, a direção visual de um scre
 - **Correção:** `Dialect::Servers` em `rugen-cns` (`parse_states_as`), usado só em `profile::analyze_texts`. A luta não muda.
 - **Fichas guardadas:** `PROFILE_RULES` em `rugen-content` (`profile_rules` no `rugen.json`) faz refazer as antigas. Mudou a conta da ficha: suba esse número, não `FAIR_VERSION`, que o servidor compara.
 - **Medido:** os 493 comparados com a análise do servidor (só os textos, constantes padrão): 492 sempre iguais. **Pucci** varia sozinho: tem dois `custom_state_kill` e a análise cita um deles ao acaso (`HashMap`), no jogo e no servidor. O original já é bloqueado e não é enviado. **Não verificado:** celular.
+
+## Análise dos golpes e PREPARAR CÓPIA corrigidos (25/12/2026)
+
+- **Defeito:** a análise dos servidores lê o primeiro número do texto. `cond(numhelper(1520), 14, 12)` contava como 1520, e a cópia gravava 350 no lugar de 14. 18 lutadores do BEYOND saíam mais fortes (Thor, Jotaro, Kaido, Toji...).
+- **Duas leituras** (`Reading` em `profile.rs`): `Servers` é a de antes e continua decidindo o que o jogo mostra e declara, porque o servidor oficial usa a mesma. `Exact` (`peak.rs`, `analyze_exact`) segue todos os ramos da expressão e dá o maior dano possível. O balanceamento deve usar a `Exact`.
+- **Cópia:** baixa só o ramo que passa de 350, inclusive na defesa e em projéteis. O texto fica `cond(14, <original>, 14)`: o número da frente é o máximo verdadeiro, para o servidor ler certo. `LifeSet` no adversário vira perda de 300, uma vez.
+- Cópias antigas (`rules` em `Recipe`) deixam de ser usadas; o jogo oferece fazer de novo.
+- **Parada do tempo do BEYOND** (helper 80015): dura no máximo 700 ticks e gasta barra. A leitura exata só avisa. Na cópia para o oficial ela continua desligada, porque ele a proíbe.
+- **Medido:** nos 493, nenhuma cópia bloqueada em nenhuma das leituras, nenhum golpe acima do original e nenhum de até 350 alterado; 191 de 26212 golpes dependem de variável e não têm máximo conhecido. **Não verificado:** luta de verdade com as cópias, o app inteiro compilado.
+
+## Modo Equilibrado: protótipo e medições (25/12/2026)
+
+Objetivo: o sistema de balanceamento, para qualquer lutador. Os originais nunca mudam; as cópias dos testes são temporárias.
+
+- **Cópia** (`crates/fair/src/balance.rs`, `balance::plan`): até 250 de dano nada muda; acima desce em curva até 350 (golpe de graça) ou 450 (barra cheia).
+- HitDef rearmado a cada quadro: sozinho no estado, `cond(MoveContact, 0, N)` (a cena do Yugi exige `MoveHit = 1`); com outros, `persistent = 0`.
+- Vida tirada sem golpe (`drains`): segue as cenas por ChangeState, corta só o que passa de um teto comum, e valor que depende da vida vira `cond(x < -N, -N, x)`.
+- Parada do tempo livre (helper 80015): 255 quadros no máximo (eram 700). Os supers 3000 são isentos pelo próprio BEYOND.
+- **Motor** (`Combat::combo_ease`, desligado; só a regra `balanced` liga): passados 250 de 1000 num combo, cada golpe tira menos; cenas (`eased_loss`) param quando golpes e cenas somam 450, mas sempre podem tirar 100.
+- **Ao medir:** esperar `round_state() == 2` e os dois no estado 0, com `root_power` e `more_ctrls` ligados. Sem isso os golpes são cortados e a parada do tempo acaba cedo.
+- **Medido, 493 (cálculo):** nenhum golpe acima de 450 na cópia, nenhum mais forte que o original; 188 com dano ou perda de vida ajustados.
+- **Medido, 32 em luta simulada contra o Ryu** (22 mortais, 10 comuns): os 11 que matavam deixaram de matar (344 a 499; Denji e Midoriya: 450).
+- **Em aberto:** 11 mortais não mataram nem no original (falta reproduzir a condição); 20 com cena própria de 600 quadros ou mais parados; 191 golpes sem máximo conhecido; Yugi 1500 precisa das cartas; 63 têm vida, ataque e defesa ajustados pela regra antiga (`stats`), para mais ou para menos. **Não verificado:** luta jogada, celular.
+
+### Escolha do dono do servidor: Solto ou Equilibrado (25/12/2026)
+
+- Viaja como mais um nome em `fight_rules`: `balanced`. Jogo antigo recebe o aviso para atualizar.
+- **App do servidor:** "Balanceamento" em `RulesActivity`, separado das mecânicas; padrão Solto. Guardado no fim da lista (`custom:parry,balanced`).
+- **Servidor** (`patches/0010-balanced.patch`): com `balanced`, o que a análise antiga bloqueia vira aviso (ela barraria 97 de 98 cópias, pela parada do tempo) e não há bloqueio automático por análise. Listas de bloqueio e perfil falso continuam.
+- **Jogo:** `Library::balanced_copy` (receita com `balanced`, nome com `(EQ)`) entra no lugar do lutador; antes do pronto, `keeps_balance` confere o do adversário e, se passar dos limites, a luta não começa (`fightrules.not_balanced`). Mudou um limite em `balance.rs`: suba `RULES` e o `-wN`.
+- `rugen online-copy <id> --balanced` cria e confere pela linha de comando.
+- **Medido:** as 493 cópias passam na conferência; Thor original é recusado e a cópia aceita, criada em 0,8 s; testes das bibliotecas, de `fightrules` e do servidor (um teste de prioridade de processo já falhava antes, neste celular).
+- **Não verificado:** o app do servidor compilado, celular.
+
+### Teste com dois jogos (25/12/2026)
+
+- Na leitura `Servers` as somas dão a volta (`wrapping`), como no servidor em release; na `Exact`, saturam. As cópias e a conferência usam `Exact`, que lê todos os controladores.
+- **Medido, dois jogos no Linux, no mesmo aparelho:** Equilibrado, Denji (EQ) x Midoriya (EQ) até o fim, mesmo vencedor nos dois e resultado aceito; Midoriya original levado por um intermediário que esconde a regra: recusado pelo outro jogo (`state 3019: hitdef damage 9999`); Solto: KFM x KFM até o fim, sem cópia, e Shiryu bloqueado como antes.
+- **Não verificado:** celular com toque, outros lutadores EQ em luta entre dois jogos.
+- **Juntado com a main `f1d8ea7` (26/12/2026):** testes de `rugen`, `cns`, `fair`, `content` e `sim` sem falha; a luta Equilibrada repetida até o fim, mesmo vencedor e 4176 quadros nos dois. Texto novo em japonês: use caracteres que já existem em `ja.toml`, ou gere as fontes `*-ja` dos temas de novo (um teste confere).
+
+### Luta contra bot do bracket no Equilibrado (26/12/2026)
+
+- Com `balanced`, `start_bot_fight` faz as duas cópias (EQ) numa thread (`botfight::balanced`, `bot_prep`), confere com `keeps_balance` e só então abre o VS. Nunca usa o original: se a cópia do bot falha, tenta outro lutador (até 5); se a do jogador falha, avisa e a luta não começa. Sem `balanced`, tudo como antes.
+- LUTAR COM O BOT só responde depois que o servidor disse as suas regras; durante o preparo a página diz PREPARANDO SEU LUTADOR.
+- **Medido** com um jogo de verdade no Clash e o segundo jogador por script, bracket de 8: Equilibrado, Midoriya (EQ) contra Denji (EQ) até o fim e resultado no servidor; Solto, originais, também até o fim. **Não verificado:** celular, dois jogos de verdade, modo ARENA.
+- O aviso de regras fala do Equilibrado à parte (`balanced_note`, `FightRules::line`, `title`): ele não conta como mecânica.

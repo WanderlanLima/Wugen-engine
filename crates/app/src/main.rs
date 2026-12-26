@@ -1101,11 +1101,23 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
         // PREPARE FOR ONLINE, from the command line
         Some("online-copy") => {
             let Some(id) = args.get(1) else {
-                anyhow::bail!("usage: rugen online-copy <char> [--root dir]");
+                anyhow::bail!("usage: rugen online-copy <char> [--root dir] [--balanced]");
             };
             let root = args.iter().position(|a| a == "--root");
             let root = root.and_then(|i| args.get(i + 1));
             let lib = rugen_content::Library::discover(root.map(std::path::Path::new));
+            if args.iter().any(|a| a == "--balanced") {
+                let Some(e) = lib.find_char(id) else {
+                    anyhow::bail!("{id}: not installed");
+                };
+                let (_, was) = lib.prepare_char(&e)?;
+                let (_, m) = lib.balanced_copy(&e)?;
+                for m in [&was, &m] {
+                    let fp = m.fingerprint.as_deref().unwrap_or_default();
+                    println!("{}: {:?}", m.display_name, lib.keeps_balance(fp));
+                }
+                return Ok(());
+            }
             let (_, m, fit) = lib.online_copy(id)?;
             print!("{}", rugen_content::fit::notes(&fit));
             println!(

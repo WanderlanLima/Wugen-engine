@@ -343,6 +343,9 @@ help = "OPÇÕES explica o que cada uma faz."
 more = "VER MAIS"
 line = "{n} MECÂNICAS LIGADAS NAS LUTAS"
 update = "Este servidor tem regras de luta que a sua versão do Wugen não conhece. Atualize o jogo."
+balanced = "LUTADORES EQUILIBRADOS"
+balanced_note = "Lutadores fortes demais jogam com uma cópia ajustada (EQ). O seu lutador original não muda."
+not_balanced = "O lutador do adversário não segue o balanceamento deste servidor. A luta não vai começar."
 
 [matchup]
 a_fighter = "UM LUTADOR"

@@ -446,6 +446,9 @@ pub struct CombatRules {
     pub break_system: bool,
     #[serde(default)]
     pub critical_blow: bool,
+    /// Long combos weaken (balanced servers only).
+    #[serde(default)]
+    pub combo_ease: bool,
     /// The camera and the pause of a new round (older recordings: neither).
     #[serde(default)]
     pub round_ready: bool,
@@ -476,6 +479,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             duel: c.duel,
             parry: c.parry,
             throw_escape: c.throw_escape,
+            combo_ease: c.combo_ease,
             limbs: c.limbs,
             power_break: c.power_break,
             shadow: c.shadow,
@@ -1494,6 +1498,7 @@ impl Match {
                 dramatic_zoom: cfg.game.dramatic_zoom,
                 duel: cfg.game.duel,
                 parry: cfg.game.parry,
+                combo_ease: false,
                 throw_escape: cfg.game.throw_escape,
                 limbs: cfg.game.limbs,
                 power_break: cfg.game.power_break,

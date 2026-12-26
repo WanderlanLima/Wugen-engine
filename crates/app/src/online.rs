@@ -991,6 +991,8 @@ pub struct OnlineScreen {
     bots: Option<RoomBots>,
     /// The fight against a bot we are choosing our fighter for.
     bot_pick: Option<BotPair>,
+    /// The balanced copies for that fight, being made.
+    bot_prep: Option<(BotPair, Pending<[PathBuf; 2]>)>,
     /// The fight against a bot of ours last announced.
     bot_told: Option<crate::botfight::Place>,
     /// The fight against a bot that begins (the shell takes it).
@@ -1458,6 +1460,7 @@ impl OnlineScreen {
             can_edit: false,
             bots: None,
             bot_pick: None,
+            bot_prep: None,
             bot_told: None,
             bot_started: None,
             sought: Default::default(),
@@ -3006,29 +3009,72 @@ impl OnlineScreen {
         }
     }
 
-    /// The fighter for our fight against a bot is picked: VS screen, then
-    /// the fight, here and offline.
+    /// The fighter for our fight against a bot is picked. On a server that
+    /// plays balanced the copies come first ([`Self::poll_bot_prep`]).
     fn start_bot_fight(&mut self, char_id: &str, pair: BotPair) {
+        let Some(seed) = self.bots.as_ref().map(|b| b.seed) else {
+            return;
+        };
+        if self.fight_rules().balanced() {
+            let (lib, id) = (self.lib.clone(), char_id.to_string());
+            self.status = t("online.preparing_your_fighter").into();
+            let work = move || {
+                crate::botfight::balanced(&lib, &id, seed, pair.bot)
+                    .map_err(rugen_net::online::OnlineError::Server)
+            };
+            self.bot_prep = Some((pair, Pending::spawn(work)));
+            return;
+        }
+        let mine = self.lib.find_char(char_id).and_then(|e| {
+            crate::prepare::ready_char(&self.lib, &e)
+                .or_else(|| self.lib.prepare_char(&e).ok())
+                .map(|(d, m)| m.def_path(&d))
+        });
+        let foe = crate::botfight::fighter(&self.lib, seed, pair.bot);
+        match (mine, foe) {
+            (Some(p1), Some(p2)) => self.bot_fight_with([p1, p2], pair),
+            _ => self.no_bot_fight(),
+        }
+    }
+
+    fn no_bot_fight(&mut self) {
+        self.problem(
+            t("tournament.bot_no_fighter").into(),
+            t("catalog.fight_not_ready").into(),
+            None,
+        );
+    }
+
+    /// The balanced copies are made: fight, if the fight still waits.
+    fn poll_bot_prep(&mut self) {
+        let Some((pair, made)) = self.bot_prep.as_mut() else {
+            return;
+        };
+        let (pair, Some(made)) = (*pair, made.take()) else {
+            return;
+        };
+        self.bot_prep = None;
+        self.status.clear();
+        if self.my_bot_pair() != Some(pair) {
+            return;
+        }
+        match made {
+            Ok(fighters) => self.bot_fight_with(fighters, pair),
+            Err(e) => {
+                log::warn!("bot fight: {e}");
+                self.no_bot_fight();
+            }
+        }
+    }
+
+    /// VS screen, then the fight, here and offline.
+    fn bot_fight_with(&mut self, [p1, p2]: [PathBuf; 2], pair: BotPair) {
         let (Some(room), Some(bots)) = (self.room.as_ref(), self.bots.as_ref()) else {
             return;
         };
         let rules = room.rules.clone();
         let arena = rules.mode == "arena";
         let at = crate::botfight::Place::new(&room.code, bots.seed, &pair);
-        let mine = self.lib.find_char(char_id).and_then(|e| {
-            crate::prepare::ready_char(&self.lib, &e)
-                .or_else(|| self.lib.prepare_char(&e).ok())
-                .map(|(d, m)| m.def_path(&d))
-        });
-        let foe = crate::botfight::fighter(&self.lib, bots.seed, pair.bot);
-        let (Some(p1), Some(p2)) = (mine, foe) else {
-            self.problem(
-                t("tournament.bot_no_fighter").into(),
-                t("catalog.fight_not_ready").into(),
-                None,
-            );
-            return;
-        };
         let stage = crate::botfight::stage(&self.lib, &rules.stage, arena, &at);
         let side = |def: &PathBuf| {
             let (name, img) = crate::game::char_card(def);
@@ -3982,7 +4028,7 @@ impl OnlineScreen {
         let ok = (t("common.ok").to_string(), "dialog:close".to_string());
         Dialog {
             kicker: t("fightrules.kicker").into(),
-            title: tf("fightrules.title", &[("n", &rules.count())]),
+            title: rules.title(page),
             body: pages.get(page).cloned().unwrap_or_default(),
             primary: if last {
                 ok.clone()
@@ -4463,7 +4509,7 @@ impl OnlineScreen {
             .unwrap_or_default();
         let mut said = Vec::new();
         if !r.fight.official() {
-            said.push(tf("fightrules.line", &[("n", &r.fight.count())]));
+            said.push(r.fight.line());
         }
         if !motd.is_empty() {
             said.push(format!("\"{motd}\""));
@@ -4883,7 +4929,9 @@ impl OnlineScreen {
                 .bots_status(me)
                 .unwrap_or_else(|| crate::lang::t("tournament.next_match_soon").into()),
         };
-        let my_bot = self.my_bot_pair().filter(|_| t.state == "running");
+        let my_bot = self
+            .my_bot_pair()
+            .filter(|_| t.state == "running" && self.bot_prep.is_none());
         let host = r.members.iter().any(|m| m.role == 0 && m.profile.id == me);
         // an admin's bracket: the server draws it and calls every match
         let hosted = r.is_server_hosted();
@@ -4924,7 +4972,9 @@ impl OnlineScreen {
             } else {
                 crate::lang::t("tournament.wait_line_player")
             }),
-            "note": if let Some(p) = &my_bot {
+            "note": if self.bot_prep.is_some() {
+                crate::lang::t("online.preparing_your_fighter").into()
+            } else if let Some(p) = &my_bot {
                 tf("tournament.bot_level_begin", &[("level", &p.level)])
             } else {
                 tf(
@@ -5166,7 +5216,7 @@ impl OnlineScreen {
             } else if sent {
                 t("online.waiting_for_your_opponent_to_accept").to_string()
             } else if !rules.official() {
-                tf("fightrules.line", &[("n", &rules.count())])
+                rules.line()
             } else {
                 String::new()
             },
@@ -6802,7 +6852,13 @@ impl OnlineScreen {
                 }
             }
             ("bk", "bot") => {
-                if let Some(p) = self.my_bot_pair() {
+                // (before the server told its rules they could be missed)
+                let known = self
+                    .servers
+                    .iter()
+                    .any(|r| r.addr == self.client.server && r.info.is_some());
+                let free = known && self.bot_prep.is_none();
+                if let Some(p) = self.my_bot_pair().filter(|_| free) {
                     self.bot_pick = Some(p);
                     self.want_select = true;
                 }
@@ -8612,6 +8668,7 @@ impl OnlineScreen {
         self.poll_server();
         self.poll_matchup();
         self.poll_fitting();
+        self.poll_bot_prep();
         self.poll_watch();
         self.tell_fight_rules();
         self.auto_join();

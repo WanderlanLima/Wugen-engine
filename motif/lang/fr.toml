@@ -345,6 +345,9 @@ help = "OPTIONS explique l'effet de chacune."
 more = "VOIR PLUS"
 line = "{n} MÉCANIQUES ACTIVES EN COMBAT"
 update = "Ce serveur a des règles de combat que ta version de Wugen ne connaît pas. Mets le jeu à jour."
+balanced = "COMBATTANTS ÉQUILIBRÉS"
+balanced_note = "Les combattants trop forts jouent avec une copie ajustée (EQ). Ton combattant original ne change pas."
+not_balanced = "Le combattant adverse ne respecte pas l'équilibre de ce serveur. Le combat ne commencera pas."
 
 [matchup]
 a_fighter = "UN COMBATTANT"

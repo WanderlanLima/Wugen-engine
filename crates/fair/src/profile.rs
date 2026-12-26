@@ -253,6 +253,63 @@ impl Consts {
     }
 }
 
+/// Who reads the numbers of the states.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Reading {
+    /// Like the servers: the first number in the text ([`num`]). What they
+    /// decide by, right or wrong, so it must not change here alone.
+    Servers,
+    /// Every branch of an expression ([`crate::peak`]).
+    Exact,
+}
+
+impl Reading {
+    fn high(self, c: &Controller, key: &str) -> Option<f32> {
+        match self {
+            Self::Servers => num(c, key),
+            Self::Exact => crate::peak::of_param(c, key).map(|r| r.hi as f32),
+        }
+    }
+    fn low(self, c: &Controller, key: &str) -> Option<f32> {
+        match self {
+            Self::Servers => num(c, key),
+            Self::Exact => crate::peak::of_param(c, key).map(|r| r.lo as f32),
+        }
+    }
+    /// Some fighters take 9999999999 life: that goes round in the servers'
+    /// sums (a release build), and must here too when talking to them.
+    fn sum(self, a: i32, b: i32) -> i32 {
+        match self {
+            Self::Servers => a.wrapping_add(b),
+            Self::Exact => a.saturating_add(b),
+        }
+    }
+    fn add(self, to: &mut i32, more: i32) {
+        *to = self.sum(*to, more);
+    }
+    fn neg(self, v: i32) -> i32 {
+        match self {
+            Self::Servers => v.wrapping_neg(),
+            Self::Exact => v.saturating_neg(),
+        }
+    }
+}
+
+/// [`analyze_states`] with the damage a move can really do: what balancing
+/// goes by. Not what the servers compare ([`analyze`]).
+pub fn analyze_exact(files: &ContentFiles) -> Result<FairnessProfile> {
+    let src = sources(files)?;
+    let mut states: BTreeMap<i32, StateDef> = BTreeMap::new();
+    for (name, path) in &src.states {
+        for s in rugen_cns::state::parse_states(name, &text_of(path.as_ref())).states {
+            states.entry(s.no).or_insert(s);
+        }
+    }
+    let cns = Def::parse(&text_of(src.cns.as_ref()));
+    let consts = Consts::from_cns(&cns, src.localcoord);
+    Ok(examine(consts, &states, Reading::Exact).0)
+}
+
 /// Analyse state texts `(file name, text)` in load order, as the servers read
 /// them: they compare this with their own and block a fighter that differs.
 pub fn analyze_texts(consts: Consts, texts: &[(String, String)]) -> FairnessProfile {
@@ -314,7 +371,11 @@ fn unconditional(c: &Controller) -> bool {
 /// First number of a parameter: the constant value of its first expression,
 /// else the first numeric literal in the text.
 pub(crate) fn num(c: &Controller, key: &str) -> Option<f32> {
-    let raw = c.param(key)?;
+    first_number(c.param(key)?)
+}
+
+/// [`num`] of a text.
+pub(crate) fn first_number(raw: &str) -> Option<f32> {
     let first = raw.split(',').next().unwrap_or("").trim();
     if let Ok(code) = rugen_cns::compile(first)
         && let Some(v) = code.as_const()
@@ -432,13 +493,14 @@ impl Flags {
 
 /// The analysis proper, on parsed states.
 pub fn analyze_states(consts: Consts, states: &BTreeMap<i32, StateDef>) -> FairnessProfile {
-    examine(consts, states).0
+    examine(consts, states, Reading::Servers).0
 }
 
 /// [`analyze_states`], and every place that blocks.
 pub(crate) fn examine(
     consts: Consts,
     states: &BTreeMap<i32, StateDef>,
+    read: Reading,
 ) -> (FairnessProfile, Vec<Site>) {
     let mut flags = Flags::default();
     let mut p = FairnessProfile {
@@ -509,9 +571,9 @@ pub(crate) fn examine(
                     format!("custom state {no}: LifeSet on the opponent"),
                 ),
                 "lifeadd" => {
-                    let v = num(ctl, "value").unwrap_or(0.0) as i32;
+                    let v = read.low(ctl, "value").unwrap_or(0.0) as i32;
                     if v < 0 {
-                        *custom_damage.entry(no).or_default() += -v;
+                        read.add(custom_damage.entry(no).or_default(), read.neg(v));
                     }
                 }
                 "varset" | "varadd" | "varrangeset" | "parentvarset" | "parentvaradd" => flags.add(
@@ -578,19 +640,19 @@ pub(crate) fn examine(
             match kind {
                 "hitdef" => {
                     p.hitdefs += 1;
-                    let dmg = num(ctl, "damage").unwrap_or(0.0).max(0.0) as i32;
+                    let dmg = read.high(ctl, "damage").unwrap_or(0.0).max(0.0) as i32;
                     let throw = is_throw(ctl);
                     let mut hit = dmg;
                     if throw {
                         p.throws += 1;
                         if let Some(t) = konst_i(ctl, "p2stateno") {
-                            hit += custom_damage.get(&t).copied().unwrap_or(0);
+                            read.add(&mut hit, custom_damage.get(&t).copied().unwrap_or(0));
                         }
                     } else if params_lower(ctl, &["guardflag"]).trim().is_empty() {
                         p.unblockable += 1;
                     }
                     p.max_hit_damage = p.max_hit_damage.max(hit);
-                    *state_damage.entry(no).or_default() += hit;
+                    read.add(state_damage.entry(no).or_default(), hit);
                     if hit >= 700 {
                         flags.add(
                             "one_hit_kill",
@@ -607,9 +669,17 @@ pub(crate) fn examine(
                 }
                 "projectile" => {
                     p.projectiles += 1;
-                    let dmg = num(ctl, "damage").unwrap_or(0.0).max(0.0) as i32;
+                    let dmg = read.high(ctl, "damage").unwrap_or(0.0).max(0.0) as i32;
                     p.max_hit_damage = p.max_hit_damage.max(dmg);
-                    *state_damage.entry(no).or_default() += dmg;
+                    read.add(state_damage.entry(no).or_default(), dmg);
+                    // (the servers do not look at these)
+                    if read == Reading::Exact && dmg >= 700 {
+                        flags.add(
+                            "one_hit_kill",
+                            Severity::Block,
+                            format!("{where_} damage {dmg}"),
+                        );
+                    }
                 }
                 "helper" => p.helpers += 1,
                 "changestate" | "selfstate" => {
@@ -633,7 +703,7 @@ pub(crate) fn examine(
                         supers.entry(no).or_insert(-v);
                     }
                 }
-                "poweradd" if always && num(ctl, "value").unwrap_or(0.0) > 0.0 => flags.add(
+                "poweradd" if always && read.high(ctl, "value").unwrap_or(0.0) > 0.0 => flags.add(
                     "power_regen",
                     Severity::Warn,
                     format!("{where_}: power every frame"),
@@ -644,7 +714,7 @@ pub(crate) fn examine(
                     format!("{where_}: sets the opponent's life"),
                 ),
                 "targetlifeadd" => {
-                    let v = num(ctl, "value").unwrap_or(0.0) as i32;
+                    let v = read.low(ctl, "value").unwrap_or(0.0) as i32;
                     if v <= -600 {
                         flags.add(
                             "target_life_add",
@@ -653,14 +723,21 @@ pub(crate) fn examine(
                         );
                     }
                     if v < 0 {
-                        p.max_hit_damage = p.max_hit_damage.max(-v);
-                        *state_damage.entry(no).or_default() += -v;
+                        p.max_hit_damage = p.max_hit_damage.max(read.neg(v));
+                        read.add(state_damage.entry(no).or_default(), read.neg(v));
                     }
                 }
                 "pause" | "superpause" => {
-                    let t = num(ctl, "time").unwrap_or(30.0);
+                    let t = read.high(ctl, "time").unwrap_or(30.0);
                     if t >= 600.0 {
-                        flags.add("long_pause", Severity::Block, format!("{where_} time {t}"));
+                        // a time stop in the common states runs only while its
+                        // helper lives; the servers forbid it all the same
+                        let sev = if read == Reading::Exact && always_state && !always {
+                            Severity::Warn
+                        } else {
+                            Severity::Block
+                        };
+                        flags.add("long_pause", sev, format!("{where_} time {t}"));
                     }
                     if always {
                         flags.add(
@@ -671,7 +748,7 @@ pub(crate) fn examine(
                     }
                 }
                 "nothitby" | "hitby" => {
-                    let t = num(ctl, "time").unwrap_or(1.0);
+                    let t = read.high(ctl, "time").unwrap_or(1.0);
                     if always {
                         flags.add(
                             "permanent_invuln",
@@ -689,7 +766,7 @@ pub(crate) fn examine(
                     }
                 }
                 "lifeadd" | "lifeset" if always_state => {
-                    let v = num(ctl, "value").unwrap_or(0.0);
+                    let v = read.high(ctl, "value").unwrap_or(0.0);
                     let (code, what) = if kind == "lifeadd" {
                         if v <= 0.0 {
                             continue;
@@ -726,7 +803,7 @@ pub(crate) fn examine(
                         flags.add("round_stall", Severity::Block, format!("{where_} {fl}"));
                     }
                 }
-                "playerpush" if always && num(ctl, "value") == Some(0.0) => flags.add(
+                "playerpush" if always && read.high(ctl, "value") == Some(0.0) => flags.add(
                     "no_push",
                     Severity::Block,
                     format!("{where_} value 0 every frame"),
@@ -738,7 +815,8 @@ pub(crate) fn examine(
 
     p.supers = supers.len() as u32;
     p.min_super_cost = supers.values().copied().min().unwrap_or(0);
-    p.est_combo_damage = combo_estimate(&state_damage, &edges, &cancels).max(p.max_hit_damage);
+    p.est_combo_damage =
+        combo_estimate(read, &state_damage, &edges, &cancels).max(p.max_hit_damage);
     p.flags = flags.list;
     score(&mut p);
     (p, flags.sites)
@@ -748,11 +826,13 @@ pub(crate) fn examine(
 /// ChangeState, and hit-confirm cancels from the command state (only into
 /// moves that hit at least as hard, like light → heavy → special → super).
 fn combo_estimate(
+    read: Reading,
     damage: &HashMap<i32, i32>,
     edges: &HashMap<i32, Vec<i32>>,
     cancels: &BTreeSet<i32>,
 ) -> i32 {
     fn best(
+        read: Reading,
         s: i32,
         depth: u32,
         damage: &HashMap<i32, i32>,
@@ -771,25 +851,25 @@ fn combo_estimate(
         let mut next = 0;
         for &t in edges.get(&s).into_iter().flatten() {
             if t != s {
-                next = next.max(best(t, depth - 1, damage, edges, cancels, memo));
+                next = next.max(best(read, t, depth - 1, damage, edges, cancels, memo));
             }
         }
         if d > 0 {
             for &t in cancels {
                 let dt = damage.get(&t).copied().unwrap_or(0);
                 if t != s && dt >= d {
-                    next = next.max(best(t, depth - 1, damage, edges, cancels, memo));
+                    next = next.max(best(read, t, depth - 1, damage, edges, cancels, memo));
                 }
             }
         }
-        let v = d + next;
+        let v = read.sum(d, next);
         memo.insert((s, depth), v);
         v
     }
     let mut memo = HashMap::new();
     damage
         .keys()
-        .map(|&s| best(s, 3, damage, edges, cancels, &mut memo))
+        .map(|&s| best(read, s, 3, damage, edges, cancels, &mut memo))
         .max()
         .unwrap_or(0)
 }
@@ -1030,6 +1110,24 @@ time = 2
         };
         let p = analyze_texts(consts, &[("t".into(), ATTACK.into())]);
         assert!(has(&p, "extreme_consts", Severity::Block));
+    }
+
+    #[test]
+    fn endless_damage_goes_round_as_on_the_servers() {
+        let p = profile(
+            "[Statedef 200]
+movetype = A
+[State 200, kill]
+type = TargetLifeAdd
+trigger1 = AnimElem = 3
+value = -9999999999
+[State 200, h]
+type = HitDef
+trigger1 = AnimElem = 1
+damage = 54
+",
+        );
+        assert_eq!((p.max_hit_damage, p.est_combo_damage), (54, 54));
     }
 
     #[test]

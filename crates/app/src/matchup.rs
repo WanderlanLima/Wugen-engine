@@ -210,6 +210,15 @@ impl Driver {
     }
 }
 
+/// What the usual analysis blocks a fighter for is only worth a warning.
+fn allow(d: &mut FighterDecl) {
+    for f in d.profile.iter_mut().flat_map(|p| &mut p.flags) {
+        if f.severity == rugen_proto::Severity::Block {
+            f.severity = rugen_proto::Severity::Warn;
+        }
+    }
+}
+
 struct Worker {
     client: OnlineClient,
     lib: Library,
@@ -281,8 +290,50 @@ impl Worker {
         }
     }
 
+    fn balanced(&self) -> bool {
+        self.fight.as_ref().is_some_and(FightRules::balanced)
+    }
+
+    /// The matchup for the screens: where the fighters are balanced copies,
+    /// what the usual analysis blocks is no block.
+    fn shown(&self, v: &MatchupView) -> MatchupView {
+        let mut v = v.clone();
+        if self.balanced() {
+            for c in v.fighters.iter_mut().flatten() {
+                allow(&mut c.decl);
+            }
+        }
+        v
+    }
+
+    /// The server's fight rules, asked once. `false`: not known yet, or this
+    /// game cannot play by them (then the matchup is over).
+    fn know_rules(&mut self) -> bool {
+        if self.fight.is_some() {
+            return true;
+        }
+        match self.client.info_extra() {
+            Ok((_, x)) => {
+                let rules = FightRules::new(x.fight_rules);
+                if rules.unknown().is_some() {
+                    let _ = self.client.leave_matchup(self.id);
+                    self.fatal(t("fightrules.update").to_string());
+                    return false;
+                }
+                self.fight = Some(rules);
+                true
+            }
+            // asked again on the next turn
+            Err(e) => {
+                self.with(|s| s.notice = tf("matchup.server_error", &[("error", &e)]));
+                false
+            }
+        }
+    }
+
     fn update(&mut self, v: MatchupView) {
         let side = usize::from(v.side == 2);
+        let shown = self.shown(&v);
         self.with(|s| {
             // the server drops confirmations when the verdict changes
             if s.accepted && v.side <= 2 && !v.accepted[side] && v.phase == "confirm" {
@@ -292,7 +343,7 @@ impl Worker {
             if v.accepted[side] {
                 s.verdict_changed = false;
             }
-            s.view = Some(v.clone());
+            s.view = Some(shown);
         });
         if v.phase == "failed" {
             let why = if v.error.is_empty() {
@@ -323,6 +374,11 @@ impl Worker {
                 }
             }
         }
+        // (they say which copy of the fighter to bring)
+        if !self.know_rules() {
+            self.with(|s| s.preparing = false);
+            return;
+        }
         let r = self.prepare_pick(char_id, stage_id);
         self.with(|s| s.preparing = false);
         let (decls, card) = match r {
@@ -347,8 +403,12 @@ impl Worker {
                     v.verdict.as_ref().map(|v| v.kind),
                     t.elapsed()
                 );
+                let mut mine = fighter.cloned();
+                if let Some(d) = mine.as_mut().filter(|_| self.balanced()) {
+                    allow(d);
+                }
                 self.with(|s| {
-                    s.mine = fighter.cloned();
+                    s.mine = mine;
                     s.mine_card = card;
                     s.accepted = false;
                     s.verdict_changed = false;
@@ -382,7 +442,7 @@ impl Worker {
             .lib
             .find_char(char_id)
             .ok_or_else(|| tf("matchup.is_not_installed", &[("name", &char_id)]))?;
-        let (dir, m) = crate::verify::prepare_online(&self.lib, &entry)
+        let (dir, m) = crate::verify::prepare_online(&self.lib, &entry, self.balanced())
             .map_err(|e| format!("{char_id}: {e}"))?;
         let decl = self.lib.declare(&dir, &m).ok_or_else(|| {
             tf(
@@ -428,7 +488,7 @@ impl Worker {
     fn start_uploads(&mut self) {
         let mut rows = Vec::new();
         for (i, (d, dir, m)) in self.mine.iter().enumerate() {
-            if d.profile.as_ref().is_some_and(|p| p.blocked()) {
+            if !self.balanced() && d.profile.as_ref().is_some_and(|p| p.blocked()) {
                 // never ship what can never be played
                 continue;
             }
@@ -607,22 +667,17 @@ impl Worker {
             return;
         }
         let fp = |i: usize| fps[i].unwrap_or_default().to_string();
-        if self.fight.is_none() {
-            match self.client.info_extra() {
-                Ok((_, x)) => {
-                    let rules = FightRules::new(x.fight_rules);
-                    if rules.unknown().is_some() {
-                        let _ = self.client.leave_matchup(self.id);
-                        self.fatal(t("fightrules.update").to_string());
-                        return;
-                    }
-                    self.fight = Some(rules);
-                }
-                // asked again on the next turn
-                Err(e) => {
-                    self.with(|s| s.notice = tf("matchup.server_error", &[("error", &e)]));
-                    return;
-                }
+        if !self.know_rules() {
+            return;
+        }
+        // the server does not know the limits: each game sees to the other's
+        if !self.ready_sent && self.balanced() && v.side <= 2 {
+            let other = fp(usize::from(v.side == 1));
+            if let Err(why) = self.lib.keeps_balance(&other) {
+                log::warn!("matchup {}: {} is over: {why}", self.id, short(&other));
+                let _ = self.client.leave_matchup(self.id);
+                self.fatal(t("fightrules.not_balanced").to_string());
+                return;
             }
         }
         if !self.ready_sent && v.phase == "sync" && v.side <= 2 {

@@ -343,6 +343,9 @@ help = "OPSI menjelaskan fungsi masing-masing."
 more = "LAINNYA"
 line = "{n} MEKANIK AKTIF DI PERTARUNGAN"
 update = "Server ini punya aturan pertarungan yang tidak dikenal versi Wugen kamu. Perbarui game."
+balanced = "FIGHTER SEIMBANG"
+balanced_note = "Fighter yang terlalu kuat bermain dengan salinan yang disesuaikan (EQ). Fighter aslimu tidak berubah."
+not_balanced = "Fighter lawan tidak sesuai dengan keseimbangan server ini. Pertarungan tidak akan dimulai."
 
 [matchup]
 a_fighter = "SEBUAH FIGHTER"

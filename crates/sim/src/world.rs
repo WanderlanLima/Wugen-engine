@@ -2705,6 +2705,7 @@ impl World {
                     } else {
                         -collision_damage(self, t, i, -v, kill)
                     };
+                    let d = self.eased_loss(t, d);
                     let p = &mut self.players[t];
                     p.life = p
                         .life
@@ -3608,6 +3609,12 @@ impl World {
             Sctrl::LifeAdd { value, kill, .. } => {
                 let v = self.eval(i, value).to_i();
                 let kill = kill.as_ref().is_none_or(|c| self.eval(i, c).to_b());
+                // (in an opponent's state it is their move that takes it)
+                let v = if self.players[i].state_owner != self.players[i].data {
+                    self.eased_loss(i, v)
+                } else {
+                    v
+                };
                 let p = &mut self.players[i];
                 p.life = p
                     .life
@@ -5883,6 +5890,41 @@ mod tests {
                 assert!(w.arts_damage(0, 1, 100) < first, "less and less");
             }
         }
+    }
+
+    #[test]
+    fn a_long_combo_does_less_and_less_past_a_quarter_of_the_life() {
+        for ease in [false, true] {
+            let Some(mut w) = world() else { return };
+            w.combat.combo_ease = ease;
+            let unit = w.players[1].life_max / 100;
+            let hits: Vec<i32> = (0..40).map(|_| w.arts_damage(0, 1, unit * 5)).collect();
+            assert!(hits[..5].iter().all(|d| *d == unit * 5), "{hits:?}");
+            assert_eq!(hits[39] < unit * 5 / 2, ease, "{hits:?}");
+            // (twice the life in raw damage)
+            assert_eq!(hits.iter().sum::<i32>() < w.players[1].life_max, ease);
+        }
+    }
+
+    #[test]
+    fn life_a_scene_takes_counts_in_the_combo() {
+        let Some(mut w) = world() else { return };
+        assert_eq!(w.eased_loss(1, -100), -100);
+        w.combat.combo_ease = true;
+        assert_eq!(w.eased_loss(1, 100), 100, "a cure is not a loss");
+        // (2000 in all, a little a tick)
+        let took: i32 = (0..400).map(|_| -w.eased_loss(1, -5)).sum();
+        assert!((400..=450).contains(&took), "{took}");
+        w.players[1].life = 10;
+        assert_eq!(w.eased_loss(1, -10), -10, "the last of it goes");
+
+        // a hit and the scene after it stay within the same limit
+        let Some(mut w) = world() else { return };
+        w.combat.combo_ease = true;
+        let hit = w.arts_damage(0, 1, 319);
+        let scene: i32 = (0..400).map(|_| -w.eased_loss(1, -335)).sum();
+        assert!(hit == 319 && (90..=131).contains(&scene), "{scene}");
+        assert!(w.arts_damage(0, 1, 100) < 60, "hits go on from there");
     }
 
     #[test]

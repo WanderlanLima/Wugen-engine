@@ -23,12 +23,18 @@ use crate::{Error, KeyLock, Kind, Library, Manifest, Result};
 /// What the copy's id and shown name end in.
 pub const ID: &str = "-online";
 pub const NAME: &str = " (ON)";
+/// The same for a balanced copy.
+pub const BALANCED: &str = " (EQ)";
 const NOTES: &str = "online.txt";
 
 /// The id of the copy of `id`.
 pub fn copy_id(id: &str) -> String {
     format!("{}{ID}", id.trim_end_matches(ID))
 }
+
+/// Goes up when copies come out otherwise and the old ones should not be
+/// used. 1: hits the analysis misread were raised to 350.
+const RULES: u32 = 1;
 
 /// How to make the copy of a fighter again.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -40,13 +46,23 @@ struct Recipe {
     texts: Vec<(String, String)>,
     name: String,
     notes: String,
+    /// For servers that play balanced ([`rugen_fair::balance`]).
+    #[serde(default)]
+    balanced: bool,
+    /// The [`RULES`] it was made by (0: before they were counted).
+    #[serde(default)]
+    rules: u32,
 }
 
-fn plan(def: &Path) -> Result<(Vec<rugen_fair::fit::Edited>, Fit)> {
+fn plan(def: &Path, balanced: bool) -> Result<(Vec<rugen_fair::fit::Edited>, Fit)> {
     let other = |e: rugen_fair::Error| Error::Other(e.to_string());
     let files =
         rugen_fair::files::content_files(rugen_fair::Kind::Char, def, None).map_err(other)?;
-    rugen_fair::fit::plan(&files).map_err(other)
+    if balanced {
+        rugen_fair::balance::plan(&files).map_err(other)
+    } else {
+        rugen_fair::fit::plan(&files).map_err(other)
+    }
 }
 
 /// The changes in words, one a line.
@@ -68,10 +84,10 @@ pub fn notes(fit: &Fit) -> String {
 }
 
 /// What the copy of the fighter `id` at `content` is made of.
-fn recipe(id: &str, from: &str, content: &Path) -> Result<(Recipe, Fit)> {
+fn recipe(id: &str, from: &str, content: &Path, balanced: bool) -> Result<(Recipe, Fit)> {
     let meta = Archive::open(content)?.meta()?;
     let def = content.join(&meta.def);
-    let (edited, fit) = plan(&def)?;
+    let (edited, fit) = plan(&def, balanced)?;
     let mut texts: Vec<(String, String)> = Vec::new();
     for (p, bytes) in edited {
         let r = p
@@ -80,7 +96,8 @@ fn recipe(id: &str, from: &str, content: &Path) -> Result<(Recipe, Fit)> {
         let r = rgc::canon(&r.to_string_lossy());
         texts.push((r, rugen_proto::b64_encode(&bytes)));
     }
-    let name = format!("{}{NAME}", meta.name.trim_end_matches(NAME).trim());
+    let end = if balanced { BALANCED } else { NAME };
+    let name = format!("{}{end}", meta.name.trim_end_matches(end).trim());
     let text = rugen_formats::vfs::read(&def).map_err(|e| Error::Other(e.to_string()))?;
     let quoted = format!("\"{}\"", name.replace('"', ""));
     texts.push((
@@ -93,6 +110,8 @@ fn recipe(id: &str, from: &str, content: &Path) -> Result<(Recipe, Fit)> {
         texts,
         name,
         notes: notes(&fit),
+        balanced,
+        rules: RULES,
     };
     Ok((r, fit))
 }
@@ -203,6 +222,19 @@ impl Library {
     /// Prepare fighter `id` for online play: its copy, ready to use, and
     /// what changed.
     pub fn online_copy(&self, id: &str) -> Result<(PathBuf, Manifest, Fit)> {
+        self.copy_for(id, false)
+    }
+
+    /// The balanced copy of `entry`, made now if there is none of the
+    /// fighter as it is.
+    pub fn balanced_copy(&self, entry: &crate::Entry) -> Result<(PathBuf, Manifest)> {
+        if let Some(found) = self.ready_copy(entry, true)? {
+            return Ok(found);
+        }
+        self.copy_for(&entry.id, true).map(|(d, m, _)| (d, m))
+    }
+
+    fn copy_for(&self, id: &str, balanced: bool) -> Result<(PathBuf, Manifest, Fit)> {
         let entry = self
             .find_char(id)
             .ok_or_else(|| Error::Other(format!("{id}: not installed")))?;
@@ -210,7 +242,7 @@ impl Library {
             return Err(Error::Other(format!("{id}: is a copy already")));
         }
         let (content, from) = self.original(&entry)?;
-        let (r, fit) = recipe(&entry.id, &from, &content)?;
+        let (r, fit) = recipe(&entry.id, &from, &content, balanced)?;
         let (dir, m) = self.assemble(&content, &r, None)?;
         let fp = m.fingerprint.clone().unwrap_or_default();
         // written whole or not at all
@@ -223,7 +255,9 @@ impl Library {
         fs::write(&tmp, text)?;
         fs::rename(&tmp, &new)?;
         for (p, _) in self.recipes() {
-            if p != new && Self::read_recipe(&p).is_some_and(|o| o.id == r.id) {
+            if p != new
+                && Self::read_recipe(&p).is_some_and(|o| o.id == r.id && o.balanced == balanced)
+            {
                 let _ = fs::remove_file(p);
             }
         }
@@ -239,10 +273,29 @@ impl Library {
     }
 
     /// The copy of `entry` for online play, when one was prepared from the
-    /// fighter as it is now.
+    /// fighter as it is now, by the rules of now.
     pub fn for_online(&self, entry: &crate::Entry) -> Result<Option<(PathBuf, Manifest)>> {
+        self.ready_copy(entry, false)
+    }
+
+    /// Does the prepared fighter with this fingerprint keep to the balanced
+    /// limits? `Err`: what does not.
+    pub fn keeps_balance(&self, fp: &str) -> std::result::Result<(), String> {
+        let def = self.def_for_fingerprint(fp).ok_or("not here")?;
+        rugen_fair::files::content_files(rugen_fair::Kind::Char, &def, None)
+            .and_then(|f| rugen_fair::balance::kept(&f))
+            .map_err(|e| e.to_string())?
+    }
+
+    fn ready_copy(
+        &self,
+        entry: &crate::Entry,
+        balanced: bool,
+    ) -> Result<Option<(PathBuf, Manifest)>> {
         for (p, fp) in self.recipes() {
-            let Some(r) = Self::read_recipe(&p).filter(|r| r.id == entry.id) else {
+            let Some(r) = Self::read_recipe(&p)
+                .filter(|r| r.id == entry.id && r.rules == RULES && r.balanced == balanced)
+            else {
                 continue;
             };
             let (content, from) = self.original(entry)?;

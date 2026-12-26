@@ -345,6 +345,9 @@ help = "OPCIONES explica qué hace cada una."
 more = "VER MÁS"
 line = "{n} MECÁNICAS ACTIVAS EN LAS PELEAS"
 update = "Este servidor tiene reglas de pelea que tu versión de Wugen no conoce. Actualiza el juego."
+balanced = "PERSONAJES EQUILIBRADOS"
+balanced_note = "Los personajes demasiado fuertes juegan con una copia ajustada (EQ). Tu personaje original no cambia."
+not_balanced = "El personaje del rival no respeta el equilibrio de este servidor. La pelea no empezará."
 
 [matchup]
 a_fighter = "UN PERSONAJE"

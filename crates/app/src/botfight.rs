@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rugen_content::Library;
+use rugen_content::{Entry, Library};
 use rugen_net::online::{BotPair, OnlineClient, OnlineResult};
 
 use crate::online::room_refused;
@@ -150,16 +150,53 @@ fn hash(seed: u32, n: u64) -> usize {
     (h ^ (h >> 32)) as usize
 }
 
-/// The fighter `bot` brings: one installed here and ready to fight.
-pub fn fighter(lib: &Library, seed: u32, bot: u64) -> Option<PathBuf> {
+/// The fighters `bot` could bring, the first is the one it does: installed
+/// here and ready to fight.
+fn fighters(lib: &Library, seed: u32, bot: u64) -> impl Iterator<Item = (Entry, PathBuf)> + '_ {
     let all = lib.chars();
     let from = hash(seed, bot);
-    (0..all.len()).find_map(|k| {
+    (0..all.len()).filter_map(move |k| {
         let e = &all[(from % all.len() + k) % all.len()];
         let (dir, m) = crate::prepare::ready_char(lib, e)?;
         let broken = m.verify.as_ref().is_some_and(|v| v.is_broken());
-        (!broken).then(|| m.def_path(&dir))
+        (!broken).then(|| (e.clone(), m.def_path(&dir)))
     })
+}
+
+/// The fighter `bot` brings.
+pub fn fighter(lib: &Library, seed: u32, bot: u64) -> Option<PathBuf> {
+    fighters(lib, seed, bot).next().map(|(_, def)| def)
+}
+
+/// How many of a bot's fighters are tried for one that can be balanced.
+const TRIES: usize = 5;
+
+/// Both fighters of a fight on a server that plays balanced: the copies
+/// that keep to its limits, made now if need be (it takes a while), never
+/// the originals.
+pub fn balanced(lib: &Library, mine: &str, seed: u32, bot: u64) -> Result<[PathBuf; 2], String> {
+    let copy = |e: &Entry| -> Result<PathBuf, String> {
+        let (dir, m) =
+            crate::verify::prepare_online(lib, e, true).map_err(|x| format!("{}: {x}", e.id))?;
+        lib.keeps_balance(m.fingerprint.as_deref().unwrap_or_default())
+            .map_err(|x| format!("{}: {x}", e.id))?;
+        Ok(m.def_path(&dir))
+    };
+    let e = lib
+        .find_char(mine)
+        .ok_or_else(|| format!("{mine}: not installed"))?;
+    let me = copy(&e)?;
+    let mut why = "no fighter for the bot".to_string();
+    for (e, _) in fighters(lib, seed, bot).take(TRIES) {
+        match copy(&e) {
+            Ok(foe) => return Ok([me, foe]),
+            Err(x) => {
+                log::warn!("bot fight: {x}");
+                why = x;
+            }
+        }
+    }
+    Err(why)
 }
 
 /// The stage of a fight: the room's, else one drawn among those that suit it.
@@ -192,6 +229,35 @@ pub fn stage(lib: &Library, want: &str, arena: bool, at: &Place) -> Option<PathB
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_sides_are_balanced_copies() {
+        let kfm =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1/chars/kfm");
+        if !kfm.join("kfm.def").exists() {
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("rugen-botfight-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("chars/kfm")).unwrap();
+        for f in std::fs::read_dir(&kfm).unwrap().flatten() {
+            if f.path().is_file() {
+                std::fs::copy(f.path(), root.join("chars/kfm").join(f.file_name())).unwrap();
+            }
+        }
+        std::fs::create_dir_all(root.join("data")).unwrap();
+        let common = "data/common1.cns";
+        std::fs::copy(kfm.join("../..").join(common), root.join(common)).unwrap();
+        let lib = Library::discover(Some(&root));
+        assert_eq!(lib.root, root);
+        let copies = balanced(&lib, "kfm", 7, 1).unwrap();
+        let original = fighter(&lib, 7, 1).unwrap();
+        for c in &copies {
+            assert_ne!(c, &original);
+            assert!(crate::game::char_card(c).0.ends_with("(EQ)"), "{c:?}");
+        }
+        assert!(balanced(&lib, "nobody", 7, 1).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn a_fight_left_in_the_middle_is_lost() {

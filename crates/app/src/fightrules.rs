@@ -52,6 +52,10 @@ const CRITICAL_BLOW: &str = "critical_blow";
 /// One more jump in the air, the air dash and the fast fall.
 const MOVES: [&str; 3] = ["air_jumps", "air_dash", "fast_fall"];
 
+/// Not a mechanic: the fighters play as their balanced copies
+/// ([`rugen_fair::balance`]) and long combos weaken.
+const BALANCED: &str = "balanced";
+
 const TAG: &str = " rules:";
 
 /// Which offline mechanics a match plays with; none: the official rules.
@@ -74,8 +78,15 @@ impl FightRules {
         self.0.iter().any(|n| n == name)
     }
 
+    pub fn balanced(&self) -> bool {
+        self.has(BALANCED)
+    }
+
     fn known(name: &str) -> bool {
-        MECHANICS.contains(&name) || MOVES.contains(&name) || name == CRITICAL_BLOW
+        MECHANICS.contains(&name)
+            || MOVES.contains(&name)
+            || name == CRITICAL_BLOW
+            || name == BALANCED
     }
 
     /// A rule this game does not have: it cannot play here.
@@ -150,6 +161,7 @@ impl FightRules {
             dramatic_dodge: on("dramatic_dodge"),
             break_system: on("break_system"),
             critical_blow: on("critical_blow"),
+            combo_ease: self.balanced(),
             // teams
             assist: false,
             assist_wide: false,
@@ -199,23 +211,51 @@ impl FightRules {
         }
     }
 
-    pub fn count(&self) -> usize {
-        self.0.len()
+    /// The mechanics alone: how fighters are balanced is said apart.
+    fn count(&self) -> usize {
+        self.0.iter().filter(|n| *n != BALANCED).count()
+    }
+
+    /// One line for a server or a room.
+    pub fn line(&self) -> String {
+        let n = self.count();
+        let on = crate::lang::tf("fightrules.line", &[("n", &n)]);
+        match (self.balanced(), n) {
+            (true, 0) => crate::lang::t("fightrules.balanced").into(),
+            (true, _) => format!("{} · {on}", crate::lang::t("fightrules.balanced")),
+            _ => on,
+        }
+    }
+
+    /// The titles of [`Self::pages`].
+    pub fn title(&self, page: usize) -> String {
+        if self.balanced() && page == 0 {
+            return crate::lang::t("fightrules.balanced").into();
+        }
+        crate::lang::tf("fightrules.title", &[("n", &self.count())])
     }
 
     /// The mechanics as OPTIONS names them.
     fn names(&self) -> Vec<&'static str> {
         self.0
             .iter()
+            .filter(|n| *n != BALANCED)
             .map(|n| crate::lang::t(&format!("options.{n}")))
             .collect()
     }
 
-    /// The names in pieces that fit a dialog, the last with where to learn
-    /// what they do.
+    /// What a balanced server does to the fighters, then the names in pieces
+    /// that fit a dialog, the last with where to learn what they do.
     pub fn pages(&self) -> Vec<String> {
         const PAGE: usize = 190;
-        let mut pages = vec![String::new()];
+        let mut pages = Vec::new();
+        if self.balanced() {
+            pages.push(crate::lang::t("fightrules.balanced_note").to_string());
+            if self.count() == 0 {
+                return pages;
+            }
+        }
+        pages.push(String::new());
         for name in self.names() {
             let p = pages
                 .last_mut()
@@ -242,8 +282,24 @@ mod tests {
     use super::*;
 
     fn all() -> FightRules {
-        let names = MECHANICS.iter().chain(&MOVES).chain([&CRITICAL_BLOW]);
+        let names = MECHANICS
+            .iter()
+            .chain(&MOVES)
+            .chain([&CRITICAL_BLOW, &BALANCED]);
         FightRules::new(names.map(|n| n.to_string()).collect())
+    }
+
+    #[test]
+    fn a_balanced_server_says_so_apart_from_the_mechanics() {
+        let of = |v: &[&str]| FightRules::new(v.iter().map(|n| n.to_string()).collect());
+        let only = of(&["balanced"]);
+        assert_eq!((only.count(), only.pages().len()), (0, 1));
+        assert_eq!(only.line(), only.title(0));
+        let both = of(&["parry", "balanced"]);
+        assert_eq!((both.count(), both.pages().len()), (1, 2));
+        assert_eq!(both.pages()[0], only.pages()[0]);
+        assert_ne!(both.title(0), both.title(1));
+        assert_eq!(of(&["parry"]).pages().len(), 1);
     }
 
     #[test]
@@ -263,7 +319,8 @@ mod tests {
         assert_eq!(FightRules::read("rugen 0.1.0"), None);
         assert!(all().unknown().is_none());
         // every one has a name on the OPTIONS page
-        for (key, name) in all().0.iter().zip(all().names()) {
+        let keys = all().0.into_iter().filter(|n| n != BALANCED);
+        for (key, name) in keys.zip(all().names()) {
             assert!(!name.contains("options."), "{key}");
         }
     }

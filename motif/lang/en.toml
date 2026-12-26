@@ -347,6 +347,9 @@ help = "OPTIONS explains what each one does."
 more = "SEE MORE"
 line = "{n} MECHANICS ON IN FIGHTS"
 update = "This server has fight rules that your version of Wugen does not know. Update the game."
+balanced = "BALANCED FIGHTERS"
+balanced_note = "Fighters that are too strong play as an adjusted copy (EQ). Your original fighter does not change."
+not_balanced = "The opponent's fighter is not within this server's balance. The fight will not start."
 
 [matchup]
 a_fighter = "A FIGHTER"

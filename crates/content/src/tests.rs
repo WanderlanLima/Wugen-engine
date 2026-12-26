@@ -458,6 +458,21 @@ fn an_online_copy_is_fair_and_installs() {
     let notes = rugen_formats::vfs::read(&file.join("online.txt")).unwrap();
     assert!(String::from_utf8_lossy(&notes).contains("permanent_invuln switched off"));
 
+    // a balanced copy lives next to it, keeps to its limits and is reused
+    let entry = lib.find_char("Folder").unwrap();
+    let (_, eq) = lib.balanced_copy(&entry).unwrap();
+    assert_eq!(eq.display_name, "Tiny Guy (EQ)");
+    let eq = eq.fingerprint.unwrap();
+    assert_ne!(eq, fp);
+    assert_eq!(
+        lib.balanced_copy(&entry).unwrap().1.fingerprint,
+        Some(eq.clone())
+    );
+    assert_eq!(
+        lib.for_online(&entry).unwrap().unwrap().1.fingerprint,
+        Some(fp.clone())
+    );
+
     // one fighter in the lists; the copy goes and comes back the same
     let ids = || lib.chars().into_iter().map(|e| e.id).collect::<Vec<_>>();
     assert_eq!(ids(), ["Folder"]);
