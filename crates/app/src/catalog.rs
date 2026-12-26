@@ -51,6 +51,9 @@ pub struct Face {
     pub width: u32,
     pub height: u32,
     pub axis: [i32; 2],
+    /// The zip of portraits it comes in.
+    #[serde(default)]
+    pack: String,
 }
 
 /// One file of the catalogue.
@@ -495,7 +498,8 @@ impl Catalog {
         // the portraits: packs already unpacked left their mark
         for p in &l.packs {
             let mark = self.dir.join(format!("{}.ok", p.file));
-            if mark.is_file() {
+            // (older versions marked a pack of one portrait without unpacking it)
+            if mark.is_file() && self.has_pack(&p.file) {
                 continue;
             }
             match self.unpack_faces(p) {
@@ -509,6 +513,15 @@ impl Catalog {
             }
         }
         Ok(())
+    }
+
+    /// Every portrait of a pack is here.
+    fn has_pack(&self, pack: &str) -> bool {
+        let s = self.lock();
+        let faces = s.items.iter().filter_map(|i| i.face.as_ref());
+        faces
+            .filter(|f| f.pack == pack)
+            .all(|f| s.faces.contains(&f.file))
     }
 
     fn unpack_faces(&self, p: &Pack) -> anyhow::Result<()> {

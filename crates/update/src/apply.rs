@@ -127,13 +127,16 @@ fn extract_tar_gz(archive: &Path, dest: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Every one of `count` entry paths starts with the same single folder.
+/// Every one of `count` entry paths starts with the same single folder. (A
+/// lone file is no folder.)
 fn common_top(paths: impl Iterator<Item = PathBuf>, count: usize) -> bool {
     if count == 0 {
         return false;
     }
     let mut top: Option<std::ffi::OsString> = None;
+    let mut inside = false;
     for p in paths {
+        inside |= p.components().count() > 1;
         let mut c = p.components();
         let Some(Component::Normal(first)) = c.next() else {
             return false;
@@ -144,7 +147,7 @@ fn common_top(paths: impl Iterator<Item = PathBuf>, count: usize) -> bool {
             Some(_) => return false,
         }
     }
-    top.is_some()
+    top.is_some() && inside
 }
 
 #[cfg(unix)]
@@ -273,5 +276,27 @@ mod tests {
         let flat = ["rugen", "motif/a"].map(PathBuf::from);
         assert!(!common_top(flat.iter().cloned(), flat.len()));
         assert!(!common_top(std::iter::empty(), 0));
+        let alone = [PathBuf::from("face.png")];
+        assert!(
+            !common_top(alone.iter().cloned(), 1),
+            "a file, not a folder"
+        );
+    }
+
+    /// A catalogue pack with the portrait of one fighter.
+    #[test]
+    fn a_zip_with_one_file_unpacks_it() {
+        let dir = std::env::temp_dir().join(format!("wugen-onefile-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("art.zip");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&file).unwrap());
+        z.start_file("face.png", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut z, b"png").unwrap();
+        z.finish().unwrap();
+        extract(&file, ArchiveKind::Zip, &dir.join("out")).unwrap();
+        let got = std::fs::read(dir.join("out/face.png")).unwrap();
+        assert_eq!(got, b"png");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
