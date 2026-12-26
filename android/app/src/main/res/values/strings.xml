@@ -26,5 +26,6 @@
     <string name="no_picker">No file picker on this device</string>
     <string name="no_picker_allow">This device has no file picker. Allow access to files and the game shows the folders itself.</string>
     <string name="invite_title">Match by code</string>
+    <string name="sending_title">Sending files</string>
     <string name="invite_text">Waiting for the other player. Tap to go back to the game.</string>
 </resources>

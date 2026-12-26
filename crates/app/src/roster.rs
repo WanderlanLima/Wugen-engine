@@ -30,7 +30,7 @@ pub struct RosterCell {
     pub remote: Option<u64>,
 }
 
-fn load_universes(lib: &Library) -> crate::universe::Universes {
+pub fn load_universes(lib: &Library) -> crate::universe::Universes {
     let own = crate::catalog::get().map_or_else(Vec::new, |c| c.universes());
     crate::universe::Universes::load(&lib.root, own)
 }

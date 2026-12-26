@@ -185,6 +185,8 @@ pub fn locale() -> Option<String> {
 enum Arg<'a> {
     Text(&'a str),
     Flag(bool),
+    /// `null` where a text goes.
+    Nothing,
 }
 
 /// Call `name` on the activity; `None` (logged) when Java threw.
@@ -201,11 +203,12 @@ fn call<T>(
         let activity = unsafe { JObject::from_raw(app().activity_as_ptr().cast()) };
         let mut env = vm.attach_current_thread()?;
         let r = env.with_local_frame(16, |env| {
+            let null = JObject::null();
             let mut objs: Vec<Option<JString>> = Vec::new();
             for a in args {
                 objs.push(match a {
                     Arg::Text(t) => Some(env.new_string(t)?),
-                    Arg::Flag(_) => None,
+                    Arg::Flag(_) | Arg::Nothing => None,
                 });
             }
             let vals: Vec<JValue> = args
@@ -214,6 +217,7 @@ fn call<T>(
                 .map(|(a, o)| match (a, o) {
                     (Arg::Text(_), Some(s)) => JValue::Object(s),
                     (Arg::Flag(b), _) => JValue::Bool(u8::from(*b)),
+                    (Arg::Nothing, _) => JValue::Object(&null),
                     (Arg::Text(_), None) => unreachable!("made above"),
                 })
                 .collect();
@@ -512,4 +516,16 @@ fn key_of(code: i32, unicode: i32) -> Option<Key> {
             return Some(Key::Character(c.to_string().into()));
         }
     }))
+}
+
+/// The owner's files are on their way: keep running with another app in front
+/// or the screen off, and say `what` (`None`: no longer).
+pub fn sending(what: Option<&str>) {
+    let arg = what.map_or(Arg::Nothing, Arg::Text);
+    call_void("sending", "(Ljava/lang/String;)V", &[arg]);
+}
+
+/// How the game ended the last times: `<ms>|<reason>|<description>` a line.
+pub fn endings() -> String {
+    call_string("endings").unwrap_or_default()
 }

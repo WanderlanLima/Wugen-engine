@@ -658,6 +658,10 @@ impl Catalog {
         self.has_face(&f.file).then(|| self.dir.join(&f.file))
     }
 
+    pub fn library(&self) -> &Library {
+        &self.lib
+    }
+
     /// The name of what each file of the catalogue holds.
     pub fn names_by_file(&self) -> HashMap<String, String> {
         let s = self.lock();

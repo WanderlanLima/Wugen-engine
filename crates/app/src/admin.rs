@@ -25,14 +25,17 @@ use std::sync::{Arc, Mutex, OnceLock};
 use anyhow::Context;
 use rugen_content::Library;
 use rugen_update::net;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
+use crate::outbox::{self, Job, Outbox, Room, Step};
 use crate::universe::{Group, key as plain};
 
 /// Where the game itself is.
 const GAME: &str = "WanderlanLima/Wugen-engine";
 const REPO: &str = "WanderlanLima/Wugen-conteudo";
 const SOURCE: &str = "conteudo";
+/// What the converter makes: the game downloads from it.
+pub const MADE: &str = "catalogo";
 /// Publishing over it would throw away what the other device decided.
 pub const FOREIGN: &str = "O QUE ESTÁ PUBLICADO FOI ASSINADO POR OUTRO APARELHO SEU. O JOGO PRECISA CONHECER O CÓDIGO DESTE: VEJA SEGURANÇA.";
 const PART: &str = ".part";
@@ -50,13 +53,16 @@ pub fn opens(text: &str) -> bool {
     hash.iter().map(|b| format!("{b:02x}")).collect::<String>() == WORDS
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Asset {
     pub id: u64,
     pub name: String,
     pub size: u64,
     #[serde(default)]
     pub state: String,
+    /// `sha256:<hex>`, as GitHub worked it out.
+    #[serde(default)]
+    pub digest: Option<String>,
     /// The release it is on.
     #[serde(skip)]
     pub release: u64,
@@ -112,13 +118,10 @@ pub struct Entry {
 pub enum Cmd {
     Key(String),
     Refresh,
-    /// A file, or a fighter's folder; `over`: the asset it replaces.
-    Send {
-        path: PathBuf,
-        name: String,
-        universe: Option<String>,
-        over: Option<Asset>,
-    },
+    /// Look at the files to send again: there are more, or they may go on.
+    Wake,
+    /// One more release for files: `conteudo-<n>`.
+    Home,
     /// To the bin.
     Delete(Vec<Asset>),
     /// Out of it.
@@ -129,6 +132,127 @@ pub enum Cmd {
     Publish,
     /// How often each file was downloaded.
     Count,
+}
+
+/// A release of Wugen-conteudo, and how many files it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    pub id: u64,
+    pub tag: String,
+    pub used: usize,
+    /// The converter reads it.
+    pub ours: bool,
+}
+
+impl Home {
+    /// Places for more files.
+    pub fn free(&self) -> usize {
+        let kept = if self.tag == SOURCE { outbox::KEPT } else { 0 };
+        (outbox::LIMIT - kept).saturating_sub(self.used)
+    }
+}
+
+/// A file to send, or a fighter's folder; `over`: the asset it replaces.
+#[derive(Clone, Debug)]
+pub struct Parcel {
+    pub path: PathBuf,
+    pub name: String,
+    /// As the owner knows it.
+    pub label: String,
+    pub size: u64,
+    pub universe: Option<String>,
+    pub over: Option<Asset>,
+}
+
+/// GitHub answered, and did not do it.
+#[derive(Debug)]
+struct Refusal {
+    status: u16,
+    /// Too many calls: seconds until it takes more.
+    wait: Option<u64>,
+    said: String,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (self.wait, self.said.as_str()) {
+            (Some(_), _) => f.write_str("O GITHUB PEDIU PARA ESPERAR"),
+            (_, "") => f.write_str(why(self.status)),
+            (_, said) => write!(f, "O GITHUB RECUSOU: {said}"),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// What to make of an answer that is not a yes.
+fn refusal(r: &net::Reply) -> Refusal {
+    let limited = [403, 429].contains(&r.status)
+        && (r.wait.is_some() || r.text.to_lowercase().contains("rate limit"));
+    // (422 says what is wrong with the file, when the name is not)
+    let v: serde_json::Value = serde_json::from_str(&r.text).unwrap_or_default();
+    let taken = r.text.contains("already_exists");
+    let said = v["errors"][0]["message"].as_str().or(v["message"].as_str());
+    let said = said.filter(|_| r.status == 422 && !taken);
+    Refusal {
+        status: r.status,
+        wait: limited.then(|| r.wait.unwrap_or(60).max(5)),
+        said: said.unwrap_or_default().to_string(),
+    }
+}
+
+/// Every release that could take it is full.
+#[derive(Debug)]
+struct Full;
+
+impl std::fmt::Display for Full {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NÃO HÁ MAIS LUGAR NO RELEASE. ESCOLHA OUTRO EM DESTINO, OU CRIE UM")
+    }
+}
+
+impl std::error::Error for Full {}
+
+/// The owner took the file off while it was on its way.
+#[derive(Debug)]
+struct Dropped;
+
+impl std::fmt::Display for Dropped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TIRADO DA FILA")
+    }
+}
+
+impl std::error::Error for Dropped {}
+
+/// What a file that did not go means for the others.
+#[derive(Debug, PartialEq)]
+enum After {
+    /// It is about this file: the next one goes.
+    Next,
+    /// It passes: try again in so many seconds (`None`: a little longer each
+    /// time).
+    Wait(Option<u64>),
+    /// It would go wrong for all: the owner has to do something.
+    Stop,
+}
+
+fn after(e: &anyhow::Error) -> After {
+    if let Some(r) = e.chain().find_map(|c| c.downcast_ref::<Refusal>()) {
+        return match r.status {
+            _ if r.wait.is_some() => After::Wait(r.wait),
+            401 | 403 | 404 => After::Stop,
+            500.. => After::Wait(None),
+            _ => After::Next,
+        };
+    }
+    if e.chain().any(|c| c.is::<Full>()) {
+        After::Stop
+    } else if net::no_answer(e) {
+        After::Wait(None)
+    } else {
+        After::Next
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -165,6 +289,8 @@ pub struct State {
     run: u64,
     after: Option<(u64, std::time::Instant)>,
     pub assets: Vec<Asset>,
+    /// The releases, the one the converter fills among them.
+    homes: Vec<Home>,
     pub notes: Vec<String>,
     release: u64,
     body: String,
@@ -174,7 +300,44 @@ pub struct Admin {
     state: Mutex<State>,
     generation: AtomicU64,
     queue: Mutex<Sender<Cmd>>,
+    outbox: Mutex<Outbox>,
+    /// The file on its way that is not wanted any more.
+    dropped: AtomicU64,
     lib: Library,
+}
+
+impl State {
+    /// The releases, with the files each has now.
+    pub fn homes(&self) -> Vec<Home> {
+        let mut all = self.homes.clone();
+        for h in all.iter_mut().filter(|h| h.ours) {
+            h.used = self.assets.iter().filter(|a| a.release == h.id).count();
+        }
+        all
+    }
+
+    pub fn tag(&self, release: u64) -> String {
+        let home = self.homes.iter().find(|h| h.id == release);
+        home.map_or(String::new(), |h| h.tag.to_uppercase())
+    }
+
+    /// Where there is room, once what `b` still sends is there.
+    pub fn rooms(&self, b: &Outbox) -> Vec<Room> {
+        let ours = self.homes().into_iter().filter(|h| h.ours);
+        ours.map(|h| Room {
+            id: h.id,
+            free: h.free().saturating_sub(b.coming(h.id)),
+        })
+        .collect()
+    }
+
+    /// The next name for one more release.
+    pub fn next_home(&self) -> String {
+        (2..)
+            .map(|n| format!("{SOURCE}-{n}"))
+            .find(|t| !self.homes.iter().any(|h| h.tag.eq_ignore_ascii_case(t)))
+            .unwrap_or_default()
+    }
 }
 
 static ADMIN: OnceLock<Arc<Admin>> = OnceLock::new();
@@ -190,8 +353,12 @@ pub fn get(lib: &Library) -> &'static Arc<Admin> {
             }),
             generation: AtomicU64::new(1),
             queue: Mutex::new(tx),
+            outbox: Mutex::new(Outbox::load(lib)),
+            dropped: AtomicU64::new(0),
             lib: lib.clone(),
         });
+        // (what was cut goes on)
+        a.wake();
         let b = a.clone();
         let _ = std::thread::Builder::new()
             .name("admin".into())
@@ -371,12 +538,80 @@ fn entries(assets: &[Asset], l: &Listing) -> Vec<Entry> {
 
 /// The activity copies what the file manager does not give a path for into
 /// `wugen-send/<pick>/<n>/`: once sent it goes.
-fn drop_copy(path: &Path, sent: bool) {
-    let home = path.parent().filter(|_| sent);
+fn drop_copy(path: &Path) {
+    let home = path.parent();
     let ours = home.and_then(|p| p.parent()?.parent());
     if let Some(home) = home.filter(|_| ours.is_some_and(|p| p.ends_with("wugen-send"))) {
         let _ = std::fs::remove_dir_all(home);
     }
+}
+
+fn plain_hash(digest: &str) -> &str {
+    digest.strip_prefix("sha256:").unwrap_or(digest)
+}
+
+/// Where each of `files` goes: what takes another's place, to where that is.
+fn places(s: &State, b: &Outbox, files: &[Parcel]) -> Vec<Option<u64>> {
+    let mut rooms = s.rooms(b);
+    let mut out: Vec<Option<u64>> = Vec::with_capacity(files.len());
+    for p in files {
+        let name = asset_name(&p.name);
+        let old = p.over.as_ref().map(|o| o.id);
+        let old = s
+            .assets
+            .iter()
+            .find(|a| Some(a.id) == old || a.name.eq_ignore_ascii_case(&name));
+        let stays = old.and_then(|a| rooms.iter().find(|r| r.id == a.release && r.free > 0));
+        let home = match stays {
+            Some(r) => Some(r.id),
+            None => outbox::plan(&rooms, b.to, 1)[0],
+        };
+        for r in rooms.iter_mut().filter(|r| Some(r.id) == home) {
+            r.free -= 1;
+        }
+        out.push(home);
+    }
+    out
+}
+
+/// Say again where those that wait go.
+fn settle(s: &State, b: &mut Outbox) {
+    let waits = |j: &&mut Job| j.step == Step::Waiting;
+    let mut parcels = Vec::new();
+    for j in b.jobs.iter_mut().filter(waits) {
+        j.release = 0;
+        parcels.push(Parcel {
+            path: j.path.clone(),
+            name: j.name.clone(),
+            label: String::new(),
+            size: j.size,
+            universe: None,
+            over: j.over.clone(),
+        });
+    }
+    let homes = places(s, b, &parcels);
+    for (j, home) in b.jobs.iter_mut().filter(waits).zip(homes) {
+        j.release = home.unwrap_or(0);
+    }
+}
+
+/// Where a file goes now that its turn came: where it was said, unless that
+/// filled up meanwhile and the owner did not choose it.
+fn home_for(s: &State, b: &Outbox, j: &Job) -> Option<u64> {
+    let homes = s.homes();
+    let open = |h: &&Home| h.ours && h.free() > 0;
+    if homes.iter().filter(open).any(|h| h.id == j.release) {
+        return Some(j.release);
+    }
+    let mut free = homes.iter().filter(open);
+    free.find(|h| b.to.is_none_or(|t| t == h.id)).map(|h| h.id)
+}
+
+/// A game nobody looks at is stopped within seconds, and what it sends with
+/// it: Android is told while there are files on their way.
+fn keep_awake(_what: Option<&str>) {
+    #[cfg(target_os = "android")]
+    crate::android::sending(_what);
 }
 
 /// How often the converter is looked at, and how long it may take to start.
@@ -512,6 +747,302 @@ impl Admin {
         }
     }
 
+    // ---------------------------------------------------- the files to send
+
+    fn files(&self) -> std::sync::MutexGuard<'_, Outbox> {
+        self.outbox.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn outbox(&self) -> Outbox {
+        self.files().clone()
+    }
+
+    /// Change the list, and keep it.
+    fn files_with<T>(&self, f: impl FnOnce(&mut Outbox) -> T) -> T {
+        let mut b = self.files();
+        let out = f(&mut b);
+        b.save(&self.lib);
+        drop(b);
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        out
+    }
+
+    fn wake(&self) {
+        if let Ok(q) = self.queue.lock() {
+            let _ = q.send(Cmd::Wake);
+        }
+    }
+
+    /// Where each of `files` would go now.
+    pub fn places(&self, s: &State, files: &[Parcel]) -> Vec<Option<u64>> {
+        places(s, &self.files(), files)
+    }
+
+    /// More files to send.
+    pub fn post(&self, files: Vec<Parcel>) {
+        let s = self.state();
+        self.files_with(|b| {
+            // (a new round: what arrived in the last one was seen)
+            if b.left() == 0 && !b.owed {
+                b.jobs.retain(|j| !j.arrived());
+            }
+            let homes = places(&s, b, &files);
+            for (p, home) in files.into_iter().zip(homes) {
+                b.add(Job {
+                    id: 0,
+                    path: p.path,
+                    name: asset_name(&p.name),
+                    label: p.label,
+                    size: p.size,
+                    universe: p.universe,
+                    over: p.over,
+                    release: home.unwrap_or(0),
+                    step: Step::Waiting,
+                    grouped: false,
+                });
+            }
+            (b.paused, b.stuck) = (false, None);
+        });
+        self.wake();
+    }
+
+    /// `true`: after the file that is on its way, none goes until the owner
+    /// says so.
+    pub fn pause(&self, on: bool) {
+        self.files_with(|b| {
+            b.paused = on;
+            if !on {
+                (b.stuck, b.waits) = (None, None);
+            }
+        });
+        self.wake();
+    }
+
+    /// Take one off; the one on its way stops.
+    pub fn unsend(&self, id: u64) {
+        self.files_with(|b| {
+            if b.jobs.iter().any(|j| j.id == id && j.step == Step::Sending) {
+                self.dropped.store(id, Ordering::Relaxed);
+            } else {
+                b.jobs.retain(|j| j.id != id);
+            }
+        });
+        self.wake();
+    }
+
+    /// Take off all that did not go yet.
+    pub fn unsend_all(&self) {
+        let left = self.files().jobs.clone();
+        let live = left.iter().find(|j| j.step == Step::Sending);
+        self.files_with(|b| b.jobs.retain(|j| j.step != Step::Waiting));
+        if let Some(j) = live {
+            self.unsend(j.id);
+        }
+        self.wake();
+    }
+
+    /// Off the list: what arrived and what failed.
+    pub fn tidy(&self) {
+        self.files_with(|b| b.jobs.retain(Job::left));
+    }
+
+    /// Try what failed once more (`None`: all of it).
+    pub fn again(&self, id: Option<u64>) {
+        self.files_with(|b| {
+            for j in &mut b.jobs {
+                if matches!(j.step, Step::Failed(_)) && id.is_none_or(|i| i == j.id) {
+                    j.step = Step::Waiting;
+                }
+            }
+            (b.paused, b.stuck) = (false, None);
+        });
+        self.wake();
+    }
+
+    /// Where files go from now on, those that wait too.
+    pub fn send_to(&self, to: Option<u64>) {
+        let s = self.state();
+        self.files_with(|b| {
+            b.to = to;
+            settle(&s, b);
+            b.stuck = None;
+        });
+        self.wake();
+    }
+
+    /// Send what there is to send. The next thing asked for, when there is
+    /// one: it goes between two files.
+    fn deliver(&self, rx: &Receiver<Cmd>) -> Option<Cmd> {
+        // what the releases hold is read once, and then kept in step
+        let (mut read, mut tries) = (false, 0);
+        loop {
+            if let Ok(c) = rx.try_recv() {
+                return Some(c);
+            }
+            if self.lock().key.is_empty() || !self.files().runs() {
+                self.settle_up(&mut read);
+                keep_awake(None);
+                self.files().stand();
+                return None;
+            }
+            let job = self.files().jobs.iter().find(|j| j.left()).cloned();
+            let done = if !read {
+                self.pull().map(|()| read = true)
+            } else if let Some(j) = &job {
+                self.deliver_one(j)
+            } else {
+                // all there: the universes, and the converter
+                self.close().map(|()| read = false)
+            };
+            let Err(e) = done else {
+                tries = 0;
+                continue;
+            };
+            log::warn!("admin: sending: {e:#}");
+            let said = format!("{e}").to_uppercase();
+            let next = after(&e);
+            tries += 1;
+            let one = job.as_ref().filter(|_| read).map(|j| j.id);
+            match (next, one) {
+                (After::Next, Some(id)) => {
+                    tries = 0;
+                    self.files_with(|b| {
+                        if e.chain().any(|c| c.is::<Dropped>()) {
+                            b.jobs.retain(|j| j.id != id);
+                        } else if let Some(j) = b.jobs.iter_mut().find(|j| j.id == id) {
+                            j.step = Step::Failed(said);
+                        }
+                    });
+                }
+                (After::Wait(asked), _) if tries <= 12 => {
+                    let secs = asked.unwrap_or_else(|| outbox::patience(tries - 1));
+                    let time = std::time::Duration::from_secs(secs);
+                    self.files_with(|b| {
+                        b.waits = Some((std::time::Instant::now() + time, said));
+                        b.stand();
+                    });
+                    // (the network may have changed what is there)
+                    read = false;
+                    let c = rx.recv_timeout(time);
+                    self.files_with(|b| b.waits = None);
+                    match c {
+                        Ok(Cmd::Wake) | Err(RecvTimeoutError::Timeout) => {}
+                        Ok(c) => return Some(c),
+                        Err(RecvTimeoutError::Disconnected) => return None,
+                    }
+                }
+                _ => {
+                    self.files_with(|b| {
+                        b.stuck = Some(said);
+                        b.stand();
+                    });
+                }
+            }
+        }
+    }
+
+    /// Stopped by the owner, or by what only the owner can solve: what did
+    /// arrive goes into the game meanwhile.
+    fn settle_up(&self, read: &mut bool) {
+        let owed = {
+            let b = self.files();
+            b.owed && (b.paused || b.stuck.is_some())
+        };
+        if *read && owed && !self.lock().key.is_empty() {
+            *read = false;
+            if let Err(e) = self.close() {
+                log::warn!("admin: {e:#}");
+            }
+        }
+    }
+
+    fn deliver_one(&self, j: &Job) -> anyhow::Result<()> {
+        let n = {
+            let b = self.files();
+            (
+                b.jobs.iter().filter(|j| !j.left()).count() + 1,
+                b.jobs.len(),
+            )
+        };
+        keep_awake(Some(&format!("{} / {} · {}", n.0, n.1, j.label)));
+        self.dropped.store(0, Ordering::Relaxed);
+        self.files_with(|b| {
+            b.sent = 0;
+            if let Some(x) = b.jobs.iter_mut().find(|x| x.id == j.id) {
+                x.step = Step::Sending;
+            }
+        });
+        anyhow::ensure!(
+            j.path.exists(),
+            "O ARQUIVO NÃO ESTÁ MAIS NO CELULAR. ESCOLHA DE NOVO"
+        );
+        let made = j.path.is_dir();
+        let file = if made {
+            self.pack(&j.path, &j.name)?
+        } else {
+            j.path.clone()
+        };
+        let size = std::fs::metadata(&file).map_or(j.size, |m| m.len());
+        self.files_with(|b| {
+            if let Some(x) = b.jobs.iter_mut().find(|x| x.id == j.id) {
+                x.size = size;
+            }
+        });
+        let done = self.put(&file, &j.name, j.over.as_ref(), Some(j));
+        if made {
+            let _ = std::fs::remove_file(&file);
+        }
+        let there = done?;
+        drop_copy(&j.path);
+        self.files_with(|b| {
+            b.owed |= !there || j.universe.is_some();
+            b.arrive(if there { 0 } else { size });
+            if let Some(x) = b.jobs.iter_mut().find(|x| x.id == j.id) {
+                x.step = if there { Step::There } else { Step::Sent };
+            }
+        });
+        Ok(())
+    }
+
+    /// The files are there: say which universes, and start the converter.
+    fn close(&self) -> anyhow::Result<()> {
+        let new: Vec<Job> = {
+            let b = self.files();
+            let new = b.jobs.iter().filter(|j| j.arrived() && !j.grouped);
+            new.cloned().collect()
+        };
+        let sorted: Vec<(&str, &str)> = new
+            .iter()
+            .filter_map(|j| Some((stem(&j.name), j.universe.as_deref()?)))
+            .collect();
+        if !sorted.is_empty() {
+            self.group(&sorted)?;
+        }
+        self.pull()?;
+        self.publish()?;
+        self.files_with(|b| {
+            b.owed = false;
+            for j in &mut b.jobs {
+                j.grouped |= new.iter().any(|n| n.id == j.id);
+            }
+        });
+        // (one line for all of them: the record holds only so many)
+        let sent: Vec<&Job> = new.iter().filter(|j| j.step == Step::Sent).collect();
+        let line = match sent.as_slice() {
+            [] => return Ok(()),
+            [j] => format!("{} FOI ENVIADO", j.name.to_uppercase()),
+            all => {
+                let s = self.lock();
+                let mut tags: Vec<String> = all.iter().map(|j| s.tag(j.release)).collect();
+                tags.sort();
+                tags.dedup();
+                format!("{} ARQUIVOS ENVIADOS PARA {}", all.len(), tags.join(" E "))
+            }
+        };
+        crate::owner::note(&self.lib, line);
+        Ok(())
+    }
+
     pub fn forget_key(&self) {
         let _ = std::fs::remove_file(key_file(&self.lib));
         self.with(|s| *s = State::default());
@@ -521,58 +1052,44 @@ impl Admin {
         let mut next = self.wait(rx);
         // the converter is told once, after the last change
         let mut changed = false;
-        // several files are sent in a row: one that fails does not hide
-        let (mut done, mut failed) = (0, Vec::<String>::new());
         while let Some(c) = next {
+            if matches!(c, Cmd::Wake) {
+                next = self.deliver(rx).or_else(|| self.wait(rx));
+                continue;
+            }
             // (the converter has nothing to do with the panel or the bin)
-            let change = matches!(c, Cmd::Send { .. } | Cmd::Delete(_) | Cmd::Restore(_));
-            let what = match &c {
-                Cmd::Send { name, .. } => name.clone(),
-                _ => String::new(),
-            };
-            let sent = matches!(c, Cmd::Send { .. });
+            let change = matches!(c, Cmd::Delete(_) | Cmd::Restore(_));
             let mut result = self.run(c);
             if change {
                 let line = match &result {
                     Ok(line) => line.clone(),
-                    Err(e) => format!("NÃO FOI {what}: {e}").to_uppercase(),
+                    Err(e) => format!("NÃO FOI: {e}").to_uppercase(),
                 };
                 crate::owner::note(&self.lib, line);
             }
-            match &result {
-                Ok(_) => done += usize::from(sent),
-                Err(e) => failed.push(format!("{what}: {e}")),
-            }
             changed |= change;
             next = rx.try_recv().ok();
-            if next.is_none() {
-                if std::mem::take(&mut changed) {
-                    let after = self.pull().and_then(|()| self.publish());
-                    result = result.and_then(|done| after.map(|()| done));
+            if next.is_some() {
+                if let Err(e) = result {
+                    log::warn!("admin: {e:#}");
                 }
-                if let Some(f) = failed
-                    .first()
-                    .filter(|_| result.is_ok() || failed.len() > 1)
-                {
-                    result = Err(anyhow::anyhow!("{} NÃO FORAM. {f}", failed.len()));
-                } else if done > 1 && result.is_ok() {
-                    result = Ok(format!("{done} ENVIADOS"));
-                }
-                (done, failed) = (0, Vec::new());
-                self.with(|s| {
-                    s.busy = false;
-                    match result {
-                        Ok(line) => (s.line, s.bad) = (line, false),
-                        Err(e) => {
-                            log::warn!("admin: {e:#}");
-                            (s.line, s.bad) = (format!("{e}").to_uppercase(), true);
-                        }
-                    }
-                });
-                next = self.wait(rx);
-            } else if let Err(e) = result {
-                log::warn!("admin: {e:#}");
+                continue;
             }
+            if std::mem::take(&mut changed) {
+                let after = self.pull().and_then(|()| self.publish());
+                result = result.and_then(|done| after.map(|()| done));
+            }
+            self.with(|s| {
+                s.busy = false;
+                match result {
+                    Ok(line) => (s.line, s.bad) = (line, false),
+                    Err(e) => {
+                        log::warn!("admin: {e:#}");
+                        (s.line, s.bad) = (format!("{e}").to_uppercase(), true);
+                    }
+                }
+            });
+            next = self.deliver(rx).or_else(|| self.wait(rx));
         }
     }
 
@@ -745,29 +1262,9 @@ impl Admin {
             }
             Cmd::Publish => self.publish_panel(),
             Cmd::Count => self.count(),
-            Cmd::Send {
-                path,
-                name,
-                universe,
-                over,
-            } => {
-                let made = path.is_dir();
-                let file = if made {
-                    self.pack(&path, &name)?
-                } else {
-                    path.clone()
-                };
-                let done = self.send(&file, &name, over);
-                drop_copy(&path, done.is_ok());
-                if made {
-                    let _ = std::fs::remove_file(&file);
-                }
-                let name = done?;
-                if let Some(u) = universe {
-                    self.group(&[stem(&name)], stem(&name), &u)?;
-                }
-                Ok(format!("{} FOI ENVIADO", name.to_uppercase()))
-            }
+            Cmd::Home => self.new_home(),
+            // (not a call: `work` sees to it)
+            Cmd::Wake => Ok(String::new()),
         }
     }
 
@@ -789,7 +1286,7 @@ impl Admin {
         let r = net::api(method, &url, &key, accept, body).map_err(unreached)?;
         if !(200..300).contains(&r.status) {
             log::warn!("admin: {method} {path}: http {}", r.status);
-            anyhow::bail!(why(r.status));
+            return Err(refusal(&r).into());
         }
         Ok(r.text)
     }
@@ -803,13 +1300,31 @@ impl Admin {
             draft: bool,
             #[serde(default)]
             body: Option<String>,
+            #[serde(default)]
+            assets: Vec<serde::de::IgnoredAny>,
         }
-        let all: Vec<Release> =
+        let mut all: Vec<Release> =
             serde_json::from_str(&self.call("GET", "releases?per_page=100", None)?)?;
-        let ours: Vec<Release> = all
-            .into_iter()
-            .filter(|r| r.tag_name.starts_with(SOURCE) && !r.draft)
+        all.retain(|r| !r.draft);
+        let is_ours = |r: &Release| r.tag_name.starts_with(SOURCE);
+        // the main one, then by name, then what the converter does not read
+        all.sort_by_key(|r| {
+            (
+                !is_ours(r),
+                ![SOURCE, MADE].contains(&r.tag_name.as_str()),
+                r.tag_name.clone(),
+            )
+        });
+        let homes: Vec<Home> = all
+            .iter()
+            .map(|r| Home {
+                id: r.id,
+                tag: r.tag_name.clone(),
+                used: r.assets.len(),
+                ours: is_ours(r),
+            })
             .collect();
+        let ours: Vec<Release> = all.into_iter().filter(is_ours).collect();
         let main = ours
             .iter()
             .find(|r| r.tag_name == SOURCE)
@@ -874,6 +1389,7 @@ impl Admin {
             s.run = run.map_or(s.run, |r| r.0);
             s.entries = entries(&assets, &list);
             (s.assets, s.groups, s.notes) = (assets, groups, notes);
+            s.homes = homes;
             (s.gone, s.live, s.foreign) = (gone, live, foreign);
             (s.release, s.body, s.converting, s.loaded) = (release, body, converting, true);
         });
@@ -1004,7 +1520,7 @@ impl Admin {
         std::fs::create_dir_all(&dir)?;
         let file = dir.join("admin-painel.json");
         std::fs::write(&file, &text)?;
-        let done = self.send(&file, crate::panel::FILE, None);
+        let done = self.send(&file, crate::panel::FILE);
         let _ = std::fs::remove_file(&file);
         done?;
         crate::panel::take(&self.lib, &text)?;
@@ -1016,90 +1532,192 @@ impl Admin {
         })
     }
 
+    /// One of the page's own files, on the first release: the game looks for
+    /// the panel there alone.
+    fn send(&self, file: &Path, name: &str) -> anyhow::Result<()> {
+        self.pull()?;
+        self.put(file, name, None, None)?;
+        self.pull()
+    }
+
     /// Upload `file` as `name`; what has the name now, and `over`, make way
-    /// once it is up (to the bin, the lists aside). The name it got.
-    fn send(&self, file: &Path, name: &str, over: Option<Asset>) -> anyhow::Result<String> {
+    /// once it is up (to the bin, the lists aside). `true`: the same file was
+    /// there already. The list of assets is kept in step, not read again.
+    fn put(
+        &self,
+        file: &Path,
+        name: &str,
+        over: Option<&Asset>,
+        job: Option<&Job>,
+    ) -> anyhow::Result<bool> {
         let size = std::fs::metadata(file)
             .context("NÃO DEU PARA ABRIR O ARQUIVO")?
             .len();
         anyhow::ensure!(size > 0, "O ARQUIVO ESTÁ VAZIO");
         anyhow::ensure!(size <= MAX_FILE, "O GITHUB SÓ ACEITA ARQUIVOS DE ATÉ 2 GB");
-        self.pull()?;
         let name = asset_name(name);
         let same = |a: &Asset, n: &str| a.name.eq_ignore_ascii_case(n);
         let part = format!("{name}{PART}");
-        let (old, home) = {
-            let s = self.lock();
-            let old: Vec<Asset> = s
-                .assets
-                .iter()
-                .filter(|a| same(a, &name) || over.as_ref().is_some_and(|o| o.id == a.id))
-                .cloned()
-                .collect();
-            // where the old one is, else the newest release with room
-            let room = |r: u64| s.assets.iter().filter(|a| a.release == r).count() < 990;
-            let mut homes: Vec<u64> = s.assets.iter().map(|a| a.release).collect();
-            homes.insert(0, s.release);
-            let home = old.iter().map(|a| a.release).next();
-            // (the game looks for the panel on the first release alone)
-            let home = home.or_else(|| (name == crate::panel::FILE).then_some(s.release));
-            let home = home.or_else(|| homes.into_iter().find(|r| room(*r)));
-            (
-                old,
-                home.context("O RELEASE ESTÁ CHEIO: CRIE O CONTEUDO-2")?,
-            )
+        let there = self.lock().assets.clone();
+        // whole and the same: by what GitHub says of its bytes
+        let mut hash = None;
+        let mut whole = |n: &str| -> anyhow::Result<Option<Asset>> {
+            let mut some = there.iter().filter(|a| {
+                same(a, n) && a.size == size && a.state == "uploaded" && a.digest.is_some()
+            });
+            let Some(a) = some.next() else {
+                return Ok(None);
+            };
+            if hash.is_none() {
+                hash = Some(net::digest(file).context("NÃO DEU PARA LER O ARQUIVO")?);
+            }
+            let is = |a: &Asset| a.digest.as_deref().map(plain_hash) == hash.as_deref();
+            Ok(is(a).then(|| a.clone()))
         };
-        // the rest of a try that was cut
-        let cut: Vec<Asset> = self.lock().assets.clone();
-        for a in cut.iter().filter(|a| same(a, &part)) {
-            self.delete(a)?;
+        if let Some(a) = whole(&name)? {
+            // (another one it was to replace still goes)
+            for o in there.iter().filter(|x| over.is_some_and(|o| o.id == x.id)) {
+                if o.id != a.id {
+                    self.bin(o)?;
+                }
+            }
+            return Ok(true);
         }
-        let key = self.lock().key.clone();
+        let old: Vec<Asset> = there
+            .iter()
+            .filter(|a| same(a, &name) || over.is_some_and(|o| o.id == a.id))
+            .cloned()
+            .collect();
+        // up already, cut before it took its name
+        let new = match whole(&part)? {
+            Some(a) => a,
+            None => {
+                for a in there.iter().filter(|a| same(a, &part)) {
+                    self.delete(a)?;
+                    self.with(|s| s.assets.retain(|x| x.id != a.id));
+                }
+                self.upload(file, &part, &name, size, job)?
+            }
+        };
+        for a in &old {
+            if is_list(&a.name) || a.name == crate::panel::FILE {
+                self.delete(a)?;
+                self.with(|s| s.assets.retain(|x| x.id != a.id));
+            } else {
+                self.bin(a)?;
+            }
+        }
+        let mut tries = 0;
+        while let Err(e) = self.rename(&new, &name) {
+            tries += 1;
+            if tries >= 4 || after(&e) != After::Wait(None) {
+                return Err(e);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        Ok(false)
+    }
+
+    /// The bytes of `file`, as `part`; the asset they became.
+    fn upload(
+        &self,
+        file: &Path,
+        part: &str,
+        name: &str,
+        size: u64,
+        job: Option<&Job>,
+    ) -> anyhow::Result<Asset> {
+        let (key, home) = {
+            let s = self.lock();
+            let home = match job {
+                None => s.release,
+                Some(j) => home_for(&s, &self.files(), j).ok_or(Full)?,
+            };
+            (s.key.clone(), home)
+        };
+        if let Some(j) = job.filter(|j| j.release != home) {
+            self.files_with(|b| {
+                if let Some(x) = b.jobs.iter_mut().find(|x| x.id == j.id) {
+                    x.release = home;
+                }
+            });
+        }
         let url = format!(
             "{}/repos/{REPO}/releases/{home}/assets?name={part}",
             hosts().1
         );
         let label = name.to_uppercase();
-        let mut shown = u64::MAX;
-        let r = net::upload(&url, &key, file, &mut |sent| {
-            let pct = sent * 100 / size;
-            if pct != shown {
-                shown = pct;
-                self.say(format!("ENVIANDO {label} · {pct}%"));
+        let mut told = std::time::Instant::now();
+        let (r, hash) = net::upload(&url, &key, file, &mut |sent| {
+            let id = self.dropped.load(Ordering::Relaxed);
+            if job.is_some_and(|j| j.id == id) {
+                return false;
             }
+            // (a few times a second: each one draws the page again)
+            let time = told.elapsed().as_secs_f64();
+            if time < 0.3 && sent < size {
+                return true;
+            }
+            if job.is_some() {
+                let mut b = self.files();
+                b.sent = sent;
+                b.measure();
+                drop(b);
+                self.generation.fetch_add(1, Ordering::Relaxed);
+            } else {
+                self.say(format!("ENVIANDO {label} · {}%", sent * 100 / size));
+            }
+            told = std::time::Instant::now();
+            true
         })
         .map_err(|e| {
-            let e = unreached(e);
-            let said = format!("O ENVIO PAROU EM {shown}%. {e}");
-            e.context(said)
-        })?;
-        anyhow::ensure!(r.status == 201, why(r.status));
-        let new: Asset = serde_json::from_str(&r.text)?;
-        anyhow::ensure!(
-            new.size == size && new.state != "starter",
-            "O ENVIO CHEGOU INCOMPLETO. TENTE DE NOVO."
-        );
-        for a in &old {
-            if is_list(&a.name) || a.name == crate::panel::FILE {
-                self.delete(a)?;
-            } else {
-                self.bin(a)?;
+            let id = self.dropped.load(Ordering::Relaxed);
+            if job.is_some_and(|j| j.id == id) {
+                return Dropped.into();
             }
+            unreached(e)
+        })?;
+        if r.status != 201 {
+            return Err(refusal(&r).into());
         }
-        let rename = serde_json::json!({ "name": name }).to_string();
-        let path = format!("releases/assets/{}", new.id);
-        let mut tries = 0;
-        while let Err(e) = self.call("PATCH", &path, Some(&rename)) {
-            tries += 1;
-            anyhow::ensure!(tries < 4, "{e}");
-            std::thread::sleep(std::time::Duration::from_secs(2));
-        }
-        self.pull()?;
-        Ok(name)
+        let new: Asset = serde_json::from_str(&r.text)?;
+        let whole = new.size == size
+            && new.state != "starter"
+            && (new.digest.as_deref()).is_none_or(|d| plain_hash(d) == hash);
+        let new = Asset {
+            release: home,
+            ..new
+        };
+        self.with(|s| s.assets.push(new.clone()));
+        anyhow::ensure!(whole, "O ENVIO CHEGOU INCOMPLETO. TENTE DE NOVO.");
+        Ok(new)
     }
 
-    /// Put a fighter in a universe and save the list.
-    fn group(&self, names: &[&str], id: &str, universe: &str) -> anyhow::Result<()> {
+    /// One more release for files.
+    fn new_home(&self) -> anyhow::Result<String> {
+        self.say("CRIANDO O RELEASE...");
+        self.pull()?;
+        let tag = self.lock().next_home();
+        let body = serde_json::json!({
+            "tag_name": tag,
+            "name": format!("Conteúdo do Wugen: {tag}"),
+            "body": "Mais arquivos para o jogo, enviados pelo Modo Adm.",
+            "prerelease": true,
+        });
+        self.call("POST", "releases", Some(&body.to_string()))?;
+        self.pull()?;
+        let s = self.state();
+        self.files_with(|b| {
+            settle(&s, b);
+            b.stuck = None;
+        });
+        let line = format!("{} FOI CRIADO", tag.to_uppercase());
+        crate::owner::note(&self.lib, line.clone());
+        Ok(line)
+    }
+
+    /// Put fighters in universes (`(id, universe)`) and save the list.
+    fn group(&self, all: &[(&str, &str)]) -> anyhow::Result<()> {
         let (mut groups, notes, extra) = {
             let s = self.lock();
             // more than one list (another release): they become one
@@ -1110,12 +1728,14 @@ impl Admin {
                 lists.cloned().collect::<Vec<_>>(),
             )
         };
-        assign(&mut groups, names, id, universe);
+        for (id, universe) in all {
+            assign(&mut groups, &[id], id, universe);
+        }
         let dir = self.lib.cache_dir();
         std::fs::create_dir_all(&dir)?;
         let file = dir.join("admin-universos.txt");
         std::fs::write(&file, write_groups(&groups, &notes))?;
-        let done = self.send(&file, LISTS[0], None);
+        let done = self.send(&file, LISTS[0]);
         let _ = std::fs::remove_file(&file);
         done?;
         for a in extra
@@ -1182,6 +1802,7 @@ mod tests {
             name: name.into(),
             size: 5,
             state: "uploaded".into(),
+            digest: None,
             release: 1,
         }
     }
@@ -1293,5 +1914,83 @@ mod tests {
         let c = counted(files.map(|(n, c)| (n.to_string(), c)).into_iter(), &names);
         assert_eq!(c.total, 10);
         assert_eq!(c.items, [("Mia".to_string(), 7), ("Ryo".to_string(), 3)]);
+    }
+
+    fn reply(status: u16, wait: Option<u64>, text: &str) -> net::Reply {
+        net::Reply {
+            status,
+            wait,
+            text: text.into(),
+        }
+    }
+
+    #[test]
+    fn a_refusal_is_about_one_file_or_all_or_passes() {
+        let of = |r: net::Reply| after(&anyhow::Error::from(refusal(&r)).context("X"));
+        assert_eq!(of(reply(403, Some(90), "{}")), After::Wait(Some(90)));
+        let said = r#"{"message":"You have exceeded a secondary rate limit"}"#;
+        assert_eq!(of(reply(403, None, said)), After::Wait(Some(60)));
+        assert_eq!(of(reply(403, None, "{}")), After::Stop, "the key");
+        assert_eq!(of(reply(401, None, "{}")), After::Stop);
+        assert_eq!(of(reply(502, None, "")), After::Wait(None));
+        let big = r#"{"message":"Validation Failed","errors":[{"message":"too big"}]}"#;
+        assert_eq!(of(reply(422, None, big)), After::Next);
+        assert!(
+            refusal(&reply(422, None, big))
+                .to_string()
+                .ends_with("too big")
+        );
+        assert_eq!(after(&Full.into()), After::Stop);
+        assert_eq!(after(&anyhow::anyhow!("O ARQUIVO ESTÁ VAZIO")), After::Next);
+    }
+
+    #[test]
+    fn files_go_where_there_is_room() {
+        let home = |id, tag: &str, ours| Home {
+            id,
+            tag: tag.into(),
+            used: 0,
+            ours,
+        };
+        let mut s = State {
+            homes: vec![
+                home(1, SOURCE, true),
+                home(2, "conteudo-2", true),
+                home(3, MADE, false),
+            ],
+            ..Default::default()
+        };
+        // two places left on the first one, the panel's aside
+        s.assets = (0..988)
+            .map(|i| Asset {
+                release: 1,
+                ..asset(i, &format!("a{i}.mp3"))
+            })
+            .collect();
+        s.assets.push(Asset {
+            release: 2,
+            ..asset(5000, "Kaito.zip")
+        });
+        let files = |names: &[&str]| -> Vec<Parcel> {
+            let one = |n: &&str| Parcel {
+                path: n.into(),
+                name: n.to_string(),
+                label: n.to_string(),
+                size: 1,
+                universe: None,
+                over: None,
+            };
+            names.iter().map(one).collect()
+        };
+        let mut b = Outbox::default();
+        let four = files(&["x.mp3", "kaito.zip", "y.mp3", "z.mp3"]);
+        // (what is replaced stays where it was)
+        let to = places(&s, &b, &four);
+        assert_eq!(to, [Some(1), Some(2), Some(1), Some(2)]);
+        b.to = Some(1);
+        let to = places(&s, &b, &files(&["x.mp3", "y.mp3", "z.mp3"]));
+        assert_eq!(to, [Some(1), Some(1), None], "only where the owner said");
+        assert_eq!(s.next_home(), "conteudo-3");
+        assert_eq!(s.tag(3), "CATALOGO");
     }
 }

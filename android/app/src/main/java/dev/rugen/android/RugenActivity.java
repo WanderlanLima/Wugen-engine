@@ -1,14 +1,19 @@
 package dev.rugen.android;
 
+import android.Manifest;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.ApplicationExitInfo;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.hardware.input.InputManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
@@ -50,6 +55,9 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     private static final int PICK_STAGES = 2;
     private static final int SEND_FILES = 11;
     private static final int SEND_FOLDER = 12;
+    private static final int NOTIFY = 40;
+    /** The notification was asked for once. */
+    private boolean asked;
 
     private static native void nativeTouch(int id, int phase, float x, float y);
 
@@ -95,6 +103,7 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     protected void onDestroy() {
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
         InviteService.hold(this, false);
+        InviteService.send(this, null);
         // super.onDestroy waits for the game's thread to end: tell it first
         nativeDestroyed();
         super.onDestroy();
@@ -270,6 +279,38 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     /** Keep the game running while another app is in front, or no longer. */
     public void hold(boolean on) {
         InviteService.hold(this, on);
+    }
+
+    /** The owner's files are on their way (what to say of it); null: no longer. */
+    public void sending(String what) {
+        if (what != null && !asked && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+            // it goes without it too, only out of sight
+            asked = true;
+            runOnUiThread(() -> requestPermissions(
+                    new String[] {Manifest.permission.POST_NOTIFICATIONS}, NOTIFY));
+        }
+        InviteService.send(this, what);
+    }
+
+    /** How the game ended the last times: "ms|reason|description", one per line. */
+    public String endings() {
+        if (Build.VERSION.SDK_INT < 30) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        for (ApplicationExitInfo e : getSystemService(ActivityManager.class)
+                .getHistoricalProcessExitReasons(null, 0, 10)) {
+            // (the first-run screen is a process of its own)
+            if (!getPackageName().equals(e.getProcessName())) {
+                continue;
+            }
+            String more = e.getDescription() == null ? "" : e.getDescription();
+            out.append(e.getTimestamp()).append('|').append(e.getReason()).append('|')
+                    .append(more.replace('\n', ' ')).append('\n');
+        }
+        return out.toString();
     }
 
     public String pasteText() {

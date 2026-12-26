@@ -13,12 +13,14 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use rugen_content::Library;
 use serde_json::{Value, json};
 
-use crate::admin::{self, Asset, Cmd, Entry, State};
+use crate::admin::{self, Asset, Cmd, Entry, Parcel, State};
 use crate::catalog::{Kind, size};
 use crate::control::{self, Lock};
 use crate::events::{self, Event, When};
+use crate::outbox::{self, Job, LIMIT, Outbox, Step};
 use crate::owner::{self, Draft};
 use crate::panel::{Fighter, Panel, id_key};
+use crate::shelves;
 use crate::tune;
 use crate::universe::Universes;
 use crate::variants::Variants;
@@ -61,6 +63,10 @@ const MARKS: [&str; 8] = [
     "BALANCEADOS",
     "MUDADOS",
 ];
+/// What the chip of the files being sent goes through.
+const STEPS: [&str; 4] = ["TODOS", "FALTAM", "ENVIADOS", "FALHAS"];
+/// Lines drawn at once: the search and the chip narrow the rest.
+const SHOWN: usize = 150;
 const FILES: [&str; 9] = [
     "zip", "rar", "7z", "rgc", "rgs", "mp3", "ogg", "wav", "flac",
 ];
@@ -151,8 +157,14 @@ pub struct Page {
     said: String,
     /// The drawing of the only one marked, when the fighter is on this device.
     art: Option<String>,
-    /// Cards in a row, as wide as the screen lets it.
+    /// Cards in a row, as wide as the screen lets it; and on a shelf, beside
+    /// its universe.
     cols: usize,
+    rail: usize,
+    /// The fighter tapped last: the forms on its card are at hand.
+    looked: Option<String>,
+    /// The form each card shows, by the first of its forms (ids).
+    form: HashMap<String, String>,
     /// The files ticked, by their place in `files`.
     ticked: BTreeSet<usize>,
     /// Only the fighters of this universe.
@@ -170,6 +182,14 @@ pub struct Page {
     files: Vec<Local>,
     /// The folder being read, away from the screen.
     reading: Option<Receiver<Vec<Local>>>,
+    /// Choosing more files while others are on the list.
+    adding: bool,
+    /// The releases are on show: where files go.
+    homes: bool,
+    /// Of [`STEPS`].
+    step: usize,
+    /// How the game ended the last times, as Android tells it (SAÚDE).
+    ends: Vec<(String, String)>,
     /// The device's file manager is open.
     away: bool,
     /// What was chosen holds nothing to send.
@@ -329,6 +349,9 @@ impl Page {
             said: String::new(),
             art: None,
             cols: 4,
+            rail: 4,
+            looked: None,
+            form: HashMap::new(),
             ticked: BTreeSet::new(),
             only: None,
             sure: None,
@@ -338,6 +361,10 @@ impl Page {
             top: None,
             files: Vec::new(),
             reading: None,
+            adding: false,
+            homes: false,
+            step: 0,
+            ends: Vec::new(),
             away: false,
             empty: false,
             seen: 0,
@@ -349,9 +376,11 @@ impl Page {
     }
 
     /// How many cards a row holds; `true`: not as many as it had.
-    pub fn fit(&mut self, cards: usize) -> bool {
-        let cards = cards.max(1);
-        std::mem::replace(&mut self.cols, cards) != cards
+    pub fn fit(&mut self, cards: Option<usize>, rail: Option<usize>) -> bool {
+        let had = (self.cols, self.rail);
+        self.cols = cards.unwrap_or(self.cols).max(1);
+        self.rail = rail.unwrap_or(self.rail).max(1);
+        had != (self.cols, self.rail)
     }
 
     pub fn moved(&mut self) -> bool {
@@ -503,6 +532,8 @@ impl Page {
             // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
+        } else if std::mem::take(&mut self.homes) {
+            // (what was ticked to send still is)
         } else if !std::mem::take(&mut self.tuning).is_empty() {
         } else if self.event.is_some() {
             self.leave_event();
@@ -511,6 +542,8 @@ impl Page {
             let up = up.filter(|_| self.folder != self.top);
             let up = up.map(Path::to_path_buf);
             self.browse(up);
+        } else if std::mem::take(&mut self.adding) {
+            // (to the list of what is being sent)
         } else if self.over.take().is_some() {
             self.tab = 0;
             self.turn();
@@ -559,7 +592,58 @@ impl Page {
             Some(_) if self.choosing.is_none() => {}
             _ => self.picked.push(id.to_string()),
         }
+        self.looked = Some(id.to_string());
         self.art = self.look_at(s);
+    }
+
+    /// The entries on the card of the one with this key.
+    fn deck(&self, s: &State, key: &str) -> Vec<Entry> {
+        self.cards(s, |e| entry_key(e) == key)
+    }
+
+    /// The entries that share a card with the first one `is` finds.
+    fn cards(&self, s: &State, is: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+        let all = self.worlds(s);
+        let them: Vec<&Entry> = fighters(s).collect();
+        let ids: Vec<(&str, usize)> = them
+            .iter()
+            .map(|e| (e.id.as_str(), world_at(&all, e)))
+            .collect();
+        let cards = Variants::of_panel(&self.draft.panel).cards(&ids);
+        let card = cards.into_iter().find(|c| c.iter().any(|&i| is(them[i])));
+        let card = card.unwrap_or_default();
+        card.into_iter().map(|i| them[i].clone()).collect()
+    }
+
+    /// Several being marked: a card is all its forms, or none.
+    fn mark_deck(&mut self, key: &str, s: &State) {
+        let shown = self.shown(s);
+        let mut keys: Vec<String> = self.deck(s, key).iter().map(entry_key).collect();
+        // (the forms a chip leaves out stay out)
+        keys.retain(|k| shown.contains(k));
+        let all = keys.iter().all(|k| self.picked.contains(k));
+        self.picked.retain(|p| !keys.contains(p));
+        if !all {
+            self.picked.extend(keys);
+        }
+        self.looked = Some(key.to_string());
+        self.art = self.look_at(s);
+    }
+
+    /// One form of the card looked at: the card shows it.
+    fn mark_form(&mut self, key: &str, s: &State) {
+        let deck = self.deck(s, key);
+        let this = deck.iter().find(|e| entry_key(e) == key);
+        if let (Some(first), Some(e)) = (deck.first(), this) {
+            self.form.insert(first.id.clone(), e.id.clone());
+        }
+        if self.many {
+            self.mark(key, s);
+        } else {
+            self.picked = vec![key.to_string()];
+            self.looked = Some(key.to_string());
+            self.art = self.look_at(s);
+        }
     }
 
     fn digit(&mut self, arg: &str) {
@@ -615,21 +699,9 @@ impl Page {
 
     /// The forms on this fighter's card, itself among them.
     fn card_of(&self, s: &State, id: &str) -> Vec<String> {
-        let all = self.worlds(s);
-        let them: Vec<&Entry> = fighters(s).collect();
-        let ids: Vec<(&str, usize)> = them
-            .iter()
-            .map(|e| (e.id.as_str(), all.of(&e.id)))
-            .collect();
-        let v = Variants::of_panel(&self.draft.panel);
-        let cards = v.cards(&ids);
         let k = id_key(id);
-        let card = cards
-            .iter()
-            .find(|c| c.iter().any(|&i| id_key(ids[i].0) == k));
-        card.map_or(Vec::new(), |c| {
-            c.iter().map(|&i| ids[i].0.to_string()).collect()
-        })
+        let card = self.cards(s, |e| id_key(&e.id) == k);
+        card.into_iter().map(|e| e.id).collect()
     }
 
     /// The universes as they will be once the draft is published.
@@ -677,27 +749,45 @@ impl Page {
         all.cloned().collect()
     }
 
-    fn send(&mut self, l: Local, universe: Option<String>) {
-        let mut name = l.name.clone();
-        let over = self.over.take();
-        if let Some(o) = &over {
-            // the old name, so it stays the same fighter
-            let end = ext(Path::new(&name));
-            name = o
-                .name
-                .rsplit_once('.')
-                .map_or(o.name.as_str(), |x| x.0)
-                .to_string();
-            name = format!("{name}.{end}");
-        }
-        admin::get(&self.lib).ask(Cmd::Send {
-            path: l.path,
-            name,
-            universe,
-            over,
-        });
+    /// `files` as they would go, `to` the universe asked for.
+    fn parcels(&self, files: &[Local], to: Option<&str>) -> Vec<Parcel> {
+        let one = |l: &Local| {
+            let mut name = l.name.clone();
+            if let Some(o) = &self.over {
+                // the old name, so it stays the same fighter
+                let was = o.name.rsplit_once('.').map_or(o.name.as_str(), |x| x.0);
+                name = format!("{was}.{}", ext(Path::new(&name)));
+            }
+            Parcel {
+                path: l.path.clone(),
+                name,
+                label: l.label.clone(),
+                size: l.size,
+                universe: to.filter(|_| l.fighter).map(str::to_string),
+                over: self.over.clone(),
+            }
+        };
+        files.iter().map(one).collect()
+    }
+
+    /// To the list of what is being sent, which comes up.
+    fn send(&mut self, files: &[Local], to: Option<&str>) {
+        let all = self.parcels(files, to);
+        self.over = None;
         self.choosing = None;
-        self.turn();
+        self.adding = false;
+        self.step = 0;
+        self.browse(None);
+        admin::get(&self.lib).post(all);
+    }
+
+    /// The list of what is being sent is on show.
+    fn on_queue(&self, b: &Outbox) -> bool {
+        self.on_files()
+            && !self.adding
+            && self.over.is_none()
+            && self.asking()
+            && !b.jobs.is_empty()
     }
 
     /// `adm:<what>:<arg>`.
@@ -849,6 +939,7 @@ impl Page {
             "cast" => {
                 if self.event.is_some() {
                     self.choosing = Some(For::Cast);
+                    self.only = None;
                     self.turn();
                 }
             }
@@ -1029,11 +1120,13 @@ impl Page {
                 self.choosing = None;
                 self.over = None;
                 self.turn();
+                (self.adding, self.homes) = (false, false);
                 if self.tab == SEND {
                     self.browse(None);
                 }
                 if self.tab == HEALTH {
                     self.sick = self.unwell();
+                    self.ends = endings();
                 }
             }
             "sel" if self.on_files() => {
@@ -1092,6 +1185,13 @@ impl Page {
                 });
             }
             "sel" => self.mark(arg, &s),
+            "deck" => self.mark_deck(arg, &s),
+            "form" => self.mark_form(arg, &s),
+            // a universe's name: it alone, or all of them again
+            "world" => {
+                let same = self.only.as_deref() == Some(arg);
+                self.only = (!same).then(|| arg.to_string());
+            }
             "pick" => {
                 self.empty = false;
                 self.away = true;
@@ -1120,6 +1220,37 @@ impl Page {
             }
             "back" => {
                 self.back();
+            }
+            // --- the files on their way
+            "more_files" => {
+                self.adding = true;
+                self.turn();
+            }
+            "homes" => {
+                if self.tab != SEND {
+                    self.tab = SEND;
+                    self.turn();
+                }
+                self.homes = true;
+            }
+            "to" => {
+                hub.send_to(arg.parse().ok());
+                self.said = "OS QUE AINDA NÃO FORAM TAMBÉM VÃO PARA LÁ.".into();
+            }
+            "home" if sure && !s.busy => hub.ask(Cmd::Home),
+            "home" => self.sure = Some("home"),
+            "hold" => {
+                hub.pause(true);
+                self.said = "PAUSA DEPOIS DO ARQUIVO QUE ESTÁ INDO.".into();
+            }
+            "resume" => hub.pause(false),
+            "unsend" => hub.unsend(arg.parse().unwrap_or(0)),
+            "unsend_all" if sure => hub.unsend_all(),
+            "unsend_all" => self.sure = Some("unsend_all"),
+            "again" => hub.again(arg.parse().ok()),
+            "tidy" => hub.tidy(),
+            "step" => {
+                self.step = (self.step + 1) % STEPS.len();
             }
             "forget" if sure => {
                 hub.forget_key();
@@ -1154,19 +1285,14 @@ impl Page {
                     self.choosing = Some(For::Files(files));
                     self.turn();
                 } else {
-                    for l in files {
-                        self.send(l, None);
-                    }
+                    self.send(&files, None);
                 }
             }
             "put" => {
                 let name = admin::group_name(self.picked.first().map_or("", String::as_str));
                 match self.choosing.clone() {
                     Some(For::Files(files)) => {
-                        for l in files {
-                            let to = Some(name.clone()).filter(|n| l.fighter && !n.is_empty());
-                            self.send(l, to);
-                        }
+                        self.send(&files, Some(name.as_str()).filter(|n| !n.is_empty()));
                     }
                     Some(For::Fighters(ids)) if !name.is_empty() => {
                         self.edit(&s, |p| {
@@ -1185,7 +1311,7 @@ impl Page {
     }
 
     fn on_files(&self) -> bool {
-        self.tab == SEND && self.choosing.is_none()
+        self.tab == SEND && self.choosing.is_none() && !self.homes
     }
 
     /// What an action applies to and the buttons beside it.
@@ -1212,6 +1338,8 @@ impl Page {
         let view = self.view(&s, &changes);
         let count = |k: Kind| s.entries.iter().filter(|e| e.kind == Some(k)).count();
         let waiting = s.entries.iter().filter(|e| e.kind.is_none()).count();
+        let outbox = admin::get(&self.lib).outbox();
+        let sending = outbox.left();
         let tabs: Vec<Value> = TABS
             .iter()
             .enumerate()
@@ -1222,10 +1350,11 @@ impl Page {
                     (None, BIN) => Some(s.gone.len()),
                     (None, EVENTS) => Some(self.draft.panel.events.len()),
                     (None, PUBLISH) => Some(changes.len()),
+                    (None, SEND) => Some(sending).filter(|n| *n > 0),
                     _ => None,
                 };
                 // what asks for a look
-                let hot = [WAITING, PUBLISH].contains(&i) && n.is_some_and(|n| n > 0);
+                let hot = [WAITING, SEND, PUBLISH].contains(&i) && n.is_some_and(|n| n > 0);
                 json!({
                     "label": label, "on": i == self.tab,
                     "count": n.map(|n| n.to_string()).unwrap_or_default(),
@@ -1238,15 +1367,20 @@ impl Page {
             s.line.clone()
         } else if !self.said.is_empty() {
             self.said.clone()
+        } else if sending > 0 && self.tab != SEND {
+            // (it goes on whatever is on show)
+            going(&outbox)
         } else {
             self.explain(&s)
         };
         let cols = self.cols.max(1);
-        let rows: Vec<Value> = view
-            .cards
-            .chunks(cols)
-            .map(|c| json!({ "cards": c }))
-            .collect();
+        let shelves = view.shelves;
+        let rows: Vec<Value> = if shelves.is_empty() {
+            let plain = |c: &[Value]| json!({ "cards": c });
+            view.cards.chunks(cols).map(plain).collect()
+        } else {
+            Vec::new()
+        };
         let edit = self.editing.as_ref().map(|e| {
             let of = match e.ids.as_slice() {
                 [id] => id.to_uppercase(),
@@ -1288,11 +1422,15 @@ impl Page {
             "line": line, "bad": s.bad, "good": !s.bad,
             "tabs": tabs,
             "show_cards": !rows.is_empty(),
+            "show_shelves": !shelves.is_empty(),
+            "shelves": shelves,
             "rows": rows,
             "show_lines": !view.lines.is_empty(),
             "lines": view.lines,
             "empty": view.empty,
-            "searches": self.searches(),
+            "searches": self.searches(!view.queue.is_empty()),
+            "show_queue": !view.queue.is_empty(),
+            "queue": view.queue,
             "chips_on": !view.chips.is_empty(),
             "chips": view.chips,
             "side": view.side,
@@ -1350,20 +1488,26 @@ impl Page {
     }
 
     /// The search narrows what is on show.
-    fn searches(&self) -> bool {
+    fn searches(&self, queue: bool) -> bool {
         self.choosing
             .as_ref()
             .map_or(self.tab < EVENTS || self.tab == BIN, |c| {
                 !matches!(c, For::Order)
             })
             && self.tuning.is_empty()
-            && !(self.on_files() && self.asking())
+            && !self.homes
+            && !(self.on_files() && self.asking() && !queue)
     }
 
     /// What the page is for, while nothing else is said.
     fn explain(&self, s: &State) -> String {
         if self.tab == SEND && self.choosing.is_none() {
-            if self.away {
+            if self.homes {
+                return "CADA RELEASE DO GITHUB GUARDA ATÉ 1000 ARQUIVOS, CONTANDO OS DA LIXEIRA."
+                    .into();
+            } else if self.on_queue(&admin::get(&self.lib).outbox()) {
+                return "PODE USAR O RESTO DO JOGO. SE ELE FECHAR, ABRA O MODO ADM E O ENVIO CONTINUA.".into();
+            } else if self.away {
                 return "ESPERANDO O GERENCIADOR DE ARQUIVOS...".into();
             } else if self.empty {
                 return "NÃO ACHEI LUTADOR, CENÁRIO NEM MÚSICA NO QUE VOCÊ ESCOLHEU.".into();
@@ -1423,7 +1567,15 @@ impl Page {
             None => {}
         }
         match self.tab {
-            SEND => self.send_view(s),
+            SEND if self.homes => self.homes_view(s),
+            SEND => {
+                let b = admin::get(&self.lib).outbox();
+                if self.on_queue(&b) {
+                    self.queue_view(s, &b)
+                } else {
+                    self.send_view(s, &b)
+                }
+            }
             EVENTS => match self.written() {
                 Some((_, e)) => event_view(&e, self.sure.is_some()),
                 None => self.events_view(),
@@ -1439,7 +1591,185 @@ impl Page {
         }
     }
 
-    fn send_view(&self, s: &State) -> View {
+    /// The files on their way, each with how far it is and where it goes.
+    fn queue_view(&self, s: &State, b: &Outbox) -> View {
+        let hit = self.finds();
+        let of = |j: &Job| match j.step {
+            Step::Sending => 0,
+            Step::Failed(_) => 1,
+            Step::Waiting => 2,
+            Step::Sent | Step::There => 3,
+        };
+        let mut jobs: Vec<&Job> = b
+            .jobs
+            .iter()
+            .filter(|j| match self.step {
+                1 => j.left(),
+                2 => j.arrived(),
+                3 => matches!(j.step, Step::Failed(_)),
+                _ => true,
+            })
+            .filter(|j| hit(&j.label) || hit(&j.name))
+            .collect();
+        // the newest of those that arrived first
+        jobs.sort_by_key(|j| (of(j), if j.arrived() { u64::MAX - j.id } else { j.id }));
+        let (total, some) = (jobs.len(), jobs.iter().take(SHOWN));
+        let mut queue: Vec<Value> = some.map(|j| job_line(s, b, j)).collect();
+        if total > SHOWN {
+            let text = "USE A BUSCA OU O FILTRO PARA ACHAR UM DELES";
+            let mut l = line(&format!("E MAIS {}", total - SHOWN), text, off());
+            l["bar"] = json!(0);
+            queue.push(l);
+        }
+        let count = |f: fn(&Job) -> bool| b.jobs.iter().filter(|j| f(j)).count();
+        let done = count(Job::arrived);
+        let failed = count(|j| matches!(j.step, Step::Failed(_)));
+        let left = b.left();
+        let (all, sent) = b.bytes();
+        let mut facts = vec![format!("{} DE {}", size(sent), size(all))];
+        if b.pace >= 1.0 && left > 0 {
+            facts[0] += &format!(" · {}/S", size(b.pace as u64));
+        }
+        if left > 0 {
+            facts.push(going(b));
+        } else if b.owed {
+            facts.push("AVISANDO O CONVERSOR...".into());
+        } else if s.converting {
+            facts.push("O GITHUB ESTÁ CONVERTENDO".into());
+        }
+        if failed > 0 {
+            facts.push(plural(failed, "FALHOU", "FALHARAM"));
+        }
+        let mut to: Vec<u64> = Vec::new();
+        for j in b.jobs.iter().filter(|j| j.left() && j.release != 0) {
+            if !to.contains(&j.release) {
+                to.push(j.release);
+            }
+        }
+        if to.is_empty() {
+            to.extend(b.jobs.iter().rev().find(|j| j.arrived()).map(|j| j.release));
+        }
+        for h in s.homes().iter().filter(|h| to.contains(&h.id)) {
+            facts.push(format!("{}: {} DE {LIMIT}", h.tag.to_uppercase(), h.used));
+        }
+        let mut side = idle(&format!("{done} DE {}", b.jobs.len()), "");
+        let facts: Vec<Value> = facts.iter().map(|t| json!({ "text": t })).collect();
+        side["told"] = json!(facts);
+        side["barred"] = json!(true);
+        side["bar"] = json!(percent(sent, all));
+        let mut acts = Vec::new();
+        if b.stuck.is_some() || b.paused && left > 0 {
+            acts.push(main("CONTINUAR", "resume"));
+        } else if left > 0 {
+            acts.push(btn("PAUSAR", "hold"));
+        }
+        acts.push(btn("ENVIAR MAIS", "more_files"));
+        acts.push(btn("DESTINO", "homes"));
+        if failed > 0 {
+            acts.push(btn("TENTAR FALHAS", "again"));
+        }
+        if done + failed > 0 {
+            acts.push(btn("LIMPAR LISTA", "tidy"));
+        }
+        if left > 0 {
+            let label = self.twice("unsend_all", "TIRAR TUDO", "TIRAR MESMO?");
+            acts.push(danger(label, "unsend_all"));
+        }
+        View {
+            empty: if queue.is_empty() { "NADA AQUI" } else { "" },
+            queue,
+            chips: vec![toggle(
+                self.step > 0,
+                &format!("VER: {}", STEPS[self.step]),
+                "step",
+            )],
+            side,
+            acts,
+            ..Default::default()
+        }
+    }
+
+    /// The releases: how full each is, and which one files go to.
+    fn homes_view(&self, s: &State) -> View {
+        let b = admin::get(&self.lib).outbox();
+        let homes = s.homes();
+        let next = places_said(s, &[outbox::plan(&s.rooms(&b), None, 1)[0]]);
+        let pick = |on: bool, id: String| {
+            let label = if on { "DESTINO" } else { "ENVIAR PARA CÁ" };
+            toggle(on, label, &format!("to:{id}"))
+        };
+        let mut lines = vec![line(
+            "AUTOMÁTICO",
+            &match next.as_str() {
+                "" => "ESTÃO TODOS CHEIOS: CRIE MAIS UM".to_string(),
+                n => format!("ENCHE UM E PASSA PARA O PRÓXIMO. AGORA: {n}"),
+            },
+            pick(b.to.is_none(), "auto".into()),
+        )];
+        for h in &homes {
+            let title = format!("{}: {} DE {LIMIT}", h.tag.to_uppercase(), h.used);
+            let coming = b.coming(h.id);
+            let mut l = if h.ours {
+                let room = match h.free().saturating_sub(coming) {
+                    0 => "CHEIO".to_string(),
+                    n => format!("CABEM MAIS {n}"),
+                };
+                let mut said = vec![room];
+                if coming > 0 {
+                    said.push(format!("{coming} A CAMINHO"));
+                }
+                if h.id == homes[0].id {
+                    said.push(format!("{} GUARDADOS PARA O PAINEL", outbox::KEPT));
+                }
+                line(
+                    &title,
+                    &said.join(" · "),
+                    pick(b.to == Some(h.id), h.id.to_string()),
+                )
+            } else if h.tag == admin::MADE {
+                line(
+                    &title,
+                    "O GITHUB PÕE AQUI OS CONVERTIDOS. SE ENCHER, OS NOVOS NÃO ENTRAM NO JOGO",
+                    off(),
+                )
+            } else {
+                line(
+                    &title,
+                    "O JOGO NÃO LÊ ESTE: O NOME NÃO COMEÇA COM CONTEUDO",
+                    off(),
+                )
+            };
+            l["barred"] = json!(true);
+            l["bar"] = json!(percent(h.used as u64, LIMIT as u64));
+            let full = h.used * 10 >= LIMIT * 9;
+            l["full"] = json!(full);
+            // (where the buttons are not)
+            l["brim"] = json!(full && !h.ours);
+            lines.push(l);
+        }
+        let new = s.next_home().to_uppercase();
+        let sure = self.sure == Some("home");
+        View {
+            lines,
+            side: idle(
+                "DESTINO",
+                &format!(
+                    "PARA ONDE VÃO OS ARQUIVOS QUE VOCÊ ENVIAR. O QUE TROCA OUTRO FICA ONDE O ANTIGO ESTAVA. CRIAR FAZ O RELEASE {new} NO WUGEN-CONTEUDO."
+                ),
+            ),
+            acts: vec![
+                main("PRONTO", "back"),
+                if sure {
+                    main(&format!("CRIAR {new}?"), "home")
+                } else {
+                    btn("CRIAR OUTRO", "home")
+                },
+            ],
+            ..Default::default()
+        }
+    }
+
+    fn send_view(&self, s: &State, b: &Outbox) -> View {
         let hit = self.finds();
         let mut cards = Vec::new();
         if self.asking() {
@@ -1486,19 +1816,9 @@ impl Page {
             let none = files.is_empty();
             acts.push(btn(if none { "MARCAR TODOS" } else { "DESMARCAR" }, "all"));
         }
-        if !self.asking() || self.over.is_some() {
+        acts.push(btn("DESTINO", "homes"));
+        if !self.asking() || self.over.is_some() || self.adding {
             acts.push(btn("VOLTAR", "back"));
-        }
-        // how it goes, where the eyes are
-        if s.busy && !s.line.is_empty() {
-            return View {
-                cards,
-                side: idle(
-                    "ENVIANDO",
-                    &format!("{}\n DEIXE O JOGO ABERTO ATÉ TERMINAR.", s.line),
-                ),
-                ..Default::default()
-            };
         }
         if s.bad {
             return View {
@@ -1521,6 +1841,28 @@ impl Page {
             [l] => about(&l.label, &size(l.size), ""),
             many => about(&format!("{} ITENS", many.len()), &size(total), ""),
         };
+        let mut side = side;
+        if !files.is_empty() && s.loaded {
+            let to = admin::get(&self.lib).places(s, &self.parcels(&files, None));
+            let mut said: Vec<String> = Vec::new();
+            for h in s.homes() {
+                let n = to.iter().filter(|t| **t == Some(h.id)).count();
+                if n > 0 {
+                    let will = h.used + b.coming(h.id) + n;
+                    said.push(format!(
+                        "{n} EM {} ({will} DE {LIMIT})",
+                        h.tag.to_uppercase()
+                    ));
+                }
+            }
+            let lost = to.iter().filter(|t| t.is_none()).count();
+            if lost > 0 {
+                said.insert(0, format!("{lost} SEM LUGAR: VEJA DESTINO"));
+            }
+            side["listed"] = json!(true);
+            let list: Vec<Value> = said.iter().take(3).map(|t| json!({ "text": t })).collect();
+            side["list"] = json!(list);
+        }
         View {
             cards,
             side,
@@ -1709,20 +2051,26 @@ impl Page {
             see(!s.gone.is_empty(), &format!("tab:{BIN}")),
         );
         // GitHub holds a thousand files a release
-        let mut full: HashMap<u64, usize> = HashMap::new();
-        for a in &s.assets {
-            *full.entry(a.release).or_default() += 1;
-        }
-        let most = full.values().max().copied().unwrap_or(0);
+        let homes = s.homes();
+        let read = |h: &&admin::Home| h.ours || h.tag == admin::MADE;
+        let used: Vec<String> = homes
+            .iter()
+            .filter(read)
+            .map(|h| format!("{} {}", h.tag.to_uppercase(), h.used))
+            .collect();
+        let tight = homes.iter().filter(read).any(|h| h.used * 10 >= LIMIT * 9);
         line_of(
-            format!("LUGARES USADOS: {most} DE 1000"),
-            if most > 900 {
-                "ESTÁ ACABANDO: ESVAZIE A LIXEIRA OU CRIE O RELEASE CONTEUDO-2"
+            if tight {
+                format!("UM RELEASE ESTÁ QUASE CHEIO (CABEM {LIMIT})")
             } else {
-                "O LIMITE DO GITHUB POR RELEASE"
+                format!("RELEASES: CABEM {LIMIT} EM CADA")
             },
-            off(),
+            &used.join(" · "),
+            see(true, "homes"),
         );
+        for (when, why) in &self.ends {
+            line_of(format!("O JOGO FECHOU EM {when}"), why, off());
+        }
         match &s.counts {
             None => line_of(
                 "DOWNLOADS".into(),
@@ -1821,6 +2169,7 @@ impl Page {
         let hit = self.finds();
         let event = self.written().map(|x| x.1).unwrap_or_default();
         let mut cards = Vec::new();
+        let mut them = Vec::new();
         for e in fighters(s) {
             let k = id_key(&e.id);
             let f = self.draft.panel.fighter(&e.id);
@@ -1829,14 +2178,26 @@ impl Page {
             if !hit(name) && !hit(&e.id) && !hit(&world) {
                 continue;
             }
+            let other = self.only.as_ref().is_some_and(|o| *o != world);
+            if other && self.query.trim().is_empty() {
+                continue;
+            }
             let mut card = self.card(&k, name, &world, "", self.face(e), false);
             let on = event.fighters.contains(&k);
             card["on"] = json!(on);
             cards.push(card);
+            them.push(e);
         }
+        // (each form can be in it or not: a card each)
+        let shelves = if self.query.trim().is_empty() {
+            self.shelve(&all, &them, &cards, false)
+        } else {
+            Vec::new()
+        };
         let names: Vec<String> = event.fighters.iter().map(|k| events::name(k)).collect();
         let n = plural(names.len(), "LUTADOR", "LUTADORES");
         View {
+            shelves,
             cards,
             side: about(&n, "NO EVENTO", &names.join(", ")),
             acts: vec![main("PRONTO", "back")],
@@ -2182,13 +2543,102 @@ impl Page {
         Some(c.dir().join(face).display().to_string())
     }
 
+    /// Fighters on shelves, like the CHARACTER SELECT's. `cards[i]` is the card
+    /// of `them[i]`; `stacked`: forms share one.
+    fn shelve(
+        &self,
+        all: &Universes,
+        them: &[&Entry],
+        cards: &[Value],
+        stacked: bool,
+    ) -> Vec<Value> {
+        let here: HashSet<String> = crate::catalog::get()
+            .map(|c| c.list(Kind::Char))
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r.1)
+            .map(|r| r.0.id.clone())
+            .collect();
+        let p = &self.draft.panel;
+        let names: Vec<&str> = them
+            .iter()
+            .map(|e| {
+                p.fighter(&e.id)
+                    .and_then(|f| f.name.as_ref())
+                    .unwrap_or(&e.name)
+            })
+            .map(String::as_str)
+            .collect();
+        let ones: Vec<shelves::One> = them
+            .iter()
+            .zip(&names)
+            .map(|(e, name)| shelves::One {
+                id: &e.id,
+                name,
+                world: world_at(all, e),
+                place: p.place(&e.id),
+                away: !here.contains(&e.id),
+            })
+            .collect();
+        let forms = stacked.then(|| Variants::of_panel(p));
+        let alone = self.only.is_some();
+        shelves::rows(&ones, forms.as_ref(), all.others(), alone, self.rail)
+            .into_iter()
+            .map(|r| {
+                let name = all.names.get(r.world).map_or(OTHERS, String::as_str);
+                let row: Vec<Value> = r
+                    .cards
+                    .iter()
+                    .map(|deck| {
+                        let shows = self.form.get(&them[deck[0]].id);
+                        let i =
+                            shelves::front(deck, |i| shows == Some(&them[i].id), |i| !ones[i].away);
+                        let mut card = cards[i].clone();
+                        if deck.len() > 1 {
+                            let on = deck.iter().any(|&i| cards[i]["on"] == true);
+                            card["on"] = json!(on);
+                            card["stacked"] = json!(true);
+                            card["forms"] = json!(deck.len().to_string());
+                            if self.many {
+                                card["action"] = json!(format!("adm:deck:{}", entry_key(them[i])));
+                            }
+                        }
+                        card
+                    })
+                    .collect();
+                json!({
+                    "named": r.named, "world": name, "alone": alone,
+                    "count": r.count, "press": format!("adm:world:{name}"), "cards": row,
+                })
+            })
+            .collect()
+    }
+
+    /// The forms of the card tapped last, for the strip beside the picture.
+    fn strip(&self, s: &State) -> Vec<Value> {
+        let deck = self.looked.as_ref().map(|k| self.deck(s, k));
+        let deck = deck.filter(|d| d.len() > 1).unwrap_or_default();
+        let form = |e: &Entry| {
+            let face = self.face(e);
+            json!({
+                "face": face.clone().unwrap_or_default(),
+                "has_face": face.is_some(),
+                "initial": initial(&e.name),
+                "on": self.picked.contains(&entry_key(e)),
+                "action": format!("adm:form:{}", entry_key(e)),
+            })
+        };
+        deck.iter().map(form).collect()
+    }
+
     fn entry_view(&self, s: &State) -> View {
         let all = self.worlds(s);
         let none = Fighter::default();
         let live = s.live.clone().unwrap_or_default();
         let fighter_tab = self.tab == 0;
         let mut cards = Vec::new();
-        for (e, world) in self.listed(s, &all) {
+        let listed = self.listed(s, &all);
+        for (e, world) in &listed {
             let state = match (&e.kind, &e.error) {
                 (None, Some(err)) => plainly(err),
                 (None, None) => "ESPERANDO O GITHUB".into(),
@@ -2197,7 +2647,7 @@ impl Page {
             let f = self.draft.panel.fighter(&e.id).unwrap_or(&none);
             let f = if fighter_tab { f } else { &none };
             let name = f.name.as_ref().unwrap_or(&e.name);
-            let second = if fighter_tab { &world } else { &state };
+            let second = if fighter_tab { world } else { &state };
             let mut card = self.card(
                 &entry_key(e),
                 name,
@@ -2233,7 +2683,22 @@ impl Page {
             chips.push(btn("ORDEM DOS UNIVERSOS", "order"));
         }
         let marked = self.marked(s);
+        // (what a search finds is one list, as in the select)
+        let on_shelves = fighter_tab && self.query.trim().is_empty();
+        let shelves = if on_shelves {
+            let them: Vec<&Entry> = listed.iter().map(|x| x.0).collect();
+            self.shelve(&all, &them, &cards, true)
+        } else {
+            Vec::new()
+        };
+        let mut side = self.entry_side(s, &all, &marked);
+        if fighter_tab && !marked.is_empty() {
+            let strip = self.strip(s);
+            side["formed"] = json!(!strip.is_empty());
+            side["forms"] = json!(strip);
+        }
         View {
+            shelves,
             empty: match (cards.is_empty(), s.loaded) {
                 (true, true) => "NADA AQUI",
                 (true, false) => "CARREGANDO...",
@@ -2241,7 +2706,7 @@ impl Page {
             },
             cards,
             chips,
-            side: self.entry_side(s, &all, &marked),
+            side,
             acts: self.entry_acts(s, &marked),
             ..Default::default()
         }
@@ -2453,7 +2918,11 @@ impl Page {
 #[derive(Default)]
 struct View {
     cards: Vec<Value>,
+    /// The cards on shelves, when they are fighters.
+    shelves: Vec<Value>,
     lines: Vec<Value>,
+    /// The files being sent.
+    queue: Vec<Value>,
     chips: Vec<Value>,
     side: Value,
     acts: Vec<Value>,
@@ -2473,6 +2942,119 @@ fn about(name: &str, second: &str, facts: &str) -> Value {
         "whole": false, "portrait": false, "face": "",
         "initial": "", "long": name.chars().count() > 11,
     })
+}
+
+fn percent(n: u64, of: u64) -> u64 {
+    (n * 100).checked_div(of).unwrap_or(0).min(100)
+}
+
+fn places_said(s: &State, to: &[Option<u64>]) -> String {
+    let tags: Vec<String> = to.iter().flatten().map(|id| s.tag(*id)).collect();
+    tags.join(", ")
+}
+
+/// How the sending goes, in a line.
+fn going(b: &Outbox) -> String {
+    if let Some(why) = &b.stuck {
+        return format!("PAROU: {why}");
+    }
+    if let Some((until, why)) = &b.waits {
+        let why = why
+            .trim_end_matches('.')
+            .trim_end_matches(". TENTE DE NOVO");
+        let secs = until
+            .saturating_duration_since(std::time::Instant::now())
+            .as_secs();
+        let time = match secs {
+            0..=90 => "SOZINHO EM INSTANTES".to_string(),
+            _ => format!("SOZINHO EM {} MIN", secs.div_ceil(60)),
+        };
+        return format!("CONTINUA {time}: {why}");
+    }
+    let n = plural(b.left(), "ARQUIVO", "ARQUIVOS");
+    let live = b.jobs.iter().any(|j| j.step == Step::Sending);
+    match (b.paused, live) {
+        (true, true) => return "PAUSA DEPOIS DESTE ARQUIVO".into(),
+        (true, false) => return format!("PAUSADO: FALTAM {n}"),
+        _ => {}
+    }
+    let (all, sent) = b.bytes();
+    match outbox::time_left(all - sent, b.pace) {
+        Some(t) => format!("FALTAM {n}, {t}"),
+        None => format!("ENVIANDO: FALTAM {n}"),
+    }
+}
+
+fn job_line(s: &State, b: &Outbox, j: &Job) -> Value {
+    let id = |what: &str| format!("{what}:{}", j.id);
+    let (text, act) = match &j.step {
+        Step::Sending if b.sent >= j.size => ("TERMINANDO".to_string(), off()),
+        Step::Sending => (
+            format!(
+                "{}% · {} DE {}",
+                percent(b.sent, j.size),
+                size(b.sent),
+                size(j.size)
+            ),
+            btn("TIRAR", &id("unsend")),
+        ),
+        Step::Waiting => (
+            format!("NA FILA · {}", size(j.size)),
+            btn("TIRAR", &id("unsend")),
+        ),
+        Step::Sent => (format!("ENVIADO · {}", size(j.size)), off()),
+        Step::There => (format!("JÁ ESTAVA LÁ, IGUAL · {}", size(j.size)), off()),
+        Step::Failed(why) => (why.clone(), btn("TENTAR", &id("again"))),
+    };
+    let mut l = line(&j.label.to_uppercase(), &text, act);
+    l["bar"] = json!(match j.step {
+        Step::Sending => percent(b.sent, j.size),
+        _ => 0,
+    });
+    l["home"] = json!(match s.tag(j.release) {
+        t if t.is_empty() && s.loaded => "SEM LUGAR".to_string(),
+        t => t,
+    });
+    l["live"] = json!(j.step == Step::Sending);
+    l["done"] = json!(j.arrived());
+    l["failed"] = json!(matches!(j.step, Step::Failed(_)));
+    l
+}
+
+/// Why Android says the game ended, the last times it was not the player:
+/// when, and in the owner's words.
+fn endings() -> Vec<(String, String)> {
+    #[cfg(target_os = "android")]
+    let said = crate::android::endings();
+    #[cfg(not(target_os = "android"))]
+    let said = std::env::var("WUGEN_ENDINGS").unwrap_or_default();
+    said.lines().filter_map(ending).take(3).collect()
+}
+
+/// `<ms since 1970>|<reason>|<what the system adds>`.
+fn ending(line: &str) -> Option<(String, String)> {
+    let mut p = line.splitn(3, '|');
+    let when: u64 = p.next()?.parse().ok()?;
+    let why = match p.next()?.parse::<u32>().ok()? {
+        2 => "O ANDROID ENCERROU O PROCESSO",
+        3 => "FALTOU MEMÓRIA NO CELULAR",
+        4 | 5 => "ERRO NO JOGO",
+        6 => "O JOGO PAROU DE RESPONDER",
+        7 => "NÃO CONSEGUIU ABRIR",
+        8 => "UMA PERMISSÃO DO JOGO MUDOU",
+        9 => "O ANDROID ACHOU QUE GASTAVA DEMAIS",
+        12 | 13 => "O ANDROID ENCERROU O JOGO",
+        14 => "O ANDROID CONGELOU O JOGO EM SEGUNDO PLANO",
+        // (closed by the player, by itself, or by an update)
+        _ => return None,
+    };
+    let more = p.next().unwrap_or_default().trim().to_uppercase();
+    let why = if more.is_empty() {
+        why.to_string()
+    } else {
+        format!("{why} ({more})")
+    };
+    Some((owner::say_when(when / 1000), why))
 }
 
 /// In the place of a picture there is none of.
@@ -2709,11 +3291,16 @@ const OTHERS: &str = "OUTROS";
 
 /// The universe a fighter is in.
 fn world(all: &Universes, e: &Entry) -> String {
+    let at = world_at(all, e);
+    all.names.get(at).map_or(OTHERS, String::as_str).to_string()
+}
+
+fn world_at(all: &Universes, e: &Entry) -> usize {
     let file = e.asset.name.rsplit_once('.').map_or("", |x| x.0);
     // a pack's name stands for none of its fighters
     let ids: [&str; 3] = [&e.id, &e.name, if e.shared > 1 { "" } else { file }];
     let at = ids.iter().map(|i| all.of(i)).find(|u| *u != all.others());
-    at.map_or(OTHERS, |u| &all.names[u]).to_string()
+    at.unwrap_or(all.others())
 }
 
 /// The converter's reasons as its owner would say them.

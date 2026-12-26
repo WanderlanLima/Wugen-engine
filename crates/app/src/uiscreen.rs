@@ -1491,6 +1491,9 @@ impl UiScreen {
         if let (Some(r), true) = (&mut s.roster, s.ui.has_glide("rows")) {
             r.shelve(5);
         }
+        if let (Some(p), true) = (&mut s.catalog, s.ui.has_glide("rows")) {
+            p.fit(Some(6), Some(5));
+        }
         // (somebody may have joined the catalogue since)
         if s.roster.is_some()
             && let Some(c) = crate::catalog::get()
@@ -2434,6 +2437,16 @@ impl UiScreen {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Catalog)
             }
+            UiKind::Catalog
+                if self
+                    .catalog
+                    .as_mut()
+                    .is_some_and(crate::catalogscreen::Page::back) =>
+            {
+                sfx(sys.title.cancel_snd);
+                self.refresh_data(sys);
+                None
+            }
             UiKind::Challenge | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
@@ -3010,8 +3023,13 @@ impl UiScreen {
             self.refresh_data(sys);
         }
         if let Some(p) = self.admin.as_mut()
-            && let Some(n) = self.ui.glide_fits("shelf")
-            && p.fit(n)
+            && p.fit(self.ui.glide_fits("shelf"), self.ui.glide_fits("rail"))
+        {
+            self.refresh_data(sys);
+        }
+        if let Some(p) = self.catalog.as_mut()
+            && self.ui.has_glide("rows")
+            && p.fit(self.ui.glide_fits("shelf"), self.ui.glide_fits("rail"))
         {
             self.refresh_data(sys);
         }

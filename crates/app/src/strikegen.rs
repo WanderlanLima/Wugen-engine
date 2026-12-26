@@ -5,7 +5,7 @@
 //!
 //! It draws with what the Clash theme brought ([`crate::clashgen`]). The
 //! screens in `crates/app/src/strikescreens/` are its own; the online pages,
-//! the cup, the catalogue, KEEP and the debugger are Ink's,
+//! the cup, KEEP and the debugger are Ink's,
 //! dressed by [`crate::clashskin`] and [`crate::riftgen::recolour`].
 
 use std::path::Path;
@@ -187,7 +187,7 @@ fn fonts(flat: &Path, dir: &Path) -> anyhow::Result<()> {
 }
 
 /// The theme's own screens.
-const SCREENS: [(&str, &str); 14] = [
+const SCREENS: [(&str, &str); 15] = [
     ("title.toml", include_str!("strikescreens/title.toml")),
     ("select.toml", include_str!("strikescreens/select.toml")),
     ("stages.toml", include_str!("strikescreens/stages.toml")),
@@ -205,6 +205,7 @@ const SCREENS: [(&str, &str); 14] = [
     ("hud.toml", include_str!("strikescreens/hud.toml")),
     ("super.toml", include_str!("strikescreens/super.toml")),
     ("admin.toml", include_str!("strikescreens/admin.toml")),
+    ("catalog.toml", include_str!("strikescreens/catalog.toml")),
 ];
 
 /// Ink's pages this theme has none of its own for.

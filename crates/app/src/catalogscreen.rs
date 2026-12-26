@@ -1,12 +1,16 @@
 //! The CATALOGUE page (`ui/catalog.toml`): everything the project's releases
 //! offer, by kind, with what is installed and a tap to download the rest.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 use crate::catalog::{Catalog, Item, Job, Kind, Status, size};
 use crate::lang::{t, tf};
+use crate::shelves;
+use crate::universe::Universes;
+use crate::variants::Variants;
 
 const KINDS: [(Kind, &str); 3] = [
     (Kind::Char, "catalog.fighters"),
@@ -23,6 +27,19 @@ pub struct Page {
     /// The card tapped last: BAIXAR gets it (a tap on a card never downloads).
     picked: Option<String>,
     seen: u64,
+    /// A theme with shelves: cards in a plain row, and on a shelf beside its
+    /// universe (0: no such theme).
+    cols: usize,
+    rail: usize,
+    /// The groups and the shared cards, as the CHARACTER SELECT has them.
+    worlds: Universes,
+    forms: Variants,
+    /// The universe shown alone.
+    only: Option<usize>,
+    /// The form each card shows, by the first of its forms (ids).
+    form: HashMap<String, String>,
+    /// The drawing of the one picked, when it is on this device.
+    art: Option<String>,
 }
 
 type Row = (Arc<Item>, bool, Option<Job>);
@@ -56,16 +73,53 @@ impl Page {
                 return Self {
                     tab,
                     ..Self::default()
-                };
+                }
+                .grouped();
             }
         }
-        Self::default()
+        Self::default().grouped()
+    }
+
+    /// Read the universes and the shared cards.
+    fn grouped(mut self) -> Self {
+        self.group();
+        self
+    }
+
+    fn group(&mut self) {
+        if let Some(c) = crate::catalog::get() {
+            let had = self.only.and_then(|u| self.worlds.names.get(u).cloned());
+            self.worlds = crate::roster::load_universes(c.library());
+            self.forms = Variants::load(&c.library().root);
+            let at = |n: String| self.worlds.names.iter().position(|w| *w == n);
+            self.only = match self.only {
+                Some(_) if had.is_none() => Some(self.worlds.others()),
+                _ => had.and_then(at),
+            };
+        }
+    }
+
+    /// How many cards the theme's rows hold; `true`: not as many as they had.
+    pub fn fit(&mut self, cards: Option<usize>, rail: Option<usize>) -> bool {
+        let had = (self.cols, self.rail);
+        self.cols = cards.unwrap_or(self.cols).max(1);
+        self.rail = rail.unwrap_or(self.rail).max(1);
+        had != (self.cols, self.rail)
     }
 
     /// Something moved since the last draw.
     pub fn moved(&mut self) -> bool {
         let now = crate::catalog::get().map_or(0, |c| c.generation());
-        std::mem::replace(&mut self.seen, now) != now
+        let moved = std::mem::replace(&mut self.seen, now) != now;
+        if moved && self.cols > 0 {
+            self.group();
+        }
+        moved
+    }
+
+    /// Cancel goes from one universe to all of them first.
+    pub fn back(&mut self) -> bool {
+        self.only.take().is_some()
     }
 
     fn rows(&self, c: &Catalog) -> Vec<Row> {
@@ -79,10 +133,149 @@ impl Page {
             let name = shown(&r.0);
             matches(&r.0, &q) || name.to_lowercase().contains(&q)
         });
+        if let Some(u) = self.alone() {
+            rows.retain(|r| self.worlds.of(&r.0.id) == u);
+        }
         // what has a newer version comes first
         let old = c.outdated(KINDS[self.tab].0);
         rows.sort_by_key(|r| !old.contains(&r.0.id));
         rows
+    }
+
+    /// The universe shown alone (what a search finds comes from all of them).
+    fn alone(&self) -> Option<usize> {
+        let fighters = KINDS[self.tab].0 == Kind::Char;
+        self.only
+            .filter(|_| fighters && self.query.trim().is_empty())
+    }
+
+    /// The fighter as big as its sprites are, when it is on this device.
+    fn look_at(&self, c: &Catalog) -> Option<String> {
+        let id = self.picked.as_ref()?;
+        let lib = c.library();
+        let entry = lib.chars().into_iter().find(|e| e.id == *id)?;
+        let (dir, m) = crate::prepare::ready_char(lib, &entry)?;
+        Some(dir.join(m.portrait_big?.file).display().to_string())
+    }
+
+    fn pick(&mut self, c: &Catalog, id: &str) {
+        self.picked = Some(id.to_string());
+        self.art = (KINDS[self.tab].0 == Kind::Char && self.cols > 0)
+            .then(|| self.look_at(c))
+            .flatten();
+    }
+
+    /// The fighters of `rows` in shelves, by their index there.
+    fn shelved(&self, rows: &[Row]) -> Vec<shelves::Row> {
+        let panel = crate::panel::get();
+        let names: Vec<String> = rows.iter().map(|r| shown(&r.0)).collect();
+        let ones: Vec<shelves::One> = rows
+            .iter()
+            .zip(&names)
+            .map(|(r, name)| shelves::One {
+                id: &r.0.id,
+                name,
+                world: self.worlds.of(&r.0.id),
+                place: panel.place(&r.0.id),
+                away: !r.1,
+            })
+            .collect();
+        let alone = self.alone().is_some();
+        let others = self.worlds.others();
+        shelves::rows(&ones, Some(&self.forms), others, alone, self.rail)
+    }
+
+    fn world_name(&self, u: usize) -> String {
+        let name = self.worlds.names.get(u).map(String::as_str);
+        name.unwrap_or(t("select.universe_others")).to_uppercase()
+    }
+
+    /// For a theme with shelves: the rows of cards, and the one picked with
+    /// the forms it shares a card with.
+    fn shelves_json(&self, rows: &[Row], cards: &[Value]) -> Value {
+        let at = |id: &str| rows.iter().position(|r| r.0.id == id);
+        let fighters = KINDS[self.tab].0 == Kind::Char;
+        let (mut on_shelves, mut plain) = (Vec::new(), Vec::new());
+        let mut deck_of = Vec::new();
+        let picked = self.picked.as_deref().and_then(at);
+        if fighters && self.query.trim().is_empty() {
+            let alone = self.alone().is_some();
+            for r in self.shelved(rows) {
+                let row: Vec<Value> = r
+                    .cards
+                    .iter()
+                    .map(|deck| {
+                        let shows = self.form.get(&rows[deck[0]].0.id);
+                        let i =
+                            shelves::front(deck, |i| shows == Some(&rows[i].0.id), |i| rows[i].1);
+                        let mut card = cards[i].clone();
+                        card["stacked"] = json!(deck.len() > 1);
+                        card["forms"] = json!(deck.len().to_string());
+                        if picked.is_some_and(|p| deck.contains(&p)) {
+                            card["on"] = json!(true);
+                            deck_of.clone_from(deck);
+                        }
+                        card
+                    })
+                    .collect();
+                on_shelves.push(json!({
+                    "named": r.named, "world": self.world_name(r.world),
+                    "alone": alone, "count": r.count,
+                    "press": format!("cat:world:{}", r.world), "cards": row,
+                }));
+            }
+        } else {
+            for (n, part) in cards.chunks(self.cols.max(1)).enumerate() {
+                let mut part = part.to_vec();
+                if let Some(p) = picked.filter(|p| p / self.cols.max(1) == n) {
+                    part[p % self.cols.max(1)]["on"] = json!(true);
+                }
+                plain.push(json!({ "cards": part }));
+            }
+        }
+        let both = |shelves: Vec<Value>, rows: Vec<Value>, side: Value| {
+            json!({
+                "show_shelves": !shelves.is_empty(), "shelves": shelves,
+                "show_rows": !rows.is_empty(), "rows": rows, "side": side,
+            })
+        };
+        let Some(p) = picked else {
+            return both(on_shelves, plain, json!({ "marked": false, "idle": true }));
+        };
+        let mut side = cards[p].clone();
+        let forms: Vec<Value> = deck_of
+            .iter()
+            .filter(|_| deck_of.len() > 1)
+            .map(|&i| {
+                let c = &cards[i];
+                json!({
+                    "face": c["face"], "has_face": c["has_face"], "initial": c["initial"],
+                    "on": i == p, "here": c["here"],
+                    "action": format!("cat:form:{}", rows[i].0.id),
+                })
+            })
+            .collect();
+        side["marked"] = json!(true);
+        side["idle"] = json!(false);
+        side["long"] = json!(
+            side["name"]
+                .as_str()
+                .is_some_and(|n| n.chars().count() > 11)
+        );
+        side["world"] = json!(if fighters {
+            self.world_name(self.worlds.of(&rows[p].0.id))
+        } else {
+            String::new()
+        });
+        side["whole"] = json!(self.art.is_some());
+        side["portrait"] = json!(self.art.is_none() && side["has_face"] == true);
+        side["blank"] = json!(self.art.is_none() && side["has_face"] != true);
+        if let Some(a) = &self.art {
+            side["face"] = json!(a);
+        }
+        side["formed"] = json!(!forms.is_empty());
+        side["forms"] = json!(forms);
+        both(on_shelves, plain, side)
     }
 
     /// Here in a version the catalogue replaced, and not on its way.
@@ -100,9 +293,29 @@ impl Page {
         match what {
             "tab" => {
                 self.tab = arg.parse().unwrap_or(0).min(KINDS.len() - 1);
+                self.picked = None;
+                self.art = None;
             }
             "query" => self.query = arg.to_string(),
-            "sel" => self.picked = Some(arg.to_string()),
+            "sel" => self.pick(c, arg),
+            // another form of the card: the card shows it from now on
+            "form" => {
+                let rows = self.rows(c);
+                let deck = self
+                    .shelved(&rows)
+                    .into_iter()
+                    .flat_map(|r| r.cards)
+                    .find(|d| d.iter().any(|&i| rows[i].0.id == arg));
+                if let Some(first) = deck.map(|d| rows[d[0]].0.id.clone()) {
+                    self.form.insert(first, arg.to_string());
+                }
+                self.pick(c, arg);
+            }
+            // a universe's name: it alone, or all of them again
+            "world" => {
+                let at = arg.parse().ok();
+                self.only = if self.only.is_some() { None } else { at };
+            }
             "get" => {
                 // BAIXAR: the card picked last (arg empty)
                 let id = if arg.is_empty() {
@@ -220,14 +433,21 @@ impl Page {
                 &[("n", &left.len()), ("size", &size(bytes))],
             )
         };
-        json!({
+        // (one theme has the shelves, the others the pages of cards)
+        let shelved = (self.cols > 0).then(|| self.shelves_json(&rows, &cards));
+        let cards = if shelved.is_some() { Vec::new() } else { cards };
+        let mut d = json!({
             "tabs": tabs,
             "cards": cards,
             "line": line,
             "paged": cards_paged(rows.len()),
             "all": { "on": busy > 0 || !left.is_empty() || !stale.is_empty(), "label": label },
             "pick": pick,
-        })
+        });
+        if let (Value::Object(d), Some(Value::Object(own))) = (&mut d, shelved) {
+            d.extend(own);
+        }
+        d
     }
 }
 
@@ -288,6 +508,9 @@ fn card(c: &Catalog, (i, here, job): &Row, temp: bool, old: bool) -> Value {
         "here": here,
         "failed": failed,
         "get": !here && !busy && !failed,
+        "fresh": !here && !busy && !failed && !old,
+        "old": old,
+        "temp": here && temp,
         "action": format!("cat:sel:{}", i.id),
     })
 }
