@@ -9,7 +9,7 @@
 use indexmap::IndexMap;
 
 use crate::code::Code;
-use crate::parser::{compile, compile_list};
+use crate::parser::{Dialect, compile, compile_as, compile_list, compile_list_as};
 use crate::{Error, Result};
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -157,6 +157,11 @@ fn sections(text: &str) -> Vec<Section<'_>> {
 
 /// Parse all states in a `.cns` / `.cmd` text. `file` labels errors.
 pub fn parse_states(file: &str, text: &str) -> Parsed {
+    parse_states_as(file, text, Dialect::Game)
+}
+
+/// [`parse_states`] in a [`Dialect`].
+pub fn parse_states_as(file: &str, text: &str, dialect: Dialect) -> Parsed {
     let mut out = Parsed::default();
     let mut cur: Option<StateDef> = None;
     for sec in sections(text) {
@@ -165,7 +170,7 @@ pub fn parse_states(file: &str, text: &str) -> Parsed {
                 if let Some(s) = cur.take() {
                     out.states.push(s);
                 }
-                match statedef(&sec) {
+                match statedef(&sec, dialect) {
                     Ok(s) => cur = Some(s),
                     Err(e) => out.errors.push(format!("{file}:{}: {e}", sec.line)),
                 }
@@ -178,7 +183,7 @@ pub fn parse_states(file: &str, text: &str) -> Parsed {
                     ));
                     continue;
                 };
-                match controller(&sec) {
+                match controller(&sec, dialect) {
                     Ok(c) => st.controllers.push(c),
                     Err(e) => out.errors.push(format!("{file}:{}: {e}", sec.line)),
                 }
@@ -199,7 +204,7 @@ fn first<'a>(sec: &Section<'a>, key: &str) -> Option<&'a str> {
         .map(|(_, v, _)| *v)
 }
 
-fn statedef(sec: &Section) -> Result<StateDef> {
+fn statedef(sec: &Section, dialect: Dialect) -> Result<StateDef> {
     let no = rugen_formats::text::atoi(&sec.rest);
     let mut s = StateDef {
         no,
@@ -238,7 +243,7 @@ fn statedef(sec: &Section) -> Result<StateDef> {
         match first(sec, key) {
             None => Ok(None),
             Some("") => Ok(None),
-            Some(v) => compile(v)
+            Some(v) => compile_as(v, dialect)
                 .map(Some)
                 .map_err(|e| Error::new(format!("{key}: {e}"))),
         }
@@ -254,12 +259,14 @@ fn statedef(sec: &Section) -> Result<StateDef> {
     s.sprpriority = one("sprpriority")?;
     s.velset = match first(sec, "velset") {
         None => None,
-        Some(v) => Some(compile_list(v).map_err(|e| Error::new(format!("velset: {e}")))?),
+        Some(v) => {
+            Some(compile_list_as(v, dialect).map_err(|e| Error::new(format!("velset: {e}")))?)
+        }
     };
     Ok(s)
 }
 
-fn controller(sec: &Section) -> Result<Controller> {
+fn controller(sec: &Section, dialect: Dialect) -> Result<Controller> {
     let mut c = Controller {
         label: sec.rest.clone(),
         line: sec.line,
@@ -275,7 +282,7 @@ fn controller(sec: &Section) -> Result<Controller> {
                     c.kind = value.to_ascii_lowercase();
                 }
             }
-            "triggerall" => c.triggerall.push(compile(value).map_err(at)?),
+            "triggerall" => c.triggerall.push(compile_as(value, dialect).map_err(at)?),
             "persistent" => c.persistent = rugen_formats::text::atoi(value),
             "ignorehitpause" => c.ignorehitpause = rugen_formats::text::atoi(value) != 0,
             k if k.starts_with("trigger") => {
@@ -285,7 +292,7 @@ fn controller(sec: &Section) -> Result<Controller> {
                 if n == 0 {
                     return Err(Error::new(format!("line {line}: trigger0 is not valid")));
                 }
-                numbered.push((n, compile(value).map_err(at)?));
+                numbered.push((n, compile_as(value, dialect).map_err(at)?));
             }
             _ => {
                 c.params

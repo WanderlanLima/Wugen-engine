@@ -707,6 +707,7 @@ pub fn placeholder(entry: &Entry, stage: bool) -> Manifest {
         profile: None,
         card: None,
         fair_error: None,
+        profile_rules: 0,
         stage,
         min_reader: 0,
         content: None,

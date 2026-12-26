@@ -96,6 +96,11 @@ pub struct Entry {
     pub kind: Kind,
 }
 
+/// Raise when [`rugen_fair::profile::analyze`] gives another profile for the
+/// same files. `FAIR_VERSION` cannot say it: the servers compare that number.
+/// 1: reads the states as the servers do.
+const PROFILE_RULES: u32 = 1;
+
 /// Written into each prepared cache directory.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Manifest {
@@ -140,6 +145,9 @@ pub struct Manifest {
     /// Static fairness analysis (characters), cached so online picks are instant.
     #[serde(default)]
     pub profile: Option<rugen_proto::FairnessProfile>,
+    /// [`PROFILE_RULES`] the profile was made by.
+    #[serde(default)]
+    pub profile_rules: u32,
     /// Small WebP card portrait (`card.webp`) sent with online picks.
     #[serde(default)]
     pub card: Option<String>,
@@ -1072,6 +1080,7 @@ impl Library {
             package_def: None,
             content_size: fs::metadata(content).map_or(0, |x| x.len()),
             profile: None,
+            profile_rules: PROFILE_RULES,
             card: None,
             fair_error: None,
             stage,
@@ -1179,12 +1188,14 @@ impl Library {
     }
 
     /// The entry's fairness profile, analysed again (and saved) when the
-    /// cached one predates this engine's [`rugen_fair::FAIR_VERSION`], so
+    /// cached one predates this engine's [`rugen_fair::FAIR_VERSION`] or
+    /// [`PROFILE_RULES`], so
     /// the server's verdict gets the fields it now weighs (height).
     fn current_profile(dir: &Path, m: &Manifest) -> Option<rugen_proto::FairnessProfile> {
         if m.profile
             .as_ref()
             .is_some_and(|p| p.version == rugen_fair::FAIR_VERSION)
+            && m.profile_rules == PROFILE_RULES
         {
             return m.fair_profile();
         }
@@ -1195,6 +1206,7 @@ impl Library {
             Ok(p) => {
                 let mut fresh = m.clone();
                 fresh.profile = Some(p);
+                fresh.profile_rules = PROFILE_RULES;
                 if let Err(e) = Self::save_manifest(dir, &fresh) {
                     log::debug!("{}: refreshed profile not saved: {e}", m.id);
                 }
@@ -1555,6 +1567,7 @@ fn read_any_manifest(dir: &Path) -> Option<Manifest> {
             profile: None,
             card: None,
             fair_error: None,
+            profile_rules: 0,
             stage: false,
             min_reader: 0,
             content: None,

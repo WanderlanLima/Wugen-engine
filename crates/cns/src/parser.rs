@@ -10,11 +10,28 @@ use crate::{Error, Result};
 
 /// Compile one expression; all input must be consumed.
 pub fn compile(src: &str) -> Result<Code> {
+    compile_as(src, Dialect::Game)
+}
+
+/// Which expressions are accepted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dialect {
+    /// What fights run by.
+    Game,
+    /// The servers' older parser (rugen 0.8.0), which refuses `AnimElem >= n`,
+    /// `AnimElem <= n` and any `TimeMod` but `=`: a controller using one does
+    /// not exist for them. Only to say the same as they do about a fighter.
+    Servers,
+}
+
+/// [`compile`] in a [`Dialect`].
+pub fn compile_as(src: &str, dialect: Dialect) -> Result<Code> {
     let toks = lex(src)?;
     let mut p = Parser {
         toks: &toks,
         pos: 0,
         out: Vec::new(),
+        dialect,
     };
     p.expr()?;
     if !matches!(p.peek(), Tok::End) {
@@ -28,11 +45,17 @@ pub fn compile(src: &str) -> Result<Code> {
 
 /// Compile a comma-separated list of expressions (state controller parameters).
 pub fn compile_list(src: &str) -> Result<Vec<Code>> {
+    compile_list_as(src, Dialect::Game)
+}
+
+/// [`compile_list`] in a [`Dialect`].
+pub fn compile_list_as(src: &str, dialect: Dialect) -> Result<Vec<Code>> {
     let toks = lex(src)?;
     let mut p = Parser {
         toks: &toks,
         pos: 0,
         out: Vec::new(),
+        dialect,
     };
     let mut out = Vec::new();
     if matches!(p.peek(), Tok::End) {
@@ -246,6 +269,7 @@ struct Parser<'a> {
     toks: &'a [Tok],
     pos: usize,
     out: Vec<Op>,
+    dialect: Dialect,
 }
 
 impl Parser<'_> {
@@ -567,7 +591,8 @@ impl Parser<'_> {
     /// `=` or `!=`; returns true for `!=`. `>=` and `<=` read as `=`, as in
     /// MUGEN (Ikemen `checkEquality`): Mai's `AnimElem >= 7` ends her dive.
     fn eq_or_ne(&mut self, what: &str) -> Result<bool> {
-        if self.eat_op("=") || self.eat_op(">=") || self.eat_op("<=") {
+        let game = self.dialect == Dialect::Game;
+        if self.eat_op("=") || game && (self.eat_op(">=") || self.eat_op("<=")) {
             Ok(false)
         } else if self.eat_op("!=") {
             Ok(true)
@@ -1008,7 +1033,9 @@ impl Parser<'_> {
                 Ok(())
             }
             "timemod" => {
-                self.eq_or_ne("TimeMod")?;
+                if self.eq_or_ne("TimeMod")? && self.dialect == Dialect::Servers {
+                    return Err(Error::new("TimeMod needs '='"));
+                }
                 let n = self.integer()?;
                 if n <= 0 {
                     return Err(Error::new("TimeMod divisor must be greater than 0"));
@@ -1330,6 +1357,27 @@ mod tests {
         assert_eq!(evf("TimeMod = 4, 3"), Value::Int(1));
         assert_eq!(evf("!time"), Value::Int(0));
         assert_eq!(evf("time = [5,9] && pos y = [-5, 0]"), Value::Int(1));
+    }
+
+    #[test]
+    fn the_servers_dialect_refuses_what_they_do() {
+        for src in [
+            "AnimElem >= 3",
+            "AnimElem <= 3",
+            "TimeMod >= 4, 1",
+            "TimeMod != 4, 1",
+        ] {
+            assert!(compile(src).is_ok(), "{src}");
+            assert!(compile_as(src, Dialect::Servers).is_err(), "{src}");
+        }
+        for src in [
+            "AnimElem = 3, >= 0",
+            "AnimElem != 3",
+            "TimeMod = 4, 1",
+            "time >= 3",
+        ] {
+            assert_eq!(compile(src), compile_as(src, Dialect::Servers), "{src}");
+        }
     }
 
     #[test]

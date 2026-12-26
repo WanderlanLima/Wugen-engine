@@ -563,3 +563,10 @@ Pedido: recriar para o jogo, adaptado para mobile, a direção visual de um scre
 - **Toque:** título em blocos de 112 unidades, abas e linhas das opções com 56, pausa com 50, células da seleção com 78 (8 x 5 por página). A página da seleção agora sai do nó `grid` da tela (`Ui::page_cells`, `Roster::page`); antes eram sempre 60 células.
 - **Efeito novo** `fx = "rift"` em `shader.wgsl`, sem ruído.
 - **Não verificado:** celular (fluidez, cores, toque). As páginas online foram vistas só sem conexão.
+
+## Ficha do lutador igual à do servidor (26/12/2026)
+
+- **Defeito (desde `92cb463`):** o servidor (rugen-fair 0.8.0) recusa `AnimElem >= n`, `<= n` e `TimeMod` sem `=`, e ignora o controlador inteiro; o jogo os lê. A ficha saía diferente e o servidor recusava o confronto ("profile does not match its files"). Cinco dos 493: Akame, Denji, Golbez, Itadori e Tohno.
+- **Correção:** `Dialect::Servers` em `rugen-cns` (`parse_states_as`), usado só em `profile::analyze_texts`. A luta não muda.
+- **Fichas guardadas:** `PROFILE_RULES` em `rugen-content` (`profile_rules` no `rugen.json`) faz refazer as antigas. Mudou a conta da ficha: suba esse número, não `FAIR_VERSION`, que o servidor compara.
+- **Medido:** os 493 comparados com a análise do servidor (só os textos, constantes padrão): 492 sempre iguais. **Pucci** varia sozinho: tem dois `custom_state_kill` e a análise cita um deles ao acaso (`HashMap`), no jogo e no servidor. O original já é bloqueado e não é enviado. **Não verificado:** celular.

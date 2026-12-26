@@ -34,6 +34,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use rugen_cns::code::Op;
+use rugen_cns::parser::Dialect;
 use rugen_cns::state::{Controller, StateDef};
 use rugen_formats::air::Air;
 use rugen_formats::def::Def;
@@ -252,11 +253,12 @@ impl Consts {
     }
 }
 
-/// Analyse state texts `(file name, text)` in load order.
+/// Analyse state texts `(file name, text)` in load order, as the servers read
+/// them: they compare this with their own and block a fighter that differs.
 pub fn analyze_texts(consts: Consts, texts: &[(String, String)]) -> FairnessProfile {
     let mut states: BTreeMap<i32, StateDef> = BTreeMap::new();
     for (name, text) in texts {
-        for s in rugen_cns::state::parse_states(name, text).states {
+        for s in rugen_cns::state::parse_states_as(name, text, Dialect::Servers).states {
             states.entry(s.no).or_insert(s);
         }
     }
@@ -1028,6 +1030,27 @@ time = 2
         };
         let p = analyze_texts(consts, &[("t".into(), ATTACK.into())]);
         assert!(has(&p, "extreme_consts", Severity::Block));
+    }
+
+    #[test]
+    fn counts_only_the_controllers_the_servers_read() {
+        // Denji's helper and Tohno's hit: the servers refuse the triggers
+        let p = profile(
+            "[Statedef 200]
+movetype = A
+[State 200, helper]
+type = Helper
+trigger1 = AnimElem >= 3
+[State 200, helper]
+type = Helper
+trigger1 = AnimElem = 3
+[State 200, h]
+type = HitDef
+trigger1 = AnimElem >= 89
+damage = 54
+",
+        );
+        assert_eq!((p.helpers, p.hitdefs, p.max_hit_damage), (1, 0, 0));
     }
 
     #[test]
