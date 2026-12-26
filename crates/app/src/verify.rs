@@ -434,20 +434,49 @@ pub fn prepare_verified(
 
 /// [`prepare_verified`] for a match on a server: the copy that keeps to the
 /// rules, if the player had one prepared.
-/// On a server that plays balanced, always its balanced copy.
+/// Where the fight rules say how fighters come ([`Copies`]), as they say.
 pub fn prepare_online(
     lib: &Library,
     entry: &Entry,
-    balanced: bool,
+    copies: Copies,
 ) -> rugen_content::Result<(PathBuf, Manifest)> {
-    if balanced {
-        let (dir, m) = lib.balanced_copy(entry)?;
+    match copies {
+        Copies::Balanced(limits) => {
+            let (dir, m) = lib.balanced_copy(entry, &limits)?;
+            return verified(lib, dir, m);
+        }
+        Copies::Never => return prepare_verified(lib, entry),
+        Copies::Asked | Copies::Blocked => {}
+    }
+    if let Some((dir, m)) = lib.for_online(entry)? {
         return verified(lib, dir, m);
     }
-    match lib.for_online(entry)? {
-        Some((dir, m)) => verified(lib, dir, m),
-        None => prepare_verified(lib, entry),
+    let own = prepare_verified(lib, entry)?;
+    if copies == Copies::Blocked && blocked(&own.1) {
+        let (dir, m, _) = lib.online_copy(&entry.id)?;
+        return verified(lib, dir, m);
     }
+    Ok(own)
+}
+
+/// Would the servers' analysis block this fighter?
+pub fn blocked(m: &Manifest) -> bool {
+    m.fair_profile().is_some_and(|p| p.blocked())
+        || (m.fingerprint.as_deref()).is_some_and(|f| crate::official::blocked(f).is_some())
+}
+
+/// When a fighter plays a match on a server as an edited copy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Copies {
+    /// Its player prepared one (PREPARE FOR ONLINE).
+    #[default]
+    Asked,
+    /// Never: the originals play.
+    Never,
+    /// Also when the official limits block the original.
+    Blocked,
+    /// Always, the balanced one, by these limits.
+    Balanced(rugen_content::fit::Limits),
 }
 
 /// A described fighter with its verdict, verified now if it has none.

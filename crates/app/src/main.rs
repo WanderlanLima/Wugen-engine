@@ -1101,7 +1101,9 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
         // PREPARE FOR ONLINE, from the command line
         Some("online-copy") => {
             let Some(id) = args.get(1) else {
-                anyhow::bail!("usage: rugen online-copy <char> [--root dir] [--balanced]");
+                anyhow::bail!(
+                    "usage: rugen online-copy <char> [--root dir] [--balanced [--rules hit_300,stop_off]]"
+                );
             };
             let root = args.iter().position(|a| a == "--root");
             let root = root.and_then(|i| args.get(i + 1));
@@ -1110,11 +1112,19 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 let Some(e) = lib.find_char(id) else {
                     anyhow::bail!("{id}: not installed");
                 };
+                let rules = args.iter().position(|a| a == "--rules");
+                let names = rules.and_then(|i| args.get(i + 1)).map_or("", |r| r);
+                let names = names.split(',').filter(|n| !n.is_empty());
+                let rules = fightrules::FightRules::new(names.map(str::to_string).collect());
+                if let Some(n) = rules.unknown() {
+                    anyhow::bail!("{n}: not a rule");
+                }
+                let limits = rules.fighter_limits();
                 let (_, was) = lib.prepare_char(&e)?;
-                let (_, m) = lib.balanced_copy(&e)?;
+                let (_, m) = lib.balanced_copy(&e, &limits)?;
                 for m in [&was, &m] {
                     let fp = m.fingerprint.as_deref().unwrap_or_default();
-                    println!("{}: {:?}", m.display_name, lib.keeps_balance(fp));
+                    println!("{}: {:?}", m.display_name, lib.keeps_balance(fp, &limits));
                 }
                 return Ok(());
             }

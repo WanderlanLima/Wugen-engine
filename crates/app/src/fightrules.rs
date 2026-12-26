@@ -10,6 +10,8 @@
 
 use crate::config::GameCfg;
 use crate::play::{CombatRules, MovementRules, SimRules};
+use crate::verify::Copies;
+use rugen_content::fit::Limits;
 
 /// The mechanics of a one-against-one fight, by the names of [`CombatRules`].
 /// Those of teams and of Survival are not here.
@@ -55,8 +57,43 @@ const MOVES: [&str; 3] = ["air_jumps", "air_dash", "fast_fall"];
 /// Not a mechanic: the fighters play as their balanced copies
 /// ([`rugen_fair::balance`]) and long combos weaken.
 const BALANCED: &str = "balanced";
+/// Not mechanics either: every fighter plays as its author made it, and
+/// nothing is blocked for what it can do...
+const FREE: &str = "free";
+/// ...or the official server's limits count, and what they block plays as a
+/// copy that keeps to them.
+const LIMITS: &str = "official";
+/// Only the catalogue's fighters play, whichever of those counts.
+const CATALOG: &str = "catalog";
+/// The limits of the balanced copies the host moved: `hit_300`, or `hit_off`
+/// ([`Limits`]). What is not named is as usual.
+const MOVED: [(&str, std::ops::RangeInclusive<u16>); 4] = [
+    ("hit_", 100..=1000),
+    ("combo_", 100..=1000),
+    ("scene_", 150..=1000),
+    ("stop_", 30..=900),
+];
+/// How the fighters come, the one that counts first.
+const FIGHTERS: [&str; 3] = [BALANCED, LIMITS, FREE];
 
 const TAG: &str = " rules:";
+
+/// A name of [`MOVED`]: which limit, and where to (`None`: off).
+fn moved(name: &str) -> Option<(&'static str, Option<u16>)> {
+    let (k, range) = MOVED.iter().find(|(k, _)| name.starts_with(k))?;
+    let v = &name[k.len()..];
+    if v == "off" {
+        return Some((k, None));
+    }
+    let n = v.parse::<u16>().ok().filter(|n| range.contains(n))?;
+    // (one way to write each: both games compare the names)
+    (n.to_string() == v).then_some((k, Some(n)))
+}
+
+/// About the fighters, not a mechanic of the fight.
+fn of_fighters(name: &str) -> bool {
+    name == CATALOG || FIGHTERS.contains(&name) || moved(name).is_some()
+}
 
 /// Which offline mechanics a match plays with; none: the official rules.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -86,7 +123,47 @@ impl FightRules {
         MECHANICS.contains(&name)
             || MOVES.contains(&name)
             || name == CRITICAL_BLOW
-            || name == BALANCED
+            || name == CATALOG
+            || FIGHTERS.contains(&name)
+            || moved(name).is_some()
+    }
+
+    /// Only the catalogue's fighters may play.
+    pub fn catalog_only(&self) -> bool {
+        self.has(CATALOG)
+    }
+
+    /// The limits of a server that plays balanced.
+    pub fn fighter_limits(&self) -> Limits {
+        let mut l = Limits::default();
+        for (k, v) in self.0.iter().filter_map(|n| moved(n)) {
+            *match k {
+                "hit_" => &mut l.hit,
+                "combo_" => &mut l.combo,
+                "scene_" => &mut l.scene,
+                _ => &mut l.stop,
+            } = v;
+        }
+        l
+    }
+
+    fn fighters(&self) -> Option<&'static str> {
+        FIGHTERS.into_iter().find(|n| self.has(n))
+    }
+
+    /// When a fighter comes as a copy.
+    pub fn copies(&self) -> Copies {
+        match self.fighters() {
+            Some(BALANCED) => Copies::Balanced(self.fighter_limits()),
+            Some(LIMITS) => Copies::Blocked,
+            Some(_) => Copies::Never,
+            None => Copies::Asked,
+        }
+    }
+
+    /// The servers' analysis blocks nobody here.
+    pub fn lenient(&self) -> bool {
+        matches!(self.copies(), Copies::Balanced(_) | Copies::Never)
     }
 
     /// A rule this game does not have: it cannot play here.
@@ -122,6 +199,12 @@ impl FightRules {
 
     /// The mechanics, with what every offline fight has when there are any.
     fn combat(&self, base: bool) -> CombatRules {
+        let limits = self.fighter_limits();
+        let ease = |l: Option<u16>| match l {
+            Some(n) if self.balanced() => n,
+            None if self.balanced() => u16::MAX,
+            _ => 0,
+        };
         let on = |n: &str| self.has(n);
         CombatRules {
             more_ctrls: base,
@@ -162,6 +245,8 @@ impl FightRules {
             break_system: on("break_system"),
             critical_blow: on("critical_blow"),
             combo_ease: self.balanced(),
+            ease_from: ease(limits.combo),
+            scene_most: ease(limits.scene),
             // teams
             assist: false,
             assist_wide: false,
@@ -175,7 +260,8 @@ impl FightRules {
     /// How a match between two players is simulated.
     pub fn online(&self) -> SimRules {
         SimRules {
-            combat: (!self.official()).then(|| self.combat(true)),
+            // (limits alone leave the fight the official one)
+            combat: (self.balanced() || self.count() > 0).then(|| self.combat(true)),
             ..Default::default()
         }
     }
@@ -211,53 +297,89 @@ impl FightRules {
         }
     }
 
-    /// The mechanics alone: how fighters are balanced is said apart.
+    /// How the fighters come, in words: a title and what it means.
+    fn said(&self) -> Option<[&'static str; 2]> {
+        use crate::lang::t;
+        Some(match self.fighters()? {
+            BALANCED => [t("fightrules.balanced"), t("fightrules.balanced_note")],
+            LIMITS => [t("fightrules.limits"), t("fightrules.limits_note")],
+            _ => [t("fightrules.free"), t("fightrules.free_note")],
+        })
+    }
+
+    fn mechanics(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().filter(|n| !of_fighters(n))
+    }
+
+    /// The mechanics alone: how the fighters come is said apart.
     fn count(&self) -> usize {
-        self.0.iter().filter(|n| *n != BALANCED).count()
+        self.mechanics().count()
     }
 
     /// One line for a server or a room.
     pub fn line(&self) -> String {
-        let n = self.count();
-        let on = crate::lang::tf("fightrules.line", &[("n", &n)]);
-        match (self.balanced(), n) {
-            (true, 0) => crate::lang::t("fightrules.balanced").into(),
-            (true, _) => format!("{} · {on}", crate::lang::t("fightrules.balanced")),
-            _ => on,
+        let mut said: Vec<String> = self.said().iter().map(|[t, _]| t.to_string()).collect();
+        if self.catalog_only() {
+            said.push(crate::lang::t("fightrules.catalog").into());
         }
+        let n = self.count();
+        if n > 0 || said.is_empty() {
+            said.push(crate::lang::tf("fightrules.line", &[("n", &n)]));
+        }
+        said.join(" · ")
     }
 
-    /// The titles of [`Self::pages`].
-    pub fn title(&self, page: usize) -> String {
-        if self.balanced() && page == 0 {
-            return crate::lang::t("fightrules.balanced").into();
-        }
-        crate::lang::tf("fightrules.title", &[("n", &self.count())])
+    /// The limits of a balanced server, in words.
+    fn limits_said(&self) -> String {
+        use crate::lang::{t, tf};
+        let l = self.fighter_limits();
+        let off = || t("fightrules.no_limit").to_string();
+        let num = |v: Option<u16>| v.map_or_else(off, |n| n.to_string());
+        let secs = |v: Option<u16>| {
+            v.map_or_else(off, |n| {
+                let s = format!("{:.1}", f32::from(n) / 60.0);
+                format!("{} s", s.trim_end_matches(".0"))
+            })
+        };
+        [
+            tf("fightrules.limit_hit", &[("n", &num(l.hit))]),
+            tf("fightrules.limit_combo", &[("n", &num(l.combo))]),
+            tf("fightrules.limit_scene", &[("n", &num(l.scene))]),
+            tf("fightrules.limit_stop", &[("n", &secs(l.stop))]),
+        ]
+        .join(" / ")
     }
 
     /// The mechanics as OPTIONS names them.
     fn names(&self) -> Vec<&'static str> {
-        self.0
-            .iter()
-            .filter(|n| *n != BALANCED)
+        self.mechanics()
             .map(|n| crate::lang::t(&format!("options.{n}")))
             .collect()
     }
 
-    /// What a balanced server does to the fighters, then the names in pieces
-    /// that fit a dialog, the last with where to learn what they do.
-    pub fn pages(&self) -> Vec<String> {
+    /// What the server does to the fighters, then the names in pieces that
+    /// fit a dialog, the last with where to learn what they do: titles and
+    /// texts.
+    pub fn pages(&self) -> Vec<(String, String)> {
+        use crate::lang::{t, tf};
         const PAGE: usize = 190;
+        let page = |title: &str, note: &str| (title.to_string(), note.to_string());
         let mut pages = Vec::new();
-        if self.balanced() {
-            pages.push(crate::lang::t("fightrules.balanced_note").to_string());
-            if self.count() == 0 {
-                return pages;
-            }
+        if let Some([title, note]) = self.said() {
+            pages.push(page(title, note));
         }
-        pages.push(String::new());
+        if self.balanced() {
+            pages.push(page(t("fightrules.limits_here"), &self.limits_said()));
+        }
+        if self.catalog_only() {
+            pages.push(page(t("fightrules.catalog"), t("fightrules.catalog_note")));
+        }
+        if self.count() == 0 && !pages.is_empty() {
+            return pages;
+        }
+        let mut texts = vec![String::new()];
         for name in self.names() {
-            let p = pages
+            let p = texts
                 .last_mut()
                 .filter(|p| p.is_empty() || p.chars().count() + name.chars().count() + 3 <= PAGE);
             match p {
@@ -266,13 +388,15 @@ impl FightRules {
                     p.push_str(" / ");
                     p.push_str(name);
                 }
-                None => pages.push(name.to_string()),
+                None => texts.push(name.to_string()),
             }
         }
-        if let Some(p) = pages.last_mut() {
+        if let Some(p) = texts.last_mut() {
             p.push_str(". ");
-            p.push_str(crate::lang::t("fightrules.help"));
+            p.push_str(t("fightrules.help"));
         }
+        let title = tf("fightrules.title", &[("n", &self.count())]);
+        pages.extend(texts.into_iter().map(|x| (title.clone(), x)));
         pages
     }
 }
@@ -285,7 +409,9 @@ mod tests {
         let names = MECHANICS
             .iter()
             .chain(&MOVES)
-            .chain([&CRITICAL_BLOW, &BALANCED]);
+            .chain([&CRITICAL_BLOW])
+            .chain(&FIGHTERS)
+            .chain([&CATALOG]);
         FightRules::new(names.map(|n| n.to_string()).collect())
     }
 
@@ -293,13 +419,63 @@ mod tests {
     fn a_balanced_server_says_so_apart_from_the_mechanics() {
         let of = |v: &[&str]| FightRules::new(v.iter().map(|n| n.to_string()).collect());
         let only = of(&["balanced"]);
-        assert_eq!((only.count(), only.pages().len()), (0, 1));
-        assert_eq!(only.line(), only.title(0));
+        // (what it does, and by which limits)
+        assert_eq!((only.count(), only.pages().len()), (0, 2));
+        assert_eq!(only.line(), only.pages()[0].0);
         let both = of(&["parry", "balanced"]);
-        assert_eq!((both.count(), both.pages().len()), (1, 2));
+        assert_eq!((both.count(), both.pages().len()), (1, 3));
         assert_eq!(both.pages()[0], only.pages()[0]);
-        assert_ne!(both.title(0), both.title(1));
+        assert_ne!(both.pages()[0].0, both.pages()[2].0);
         assert_eq!(of(&["parry"]).pages().len(), 1);
+        // the limits alone change who comes, not the fight
+        for (name, copies, lenient) in [
+            ("free", Copies::Never, true),
+            ("official", Copies::Blocked, false),
+        ] {
+            let r = of(&[name]);
+            assert_eq!((r.copies(), r.lenient()), (copies, lenient));
+            assert!(r.online().combat.is_none() && !r.official());
+            assert_eq!((r.count(), r.pages().len()), (0, 1));
+            assert_ne!(r.pages()[0].0, only.pages()[0].0);
+            assert_eq!(FightRules::read(&r.engine()), Some(r));
+        }
+        assert!(of(&["free", "parry"]).online().combat.is_some());
+        assert_eq!(of(&[]).copies(), Copies::Asked);
+    }
+
+    #[test]
+    fn the_host_moves_the_limits_and_asks_for_the_catalogue() {
+        let of = |v: &[&str]| FightRules::new(v.iter().map(|n| n.to_string()).collect());
+        let usual = of(&["balanced"]);
+        assert_eq!(usual.fighter_limits(), Limits::default());
+        let c = usual.online().combat.unwrap();
+        assert_eq!((c.ease_from, c.scene_most), (250, 450));
+        let r = of(&["balanced", "hit_200", "stop_off", "combo_off", "catalog"]);
+        let l = r.fighter_limits();
+        assert_eq!((l.hit, l.stop, l.combo), (Some(200), None, None));
+        assert_eq!(l.scene, Limits::default().scene);
+        assert_eq!(r.copies(), Copies::Balanced(l));
+        assert_eq!(r.online().combat.unwrap().ease_from, u16::MAX);
+        assert_eq!((r.count(), r.pages().len()), (0, 3));
+        assert!(r.catalog_only() && r.unknown().is_none());
+        assert!(r.pages()[1].1.contains("200"), "{:?}", r.pages());
+        assert_eq!(FightRules::read(&r.engine()), Some(r));
+        // the catalogue counts for the others too, and changes no fight
+        for n in ["free", "official"] {
+            let r = of(&[n, "catalog"]);
+            assert!(r.catalog_only() && r.online().combat.is_none());
+            assert_eq!(r.pages().len(), 2);
+        }
+        for bad in [
+            "hit_",
+            "hit_5",
+            "hit_0350",
+            "hit_+350",
+            "stop_99999",
+            "hit_on",
+        ] {
+            assert_eq!(of(&[bad]).unknown(), Some(bad));
+        }
     }
 
     #[test]
@@ -319,7 +495,7 @@ mod tests {
         assert_eq!(FightRules::read("rugen 0.1.0"), None);
         assert!(all().unknown().is_none());
         // every one has a name on the OPTIONS page
-        let keys = all().0.into_iter().filter(|n| n != BALANCED);
+        let keys = all().0.into_iter().filter(|n| !of_fighters(n));
         for (key, name) in keys.zip(all().names()) {
             assert!(!name.contains("options."), "{key}");
         }

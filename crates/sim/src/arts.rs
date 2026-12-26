@@ -1858,11 +1858,15 @@ impl World {
 
     /// What is left of a hit on `g` this far into the combo.
     fn combo_ease(&self, g: usize) -> f32 {
-        if !self.combat.combo_ease {
+        let from = match self.combat.ease_from {
+            0 => k::EASE_FROM,
+            n => f32::from(n),
+        };
+        if !self.combat.combo_ease || self.combat.ease_from == u16::MAX {
             return 1.0;
         }
         let life = self.players[g].life_max.max(1) as f32 / 1000.0;
-        let past = (self.arts.get(g).taken as f32 - k::EASE_FROM * life).max(0.0);
+        let past = (self.arts.get(g).taken as f32 - from * life).max(0.0);
         k::EASE_HALF * life / (k::EASE_HALF * life + past)
     }
 
@@ -1879,9 +1883,18 @@ impl World {
             return v;
         }
         let (scene, taken) = (self.arts.get(g).scene as f32, self.arts.get(g).taken as f32);
-        let most = (k::SCENE_MOST * unit - (taken - scene)).max(k::SCENE_LEAST * unit);
-        let left = most - scene;
-        let slow = (left / ((k::SCENE_MOST - k::EASE_FROM) * unit)).clamp(0.0, 1.0);
+        let limit = match self.combat.scene_most {
+            0 => k::SCENE_MOST,
+            n => f32::from(n),
+        };
+        let (left, slow) = if self.combat.scene_most == u16::MAX {
+            (life as f32, 1.0)
+        } else {
+            let most = (limit * unit - (taken - scene)).max(k::SCENE_LEAST * unit);
+            let left = most - scene;
+            let slow = left / ((k::SCENE_MOST - k::EASE_FROM) * unit);
+            (left, slow.clamp(0.0, 1.0))
+        };
         let lost = libm::ceilf(-(v as f32) * self.combo_ease(g) * slow);
         let lost = (lost.min(left.max(0.0)) as i32).min(life);
         let a = self.arts.at(g);

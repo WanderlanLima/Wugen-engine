@@ -103,8 +103,12 @@ pub struct Combat {
     pub break_system: bool,
     pub critical_blow: bool,
     /// The longer a combo, the less each hit of it takes, past the first
-    /// quarter of the life (the balanced servers; nothing sets it yet).
+    /// quarter of the life (the balanced servers), and scenes take so much.
     pub combo_ease: bool,
+    /// The two limits of `combo_ease`, of 1000 life: where the hits start to
+    /// weaken, and the most of the scenes. 0: the usual, `u16::MAX`: none.
+    pub ease_from: u16,
+    pub scene_most: u16,
     /// Every round opens with the camera back between the fighters, and the
     /// ones after the first give their ROUND n time before FIGHT.
     pub round_ready: bool,

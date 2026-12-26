@@ -290,15 +290,16 @@ impl Worker {
         }
     }
 
-    fn balanced(&self) -> bool {
-        self.fight.as_ref().is_some_and(FightRules::balanced)
+    /// Nobody is blocked for what the analysis finds.
+    fn lenient(&self) -> bool {
+        self.fight.as_ref().is_some_and(FightRules::lenient)
     }
 
-    /// The matchup for the screens: where the fighters are balanced copies,
-    /// what the usual analysis blocks is no block.
+    /// The matchup for the screens: where the analysis blocks nobody, what
+    /// it finds is no block.
     fn shown(&self, v: &MatchupView) -> MatchupView {
         let mut v = v.clone();
-        if self.balanced() {
+        if self.lenient() {
             for c in v.fighters.iter_mut().flatten() {
                 allow(&mut c.decl);
             }
@@ -404,7 +405,7 @@ impl Worker {
                     t.elapsed()
                 );
                 let mut mine = fighter.cloned();
-                if let Some(d) = mine.as_mut().filter(|_| self.balanced()) {
+                if let Some(d) = mine.as_mut().filter(|_| self.lenient()) {
                     allow(d);
                 }
                 self.with(|s| {
@@ -442,7 +443,16 @@ impl Worker {
             .lib
             .find_char(char_id)
             .ok_or_else(|| tf("matchup.is_not_installed", &[("name", &char_id)]))?;
-        let (dir, m) = crate::verify::prepare_online(&self.lib, &entry, self.balanced())
+        if self.fight.as_ref().is_some_and(FightRules::catalog_only) {
+            crate::catalog::wait_list(&self.lib);
+            match crate::catalog::has_original(&self.lib, &entry) {
+                Ok(true) => {}
+                Ok(false) => return Err(tf("fightrules.not_in_catalog", &[("name", &char_id)])),
+                Err(()) => return Err(t("fightrules.no_catalog").into()),
+            }
+        }
+        let copies = self.fight.as_ref().map(FightRules::copies);
+        let (dir, m) = crate::verify::prepare_online(&self.lib, &entry, copies.unwrap_or_default())
             .map_err(|e| format!("{char_id}: {e}"))?;
         let decl = self.lib.declare(&dir, &m).ok_or_else(|| {
             tf(
@@ -488,7 +498,7 @@ impl Worker {
     fn start_uploads(&mut self) {
         let mut rows = Vec::new();
         for (i, (d, dir, m)) in self.mine.iter().enumerate() {
-            if !self.balanced() && d.profile.as_ref().is_some_and(|p| p.blocked()) {
+            if !self.lenient() && d.profile.as_ref().is_some_and(|p| p.blocked()) {
                 // never ship what can never be played
                 continue;
             }
@@ -670,10 +680,25 @@ impl Worker {
         if !self.know_rules() {
             return;
         }
-        // the server does not know the limits: each game sees to the other's
-        if !self.ready_sent && self.balanced() && v.side <= 2 {
+        let rules = self.fight.clone().unwrap_or_default();
+        if !self.ready_sent && rules.catalog_only() && v.side <= 2 {
             let other = fp(usize::from(v.side == 1));
-            if let Err(why) = self.lib.keeps_balance(&other) {
+            let of = self.lib.original_of(&other);
+            if crate::catalog::has(&of) != Ok(true) {
+                log::warn!(
+                    "matchup {}: {} is not in the catalogue",
+                    self.id,
+                    short(&of)
+                );
+                let _ = self.client.leave_matchup(self.id);
+                self.fatal(t("fightrules.theirs_not_in_catalog").to_string());
+                return;
+            }
+        }
+        // the server does not know the limits: each game sees to the other's
+        if !self.ready_sent && rules.balanced() && v.side <= 2 {
+            let other = fp(usize::from(v.side == 1));
+            if let Err(why) = self.lib.keeps_balance(&other, &rules.fighter_limits()) {
                 log::warn!("matchup {}: {} is over: {why}", self.id, short(&other));
                 let _ = self.client.leave_matchup(self.id);
                 self.fatal(t("fightrules.not_balanced").to_string());

@@ -372,6 +372,18 @@ fn key_of(text: &str) -> Option<String> {
     Some(k.trim().to_ascii_lowercase())
 }
 
+/// The value of `key` in the first section `name` of a def.
+pub fn get_in_section(bytes: &[u8], name: &str, key: &str) -> Option<String> {
+    let text = decode(bytes);
+    let is = |l: &str| section(l).map(|(n, _)| n.trim_end().eq_ignore_ascii_case(name));
+    text.lines()
+        .skip_while(|l| is(l) != Some(true))
+        .skip(1)
+        .take_while(|l| is(l).is_none())
+        .find(|l| key_of(l).as_deref() == Some(key))
+        .and_then(|l| Some(strip_comment(l).split_once('=')?.1.trim().to_string()))
+}
+
 /// A line with the ending of `like`.
 fn line(key: &str, value: &str, like: &[u8]) -> Vec<u8> {
     let cr = if like.ends_with(b"\r") { "\r" } else { "" };

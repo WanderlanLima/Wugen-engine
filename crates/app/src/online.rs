@@ -59,6 +59,7 @@ use crate::official::{self, Stamp, Trust};
 use crate::play::{FightSetup, NetMode};
 use crate::system::SystemData;
 use crate::uiscreen::{Cached, Host, MemImage, MouseEvent, Profile, viewport};
+use crate::verify::Copies;
 use crate::versus::Portrait;
 use rugen_net::online::{BotPair, InfoExtra, RoomBots, SignedBlob};
 use rugen_net::online::{FighterCard, VerdictKind};
@@ -991,7 +992,7 @@ pub struct OnlineScreen {
     bots: Option<RoomBots>,
     /// The fight against a bot we are choosing our fighter for.
     bot_pick: Option<BotPair>,
-    /// The balanced copies for that fight, being made.
+    /// The copies for that fight, being made.
     bot_prep: Option<(BotPair, Pending<[PathBuf; 2]>)>,
     /// The fight against a bot of ours last announced.
     bot_told: Option<crate::botfight::Place>,
@@ -2935,7 +2936,8 @@ impl OnlineScreen {
     pub fn opponent(&self) -> (String, Option<String>) {
         if let Some(p) = &self.bot_pick {
             let seed = self.bots.as_ref().map_or(0, |b| b.seed);
-            let def = crate::botfight::fighter(&self.lib, seed, p.bot);
+            let def =
+                crate::botfight::fighter(&self.lib, seed, p.bot, self.fight_rules().catalog_only());
             return (
                 self.entrant_name(p.bot),
                 def.map(|d| crate::game::char_card(&d).0.to_uppercase()),
@@ -3010,16 +3012,30 @@ impl OnlineScreen {
     }
 
     /// The fighter for our fight against a bot is picked. On a server that
-    /// plays balanced the copies come first ([`Self::poll_bot_prep`]).
+    /// with limits the copies come first ([`Self::poll_bot_prep`]).
     fn start_bot_fight(&mut self, char_id: &str, pair: BotPair) {
         let Some(seed) = self.bots.as_ref().map(|b| b.seed) else {
             return;
         };
-        if self.fight_rules().balanced() {
+        let rules = self.fight_rules();
+        if rules.catalog_only()
+            && let Some(e) = self.lib.find_char(char_id)
+        {
+            let why = match crate::catalog::has_original(&self.lib, &e) {
+                Ok(true) => None,
+                Ok(false) => Some(tf("fightrules.not_in_catalog", &[("name", &char_id)])),
+                Err(()) => Some(t("fightrules.no_catalog").to_string()),
+            };
+            if let Some(why) = why {
+                self.problem(t("tournament.bot_no_fighter").into(), why, None);
+                return;
+            }
+        }
+        if matches!(rules.copies(), Copies::Balanced(_) | Copies::Blocked) {
             let (lib, id) = (self.lib.clone(), char_id.to_string());
             self.status = t("online.preparing_your_fighter").into();
             let work = move || {
-                crate::botfight::balanced(&lib, &id, seed, pair.bot)
+                crate::botfight::within(&lib, &id, seed, pair.bot, &rules)
                     .map_err(rugen_net::online::OnlineError::Server)
             };
             self.bot_prep = Some((pair, Pending::spawn(work)));
@@ -3030,7 +3046,7 @@ impl OnlineScreen {
                 .or_else(|| self.lib.prepare_char(&e).ok())
                 .map(|(d, m)| m.def_path(&d))
         });
-        let foe = crate::botfight::fighter(&self.lib, seed, pair.bot);
+        let foe = crate::botfight::fighter(&self.lib, seed, pair.bot, rules.catalog_only());
         match (mine, foe) {
             (Some(p1), Some(p2)) => self.bot_fight_with([p1, p2], pair),
             _ => self.no_bot_fight(),
@@ -3045,7 +3061,7 @@ impl OnlineScreen {
         );
     }
 
-    /// The balanced copies are made: fight, if the fight still waits.
+    /// The copies are made: fight, if the fight still waits.
     fn poll_bot_prep(&mut self) {
         let Some((pair, made)) = self.bot_prep.as_mut() else {
             return;
@@ -3379,7 +3395,7 @@ impl OnlineScreen {
                 &[("rating", &rating), ("r", &r), ("g", &g)],
             );
         }
-        let official_block = official::blocked(&d.fingerprint);
+        let official_block = self.feed_block(&d.fingerprint);
         let name = d.name.to_uppercase();
         let len = name.chars().count();
         json!({
@@ -3407,15 +3423,20 @@ impl OnlineScreen {
         })
     }
 
+    /// Why the official server blocks this fighter, where that counts.
+    fn feed_block(&self, fingerprint: &str) -> Option<String> {
+        official::blocked(fingerprint).filter(|_| !self.fight_rules().lenient())
+    }
+
     /// One side's transfer / server check on the matchup panel: a short
     /// line and a 0-100 bar. `xfer` is this side's transfer (our upload,
     /// their download), `sending` names it.
-    fn side_xfer(card: Option<&FighterCard>, xfer: &[Xfer], sending: &str) -> Value {
+    fn side_xfer(&self, card: Option<&FighterCard>, xfer: &[Xfer], sending: &str) -> Value {
         let Some(c) = card else {
             return json!({ "text": "", "pct": 0 });
         };
         let blocked = c.decl.profile.as_ref().is_some_and(|p| p.blocked())
-            || official::blocked(&c.decl.fingerprint).is_some();
+            || self.feed_block(&c.decl.fingerprint).is_some();
         let failed = xfer.iter().any(|x| matches!(x.state, XferState::Failed(_)));
         let withheld = xfer.iter().any(|x| x.state == XferState::Withheld);
         let moving = !xfer.is_empty() && !xfer.iter().all(Xfer::finished);
@@ -3459,12 +3480,13 @@ impl OnlineScreen {
         let me = usize::from(v.side == 2);
         let opp = 1 - me;
         let phase = v.phase.as_str();
+        let feed_counts = !self.fight_rules().lenient();
         let status_of = |i: usize| -> String {
             let Some(card) = &v.fighters[i] else {
                 return t("online.picking").into();
             };
             let blocked = card.decl.profile.as_ref().is_some_and(|p| p.blocked())
-                || official::blocked(&card.decl.fingerprint).is_some();
+                || feed_counts && official::blocked(&card.decl.fingerprint).is_some();
             if blocked {
                 t("online.blocked").into()
             } else if v.ready[i] {
@@ -3528,17 +3550,17 @@ impl OnlineScreen {
         );
         let (left_xfer, right_xfer) = if spectator {
             (
-                Self::side_xfer(v.fighters[0].as_ref(), &[], ""),
-                Self::side_xfer(v.fighters[1].as_ref(), &[], ""),
+                self.side_xfer(v.fighters[0].as_ref(), &[], ""),
+                self.side_xfer(v.fighters[1].as_ref(), &[], ""),
             )
         } else {
             (
-                Self::side_xfer(
+                self.side_xfer(
                     v.fighters[me].as_ref(),
                     &snap.uploads,
                     t("online.sending_fighter"),
                 ),
-                Self::side_xfer(
+                self.side_xfer(
                     v.fighters[opp].as_ref(),
                     &snap.downloads,
                     t("online.receiving_fighter"),
@@ -3781,6 +3803,8 @@ impl OnlineScreen {
             && self.auto.is_none()
             && self.dialog.is_none()
             && !self.want_select
+            // (where every fighter comes one way, a copy would not be used)
+            && !self.fight_rules().lenient()
             && let Some(m) = mx.snap.mine.clone()
         {
             let unfair = mx.snap.verdict() == Some(VerdictKind::Unbalanced);
@@ -4026,10 +4050,11 @@ impl OnlineScreen {
         let page = page.min(pages.len().saturating_sub(1));
         let last = page + 1 >= pages.len();
         let ok = (t("common.ok").to_string(), "dialog:close".to_string());
+        let (title, body) = pages.get(page).cloned().unwrap_or_default();
         Dialog {
             kicker: t("fightrules.kicker").into(),
-            title: rules.title(page),
-            body: pages.get(page).cloned().unwrap_or_default(),
+            title,
+            body,
             primary: if last {
                 ok.clone()
             } else {

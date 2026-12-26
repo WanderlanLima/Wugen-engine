@@ -449,6 +449,11 @@ pub struct CombatRules {
     /// Long combos weaken (balanced servers only).
     #[serde(default)]
     pub combo_ease: bool,
+    /// Its limits (older recordings: the usual ones).
+    #[serde(default)]
+    pub ease_from: u16,
+    #[serde(default)]
+    pub scene_most: u16,
     /// The camera and the pause of a new round (older recordings: neither).
     #[serde(default)]
     pub round_ready: bool,
@@ -480,6 +485,8 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             parry: c.parry,
             throw_escape: c.throw_escape,
             combo_ease: c.combo_ease,
+            ease_from: c.ease_from,
+            scene_most: c.scene_most,
             limbs: c.limbs,
             power_break: c.power_break,
             shadow: c.shadow,
@@ -1499,6 +1506,8 @@ impl Match {
                 duel: cfg.game.duel,
                 parry: cfg.game.parry,
                 combo_ease: false,
+                ease_from: 0,
+                scene_most: 0,
                 throw_escape: cfg.game.throw_escape,
                 limbs: cfg.game.limbs,
                 power_break: cfg.game.power_break,

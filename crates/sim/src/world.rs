@@ -5909,6 +5909,28 @@ mod tests {
     }
 
     #[test]
+    fn the_host_moves_where_combos_weaken_and_scenes_stop() {
+        let took = |from: u16, most: u16| {
+            let mut w = world()?;
+            w.combat.combo_ease = true;
+            (w.combat.ease_from, w.combat.scene_most) = (from, most);
+            let max = w.players[1].life_max;
+            let scene: i32 = (0..400).map(|_| -w.eased_loss(1, -max / 200)).sum();
+            let mut w = world()?;
+            w.combat.combo_ease = true;
+            (w.combat.ease_from, w.combat.scene_most) = (from, most);
+            let hits: i32 = (0..20).map(|_| w.arts_damage(0, 1, max / 20)).sum();
+            Some([scene * 1000 / max, hits * 1000 / max])
+        };
+        let Some(usual) = took(0, 0) else { return };
+        assert_eq!(took(250, 450), Some(usual));
+        let [scene, hits] = took(500, 700).unwrap();
+        assert!((usual[0] + 100..=700).contains(&scene) && hits > usual[1]);
+        let [scene, hits] = took(u16::MAX, u16::MAX).unwrap();
+        assert!(scene >= 1000 && hits >= 1000, "{scene} {hits}");
+    }
+
+    #[test]
     fn life_a_scene_takes_counts_in_the_combo() {
         let Some(mut w) = world() else { return };
         assert_eq!(w.eased_loss(1, -100), -100);

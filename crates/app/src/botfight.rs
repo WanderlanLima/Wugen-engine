@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use rugen_content::{Entry, Library};
 use rugen_net::online::{BotPair, OnlineClient, OnlineResult};
 
+use crate::fightrules::FightRules;
 use crate::online::room_refused;
+use crate::verify::Copies;
 
 /// How often the room hears from us during the fight.
 const BEAT: Duration = Duration::from_secs(10);
@@ -164,22 +166,37 @@ fn fighters(lib: &Library, seed: u32, bot: u64) -> impl Iterator<Item = (Entry, 
 }
 
 /// The fighter `bot` brings.
-pub fn fighter(lib: &Library, seed: u32, bot: u64) -> Option<PathBuf> {
-    fighters(lib, seed, bot).next().map(|(_, def)| def)
+pub fn fighter(lib: &Library, seed: u32, bot: u64, catalog_only: bool) -> Option<PathBuf> {
+    let mut all = fighters(lib, seed, bot);
+    all.find(|(e, _)| !catalog_only || crate::catalog::has_original(lib, e) == Ok(true))
+        .map(|(_, def)| def)
 }
 
-/// How many of a bot's fighters are tried for one that can be balanced.
+/// How many of a bot's fighters are tried for one that can play.
 const TRIES: usize = 5;
 
-/// Both fighters of a fight on a server that plays balanced: the copies
-/// that keep to its limits, made now if need be (it takes a while), never
-/// the originals.
-pub fn balanced(lib: &Library, mine: &str, seed: u32, bot: u64) -> Result<[PathBuf; 2], String> {
+/// Both fighters of a fight on a server with limits: copies that keep to
+/// them (`copies` says when), made now if need be (it takes a while), never
+/// a fighter that is over them.
+pub fn within(
+    lib: &Library,
+    mine: &str,
+    seed: u32,
+    bot: u64,
+    rules: &FightRules,
+) -> Result<[PathBuf; 2], String> {
+    let copies = rules.copies();
     let copy = |e: &Entry| -> Result<PathBuf, String> {
         let (dir, m) =
-            crate::verify::prepare_online(lib, e, true).map_err(|x| format!("{}: {x}", e.id))?;
-        lib.keeps_balance(m.fingerprint.as_deref().unwrap_or_default())
-            .map_err(|x| format!("{}: {x}", e.id))?;
+            crate::verify::prepare_online(lib, e, copies).map_err(|x| format!("{}: {x}", e.id))?;
+        let kept = match copies {
+            Copies::Balanced(limits) => {
+                lib.keeps_balance(m.fingerprint.as_deref().unwrap_or_default(), &limits)
+            }
+            _ if crate::verify::blocked(&m) => Err("over the official limits".into()),
+            _ => Ok(()),
+        };
+        kept.map_err(|x| format!("{}: {x}", e.id))?;
         Ok(m.def_path(&dir))
     };
     let e = lib
@@ -187,7 +204,10 @@ pub fn balanced(lib: &Library, mine: &str, seed: u32, bot: u64) -> Result<[PathB
         .ok_or_else(|| format!("{mine}: not installed"))?;
     let me = copy(&e)?;
     let mut why = "no fighter for the bot".to_string();
-    for (e, _) in fighters(lib, seed, bot).take(TRIES) {
+    for (e, _) in fighters(lib, seed, bot)
+        .filter(|(e, _)| !rules.catalog_only() || crate::catalog::has_original(lib, e) == Ok(true))
+        .take(TRIES)
+    {
         match copy(&e) {
             Ok(foe) => return Ok([me, foe]),
             Err(x) => {
@@ -232,6 +252,7 @@ mod tests {
 
     #[test]
     fn both_sides_are_balanced_copies() {
+        let rules = |n: &str| FightRules::new(vec![n.to_string()]);
         let kfm =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../reference/mugen-1.1b1/chars/kfm");
         if !kfm.join("kfm.def").exists() {
@@ -249,13 +270,18 @@ mod tests {
         std::fs::copy(kfm.join("../..").join(common), root.join(common)).unwrap();
         let lib = Library::discover(Some(&root));
         assert_eq!(lib.root, root);
-        let copies = balanced(&lib, "kfm", 7, 1).unwrap();
-        let original = fighter(&lib, 7, 1).unwrap();
+        let copies = within(&lib, "kfm", 7, 1, &rules("balanced")).unwrap();
+        let original = fighter(&lib, 7, 1, false).unwrap();
         for c in &copies {
             assert_ne!(c, &original);
             assert!(crate::game::char_card(c).0.ends_with("(EQ)"), "{c:?}");
         }
-        assert!(balanced(&lib, "nobody", 7, 1).is_err());
+        assert!(within(&lib, "nobody", 7, 1, &rules("balanced")).is_err());
+        // within the official limits already: the original plays there
+        let own = within(&lib, "kfm", 7, 1, &rules("official")).unwrap();
+        assert!(own.iter().all(|c| c == &original), "{own:?}");
+        // no list to look in: nobody is known to be of the catalogue
+        assert!(fighter(&lib, 7, 1, true).is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

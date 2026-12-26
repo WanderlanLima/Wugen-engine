@@ -604,6 +604,23 @@ Objetivo: o sistema de balanceamento, para qualquer lutador. Os originais nunca 
 - **Medido:** as 493 cópias passam na conferência; Thor original é recusado e a cópia aceita, criada em 0,8 s; testes das bibliotecas, de `fightrules` e do servidor (um teste de prioridade de processo já falhava antes, neste celular).
 - **Não verificado:** o app do servidor compilado, celular.
 
+### Livre, Oficial e Equilibrado (26/12/2026)
+
+- Solto passou a se chamar **Livre** e entrou o **Oficial**. O app manda sempre um nome em `fight_rules`: `free`, `official` ou `balanced`; o que um app antigo guardou sem nome vira `free`. Sem nome nenhum (servidor oficial, servidor antigo) nada mudou.
+- **Livre:** sempre o original (`Copies::Never`), e a análise não bloqueia ninguém. No servidor (`lenient`) também não contam os bloqueios antigos da análise nem a lista do servidor oficial; valem os do dono, perfil falso e falta de sincronia. DESEQUILIBRADO continua pedindo o sim dos dois.
+- **Oficial:** quem a análise ou a lista oficial bloqueia entra como cópia (ON), feita na hora (`Copies::Blocked`); os outros, com o original ou a cópia que o jogador já preparou. O servidor julga como o oficial.
+- Contra bot do bracket, Oficial e Equilibrado fazem as cópias antes (`botfight::within`).
+- **Medido, dois jogos no Linux:** Denji x Midoriya até o fim nos dois modos, Livre com os originais e Oficial com as cópias (ON), aceitas pelo servidor. **Não verificado:** app do servidor compilado, celular, bot do bracket no Oficial em luta.
+
+### Limites do dono e só catálogo (26/12/2026)
+
+- **Limites do Equilibrado** viajam como nomes em `fight_rules`, só os mudados: `hit_`, `combo_`, `scene_` e `stop_` (quadros), com número ou `off` (`MOVED` em `fightrules.rs`, `Limits` em `rugen_fair::balance`). As curvas crescem na mesma proporção; no padrão, as cópias têm os mesmos golpes de antes. `combo_` é só da luta (`Combat::ease_from`), `scene_` é das cópias e da luta (`scene_most`), `hit_` e `stop_` só das cópias. A conferência (`balance::kept`) olha golpe e cena por estado, com os limites daquele servidor.
+- Receitas: `RULES` = 2. Toda cópia diz de quem veio (`wugen.from` no `[Info]`); as (ON) da regra 1 são refeitas sozinhas. Das equilibradas ficam a do padrão e a de um outro conjunto de limites.
+- **`catalog`** (nos três modos): meu lutador precisa ter a `fingerprint` do `catalog.json` atual, senão a escolha é recusada com aviso; o jogo confere também o do adversário antes de começar. O original não tem como mentir; **a cópia diz a origem dela, e um jogo adulterado poderia mentir aí** (os limites continuam conferidos).
+- `rugen online-copy <id> --balanced --rules hit_300,stop_off` cria e confere.
+- `ONLINE_VERSION` não mudou: jogo antigo não conhece os nomes novos e pede atualização.
+- **Medido, dois jogos no Linux:** Equilibrado com `hit_200`, `stop_60`, `combo_off` e `catalog`, Denji x Midoriya (EQ) até o fim, mesmo vencedor; lutador fora do catálogo recusado na escolha (Livre) e, vindo do adversário como cópia (ON), antes de começar (Oficial). Cópias conferidas em lutadores do celular, com limites apertados. **Não verificado:** app do servidor compilado (só os recursos), telas no celular, bot do bracket com limites ou catálogo em luta.
+
 ### Teste com dois jogos (25/12/2026)
 
 - Na leitura `Servers` as somas dão a volta (`wrapping`), como no servidor em release; na `Exact`, saturam. As cópias e a conferência usam `Exact`, que lê todos os controladores.

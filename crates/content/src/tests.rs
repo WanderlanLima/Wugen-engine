@@ -460,18 +460,48 @@ fn an_online_copy_is_fair_and_installs() {
 
     // a balanced copy lives next to it, keeps to its limits and is reused
     let entry = lib.find_char("Folder").unwrap();
-    let (_, eq) = lib.balanced_copy(&entry).unwrap();
+    let usual = crate::fit::Limits::default();
+    let (_, eq) = lib.balanced_copy(&entry, &usual).unwrap();
     assert_eq!(eq.display_name, "Tiny Guy (EQ)");
     let eq = eq.fingerprint.unwrap();
     assert_ne!(eq, fp);
     assert_eq!(
-        lib.balanced_copy(&entry).unwrap().1.fingerprint,
+        lib.balanced_copy(&entry, &usual).unwrap().1.fingerprint,
         Some(eq.clone())
     );
     assert_eq!(
         lib.for_online(&entry).unwrap().unwrap().1.fingerprint,
         Some(fp.clone())
     );
+    // other limits make another copy, and the usual one stays; what only the
+    // fight sees to makes none
+    let hard = crate::fit::Limits {
+        hit: Some(100),
+        combo: None,
+        ..usual
+    };
+    let by = |l| {
+        lib.balanced_copy(&entry, &l)
+            .unwrap()
+            .1
+            .fingerprint
+            .unwrap()
+    };
+    let low = by(hard);
+    assert!(
+        low != eq
+            && low
+                == by(crate::fit::Limits {
+                    combo: Some(100),
+                    ..hard
+                })
+    );
+    assert_eq!(by(usual), eq);
+    // every copy says whose it is
+    let own = old.fingerprint.clone().unwrap();
+    for f in [&own, &fp, &eq, &low] {
+        assert_eq!(lib.original_of(f), own);
+    }
 
     // one fighter in the lists; the copy goes and comes back the same
     let ids = || lib.chars().into_iter().map(|e| e.id).collect::<Vec<_>>();

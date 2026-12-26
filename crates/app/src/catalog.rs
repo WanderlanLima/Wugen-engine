@@ -65,6 +65,9 @@ pub struct Item {
     pub url: String,
     pub size: u64,
     pub sha256: String,
+    /// Of what is played in it ([`rugen_fair`]).
+    #[serde(default)]
+    pub fingerprint: String,
     #[serde(default)]
     pub face: Option<Face>,
     /// Start of the SHA-256 of the versions this one took the place of.
@@ -308,7 +311,37 @@ pub fn start(lib: &Library) {
         .spawn(move || c.refresh());
 }
 
+/// Is this fighter one of the catalogue's, as it is there now? `Err`: there
+/// is no list to look in.
+pub fn has(fingerprint: &str) -> Result<bool, ()> {
+    get().ok_or(())?.has(fingerprint)
+}
+
+/// Before [`has`], from a thread that can wait: the list may still be coming
+/// (the game just opened).
+pub fn wait_list(lib: &Library) {
+    start(lib);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    let coming = |c: &Arc<Catalog>| c.has("").is_err() && c.status() == Status::Loading;
+    while get().is_some_and(coming) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// [`has`] of the fighter a player has here, whatever copy of it plays.
+pub fn has_original(lib: &Library, e: &rugen_content::Entry) -> Result<bool, ()> {
+    let own = lib.prepare_char(e).ok().and_then(|(_, m)| m.fingerprint);
+    own.map_or(Ok(false), |f| has(&f))
+}
+
 impl Catalog {
+    fn has(&self, fingerprint: &str) -> Result<bool, ()> {
+        let s = self.lock();
+        let mut chars = s.items.iter().filter(|i| i.kind == Kind::Char).peekable();
+        chars.peek().ok_or(())?;
+        Ok(!fingerprint.is_empty() && chars.any(|i| i.fingerprint == fingerprint))
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -18,6 +18,8 @@ use rugen_formats::rgc::{self, Archive, Entry, SectionKind, Writer};
 
 use serde::{Deserialize, Serialize};
 
+pub use rugen_fair::balance::Limits;
+
 use crate::{Error, KeyLock, Kind, Library, Manifest, Result};
 
 /// What the copy's id and shown name end in.
@@ -33,8 +35,12 @@ pub fn copy_id(id: &str) -> String {
 }
 
 /// Goes up when copies come out otherwise and the old ones should not be
-/// used. 1: hits the analysis misread were raised to 350.
-const RULES: u32 = 1;
+/// used. 1: hits the analysis misread were raised to 350. 2: a copy says
+/// which fighter it was made from ([`FROM`]).
+const RULES: u32 = 2;
+/// `[Info]` of a copy: the fingerprint of its original. Servers with only the
+/// catalogue's fighters look at it.
+const FROM: &str = "wugen.from";
 
 /// How to make the copy of a fighter again.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -49,19 +55,21 @@ struct Recipe {
     /// For servers that play balanced ([`rugen_fair::balance`]).
     #[serde(default)]
     balanced: bool,
+    /// By which limits.
+    #[serde(default)]
+    limits: Limits,
     /// The [`RULES`] it was made by (0: before they were counted).
     #[serde(default)]
     rules: u32,
 }
 
-fn plan(def: &Path, balanced: bool) -> Result<(Vec<rugen_fair::fit::Edited>, Fit)> {
+fn plan(def: &Path, balanced: Option<&Limits>) -> Result<(Vec<rugen_fair::fit::Edited>, Fit)> {
     let other = |e: rugen_fair::Error| Error::Other(e.to_string());
     let files =
         rugen_fair::files::content_files(rugen_fair::Kind::Char, def, None).map_err(other)?;
-    if balanced {
-        rugen_fair::balance::plan(&files).map_err(other)
-    } else {
-        rugen_fair::fit::plan(&files).map_err(other)
+    match balanced {
+        Some(limits) => rugen_fair::balance::plan(&files, limits).map_err(other),
+        None => rugen_fair::fit::plan(&files).map_err(other),
     }
 }
 
@@ -84,7 +92,12 @@ pub fn notes(fit: &Fit) -> String {
 }
 
 /// What the copy of the fighter `id` at `content` is made of.
-fn recipe(id: &str, from: &str, content: &Path, balanced: bool) -> Result<(Recipe, Fit)> {
+fn recipe(
+    id: &str,
+    from: &str,
+    content: &Path,
+    balanced: Option<&Limits>,
+) -> Result<(Recipe, Fit)> {
     let meta = Archive::open(content)?.meta()?;
     let def = content.join(&meta.def);
     let (edited, fit) = plan(&def, balanced)?;
@@ -96,13 +109,18 @@ fn recipe(id: &str, from: &str, content: &Path, balanced: bool) -> Result<(Recip
         let r = rgc::canon(&r.to_string_lossy());
         texts.push((r, rugen_proto::b64_encode(&bytes)));
     }
-    let end = if balanced { BALANCED } else { NAME };
+    let end = if balanced.is_some() { BALANCED } else { NAME };
     let name = format!("{}{end}", meta.name.trim_end_matches(end).trim());
     let text = rugen_formats::vfs::read(&def).map_err(|e| Error::Other(e.to_string()))?;
     let quoted = format!("\"{}\"", name.replace('"', ""));
     texts.push((
         rgc::canon(&meta.def),
-        rugen_proto::b64_encode(&rename(&text, &quoted, name.is_ascii())),
+        rugen_proto::b64_encode(&set_in_section(
+            &rename(&text, &quoted, name.is_ascii()),
+            "info",
+            FROM,
+            from,
+        )),
     ));
     let r = Recipe {
         id: id.into(),
@@ -110,7 +128,8 @@ fn recipe(id: &str, from: &str, content: &Path, balanced: bool) -> Result<(Recip
         texts,
         name,
         notes: notes(&fit),
-        balanced,
+        balanced: balanced.is_some(),
+        limits: balanced.copied().unwrap_or_default(),
         rules: RULES,
     };
     Ok((r, fit))
@@ -222,19 +241,24 @@ impl Library {
     /// Prepare fighter `id` for online play: its copy, ready to use, and
     /// what changed.
     pub fn online_copy(&self, id: &str) -> Result<(PathBuf, Manifest, Fit)> {
-        self.copy_for(id, false)
+        self.copy_for(id, None)
     }
 
     /// The balanced copy of `entry`, made now if there is none of the
     /// fighter as it is.
-    pub fn balanced_copy(&self, entry: &crate::Entry) -> Result<(PathBuf, Manifest)> {
-        if let Some(found) = self.ready_copy(entry, true)? {
+    pub fn balanced_copy(
+        &self,
+        entry: &crate::Entry,
+        limits: &Limits,
+    ) -> Result<(PathBuf, Manifest)> {
+        let limits = Some(&limits.of_copies());
+        if let Some(found) = self.ready_copy(entry, limits)? {
             return Ok(found);
         }
-        self.copy_for(&entry.id, true).map(|(d, m, _)| (d, m))
+        self.copy_for(&entry.id, limits).map(|(d, m, _)| (d, m))
     }
 
-    fn copy_for(&self, id: &str, balanced: bool) -> Result<(PathBuf, Manifest, Fit)> {
+    fn copy_for(&self, id: &str, balanced: Option<&Limits>) -> Result<(PathBuf, Manifest, Fit)> {
         let entry = self
             .find_char(id)
             .ok_or_else(|| Error::Other(format!("{id}: not installed")))?;
@@ -254,10 +278,13 @@ impl Library {
         let text = serde_json::to_vec(&r).map_err(|e| Error::Other(e.to_string()))?;
         fs::write(&tmp, text)?;
         fs::rename(&tmp, &new)?;
+        // (of the balanced ones, the usual limits and one server's others stay)
+        let usual = |r: &Recipe| r.limits == Limits::default();
+        let old = |o: Recipe| {
+            o.id == r.id && o.balanced == r.balanced && (o.rules != RULES || usual(&o) == usual(&r))
+        };
         for (p, _) in self.recipes() {
-            if p != new
-                && Self::read_recipe(&p).is_some_and(|o| o.id == r.id && o.balanced == balanced)
-            {
+            if p != new && Self::read_recipe(&p).is_some_and(old) {
                 let _ = fs::remove_file(p);
             }
         }
@@ -275,26 +302,48 @@ impl Library {
     /// The copy of `entry` for online play, when one was prepared from the
     /// fighter as it is now, by the rules of now.
     pub fn for_online(&self, entry: &crate::Entry) -> Result<Option<(PathBuf, Manifest)>> {
-        self.ready_copy(entry, false)
+        if let Some(found) = self.ready_copy(entry, None)? {
+            return Ok(Some(found));
+        }
+        // made by the rules before these, which only did not say from whom
+        let before = |r: &Recipe| r.id == entry.id && !r.balanced && r.rules == 1;
+        let mut recipes = self.recipes().into_iter();
+        let Some(old) = recipes.find_map(|(p, _)| Self::read_recipe(&p).filter(before)) else {
+            return Ok(None);
+        };
+        if self.original(entry)?.1 != old.from {
+            return Ok(None);
+        }
+        self.copy_for(&entry.id, None).map(|(d, m, _)| Some((d, m)))
     }
 
     /// Does the prepared fighter with this fingerprint keep to the balanced
     /// limits? `Err`: what does not.
-    pub fn keeps_balance(&self, fp: &str) -> std::result::Result<(), String> {
+    pub fn keeps_balance(&self, fp: &str, limits: &Limits) -> std::result::Result<(), String> {
         let def = self.def_for_fingerprint(fp).ok_or("not here")?;
         rugen_fair::files::content_files(rugen_fair::Kind::Char, &def, None)
-            .and_then(|f| rugen_fair::balance::kept(&f))
+            .and_then(|f| rugen_fair::balance::kept(&f, limits))
             .map_err(|e| e.to_string())?
+    }
+
+    /// The fingerprint of the original that `fp` is, or says to be a copy of.
+    pub fn original_of(&self, fp: &str) -> String {
+        self.def_for_fingerprint(fp)
+            .and_then(|def| rugen_formats::vfs::read(&def).ok())
+            .and_then(|text| rugen_fair::fit::get_in_section(&text, "info", FROM))
+            .filter(|from| rugen_proto::is_fingerprint(from))
+            .unwrap_or_else(|| fp.to_string())
     }
 
     fn ready_copy(
         &self,
         entry: &crate::Entry,
-        balanced: bool,
+        balanced: Option<&Limits>,
     ) -> Result<Option<(PathBuf, Manifest)>> {
         for (p, fp) in self.recipes() {
             let Some(r) = Self::read_recipe(&p)
-                .filter(|r| r.id == entry.id && r.rules == RULES && r.balanced == balanced)
+                .filter(|r| r.id == entry.id && r.rules == RULES)
+                .filter(|r| r.balanced.then_some(&r.limits) == balanced)
             else {
                 continue;
             };

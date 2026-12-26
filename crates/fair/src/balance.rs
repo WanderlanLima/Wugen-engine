@@ -1,7 +1,7 @@
 //! BALANCED: a copy of a fighter for servers with a balance of their own.
-//! Prototype: nothing in the game calls it yet.
+//! The host of the server can move or switch off each limit ([`Limits`]).
 //!
-//! Not a ceiling, which would make every strong hit the same: up to [`FREE`]
+//! Not a ceiling, which would make every strong hit the same: up to a point
 //! nothing changes, and above it damage bends towards a limit it never
 //! reaches, so the harder of two hits stays the harder one. The limit is
 //! higher for moves that cost more of the power bar. What the analysis
@@ -18,46 +18,103 @@ use crate::fit::{Change, Edits, Fit, Text, consts, parse, stats};
 use crate::peak;
 use crate::profile::{Reading, can_fire, examine, konst_i};
 
-/// Damage no one touches.
-const FREE: f64 = 250.0;
-/// What a hit comes near to: a move for free, and with the whole bar.
-const TOP: [f64; 2] = [350.0, 450.0];
-/// The same through a guard.
-const GUARD: f64 = 150.0;
-/// Ticks a time stop holds the opponent.
-const STOP: i32 = 180;
+/// What the host of a server chose; `None`: no such limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Limits {
+    /// What the hit of a move for free comes near to (100 more with the
+    /// whole power bar).
+    pub hit: Option<u16>,
+    /// The most a scene takes from the opponent's life without a hit.
+    pub scene: Option<u16>,
+    /// Ticks a time stop holds the opponent.
+    pub stop: Option<u16>,
+    /// What a combo takes (of 1000 life) before its hits weaken. The fight
+    /// sees to this one, not the copies.
+    pub combo: Option<u16>,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            hit: Some(350),
+            scene: Some(450),
+            stop: Some(180),
+            combo: Some(250),
+        }
+    }
+}
+
+impl Limits {
+    /// The ones the copies are made by.
+    pub fn of_copies(self) -> Self {
+        Self {
+            combo: Self::default().combo,
+            ..self
+        }
+    }
+
+    fn hits(&self) -> Option<Curve> {
+        self.hit.map(f64::from).map(|h| Curve {
+            free: h * 5.0 / 7.0,
+            top: [h, h + 100.0],
+        })
+    }
+
+    fn scenes(&self) -> Option<Curve> {
+        self.scene.map(f64::from).map(|s| Curve {
+            free: s * 5.0 / 9.0,
+            top: [s * 7.0 / 9.0, s],
+        })
+    }
+}
+
+/// Up to `free` damage stays; above it, it nears `top`: of a move for free,
+/// and of one that costs the whole bar.
+#[derive(Clone, Copy, Debug)]
+struct Curve {
+    free: f64,
+    top: [f64; 2],
+}
+
 /// Longest a move is safe from hits, from one controller.
 const SAFE: i32 = 120;
 
-/// Where damage `d` goes, for a move costing `share` of the bar.
-pub fn bend(d: f64, share: f64) -> f64 {
-    if d <= FREE {
-        return d;
+impl Curve {
+    /// Where damage `d` goes, for a move costing `share` of the bar.
+    fn bend(self, d: f64, share: f64) -> f64 {
+        let Self { free, top } = self;
+        if d <= free {
+            return d;
+        }
+        let room = top[0] + (top[1] - top[0]) * share.clamp(0.0, 1.0) - free;
+        // (a gentler bend than the slope 1 it leaves: 600 is well over 350)
+        (free + room * (1.0 - libm::exp(-(d - free) / 400.0))).min(d)
     }
-    let room = TOP[0] + (TOP[1] - TOP[0]) * share.clamp(0.0, 1.0) - FREE;
-    // (a gentler bend than the slope 1 it leaves: 600 is well over 350)
-    FREE + room * (1.0 - libm::exp(-(d - FREE) / 400.0))
 }
 
 type States = BTreeMap<i32, (usize, StateDef)>;
 
 /// Edit `texts` like [`crate::fit::fit`], by the balanced rules.
-pub fn balance(texts: &mut [Text], cns: usize, localcoord: f32) -> Fit {
+pub fn balance(texts: &mut [Text], cns: usize, localcoord: f32, limits: &Limits) -> Fit {
     let mut out = Fit::default();
     let look = |texts: &[Text]| {
         let defs = parse(texts).into_iter().map(|(n, (_, s))| (n, s)).collect();
         examine(consts(texts, cns, localcoord), &defs, Reading::Exact).0
     };
     out.before = look(texts);
-    shorten_stops(texts, &mut out.changes);
+    if let Some(stop) = limits.stop {
+        shorten_stops(texts, stop.into(), &mut out.changes);
+    }
     let states = parse(texts);
     let cost = costs(&states);
     let mut edits = Edits::default();
     for (no, (file, s)) in &states {
         let share = cost.get(no).copied().unwrap_or(0.0);
-        hits(*file, s, share, &mut edits, &mut out.changes);
+        hits(*file, s, share, limits.hits(), &mut edits, &mut out.changes);
     }
-    drains(&states, &cost, &mut edits, &mut out.changes);
+    if let Some(c) = limits.scenes() {
+        drains(&states, &cost, c, &mut edits, &mut out.changes);
+    }
     edits.apply(texts);
     out.after = look(texts);
     stats(texts, cns, localcoord, &mut out);
@@ -65,24 +122,35 @@ pub fn balance(texts: &mut [Text], cns: usize, localcoord: f32) -> Fit {
 }
 
 /// [`crate::fit::plan`] by the balanced rules.
-pub fn plan(files: &crate::ContentFiles) -> crate::Result<(Vec<crate::fit::Edited>, Fit)> {
-    crate::fit::plan_with(files, balance)
+pub fn plan(
+    files: &crate::ContentFiles,
+    limits: &Limits,
+) -> crate::Result<(Vec<crate::fit::Edited>, Fit)> {
+    crate::fit::plan_with(files, |t, cns, lc| balance(t, cns, lc, limits))
 }
 
 /// Does a fighter keep to the balanced limits? `Err`: what does not. Each
 /// game asks this of the opponent's files: a server that plays balanced does
 /// not know the limits itself.
-pub fn kept(files: &crate::ContentFiles) -> crate::Result<std::result::Result<(), String>> {
+pub fn kept(
+    files: &crate::ContentFiles,
+    limits: &Limits,
+) -> crate::Result<std::result::Result<(), String>> {
     let p = crate::profile::analyze_exact(files)?;
     let bad = |what: String| Ok(Err(what));
     // (a scene that stops time is left alone by [`balance`] too)
     let block = |f: &&crate::CheatFlag| f.severity == crate::Severity::Block;
     let mut blocks = p.flags.iter().filter(block);
-    if let Some(f) = blocks.find(|f| f.code != "long_pause") {
+    // (the damage is looked at below, by the limits of this server)
+    let own = [
+        "long_pause",
+        "one_hit_kill",
+        "custom_state_kill",
+        "target_life_set",
+        "target_life_add",
+    ];
+    if let Some(f) = blocks.find(|f| !own.contains(&f.code.as_str())) {
         return bad(f.detail.clone());
-    }
-    if f64::from(p.max_hit_damage) > TOP[1] + 5.0 {
-        return bad(format!("hit {}", p.max_hit_damage));
     }
     let usual = crate::profile::Consts::default();
     for (what, v, base) in [
@@ -102,12 +170,42 @@ pub fn kept(files: &crate::ContentFiles) -> crate::Result<std::result::Result<()
             rugen_formats::vfs::read(&path).map_err(|e| crate::Error::Content(e.to_string()))?;
         texts.push(Text { name, bytes });
     }
+    if let Some(what) = over(&parse(&texts), limits) {
+        return bad(what);
+    }
     let mut stops = Vec::new();
-    shorten_stops(&mut texts, &mut stops);
+    if let Some(stop) = limits.stop {
+        shorten_stops(&mut texts, stop.into(), &mut stops);
+    }
     if !stops.is_empty() {
         return bad("time stop".into());
     }
     Ok(Ok(()))
+}
+
+/// The first hit or scene that takes more than `limits` allow.
+fn over(states: &States, limits: &Limits) -> Option<String> {
+    // (what rounding leaves)
+    const NEAR: f64 = 5.0;
+    if let Some(Curve { top, .. }) = limits.hits() {
+        for (no, (_, s)) in states {
+            for c in s.controllers.iter().filter(|c| can_fire(c)) {
+                let hit = matches!(c.kind.as_str(), "hitdef" | "projectile");
+                let most = peak::of_param(c, "damage").map(|r| r.hi);
+                if let Some(d) = most.filter(|d| hit && *d > top[1] + NEAR) {
+                    return Some(format!("state {no}: hit {d}"));
+                }
+            }
+        }
+    }
+    let top = limits.scenes()?.top[1];
+    let custom = customs(states);
+    states.iter().find_map(|(no, (_, s))| {
+        let taken: f64 = losses(s, custom.contains(no)).iter().map(|l| l.1).sum();
+        // (each loss is rounded, and is 1 at least)
+        (taken > top + NEAR + s.controllers.len() as f64)
+            .then(|| format!("state {no}: takes {taken}"))
+    })
 }
 
 /// The share of the bar spent to be in a state, handed on to the states,
@@ -166,15 +264,24 @@ fn costs(states: &States) -> BTreeMap<i32, f64> {
     cost
 }
 
-fn hits(file: usize, s: &StateDef, share: f64, edits: &mut Edits, changes: &mut Vec<Change>) {
+fn hits(
+    file: usize,
+    s: &StateDef,
+    share: f64,
+    curve: Option<Curve>,
+    edits: &mut Edits,
+    changes: &mut Vec<Change>,
+) {
     for c in s.controllers.iter().filter(|c| can_fire(c)) {
         match c.kind.as_str() {
             "hitdef" | "projectile" => {
+                let Some(curve) = curve else { continue };
                 let raw = c.param("damage").unwrap_or("");
                 let args = peak::split_args(raw);
-                let mut new: Vec<String> = vec![peak::bent(args[0], &|d| bend(d, share))];
+                let guard = curve.top[0] * 3.0 / 7.0;
+                let mut new: Vec<String> = vec![peak::bent(args[0], &|d| curve.bend(d, share))];
                 for a in &args[1..] {
-                    new.push(peak::bent(a, &|d| d.min(GUARD)));
+                    new.push(peak::bent(a, &|d| d.min(guard)));
                 }
                 if new.iter().zip(&args).all(|(n, a)| n == a) {
                     continue;
@@ -220,33 +327,16 @@ fn hits(file: usize, s: &StateDef, share: f64, edits: &mut Edits, changes: &mut 
 fn drains(
     states: &States,
     cost: &BTreeMap<i32, f64>,
+    curve: Curve,
     edits: &mut Edits,
     changes: &mut Vec<Change>,
 ) {
     let custom = customs(states);
     for (no, (file, s)) in states {
         let share = cost.get(no).copied().unwrap_or(0.0);
-        let taken: Vec<(&Controller, f64)> = s
-            .controllers
-            .iter()
-            .filter(|c| can_fire(c))
-            .filter_map(|c| {
-                let own = custom.contains(no);
-                let v = || peak::of_param(c, "value").map(|r| -r.lo);
-                let v = match c.kind.as_str() {
-                    "targetlifeadd" => v()?,
-                    "lifeadd" if own => v()?,
-                    // (to nothing, or to a value that is not known)
-                    "targetlifeset" => 1000.0,
-                    "lifeset" if own => 1000.0,
-                    _ => return None,
-                };
-                // (no one has more life than this to lose)
-                (v > 0.0).then_some((c, v.min(1000.0)))
-            })
-            .collect();
+        let taken = losses(s, custom.contains(no));
         let total: f64 = taken.iter().map(|(_, v)| v).sum();
-        let goal = bend(total, share);
+        let goal = curve.bend(total, share);
         if goal >= total {
             continue;
         }
@@ -278,6 +368,26 @@ fn drains(
             }
         }
     }
+}
+
+/// What a state takes from the opponent's life; `custom`: it is one the
+/// opponent is put in.
+fn losses(s: &StateDef, custom: bool) -> Vec<(&Controller, f64)> {
+    let of = |c: &Controller| {
+        let v = || peak::of_param(c, "value").map(|r| -r.lo);
+        let v = match c.kind.as_str() {
+            "targetlifeadd" => v()?,
+            "lifeadd" if custom => v()?,
+            // (to nothing, or to a value that is not known)
+            "targetlifeset" => 1000.0,
+            "lifeset" if custom => 1000.0,
+            _ => return None,
+        };
+        // (no one has more life than this to lose)
+        (v > 0.0).then_some(v.min(1000.0))
+    };
+    let live = s.controllers.iter().filter(|c| can_fire(c));
+    live.filter_map(|c| Some((c, of(c)?))).collect()
 }
 
 /// The states an opponent is put in, and the ones those lead to.
@@ -339,7 +449,7 @@ fn top(damage: &str) -> i32 {
 
 /// Time stops held by a helper (a long `Pause` in -2 / -3 while
 /// `NumHelper(id)`): the helper leaves by its own way out, only sooner.
-fn shorten_stops(texts: &mut [Text], changes: &mut Vec<Change>) {
+fn shorten_stops(texts: &mut [Text], stop: i32, changes: &mut Vec<Change>) {
     let states = parse(texts);
     let mut done: BTreeSet<i32> = BTreeSet::new();
     let mut add: Vec<(usize, usize, String)> = Vec::new();
@@ -380,7 +490,7 @@ fn shorten_stops(texts: &mut [Text], changes: &mut Vec<Change>) {
             };
             // (a copy has its short way out already)
             let soon = |t: &rugen_cns::code::Code| match t.ops[..] {
-                [Op::Trigger(Trigger::Time), Op::Int(n), Op::Ge] => n <= starts + STOP,
+                [Op::Trigger(Trigger::Time), Op::Int(n), Op::Ge] => n <= starts + stop,
                 _ => false,
             };
             if out.triggers.iter().any(|g| g.len() == 1 && soon(&g[0])) {
@@ -405,14 +515,14 @@ fn shorten_stops(texts: &mut [Text], changes: &mut Vec<Change>) {
                 format!(
                     "[State {state}, balanced]\ntype = ChangeState\n{same}\
                      trigger1 = Time >= {}\nvalue = {to}\nignorehitpause = 1\n",
-                    starts + STOP
+                    starts + stop
                 ),
             ));
             changes.push(less(
                 "time_stop",
                 state,
                 c.param("time").unwrap_or(""),
-                STOP,
+                stop,
             ));
         }
     }
@@ -453,17 +563,22 @@ mod tests {
     use super::*;
 
     fn run(cns: &str) -> (Fit, String) {
+        run_by(cns, Limits::default())
+    }
+
+    fn run_by(cns: &str, limits: Limits) -> (Fit, String) {
         let mut t = [Text {
             name: "a.cns".into(),
             bytes: format!("[Data]\nlife = 1000\n{cns}").into_bytes(),
         }];
-        let f = balance(&mut t, 0, 320.0);
+        let f = balance(&mut t, 0, 320.0, &limits);
         (f, decode(&t[0].bytes).to_string())
     }
 
     #[test]
     fn harder_stays_harder() {
         let mut last = 0.0;
+        let bend = |d, share| Limits::default().hits().unwrap().bend(d, share);
         for d in [10.0, 250.0, 251.0, 300.0, 600.0, 1000.0, 1500.0] {
             let b = bend(d, 0.0);
             assert!(b > last && b <= d && b < 350.0, "{d}: {b}");
@@ -536,6 +651,55 @@ mod tests {
     }
 
     #[test]
+    fn each_limit_moves_or_goes_by_itself() {
+        let cns = "[Statedef 200]\n[State 200, hit]\ntype = HitDef\n\
+             trigger1 = 1\ndamage = 9999, 999\np2stateno = 210\n[Statedef 210]\n\
+             [State 210, a]\ntype = LifeAdd\ntrigger1 = 1\nvalue = -9999\n";
+        let base = Limits::default();
+        let states = |text: String| {
+            parse(&[Text {
+                name: "a.cns".into(),
+                bytes: text.into_bytes(),
+            }])
+        };
+        assert_eq!(Limits::default().scenes().unwrap().top, [350.0, 450.0]);
+        for (hit, scene, damage, value) in [
+            (
+                Some(700),
+                Some(450),
+                "700), cond(MoveContact, 0, 300)",
+                "-335",
+            ),
+            (
+                Some(140),
+                Some(900),
+                "140), cond(MoveContact, 0, 60)",
+                "-643",
+            ),
+            (None, Some(450), "", "-335"),
+            (Some(350), None, "350), cond(MoveContact, 0, 150)", "-9999"),
+        ] {
+            let l = Limits { hit, scene, ..base };
+            let (_, text) = run_by(cns, l);
+            let damage = match damage {
+                "" => "9999, 999".to_string(),
+                d => format!("cond(MoveContact, 0, {d}"),
+            };
+            assert!(text.contains(&format!("damage = {damage}\n")), "{text}");
+            assert!(text.contains(&format!("value = {value}\n")), "{text}");
+            // the copy keeps to these, the original to neither
+            assert_eq!(over(&states(text), &l), None);
+            assert!(over(&states(cns.into()), &l).is_some());
+        }
+        let none = Limits {
+            hit: None,
+            scene: None,
+            ..base
+        };
+        assert_eq!(over(&states(cns.into()), &none), None);
+    }
+
+    #[test]
     fn a_time_stop_ends_sooner() {
         let (_, text) = run("[Statedef -2]\n[State -2, stop]\ntype = Pause\n\
              triggerall = NumHelper(80) = 1\ntrigger1 = (Helper(80), Time >= 75)\n\
@@ -553,7 +717,7 @@ mod tests {
             bytes: text.into_bytes(),
         }];
         let mut more = Vec::new();
-        shorten_stops(&mut t, &mut more);
+        shorten_stops(&mut t, 180, &mut more);
         assert!(more.is_empty(), "{more:?}");
     }
 
