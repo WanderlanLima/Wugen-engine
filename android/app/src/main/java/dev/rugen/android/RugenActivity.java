@@ -444,10 +444,37 @@ public final class RugenActivity extends NativeActivity implements InputManager.
             try {
                 startActivityForResult(i, folder ? SEND_FOLDER : SEND_FILES);
             } catch (ActivityNotFoundException e) {
-                toast(getString(R.string.no_picker));
-                nativePicked("");
+                // no app hands files over: the game shows them itself, once
+                // it may read them
+                String roots = storageRoots();
+                if (roots.isEmpty()) {
+                    toast(getString(R.string.no_picker_allow));
+                    showFolder();
+                }
+                nativePicked(roots);
             }
         });
+    }
+
+    /** The phone's storage and its cards, one per line; empty: not allowed. */
+    public String storageRoots() {
+        if (!Storage.allowed(this)) {
+            return "";
+        }
+        StringBuilder roots = new StringBuilder();
+        roots.append(Environment.getExternalStorageDirectory().getPath()).append('\n');
+        for (File own : getExternalFilesDirs(null)) {
+            // /storage/1A2B-3C4D/Android/data/<package>/files
+            int at = own == null ? -1 : own.getPath().indexOf("/Android/data/");
+            if (at < 0) {
+                continue;
+            }
+            File card = new File(own.getPath().substring(0, at));
+            if (!card.equals(Environment.getExternalStorageDirectory()) && card.canRead()) {
+                roots.append(card.getPath()).append('\n');
+            }
+        }
+        return roots.toString();
     }
 
     /** The chosen files as paths, one per line: their own, else of a copy. */

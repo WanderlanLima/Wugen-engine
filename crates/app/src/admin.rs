@@ -447,10 +447,12 @@ impl Admin {
             };
             let sent = matches!(c, Cmd::Send { .. });
             let mut result = self.run(c);
-            if let Ok(line) = &result
-                && change
-            {
-                crate::owner::note(&self.lib, line.clone());
+            if change {
+                let line = match &result {
+                    Ok(line) => line.clone(),
+                    Err(e) => format!("NÃO FOI {what}: {e}").to_uppercase(),
+                };
+                crate::owner::note(&self.lib, line);
             }
             match &result {
                 Ok(_) => done += usize::from(sent),
@@ -861,7 +863,11 @@ impl Admin {
                 self.say(format!("ENVIANDO {label} · {pct}%"));
             }
         })
-        .context("O ENVIO FOI INTERROMPIDO. TENTE DE NOVO.")?;
+        .map_err(|e| {
+            let e = unreached(e);
+            let said = format!("O ENVIO PAROU EM {shown}%. {e}");
+            e.context(said)
+        })?;
         anyhow::ensure!(r.status == 201, why(r.status));
         let new: Asset = serde_json::from_str(&r.text)?;
         anyhow::ensure!(

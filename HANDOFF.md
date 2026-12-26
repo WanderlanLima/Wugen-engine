@@ -557,6 +557,7 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
   - `owner.rs`: no aparelho do dono, chave que assina, rascunho, registro, cópias (`admin-copias/`) e PIN. Trocar de celular pede um código novo e um APK novo.
   - `admin.rs`: apagar ou trocar um arquivo renomeia o antigo para `.lixo` (LIXEIRA); o conversor ignora `.lixo` e `painel.json`.
   - Sem resposta do GitHub, a página diz o motivo (`net::trouble`: nome, tempo, certificado, corte) e a chave digitada fica no campo para tentar de novo.
+  - ENVIAR > PROCURAR AQUI mostra as pastas do celular dentro do jogo (`storageRoots` no `RugenActivity`), porque há aparelhos sem seletor de pastas. Precisa do acesso aos arquivos. Falhas de envio ficam no REGISTRO.
   - Teste sem GitHub: `WUGEN_ADMIN_API`, `WUGEN_CATALOG`, `WUGEN_PANEL` e `--open admin`.
   - Próximas fases combinadas: Eventos e avisos, Controle do jogo, Balanceamento, Saúde do jogo.
 

@@ -194,6 +194,7 @@ fn look(paths: impl IntoIterator<Item = PathBuf>) -> Vec<Local> {
         if label.starts_with('.') || !m.is_dir() && !FILES.contains(&ext(&path).as_str()) {
             continue;
         }
+        let label = storage_name(&path).map_or(label, str::to_string);
         let kind = if m.is_dir() { folder_kind(&path) } else { None };
         let name = kind.map_or(label.clone(), |k| format!("{label}.{k}"));
         let end = ext(Path::new(&name));
@@ -235,18 +236,39 @@ pub fn picked(paths: Vec<PathBuf>) {
     *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths);
 }
 
-/// Open the device's file manager on files or on folders ([`picked`]
-/// follows). A computer has none here: `WUGEN_ADMIN_FILES`, or the folder of
-/// fighters, stands in for what would be chosen.
+/// Open the device's file manager on files, or show its folders right here
+/// ([`picked`] follows both ways). Some phones have no manager that hands a
+/// folder over, so the game looks through them itself whenever it may read
+/// them. A computer has none here: `WUGEN_ADMIN_FILES`, or the folder of
+/// fighters, stands in.
 fn open_manager(_lib: &Library, folder: bool) {
     #[cfg(target_os = "android")]
-    crate::android::pick(folder);
+    {
+        let roots = if folder {
+            crate::android::storage_roots()
+        } else {
+            Vec::new()
+        };
+        if roots.is_empty() {
+            crate::android::pick(folder);
+        } else {
+            picked(roots);
+        }
+    }
     #[cfg(not(target_os = "android"))]
     {
         let dir = std::env::var_os("WUGEN_ADMIN_FILES").map(PathBuf::from);
         let dir = dir.unwrap_or_else(|| _lib.chars_dir());
         picked(if folder { vec![dir] } else { inside(&dir) });
     }
+}
+
+/// A storage's own folder has a number for a name.
+fn storage_name(path: &Path) -> Option<&'static str> {
+    if path == Path::new("/storage/emulated/0") {
+        return Some("MEMÓRIA DO CELULAR");
+    }
+    (path.parent() == Some(Path::new("/storage"))).then_some("CARTÃO DE MEMÓRIA")
 }
 
 impl Page {
@@ -1115,9 +1137,12 @@ impl Page {
             (Some(For::Order), _) => {
                 "TOQUE NOS UNIVERSOS NA ORDEM EM QUE DEVEM APARECER. TOCAR DE NOVO TIRA O NÚMERO."
             }
+            (Some(For::Files(_)), _) => {
+                "TOQUE NO UNIVERSO E EM ENVIAR, OU ESCREVA NA BUSCA O NOME DE UM NOVO."
+            }
             (Some(_), _) => "ESCOLHA O UNIVERSO, OU ESCREVA NA BUSCA O NOME DE UM NOVO.",
             (None, SEND) if self.asking() => {
-                "TOQUE EM UM DOS DOIS: ABRE O GERENCIADOR DE ARQUIVOS DO CELULAR."
+                "PROCURAR AQUI MOSTRA AS PASTAS SEM SAIR DO JOGO. O OUTRO ABRE UM APP DO CELULAR."
             }
             (None, SEND) => "CONFIRA O QUE ESTÁ MARCADO E TOQUE EM ENVIAR.",
             (None, WAITING) => "AINDA NÃO ENTRARAM NO JOGO: O GITHUB NÃO CONVERTEU OU AINDA VAI.",
@@ -1151,12 +1176,8 @@ impl Page {
         let mut cards = Vec::new();
         if self.asking() {
             for (what, name, second) in [
-                (
-                    "files",
-                    "ESCOLHER ARQUIVOS",
-                    "ZIP, RAR, 7Z, RGC, RGS, MP3...",
-                ),
-                ("folder", "ESCOLHER PASTA", "DE UM LUTADOR OU DE VÁRIOS"),
+                ("folder", "PROCURAR AQUI", "PASTAS E ARQUIVOS"),
+                ("files", "OUTRO APP", "SÓ ARQUIVOS"),
             ] {
                 let mut card = self.card(what, name, second, "", None, false);
                 card["action"] = json!(format!("adm:pick:{what}"));
@@ -1199,6 +1220,25 @@ impl Page {
         }
         if !self.asking() || self.over.is_some() {
             acts.push(btn("VOLTAR", "back"));
+        }
+        // how it goes, where the eyes are
+        if s.busy && !s.line.is_empty() {
+            return View {
+                cards,
+                side: idle(
+                    "ENVIANDO",
+                    &format!("{}\n DEIXE O JOGO ABERTO ATÉ TERMINAR.", s.line),
+                ),
+                ..Default::default()
+            };
+        }
+        if s.bad {
+            return View {
+                cards,
+                side: idle("NÃO FOI", &s.line),
+                acts,
+                ..Default::default()
+            };
         }
         let total: u64 = files.iter().map(|l| l.size).sum();
         let side = match files.as_slice() {
@@ -1739,7 +1779,7 @@ impl Page {
             cards.push(self.card(OTHERS, OTHERS, &say(OTHERS), "", None, false));
         }
         if matches!(c, For::Files(_)) && q.is_empty() {
-            let text = "CENÁRIO, OU ESCOLHER DEPOIS";
+            let text = "ESCOLHER DEPOIS";
             cards.push(self.card("", "SEM UNIVERSO", text, "", None, false));
         }
         if !filter && !order && !q.is_empty() && !all.names.contains(&q) {
@@ -1766,10 +1806,9 @@ impl Page {
         }
         let mut acts = Vec::new();
         match (self.picked.first(), c) {
+            (None, For::Files(_)) => acts.push(btn("SEM UNIVERSO", "put")),
             (None, _) | (_, For::Filter | For::Order) => {}
-            (Some(n), For::Files(_)) if n.is_empty() => {
-                acts.push(main("ENVIAR SEM UNIVERSO", "put"))
-            }
+            (Some(n), For::Files(_)) if n.is_empty() => acts.push(main("ENVIAR", "put")),
             (Some(_), For::Files(_)) => acts.push(main("ENVIAR", "put")),
             (Some(_), For::Fighters(_)) => acts.push(main("COLOCAR", "put")),
         }
@@ -1939,5 +1978,13 @@ mod tests {
         assert!(find("a.zip").is_some_and(|l| l.fighter));
         assert!(find("tema.mp3").is_some_and(|l| !l.fighter && !l.folder));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn storages_have_names() {
+        let name = |p: &str| storage_name(Path::new(p));
+        assert_eq!(name("/storage/emulated/0"), Some("MEMÓRIA DO CELULAR"));
+        assert_eq!(name("/storage/1A2B-3C4D"), Some("CARTÃO DE MEMÓRIA"));
+        assert_eq!(name("/storage/emulated/0/Download"), None);
     }
 }

@@ -288,6 +288,12 @@ pub fn pick(folder: bool) {
     call_void("pickToSend", "(Z)V", &[Arg::Flag(folder)]);
 }
 
+/// The phone's storage and its cards, when the game may read them.
+pub fn storage_roots() -> Vec<std::path::PathBuf> {
+    let all = call_string("storageRoots").unwrap_or_default();
+    all.lines().map(Into::into).collect()
+}
+
 /// Open the text dialog on `text` ([`HostEvent::Text`] follows).
 pub fn edit_text(text: &str, secret: bool) {
     call_void(
