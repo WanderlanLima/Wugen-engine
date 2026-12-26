@@ -682,3 +682,19 @@ Painel BONECO da pausa do Treino (`training.rs`; só offline):
 - IMORTAL e o nível da CPU mudam o mundo: vão em `Edits`, gravados no replay.
   Durante as LIÇÕES nada disso vale; gravando ou tocando um slot, a CPU solta.
 - As linhas do painel passaram de 52 para 44 px, nos 6 temas.
+
+## Mecânicas explicadas em GOLPES (26/12/2026)
+
+Pausa → GOLPES ganhou o grupo MECÂNICAS (`screeninfo::mechanics`), com uma
+explicação de até duas linhas por item (`Move::note`; linha `item.noted` nos 6
+temas; textos `moves.m_*` nos 11 idiomas).
+
+- Só para lutadores do molde do BEYOND JUMP, reconhecidos pelos estados dele
+  (30990, 99614, 99100 e o comando `superdash`). Os 35 do celular entram.
+- A CLASSE sai de `var(1)` do estado 30990 (1 Caster, 2 Fighter, 3 Hunter,
+  4 Tanker, 5 Ranger, 6 Warrior); SEGUNDA FORMA só com `var(3)` maior que zero
+  (Akame, Emi, Knuckles e Pucci).
+- Uma mecânica cujo estado falta no lutador não aparece.
+- Ao mudar texto em japonês com letra nova: `rugen fontgen --roles` e
+  `rugen ui-gen --theme` de cada tema.
+- Falta: descrição dos golpes próprios de cada lutador.

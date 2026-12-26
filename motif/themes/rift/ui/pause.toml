@@ -344,6 +344,96 @@ light = "top"
       radius = 0
       color = [1.0, 1.0, 1.0, 0.13]
 
+
+    # a mechanic: what it does goes underneath
+    [[node.children.children]]
+    kind = "panel"
+    w = 362
+    h = 74
+    visible = "item.noted"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 9
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        scale = 0.95
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 18
+        pad = 7
+        skew = 3
+        color = [0.93, 0.09, 0.25, 1.0]
+        color_to = [1.0, 0.31, 0.4, 1.0]
+        across = true
+        font = 1
+        scale = 0.95
+        bank = 11
+        visible = "item.cost"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        scale = 0.92
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 24
+        pad = 8
+        skew = 3
+        radius = 2
+        color = [0.17, 0.16, 0.2, 1.0]
+        border = 1
+        border_color = [0.37, 0.34, 0.43, 1.0]
+        font = 2
+        scale = 0.9
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 73
+      w = 362
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.13]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.note}"
+      y = 34
+      w = 358
+      h = 36
+      wrap = true
+      line_h = 17
+      font = 2
+      scale = 0.8
+      bank = 12
+
     # too long for one line: the notation goes underneath
     [[node.children.children]]
     kind = "panel"
@@ -515,6 +605,96 @@ light = "top"
       h = 1
       radius = 0
       color = [1.0, 1.0, 1.0, 0.13]
+
+
+    # a mechanic: what it does goes underneath
+    [[node.children.children]]
+    kind = "panel"
+    w = 362
+    h = 74
+    visible = "item.noted"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 9
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        scale = 0.95
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 18
+        pad = 7
+        skew = 3
+        color = [0.93, 0.09, 0.25, 1.0]
+        color_to = [1.0, 0.31, 0.4, 1.0]
+        across = true
+        font = 1
+        scale = 0.95
+        bank = 11
+        visible = "item.cost"
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 362
+      h = 36
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        scale = 0.92
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 24
+        pad = 8
+        skew = 3
+        radius = 2
+        color = [0.17, 0.16, 0.2, 1.0]
+        border = 1
+        border_color = [0.37, 0.34, 0.43, 1.0]
+        font = 2
+        scale = 0.9
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 73
+      w = 362
+      h = 1
+      radius = 0
+      color = [1.0, 1.0, 1.0, 0.13]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.note}"
+      y = 34
+      w = 358
+      h = 36
+      wrap = true
+      line_h = 17
+      font = 2
+      scale = 0.8
+      bank = 12
 
     # too long for one line: the notation goes underneath
     [[node.children.children]]

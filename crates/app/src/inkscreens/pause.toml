@@ -263,6 +263,85 @@ visible = "show_moves"
         bank = 11
         visible = "item.cap"
 
+
+    # a mechanic: what it does goes underneath
+    [[node.children.children]]
+    kind = "panel"
+    w = 358
+    h = 74
+    visible = "item.noted"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 72
+      w = 358
+      h = 2
+      color = [0.886, 0.863, 0.812, 1.0]
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 358
+      h = 38
+      gap = 8
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 16
+        deck = { h = 22 }
+        pad = 5
+        color = [0.784, 0.063, 0.102, 1.0]
+        font = 1
+        bank = 11
+        visible = "item.cost"
+
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 358
+      h = 38
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 22
+        pad = 7
+        color = [0.078, 0.071, 0.063, 1.0]
+        font = 2
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.note}"
+      y = 27
+      w = 358
+      h = 36
+      wrap = true
+      line_h = 17
+      font = 2
+      bank = 9
+
     # too long for one line: the notation goes underneath
     [[node.children.children]]
     kind = "panel"
@@ -428,6 +507,85 @@ visible = "show_moves"
         font = 2
         bank = 11
         visible = "item.cap"
+
+
+    # a mechanic: what it does goes underneath
+    [[node.children.children]]
+    kind = "panel"
+    w = 358
+    h = 74
+    visible = "item.noted"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      y = 72
+      w = 358
+      h = 2
+      color = [0.886, 0.863, 0.812, 1.0]
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 358
+      h = 38
+      gap = 8
+      align = "center"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.name}"
+        font = 2
+        bank = 9
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.cost}"
+        h = 16
+        deck = { h = 22 }
+        pad = 5
+        color = [0.784, 0.063, 0.102, 1.0]
+        font = 1
+        bank = 11
+        visible = "item.cost"
+
+
+      [[node.children.children.children]]
+      kind = "hbox"
+      y = 0
+      w = 358
+      h = 38
+      gap = 4
+      align = "center"
+      justify = "end"
+      items = "item.parts"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        font = 2
+        bank = 9
+        visible = "!item.cap"
+
+        [[node.children.children.children.children]]
+        kind = "text"
+        text = "{item.text}"
+        h = 22
+        pad = 7
+        color = [0.078, 0.071, 0.063, 1.0]
+        font = 2
+        bank = 11
+        visible = "item.cap"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.note}"
+      y = 27
+      w = 358
+      h = 36
+      wrap = true
+      line_h = 17
+      font = 2
+      bank = 9
 
     # too long for one line: the notation goes underneath
     [[node.children.children]]

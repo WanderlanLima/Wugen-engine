@@ -580,6 +580,8 @@ const MOVE_GROUP_H: f32 = 30.0;
 const MOVE_ROW_H: f32 = 38.0;
 /// A move whose name and notation do not fit one line: notation underneath.
 const MOVE_TALL_H: f32 = 62.0;
+/// A mechanic: one line, and two of explanation under it.
+const MOVE_NOTE_H: f32 = 74.0;
 const MOVE_COL_W: f32 = 358.0;
 
 /// The move list as pages of two columns of rows: group labels (marked
@@ -627,8 +629,12 @@ fn layout_moves(
             })
             .sum::<f32>()
             + 4.0 * m.parts.len().saturating_sub(1) as f32;
-        let tall = width(2, &m.name) + cost_w + 16.0 + notation_w > MOVE_COL_W;
-        let row_h = if tall { MOVE_TALL_H } else { MOVE_ROW_H };
+        let tall = m.note.is_none() && width(2, &m.name) + cost_w + 16.0 + notation_w > MOVE_COL_W;
+        let row_h = match (m.note, tall) {
+            (Some(_), _) => MOVE_NOTE_H,
+            (None, true) => MOVE_TALL_H,
+            (None, false) => MOVE_ROW_H,
+        };
         let need = row_h + if new_group { MOVE_GROUP_H } else { 0.0 };
         if used + need > MOVE_COL_H && used > 0.0 {
             cols.push(Vec::new());
@@ -657,7 +663,9 @@ fn layout_moves(
         col.push(json!({
             "group": false,
             "tall": tall,
-            "short": !tall,
+            "short": !tall && m.note.is_none(),
+            "noted": m.note.is_some(),
+            "note": m.note.unwrap_or_default(),
             "name": m.name,
             "cost": m.cost.clone().unwrap_or_default(),
             "parts": parts,
@@ -4118,6 +4126,7 @@ mod tests {
                 parts: vec![Part::Button("X".into())],
                 group: Group::Special,
                 cost: None,
+                note: None,
             })
             .collect();
         let pages = move_pages(&moves, &|_, t: &str| t.len() as f32 * 9.0);
@@ -4125,6 +4134,55 @@ mod tests {
         assert_eq!(col1[0]["label"], "SPECIALS");
         assert_eq!(col2[0]["label"], "SPECIALS (CONT.)");
         assert_eq!(col2[0]["cont"], true);
+    }
+
+    /// Every language's mechanics fit the pause's two lines, in each theme.
+    #[test]
+    fn mechanics_fit_two_lines() {
+        let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let lib = rugen_content::Library::discover(Some(&repo));
+        let mut long = Vec::new();
+        for theme in ["ink", "dojo", "beyond", "clash", "rift", "strike"] {
+            let motif = lib.motif_dir_for(theme);
+            let Ok(sys) = SystemData::load(&motif, &lib.data_dir()) else {
+                return; // no MUGEN data (reference/ not fetched)
+            };
+            let scale = match theme {
+                "clash" | "rift" | "strike" => 0.8,
+                _ => 1.0,
+            };
+            for file in std::fs::read_dir(repo.join("motif/lang"))
+                .unwrap()
+                .flatten()
+            {
+                let text = std::fs::read_to_string(file.path()).unwrap();
+                let table: toml::Table = text.parse().unwrap();
+                let lang = file.file_name().to_string_lossy().to_string();
+                if lang.starts_with("ja") {
+                    continue; // its own font
+                }
+                for (k, v) in table["moves"].as_table().unwrap() {
+                    let class = k.starts_with("m_class_");
+                    if !k.ends_with("_desc") && !class {
+                        continue;
+                    }
+                    let (mut lines, mut cur) = (1, String::new());
+                    for word in v.as_str().unwrap().split_whitespace() {
+                        let next = format!("{cur} {word}");
+                        if sys.fonts[&2].width(next.trim(), scale) > MOVE_COL_W {
+                            lines += 1;
+                            cur = word.to_string();
+                        } else {
+                            cur = next.trim().to_string();
+                        }
+                    }
+                    if lines > 2 {
+                        long.push(format!("{theme} {lang} {k}"));
+                    }
+                }
+            }
+        }
+        assert!(long.is_empty(), "over two lines: {long:#?}");
     }
 
     /// Closing the window with unsaved options asks SAVE / DISCARD /

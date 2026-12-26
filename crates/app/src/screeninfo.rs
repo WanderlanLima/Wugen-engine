@@ -15,6 +15,8 @@ pub enum Group {
     System,
     Movement,
     Combo,
+    /// What every fighter of a family does ([`mechanics`]).
+    Mechanic,
 }
 
 impl Group {
@@ -25,6 +27,7 @@ impl Group {
             Group::System => "moves.system",
             Group::Movement => "moves.movement",
             Group::Combo => "moves.combos",
+            Group::Mechanic => "moves.mechanics",
         })
     }
 }
@@ -47,6 +50,8 @@ pub struct Move {
     pub group: Group,
     /// Power the move spends, e.g. `2 BARS` (supers only).
     pub cost: Option<String>,
+    /// What it does, in a line or two (mechanics only).
+    pub note: Option<&'static str>,
 }
 
 /// Strip a `;` comment and surrounding blanks.
@@ -588,6 +593,7 @@ pub fn parse_moves(text: &str) -> Vec<Move> {
             }
             moves.push(Move {
                 cost: (group == Group::Super).then(|| bars(power.unwrap_or(1000))),
+                note: None,
                 name,
                 notation,
                 parts,
@@ -644,7 +650,144 @@ pub fn move_list(def: &Path) -> (String, Vec<Move>) {
         }
         seen.push(path);
     }
-    (name, parse_moves(&text))
+    let mut moves = parse_moves(&text);
+    moves.extend(mechanics(&text));
+    (name, moves)
+}
+
+/// The mechanics shared by the fighters built on the BEYOND JUMP template,
+/// told apart by the template's own states: no file of theirs explains them.
+/// Empty for any other fighter; one the fighter lacks is left out.
+fn mechanics(text: &str) -> Vec<Move> {
+    use crate::lang::{t, tf};
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            let l: String = strip(l).chars().filter(|c| !c.is_whitespace()).collect();
+            l.to_ascii_lowercase()
+        })
+        .collect();
+    let has = |l: &str| lines.iter().any(|x| x == l);
+    // `[Statedef 99614]`, or with a title: `[Statedef 99614 < awakening]`
+    let is_state = |l: &str, n: u32| {
+        l.strip_prefix("[statedef")
+            .and_then(|l| l.strip_prefix(&n.to_string()))
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_digit()))
+    };
+    let state = |n: u32| lines.iter().any(|l| is_state(l, n));
+    // the state that holds the fighter's class and second form
+    let Some(core) = lines.iter().position(|l| is_state(l, 30990)) else {
+        return Vec::new();
+    };
+    if !has("name=\"superdash\"") || !state(99614) || !state(99100) {
+        return Vec::new();
+    }
+    let set = |var: &str| {
+        let own = lines[core + 1..]
+            .iter()
+            .take_while(|l| !l.starts_with("[statedef"));
+        own.filter_map(|l| l.strip_prefix("trigger1=")?.strip_prefix(var))
+            .find_map(|v| v.strip_prefix(":=")?.parse::<i32>().ok())
+    };
+    let key = |b: &str| Part::Button(b.to_ascii_uppercase());
+    let dir = |d: &str| Part::Text(format!("{d} +"));
+    let mut out = Vec::new();
+    let mut add = |on: bool, name: String, parts: Vec<Part>, note: &'static str| {
+        if on {
+            out.push(Move {
+                name,
+                notation: parts_text(&parts),
+                parts,
+                group: Group::Mechanic,
+                cost: None,
+                note: Some(note),
+            });
+        }
+    };
+    let class = match set("var(1)") {
+        Some(1) => Some(("CASTER", t("moves.m_class_caster"))),
+        Some(2) => Some(("FIGHTER", t("moves.m_class_fighter"))),
+        Some(3) => Some(("HUNTER", t("moves.m_class_hunter"))),
+        Some(4) => Some(("TANKER", t("moves.m_class_tanker"))),
+        Some(5) => Some(("RANGER", t("moves.m_class_ranger"))),
+        Some(6) => Some(("WARRIOR", t("moves.m_class_warrior"))),
+        _ => None,
+    };
+    if let Some((class, note)) = class {
+        add(
+            true,
+            tf("moves.m_class", &[("class", &class)]),
+            Vec::new(),
+            note,
+        );
+    }
+    add(
+        true,
+        t("moves.m_awakening").into(),
+        vec![key("x")],
+        t("moves.m_awakening_desc"),
+    );
+    add(
+        state(99616),
+        t("moves.m_awakening_now").into(),
+        vec![key("x"), Part::Text("+".into()), key("s")],
+        t("moves.m_awakening_now_desc"),
+    );
+    add(
+        set("var(3)").is_some_and(|form| form > 0),
+        t("moves.m_transform").into(),
+        vec![dir("↓"), key("x")],
+        t("moves.m_transform_desc"),
+    );
+    add(
+        state(115),
+        t("moves.m_charge").into(),
+        vec![key("s")],
+        t("moves.m_charge_desc"),
+    );
+    add(
+        state(99685),
+        t("moves.m_breaker").into(),
+        vec![key("s")],
+        t("moves.m_breaker_desc"),
+    );
+    add(
+        state(105),
+        t("moves.m_dodge").into(),
+        vec![key("z")],
+        t("moves.m_dodge_desc"),
+    );
+    add(
+        state(99600),
+        t("moves.m_parry").into(),
+        vec![dir("↓"), key("z")],
+        t("moves.m_parry_desc"),
+    );
+    add(
+        state(98600),
+        t("moves.m_pushback").into(),
+        vec![key("a"), Part::Text("+".into()), key("b")],
+        t("moves.m_pushback_desc"),
+    );
+    add(
+        state(112),
+        t("moves.m_grab").into(),
+        vec![key("y")],
+        t("moves.m_grab_desc"),
+    );
+    add(
+        state(60),
+        t("moves.m_super_dash").into(),
+        vec![dir("→"), key("s")],
+        t("moves.m_super_dash_desc"),
+    );
+    add(
+        state(46),
+        t("moves.m_super_jump").into(),
+        vec![Part::Text("↓↑".into())],
+        t("moves.m_super_jump_desc"),
+    );
+    out
 }
 
 /// `victoryN` lines of the undecorated `[Quotes]` group of the character's files.
@@ -1103,5 +1246,51 @@ trigger1 = command = "skill_1"
         std::fs::write(f.join("Sub/tiny.cmd"), KFM_LIKE_CMD).unwrap();
         assert_eq!(move_list(&f.join("tiny.def")).1.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The fighters of the BEYOND JUMP template get its mechanics explained,
+    /// with their own class; a second form only where there is one.
+    #[test]
+    fn template_fighters_list_their_mechanics() {
+        let text = |class: i32, form: &str| {
+            format!(
+                "[Command]\nname = \"superdash\"\ncommand = /$F, s\n\
+                 [Statedef 99614 < aura]\n[Statedef 99100]\n\
+                 [Statedef 105]\n[statedef 30990]\n;var(1) => class\n[state 0]\ntype = null\n\
+                 trigger1 = var(1) := {class}\ntrigger1 = var(3) := {form}\n\
+                 [statedef 1]\ntrigger1 = var(3) := 7\n"
+            )
+        };
+        let names = |t: &str| -> Vec<String> { mechanics(t).into_iter().map(|m| m.name).collect() };
+        assert_eq!(
+            names(&text(3, "0 || 1")),
+            ["CLASS: HUNTER", "AWAKENING", "DODGE"]
+        );
+        assert_eq!(
+            names(&text(1, "1810")),
+            ["CLASS: CASTER", "AWAKENING", "SECOND FORM", "DODGE"]
+        );
+        let all = mechanics(&text(1, "1810"));
+        assert!(all.iter().all(|m| m.note.is_some_and(|n| !n.is_empty())));
+        assert_eq!(all[2].notation, "↓ + X");
+        assert!(mechanics("[Statedef 105]\n[Statedef 60]").is_empty());
+    }
+
+    /// `WUGEN_CHARS` = a folder of fighters: which mechanics each one gets.
+    #[test]
+    #[ignore = "needs fighters: WUGEN_ROOT=dir"]
+    fn mechanics_of_real_fighters() {
+        let root = std::env::var("WUGEN_ROOT").unwrap();
+        let lib = rugen_content::Library::discover(Some(Path::new(&root)));
+        for name in std::env::var("WUGEN_FIGHTERS").unwrap().split(',') {
+            let (dir, m) = lib.prepare_char(&lib.find_char(name).unwrap()).unwrap();
+            let (_, moves) = move_list(&m.def_path(&dir));
+            let mech: Vec<&str> = moves
+                .iter()
+                .filter(|m| m.group == Group::Mechanic)
+                .map(|m| m.name.as_str())
+                .collect();
+            println!("{name}: {} {:?}", mech.len(), &mech[..mech.len().min(4)]);
+        }
     }
 }
