@@ -49,6 +49,7 @@ impl Page {
         if let Some(c) = crate::catalog::get() {
             c.look_installed();
             c.retry();
+            c.renew(crate::catalog::STALE);
             c.check_updates();
             // the notice of the title leads here: to the tab it is about
             if let Some(tab) = KINDS.iter().position(|k| !c.outdated(k.0).is_empty()) {

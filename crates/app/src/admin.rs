@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use anyhow::Context;
@@ -145,6 +145,9 @@ pub struct State {
     pub loaded: bool,
     /// The converter on GitHub is at work.
     pub converting: bool,
+    /// The converter's last run seen, and the one it was asked to follow.
+    run: u64,
+    after: Option<(u64, std::time::Instant)>,
     pub assets: Vec<Asset>,
     pub notes: Vec<String>,
     release: u64,
@@ -360,6 +363,55 @@ fn drop_copy(path: &Path, sent: bool) {
     }
 }
 
+/// How often the converter is looked at, and how long it may take to start.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(20);
+const START: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Is the converter at work? `run`: its newest run (`None`: the key cannot
+/// see them), `after`: the one before the last change and how long ago.
+fn still(run: Option<(u64, bool)>, after: Option<(u64, std::time::Duration)>) -> bool {
+    match (run, after) {
+        (Some((_, true)), _) => true,
+        // the run that was asked for is not there yet
+        (Some((id, false)), Some((old, t))) => id == old && t < START,
+        (Some(_), None) => false,
+        (None, Some((_, t))) => t < START,
+        (None, None) => false,
+    }
+}
+
+/// What became of the files that waited for the converter; `true`: one of
+/// them was refused.
+fn became(before: &[Asset], now: &[Entry]) -> Option<(String, bool)> {
+    let of = |a: &Asset| {
+        now.iter()
+            .filter(|e| e.asset.id == a.id)
+            .collect::<Vec<_>>()
+    };
+    let (mut good, mut bad) = (Vec::new(), Vec::new());
+    for e in before.iter().flat_map(of) {
+        if e.kind.is_some() {
+            good.push(e.name.to_uppercase());
+        } else if e.error.is_some() {
+            bad.push(e.name.to_uppercase());
+        }
+    }
+    let said = |v: &[String], one: &str, many: &str| match v {
+        [] => None,
+        [n] => Some(format!("{n} {one}")),
+        v => Some(format!("{} {many}", v.len())),
+    };
+    let good = said(&good, "JÁ ESTÁ NO JOGO", "ITENS JÁ ESTÃO NO JOGO");
+    let bad = said(
+        &bad,
+        "NÃO FOI CONVERTIDO: VEJA PENDENTES",
+        "ITENS NÃO FORAM CONVERTIDOS: VEJA PENDENTES",
+    );
+    let refused = bad.is_some();
+    let all: Vec<String> = good.into_iter().chain(bad).collect();
+    (!all.is_empty()).then(|| (all.join(". "), refused))
+}
+
 /// GitHub gave no answer: it says nothing about the key.
 fn unreached(e: anyhow::Error) -> anyhow::Error {
     use net::Trouble;
@@ -433,7 +485,7 @@ impl Admin {
     }
 
     fn work(&self, rx: &Receiver<Cmd>) {
-        let mut next = rx.recv().ok();
+        let mut next = self.wait(rx);
         // the converter is told once, after the last change
         let mut changed = false;
         // several files are sent in a row: one that fails does not hide
@@ -484,11 +536,74 @@ impl Admin {
                         }
                     }
                 });
-                next = rx.recv().ok();
+                next = self.wait(rx);
             } else if let Err(e) = result {
                 log::warn!("admin: {e:#}");
             }
         }
+    }
+
+    /// The next thing to do. While GitHub converts, look now and then whether
+    /// it is done.
+    fn wait(&self, rx: &Receiver<Cmd>) -> Option<Cmd> {
+        loop {
+            let watch = {
+                let s = self.lock();
+                s.converting && s.loaded
+            };
+            if !watch {
+                return rx.recv().ok();
+            }
+            match rx.recv_timeout(LOOK) {
+                Ok(c) => return Some(c),
+                Err(RecvTimeoutError::Timeout) => {
+                    if let Err(e) = self.look() {
+                        log::info!("admin: {e:#}");
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    }
+
+    /// The converter's newest run, and whether it is at work.
+    fn last_run(&self) -> Option<(u64, bool)> {
+        let path = "actions/workflows/catalogo.yml/runs?per_page=1";
+        let text = self.call("GET", path, None).ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let r = &v["workflow_runs"][0];
+        Some((r["id"].as_u64()?, r["status"].as_str()? != "completed"))
+    }
+
+    /// Is the converter done? Then say what became of the files sent, and
+    /// bring the game's own list up to date.
+    fn look(&self) -> anyhow::Result<()> {
+        let run = self.last_run();
+        let (after, before) = {
+            let s = self.lock();
+            let waits = |e: &&Entry| e.kind.is_none() && e.error.is_none();
+            let before: Vec<Asset> = s
+                .entries
+                .iter()
+                .filter(waits)
+                .map(|e| e.asset.clone())
+                .collect();
+            (s.after, before)
+        };
+        if still(run, after.map(|a| (a.0, a.1.elapsed()))) {
+            return Ok(());
+        }
+        self.with(|s| s.after = None);
+        self.pull()?;
+        if let Some(c) = crate::catalog::get() {
+            c.renew(0);
+        }
+        let line = became(&before, &self.lock().entries);
+        if let Some((line, bad)) = line {
+            crate::owner::note(&self.lib, line.clone());
+            self.with(|s| (s.line, s.bad) = (line, bad));
+        }
+        Ok(())
     }
 
     fn run(&self, c: Cmd) -> anyhow::Result<String> {
@@ -664,20 +779,11 @@ impl Admin {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
-        let runs = self
-            .call(
-                "GET",
-                "actions/workflows/catalogo.yml/runs?per_page=1",
-                None,
-            )
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
-        let converting = runs.is_some_and(|r| {
-            r["workflow_runs"][0]["status"]
-                .as_str()
-                .is_some_and(|s| s != "completed")
-        });
+        let run = self.last_run();
         self.with(|s| {
+            // (a run just asked for may not be on GitHub's list yet)
+            let converting = run.is_some_and(|r| r.1) || s.after.is_some();
+            s.run = run.map_or(s.run, |r| r.0);
             s.entries = entries(&assets, &list);
             (s.assets, s.groups, s.notes) = (assets, groups, notes);
             (s.gone, s.live, s.foreign) = (gone, live, foreign);
@@ -710,7 +816,10 @@ impl Admin {
             .map_or(0, |d| d.as_secs());
         let body = serde_json::json!({ "body": format!("{kept}\n\n{MARK}{now} -->") });
         self.call("PATCH", &format!("releases/{id}"), Some(&body.to_string()))?;
-        self.with(|s| s.converting = true);
+        self.with(|s| {
+            s.converting = true;
+            s.after = Some((s.run, std::time::Instant::now()));
+        });
         Ok(())
     }
 
@@ -793,6 +902,12 @@ impl Admin {
         p.serial = live.serial.max(crate::panel::get().serial) + 1;
         p.when = rugen_fair::trust::now();
         let key = crate::owner::signing_or_new(&self.lib)?;
+        // (published anyway, it would undo for the players what the other
+        // device decided)
+        anyhow::ensure!(
+            !crate::panel::refused(&key.public()),
+            "ESTE APARELHO AINDA NÃO PODE PUBLICAR. VEJA SEGURANÇA > OUTRO APARELHO. O RASCUNHO FICOU GUARDADO."
+        );
         let blob = key.sign(crate::panel::PURPOSE, &p)?;
         let text = serde_json::to_string(&blob)?;
         let dir = self.lib.cache_dir();
@@ -971,6 +1086,16 @@ fn is_list(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn asset(id: u64, name: &str) -> Asset {
+        Asset {
+            id,
+            name: name.into(),
+            size: 5,
+            state: "uploaded".into(),
+            release: 1,
+        }
+    }
+
     #[test]
     fn universes_are_read_changed_and_written() {
         let text = "\u{feff}# minha nota\nSmash  League: Kaito, Ryo\nsem nada\nNARUTO: Zed;X\n";
@@ -989,13 +1114,6 @@ mod tests {
 
     #[test]
     fn files_wait_fail_or_are_fighters() {
-        let asset = |id, name: &str| Asset {
-            id,
-            name: name.into(),
-            size: 5,
-            state: "uploaded".into(),
-            release: 1,
-        };
         let assets = [
             asset(1, "Kaito.zip"),
             asset(2, "novo.zip"),
@@ -1028,5 +1146,47 @@ mod tests {
             taken.push(n.to_lowercase());
         }
         assert_eq!(was("Kaito.v2.zip.lixo"), "Kaito.v2.zip");
+    }
+
+    #[test]
+    fn the_converter_is_watched_until_it_is_done() {
+        let t = std::time::Duration::from_secs;
+        assert!(still(Some((5, true)), None));
+        assert!(!still(Some((5, false)), None));
+        // the change came after run 5: that one being over says nothing
+        assert!(still(Some((5, false)), Some((5, t(20)))));
+        assert!(!still(Some((6, false)), Some((5, t(20)))));
+        assert!(!still(Some((5, false)), Some((5, t(400)))), "it never came");
+        // a key that cannot see the runs
+        assert!(still(None, Some((0, t(60)))));
+        assert!(!still(None, Some((0, t(400)))));
+    }
+
+    #[test]
+    fn what_was_sent_is_told_about() {
+        let entry = |id, kind, error: Option<&str>| Entry {
+            kind,
+            id: "x".into(),
+            name: format!("Nilo {id}"),
+            face: None,
+            asset: asset(id, "x.zip"),
+            error: error.map(str::to_string),
+            shared: 1,
+        };
+        let char = Some(crate::catalog::Kind::Char);
+        let now = [
+            entry(1, char, None),
+            entry(2, None, Some("broken")),
+            entry(3, None, None),
+            entry(4, char, None),
+        ];
+        let of = |ids: &[u64]| {
+            let a: Vec<Asset> = ids.iter().map(|&i| asset(i, "x.zip")).collect();
+            became(&a, &now)
+        };
+        assert_eq!(of(&[1]), Some(("NILO 1 JÁ ESTÁ NO JOGO".into(), false)));
+        assert_eq!(of(&[1, 4]).unwrap().0, "2 ITENS JÁ ESTÃO NO JOGO");
+        assert!(of(&[1, 2]).unwrap().1);
+        assert_eq!(of(&[3]), None);
     }
 }

@@ -1379,6 +1379,12 @@ impl UiScreen {
         if let (Some(r), true) = (&mut s.roster, s.ui.has_glide("rows")) {
             r.shelve(5);
         }
+        // (somebody may have joined the catalogue since)
+        if s.roster.is_some()
+            && let Some(c) = crate::catalog::get()
+        {
+            c.renew(crate::catalog::STALE);
+        }
         if let Some(r) = &s.roster
             && r.dual()
         {

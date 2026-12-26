@@ -140,13 +140,24 @@ fn trusted(k: &PublicKey, own: Option<&PublicKey>) -> bool {
     own == Some(k) || in_build(k)
 }
 
-/// This build takes the panels `k` signs.
-pub fn in_build(k: &PublicKey) -> bool {
+/// The owner's devices this build knows.
+fn known() -> impl Iterator<Item = PublicKey> {
     include_str!("owner.keys")
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .any(|l| PublicKey::parse(l).as_ref() == Some(k))
+        .filter_map(PublicKey::parse)
+}
+
+/// This build takes the panels `k` signs.
+pub fn in_build(k: &PublicKey) -> bool {
+    known().any(|o| o == *k)
+}
+
+/// What `k` signs would be refused by every player: the game knows other
+/// devices of the owner's, not this one.
+pub fn refused(k: &PublicKey) -> bool {
+    known().next().is_some() && !in_build(k)
 }
 
 /// A signed panel's content, if its owner signed it.
@@ -310,6 +321,15 @@ mod tests {
         assert!(open(&signed(&p, &owner), None).is_err(), "not in the build");
         // the development key is public: it must never be the owner's
         assert!(!in_build(&SigningKey::dev().public()));
+        // every line of the file is a key, and a new device is not one yet
+        assert_eq!(
+            known().count(),
+            include_str!("owner.keys")
+                .lines()
+                .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+                .count()
+        );
+        assert!(refused(&own) && known().all(|k| !refused(&k)));
         let forged = signed(&p, &owner).replace("KAITO REI", "KAITO MAU");
         assert!(open(&forged, Some(&own)).is_err(), "changed on the way");
         let feed = owner.sign("truth", &p).unwrap();

@@ -6,7 +6,7 @@
 # dots[] {on} keys[] {label on del action} lost}, ready, tabs[] {label count
 # counted hot on action}, searches, chips_on chips[], show_cards rows[] {cards[] {name
 # second state alert face has_face no_face initial on hidden paused boss new
-# star faded placed place changed action}}, show_lines lines[] {title text b c},
+# star faded placed place changed action}}, show_lines lines[] {title text wide b c},
 # empty, side {idle marked name long second facts listed list[] {text} initial face whole portrait pictured}, acts[], edit
 # {on title ok original cancel}, draft, refresh. A button is {on label action
 # main lit danger}.
@@ -741,37 +741,84 @@ visible = "ready"
       kind = "panel"
       x = 18
       y = 11
+      w = "95%"
+      h = 52
+      visible = "item.wide"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        w = "100%"
+        h = 52
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.title}"
+          x = 0
+          y = 0
+          w = "100%"
+          h = 26
+          font = 1
+          scale = 1.02
+          bank = 11
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.text}"
+          x = 0
+          y = 27
+          w = "100%"
+          h = 24
+          font = 2
+          scale = 0.82
+          bank = 12
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 18
+      y = 11
       w = "61%"
       h = 52
-      visible = "!item.c.on"
+      visible = "!item.wide"
 
         [[node.children.children.children.children]]
-        kind = "text"
-        text = "{item.title}"
-        x = 0
-        y = 0
+        kind = "panel"
         w = "100%"
-        h = 26
-        font = 1
-        scale = 1.02
-        bank = 11
-        ellipsis = true
-        wrap = true
-        max_lines = 1
+        h = 52
+        visible = "!item.c.on"
 
-        [[node.children.children.children.children]]
-        kind = "text"
-        text = "{item.text}"
-        x = 0
-        y = 27
-        w = "100%"
-        h = 24
-        font = 2
-        scale = 0.82
-        bank = 12
-        ellipsis = true
-        wrap = true
-        max_lines = 1
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.title}"
+          x = 0
+          y = 0
+          w = "100%"
+          h = 26
+          font = 1
+          scale = 1.02
+          bank = 11
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.text}"
+          x = 0
+          y = 27
+          w = "100%"
+          h = 24
+          font = 2
+          scale = 0.82
+          bank = 12
+          ellipsis = true
+          wrap = true
+          max_lines = 1
 
       [[node.children.children.children]]
       kind = "panel"
@@ -782,32 +829,37 @@ visible = "ready"
       visible = "item.c.on"
 
         [[node.children.children.children.children]]
-        kind = "text"
-        text = "{item.title}"
-        x = 0
-        y = 0
+        kind = "panel"
         w = "100%"
-        h = 26
-        font = 1
-        scale = 1.02
-        bank = 11
-        ellipsis = true
-        wrap = true
-        max_lines = 1
+        h = 52
 
-        [[node.children.children.children.children]]
-        kind = "text"
-        text = "{item.text}"
-        x = 0
-        y = 27
-        w = "100%"
-        h = 24
-        font = 2
-        scale = 0.82
-        bank = 12
-        ellipsis = true
-        wrap = true
-        max_lines = 1
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.title}"
+          x = 0
+          y = 0
+          w = "100%"
+          h = 26
+          font = 1
+          scale = 1.02
+          bank = 11
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.text}"
+          x = 0
+          y = 27
+          w = "100%"
+          h = 24
+          font = 2
+          scale = 0.82
+          bank = 12
+          ellipsis = true
+          wrap = true
+          max_lines = 1
 
       [[node.children.children.children]]
       kind = "hbox"

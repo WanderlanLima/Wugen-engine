@@ -113,6 +113,8 @@ pub struct Page {
     pin: Option<Ask>,
     digits: String,
     pin_line: String,
+    /// SEGURANÇA shows how to use another device.
+    steps: bool,
     /// The draft is on its way out: it does not change meanwhile.
     leaving: bool,
     /// Said by the page itself, until the next tap.
@@ -289,6 +291,7 @@ impl Page {
             pin: owner::has_pin(lib).then_some(Ask::Enter),
             digits: String::new(),
             pin_line: String::new(),
+            steps: false,
             leaving: false,
             said: String::new(),
             art: None,
@@ -431,6 +434,7 @@ impl Page {
             self.pin = None;
         } else if self.pin.is_some() {
             return false;
+        } else if std::mem::take(&mut self.steps) {
         } else if self.editing.take().is_some() {
         } else if self.choosing.take().is_some() {
             self.turn();
@@ -654,6 +658,7 @@ impl Page {
                 self.pin = None;
             }
             "lost" => self.sure = Some("lost"),
+            "steps" => self.steps = true,
             "pin" => {
                 self.pin = Some(Ask::New);
                 self.digits.clear();
@@ -811,6 +816,7 @@ impl Page {
             "tab" => {
                 self.tab = arg.parse().unwrap_or(0).min(TABS.len() - 1);
                 self.editing = None;
+                self.steps = false;
                 self.choosing = None;
                 self.over = None;
                 self.turn();
@@ -1242,6 +1248,10 @@ impl Page {
         }
         let total: u64 = files.iter().map(|l| l.size).sum();
         let side = match files.as_slice() {
+            [] if s.converting => idle(
+                "AGUARDE",
+                "O GITHUB ESTÁ PREPARANDO O QUE VOCÊ ENVIOU. LEVA ALGUNS MINUTOS, E O AVISO APARECE AQUI E NO REGISTRO.",
+            ),
             [] => idle(
                 "ENVIAR",
                 "LUTADOR, CENÁRIO OU MÚSICA. DEPOIS DE ENVIADO, O GITHUB CONVERTE E TODOS OS JOGADORES RECEBEM.",
@@ -1400,6 +1410,9 @@ impl Page {
     }
 
     fn safety_view(&self, s: &State) -> View {
+        if self.steps {
+            return steps_view();
+        }
         let key = admin::own_key(&self.lib);
         let known = key.as_ref().is_some_and(crate::panel::in_build);
         let mut lines = vec![match (&key, known) {
@@ -1419,6 +1432,11 @@ impl Page {
                 main("CRIAR E COPIAR", "code"),
             ),
         }];
+        lines.push(line(
+            "OUTRO APARELHO",
+            "COMO PUBLICAR TAMBÉM DE UM CELULAR NOVO",
+            btn("VER PASSOS", "steps"),
+        ));
         if owner::has_pin(&self.lib) {
             let mut l = line(
                 "PIN LIGADO",
@@ -1865,7 +1883,47 @@ fn initial(name: &str) -> Option<String> {
 }
 
 fn line(title: &str, text: &str, b: Value) -> Value {
-    json!({ "title": title, "text": text, "b": b, "c": off() })
+    let wide = b["on"] == json!(false);
+    json!({ "title": title, "text": text, "wide": wide, "b": b, "c": off() })
+}
+
+/// How the owner uses the page on one more device.
+fn steps_view() -> View {
+    let steps = [
+        (
+            "1. INSTALE O JOGO NO APARELHO NOVO E ABRA O MODO ADM",
+            "DO MESMO JEITO DE SEMPRE, PELA BUSCA DO CATÁLOGO.",
+        ),
+        (
+            "2. COLE UMA CHAVE DO GITHUB",
+            "CRIE UMA PARA CADA APARELHO. SÓ COM ELA JÁ DÁ PARA ENVIAR E APAGAR ARQUIVOS.",
+        ),
+        (
+            "3. EM SEGURANÇA, TOQUE EM CRIAR E COPIAR",
+            "ESSE É O CÓDIGO DO APARELHO. É PÚBLICO, E CADA APARELHO TEM O SEU.",
+        ),
+        (
+            "4. COLE O CÓDIGO NA CONVERSA COM O CLAUDE",
+            "PEÇA PARA COLOCAR NO ARQUIVO owner.keys E ATUALIZAR O JOGO. NUNCA MANDE A CHAVE DO GITHUB.",
+        ),
+        (
+            "5. INSTALE O APK NOVO",
+            "QUANDO A ASSINATURA DISSER QUE O JOGO JÁ CONHECE ESTE APARELHO, PODE PUBLICAR.",
+        ),
+        (
+            "CUIDADO: DESINSTALAR OU LIMPAR OS DADOS APAGA O CÓDIGO",
+            "ATUALIZAR POR CIMA NÃO APAGA. SE APAGAR, FAÇA OS PASSOS DE NOVO.",
+        ),
+    ];
+    View {
+        lines: steps.iter().map(|(a, b)| line(a, b, off())).collect(),
+        side: idle(
+            "PASSOS",
+            "O RASCUNHO, O REGISTRO E O PIN FICAM EM CADA APARELHO. O QUE FOI PUBLICADO VALE PARA TODOS.",
+        ),
+        acts: vec![btn("VOLTAR", "back")],
+        ..Default::default()
+    }
 }
 
 const OTHERS: &str = "OUTROS";

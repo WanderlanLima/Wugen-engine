@@ -202,6 +202,9 @@ pub enum Job {
     Done,
 }
 
+/// Seconds after which a page that opens asks for the list again.
+pub const STALE: u64 = 60;
+
 /// How the list itself is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
@@ -259,6 +262,8 @@ struct State {
     faces: HashSet<String>,
     /// Why each download was asked for ([`crate::temp`]).
     origins: HashMap<Key, crate::temp::Origin>,
+    /// When the list was last asked for.
+    asked: Option<std::time::Instant>,
 }
 
 pub struct Catalog {
@@ -295,6 +300,7 @@ pub fn start(lib: &Library) {
             outdated: HashSet::new(),
             faces: HashSet::new(),
             origins: HashMap::new(),
+            asked: Some(std::time::Instant::now()),
         }),
         wake: Condvar::new(),
         generation: AtomicU64::new(1),
@@ -470,6 +476,39 @@ impl Catalog {
         here.map(|k| k.1.clone()).collect()
     }
 
+    /// The list as it is now, when the one here is older than `age` seconds: a
+    /// page that shows it opened, or the owner's upload is ready. What is on
+    /// show stays until something new comes.
+    pub fn renew(self: &Arc<Self>, age: u64) {
+        {
+            let mut s = self.lock();
+            let fresh = s.asked.is_some_and(|t| t.elapsed().as_secs() < age);
+            if s.status == Status::Loading || fresh {
+                return;
+            }
+            s.asked = Some(std::time::Instant::now());
+        }
+        let c = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("catalog".into())
+            .spawn(move || {
+                // (one at a time: they write the same files)
+                static ONE: Mutex<()> = Mutex::new(());
+                let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+                crate::panel::refresh(&c.lib);
+                match c.download_list(&c.dir.join("catalog.json")) {
+                    Ok(()) => {
+                        let was = std::mem::replace(&mut c.lock().status, Status::Ready);
+                        if was != Status::Ready {
+                            c.changed();
+                        }
+                        c.look_outdated();
+                    }
+                    Err(e) => log::info!("catalogue: {e:#}"),
+                }
+            });
+    }
+
     /// Look for a new catalogue again (the screen opened without one).
     pub fn retry(self: &Arc<Self>) {
         {
@@ -489,12 +528,15 @@ impl Catalog {
     fn download_list(&self, kept: &Path) -> anyhow::Result<()> {
         let text = rugen_update::net::fetch_text(&self.url, 32 << 20)?;
         let l = parse(&text)?;
-        std::fs::create_dir_all(&self.dir)?;
-        let tmp = self.dir.join("catalog.json.tmp");
-        std::fs::write(&tmp, &text)?;
-        std::fs::rename(&tmp, kept)?;
-        log::info!("catalogue: {} files", l.items.len());
-        self.show(l.items, l.universes);
+        let same = std::fs::read_to_string(kept).is_ok_and(|k| k == text);
+        if !same || self.lock().items.is_empty() {
+            std::fs::create_dir_all(&self.dir)?;
+            let tmp = self.dir.join("catalog.json.tmp");
+            std::fs::write(&tmp, &text)?;
+            std::fs::rename(&tmp, kept)?;
+            log::info!("catalogue: {} files", l.items.len());
+            self.show(l.items, l.universes);
+        }
         // the portraits: packs already unpacked left their mark
         for p in &l.packs {
             let mark = self.dir.join(format!("{}.ok", p.file));
@@ -872,6 +914,7 @@ mod tests {
                 outdated: HashSet::new(),
                 faces: HashSet::new(),
                 origins: HashMap::new(),
+                asked: None,
             }),
             wake: Condvar::new(),
             generation: AtomicU64::new(1),
