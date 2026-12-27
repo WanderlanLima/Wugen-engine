@@ -7,6 +7,9 @@
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 
+mod scene;
+pub use scene::{SceneId, SceneView};
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("no suitable GPU adapter")]
@@ -467,6 +470,15 @@ fn clip_polygon(pts: Poly, r: [f32; 4]) -> Poly {
     out
 }
 
+fn color(c: [f64; 4]) -> wgpu::Color {
+    wgpu::Color {
+        r: c[0],
+        g: c[1],
+        b: c[2],
+        a: c[3],
+    }
+}
+
 pub struct Renderer {
     /// Swapchain image acquired ahead of drawing ([`Renderer::acquire`]).
     /// Declared before `surface`: fields drop in order, and a frame still in
@@ -542,6 +554,8 @@ pub struct Renderer {
     /// Camera mapping `blit_vbuf`'s `[-1, 1]` quad straight onto the target.
     blit_cam_bind: wgpu::BindGroup,
     blit_vbuf: wgpu::Buffer,
+    /// 3D stages and what draws them.
+    scenes: scene::Scenes,
 }
 
 /// The low-resolution frame of low-spec mode (see [`Renderer::set_render_scale`]).
@@ -991,6 +1005,7 @@ impl Renderer {
             blit_pipe,
             blit_cam_bind,
             blit_vbuf,
+            scenes: Default::default(),
         };
         r.white = r.add_rgba(1, 1, &[255, 255, 255, 255]);
         let computed = |kind| Tex {
@@ -1127,11 +1142,13 @@ impl Renderer {
         clear: [f64; 4],
     ) {
         if self.scale >= 1.0 {
+            self.encode_scene(enc, target, [w, h], clear);
             self.encode_pass(enc, target, clear);
             return;
         }
         self.ensure_offscreen(w, h);
-        let off = self.offscreen.as_ref().expect("just made");
+        let off = self.offscreen.take().expect("just made");
+        self.encode_scene(enc, &off.view, [off.width, off.height], clear);
         self.encode_pass(enc, &off.view, clear);
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("blit"),
@@ -1154,6 +1171,8 @@ impl Renderer {
         pass.set_vertex_buffer(0, self.blit_vbuf.slice(..));
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..QUAD_INDICES as u32, 0, 0..1);
+        drop(pass);
+        self.offscreen = Some(off);
     }
 
     /// True when a `w x h` texture fits the device; else say so once per
@@ -1488,6 +1507,7 @@ impl Renderer {
     pub fn begin(&mut self) {
         self.verts.clear();
         self.runs.clear();
+        self.scenes.none();
     }
 
     pub fn draw(&mut self, d: Draw) {
@@ -1933,12 +1953,12 @@ impl Renderer {
                 view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: clear[0],
-                        g: clear[1],
-                        b: clear[2],
-                        a: clear[3],
-                    }),
+                    // a 3D stage is already there
+                    load: if self.scenes.shown() {
+                        wgpu::LoadOp::Load
+                    } else {
+                        wgpu::LoadOp::Clear(color(clear))
+                    },
                     store: wgpu::StoreOp::Store,
                 },
                 depth_slice: None,

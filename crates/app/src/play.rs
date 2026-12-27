@@ -1265,7 +1265,10 @@ impl Match {
             .stage
             .as_ref()
             .and_then(|p| match crate::stage::StageVisual::load(p) {
-                Ok(v) => Some(v),
+                Ok(mut v) => {
+                    v.load_model();
+                    Some(v)
+                }
                 Err(e) => {
                     log::warn!("stage background not loaded: {e:#}");
                     None
@@ -4737,6 +4740,12 @@ impl Match {
             let a = (fx.intensity * alpha).clamp(0.0, 255.0) as u8;
             let (tint, blend) = if reflection {
                 (it.tint, Blend::Add { src: a, dst: 255 })
+            } else if fx.soft {
+                let black = Tint {
+                    mul: [0.0; 3],
+                    ..Default::default()
+                };
+                (black, Blend::Alpha)
             } else {
                 (
                     Tint {
@@ -4751,7 +4760,16 @@ impl Match {
                 tex,
                 pal,
                 corners,
-                color: [1.0; 4],
+                color: [
+                    1.0,
+                    1.0,
+                    1.0,
+                    if blend == Blend::Alpha {
+                        f32::from(a) / 255.0
+                    } else {
+                        1.0
+                    },
+                ],
                 tint,
                 blend,
                 clip: None,

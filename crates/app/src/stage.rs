@@ -236,6 +236,9 @@ pub struct FloorFx {
     /// `fade.range = top, bottom` (player y): gone above `top`, full below.
     pub fade: Option<[f32; 2]>,
     pub offset: [f32; 2],
+    /// A shadow darkens what is under it in proportion (3D stages) instead
+    /// of taking light away as MUGEN does, which turns dark grass black.
+    pub soft: bool,
 }
 
 impl FloorFx {
@@ -252,6 +255,7 @@ impl FloorFx {
                 .filter(|v| v.len() >= 2 && v[0] < v[1])
                 .map(|v| [v[0], v[1]]),
             offset: s.map_or([0.0, 0.0], |s| pair(s, "offset", [0.0, 0.0])),
+            soft: false,
         }
     }
 }
@@ -288,7 +292,84 @@ pub struct View {
     pub dst: [f32; 4],
 }
 
+/// `[BGdef] model` and `[Model]`: the 3D scenery behind the elements, seen
+/// by a camera (`[Camera] fov / near / far`) that keeps the model's z = 0 on
+/// the fighters' plane, as Ikemen GO places it.
+struct Scenery {
+    path: std::path::PathBuf,
+    offset: [f32; 3],
+    scale: [f32; 3],
+    fov: f32,
+    near: f32,
+    far: f32,
+    /// Read ([`StageVisual::load_model`]) and waiting for the GPU.
+    model: Option<rugen_formats::glb::Model>,
+    scene: Option<rugen_render::SceneId>,
+}
+
+/// The largest model file read: more does not fit a phone's memory next to
+/// two fighters.
+const MAX_MODEL: u64 = 48 << 20;
+
+impl Scenery {
+    fn read(def: &Def, dir: &Path) -> Option<Self> {
+        let name = def.section("bgdef")?.raw("model")?.trim();
+        let path = rugen_sim::chardata::resolve(dir, name)
+            .map_err(|e| log::warn!("stage model {name:?}: {e:#}"))
+            .ok()?;
+        let of = |sec: &str, k: &str| def.section(sec).and_then(|s| s.f32s(k));
+        let three = |k: &str, d: [f32; 3]| {
+            let v = of("model", k).unwrap_or_default();
+            [0, 1, 2].map(|i| v.get(i).copied().unwrap_or(d[i]))
+        };
+        let one = |k: &str, d: f32| {
+            let v = of("camera", k).and_then(|v| v.first().copied());
+            v.filter(|v| *v > 0.0).unwrap_or(d)
+        };
+        let near = one("near", 0.1);
+        Some(Self {
+            path,
+            offset: three("offset", [0.0; 3]),
+            scale: three("scale", [1.0; 3]),
+            fov: one("fov", 40.0).min(170.0),
+            near,
+            far: one("far", 10000.0).max(near * 2.0),
+            model: None,
+            scene: None,
+        })
+    }
+
+    /// The camera for a fight seen through `view`, over a stage `height`
+    /// tall with its ground line at `zoffset`.
+    fn view(&self, view: &BgView, height: f32, zoffset: f32) -> rugen_render::SceneView {
+        let tan = libm::tanf(self.fov.to_radians() / 2.0);
+        // model units a stage unit, on the fighters' plane
+        let unit = tan * -self.offset[2] / (height / 2.0);
+        // half of what the screen shows there, in stage units
+        let half = [0, 1].map(|i| view.screen[i] * view.k / 2.0);
+        let middle = view.origin[1] + half[1];
+        let ground = zoffset - view.pos[1] / view.zoom - view.shake_y;
+        // from the model's floor up to the ground line (0 when they meet)
+        let lift = self.offset[1] + (zoffset - height / 2.0) * unit;
+        // as far as the stage's own height needs: a shorter or a taller
+        // window cuts or adds, it does not look from elsewhere
+        let away = height / 2.0 / view.zoom * unit / tan;
+        rugen_render::SceneView {
+            eye: [
+                (view.origin[0] + half[0]) * unit - self.offset[0],
+                (ground - middle) * unit - lift,
+                away,
+            ],
+            scale: self.scale,
+            half: half.map(|h| h * unit / away),
+            near: self.near,
+            far: self.far,
+        }
+    }
+}
+
 pub struct StageVisual {
+    scenery: Option<Scenery>,
     pub framing: Framing,
     /// `[Shadow]` (MUGEN draws one by default: intensity 128, yscale 0.4).
     pub shadow: FloorFx,
@@ -452,9 +533,16 @@ impl StageVisual {
             }
         }
         let ctrls = Self::read_ctrls(&def, &elems, prefix);
+        let scenery = is_stage
+            .then(|| Scenery::read(&def, dir))
+            .flatten()
+            .filter(|s| s.offset[2] < 0.0);
         let mut sv = Self {
             framing,
-            shadow: FloorFx::read(&def, "shadow", 128.0, 0.4),
+            shadow: FloorFx {
+                soft: scenery.is_some(),
+                ..FloorFx::read(&def, "shadow", 128.0, 0.4)
+            },
             reflection: FloorFx::read(&def, "reflection", 0.0, 1.0),
             sff,
             air,
@@ -471,6 +559,7 @@ impl StageVisual {
             quad_buf: Vec::new(),
             warm_done: false,
             time: 0,
+            scenery,
             resetbg: info.and_then(|s| flag(s, "resetbg")).unwrap_or(true),
             round: 0,
             platform_offsets: Vec::new(),
@@ -802,6 +891,47 @@ impl StageVisual {
         out
     }
 
+    /// Read the 3D scenery's file: a fight does, before it starts; a
+    /// preview goes without.
+    pub fn load_model(&mut self) {
+        let Some(s) = self.scenery.as_mut() else {
+            return;
+        };
+        let size = rugen_formats::vfs::len(&s.path).unwrap_or(0);
+        if size > MAX_MODEL {
+            log::warn!(
+                "stage model {}: {} MB is too large, left out",
+                s.path.display(),
+                size >> 20
+            );
+            return;
+        }
+        let t = std::time::Instant::now();
+        let read = rugen_formats::vfs::read(&s.path);
+        match read.and_then(|b| rugen_formats::glb::parse(&b)) {
+            Ok(m) => {
+                log::info!(
+                    "stage model {}: {} triangles, {} parts, read in {:?}",
+                    s.path.display(),
+                    m.indices.len() / 3,
+                    m.parts.len(),
+                    t.elapsed()
+                );
+                s.model = Some(m);
+            }
+            Err(e) => log::warn!("stage model {}: {e}", s.path.display()),
+        }
+    }
+
+    fn upload_model(&mut self, r: &mut Renderer) {
+        if let Some(s) = self.scenery.as_mut()
+            && s.scene.is_none()
+            && let Some(m) = &s.model
+        {
+            s.scene = Some(r.add_scene(m));
+        }
+    }
+
     /// A new round started: reset when the stage asks for it.
     pub fn round_started(&mut self, round: i32) {
         if round != self.round {
@@ -1081,6 +1211,7 @@ impl StageVisual {
         if self.warm_done {
             return;
         }
+        self.upload_model(r);
         if self.palettes.is_empty() {
             self.init_gpu(r);
         }
@@ -1126,6 +1257,9 @@ impl StageVisual {
     /// Release the uploaded sprites and palettes (a preview that is replaced).
     pub fn free_gpu(&mut self, r: &mut Renderer) {
         self.warm_done = false;
+        if let Some(id) = self.scenery.as_mut().and_then(|s| s.scene.take()) {
+            r.free_scene(id);
+        }
         crate::sprites::free_uploads(r, &mut self.textures, &mut self.shared);
         let opaque = self.opaque.drain(..).flatten();
         r.free_palettes(self.palettes.drain(..).chain(opaque));
@@ -1145,6 +1279,16 @@ impl StageVisual {
 
     /// Draw the elements of `layer` as seen through `view`.
     pub fn draw_bg(&mut self, r: &mut Renderer, layer: i32, view: &BgView, tint: Tint) {
+        // the scenery fills the window: a preview's box has none
+        if layer == 0 && view.stage && view.clip.is_none() {
+            self.upload_model(r);
+            let [_, height] = self.localcoord;
+            if let Some(s) = &self.scenery
+                && let Some(id) = s.scene
+            {
+                r.scene(id, &s.view(view, height, self.framing.zoffset), tint);
+            }
+        }
         let mut quads = std::mem::take(&mut self.quad_buf);
         for idx in 0..self.elems.len() {
             let e = &self.elems[idx];
@@ -1648,6 +1792,7 @@ mod tests {
         std::fs::write(&def, text).unwrap();
         // the SFF is never read for the layout maths: an empty one
         let mut sv = StageVisual {
+            scenery: None,
             framing: Framing::default(),
             shadow: FloorFx::read(&Def::parse(""), "shadow", 128.0, 0.4),
             reflection: FloorFx::read(&Def::parse(""), "reflection", 0.0, 1.0),
@@ -1696,6 +1841,59 @@ mod tests {
 
     /// A plain element: `start` is from the top-centre of the screen, it
     /// scrolls by `delta` and keeps its axis.
+    /// The fighters' plane and the ground line of a 3D stage are where the
+    /// sprites are, at any camera, zoom and window; what is further away
+    /// moves less.
+    #[test]
+    fn scenery_stays_under_the_fighters() {
+        let s = Scenery {
+            path: Default::default(),
+            offset: [0.0, -3.3333, -10.99],
+            scale: [4.5; 3],
+            fov: 40.0,
+            near: 0.5,
+            far: 22000.0,
+            model: None,
+            scene: None,
+        };
+        let (height, zoffset) = (720.0, 660.0);
+        for (screen, zoom, cam) in [
+            ([1280.0, 720.0], 1.0, [0.0, 0.0]),
+            ([1280.0, 576.0], 0.8, [300.0, -90.0]),
+            ([1280.0, 960.0], 1.3, [-500.0, -20.0]),
+        ] {
+            let k = 1.0 / zoom;
+            let level = 500.0;
+            let v = BgView {
+                pos: [cam[0], cam[1] * zoom],
+                zoom,
+                screen,
+                stage: true,
+                ground_level: level,
+                shake_y: 0.0,
+                origin: [cam[0] - screen[0] * k / 2.0, zoffset - level * k],
+                k,
+                clip: None,
+            };
+            let eye = s.view(&v, height, zoffset);
+            // 90 stage units a model unit, 4.5 to a unit of the file
+            let at = |x: f32, up: f32, z: f32| {
+                let p = eye.project([x / 405.0, up / 405.0, z]);
+                [
+                    v.origin[0] + (p[0] + 1.0) / 2.0 * screen[0] * k,
+                    v.origin[1] + (1.0 - p[1]) / 2.0 * screen[1] * k,
+                ]
+            };
+            for x in [-400.0, 0.0, 250.0] {
+                let p = at(x, 0.0, 0.0);
+                assert!((p[0] - x).abs() < 0.5, "{p:?}");
+                assert!((p[1] - (zoffset - cam[1])).abs() < 0.5, "{p:?}");
+            }
+            assert!((at(0.0, 100.0, 0.0)[1] - (zoffset - cam[1] - 100.0)).abs() < 0.5);
+            assert!(at(100.0, 0.0, -5.0)[0] - at(0.0, 0.0, -5.0)[0] < 99.0);
+        }
+    }
+
     #[test]
     fn normal_elements_scroll_by_delta() {
         let sv = visual("[BG a]\ntype = normal\nspriteno = 0,0\nstart = 10,20\ndelta = 0.5,1\n");

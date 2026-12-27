@@ -2901,6 +2901,7 @@ dependencies = [
  "bytemuck",
  "libm",
  "log",
+ "rugen-formats",
  "rugen-sim",
  "thiserror 2.0.21",
  "wgpu",

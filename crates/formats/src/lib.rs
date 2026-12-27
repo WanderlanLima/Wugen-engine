@@ -11,6 +11,7 @@ pub mod act;
 pub mod air;
 pub mod def;
 pub mod fnt;
+pub mod glb;
 pub mod pack;
 pub mod rgc;
 pub mod sff;
