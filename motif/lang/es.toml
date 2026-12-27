@@ -1499,6 +1499,7 @@ see_catalogue = "VER EN EL CATÁLOGO"
 arenas = "ARENAS"
 desc_arcade = "Sube la escalera contra la CPU"
 desc_arena = "Plataformas y vidas: sácalos del escenario"
+desc_special = "Combates con otras reglas: profundidad y plataformas"
 desc_bossrush = "Los personajes más duros uno tras otro"
 desc_catalog = "Luchadores, escenarios y música para descargar"
 desc_challenge = "Retos contra la CPU, con tus mejores marcas"
@@ -1564,6 +1565,7 @@ wait_line_server_hosted = "ESTE CUADRO LO LLEVA EL SERVIDOR: NADIE LO ALOJA, CAD
 your_fight_bot = "TU PELEA: {name}"
 
 [training]
+depth = "PROFUNDIDAD"
 after_block_hit = "TRAS BLOQUEO / GOLPE"
 after_combo = "TRAS COMBO"
 after_first_hit = "TRAS EL PRIMER GOLPE"
@@ -2000,3 +2002,11 @@ survival_rpg_when = "LUCHADOR pega más fuerte, CABALLERO aguanta más, MAGO tie
 fight_messages_what = "Avisos cortos bajo las barras de vida: primer ataque, contraataque, peligro, elogio de combo y otros."
 fight_messages_how = "Es automático. Los avisos solo informan: no cambian el combate."
 fight_messages_when = "PELIGRO aparece con un cuarto de vida o menos: juega con cuidado. Contraataque indica que alcanzaste al rival en medio de su golpe."
+
+[special]
+special = "ESPECIALES"
+pick = "ELIGE UN MODO"
+depth = "DEPTH VERSUS"
+depth_desc = "Entra en la pantalla para esquivar un golpe, sal para alcanzar al rival"
+depth_note = "MANTÉN {key} Y PULSA ↑ O ↓ PARA MOVERTE EN PROFUNDIDAD"
+arena_note = "SALTA ENTRE PLATAFORMAS"

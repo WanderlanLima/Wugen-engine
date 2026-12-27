@@ -340,6 +340,10 @@ pub struct SimRules {
     /// official server's matches, give P2 the second.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub colours: bool,
+    /// Depth Versus: the fight goes in and out of the screen
+    /// ([`rugen_sim::depth`]); never online.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub depth: bool,
     /// The colours chosen on the select, per side and member (0: none; see
     /// `World::set_colours`), with `colours`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -538,6 +542,7 @@ impl SimRules {
             }),
             online: true,
             colours: false,
+            depth: false,
             picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
@@ -897,6 +902,10 @@ struct Item {
     /// value is its edge anchor (-1 = left, 1 = right, 0 = centred), kept
     /// for the draw log: the screen is the stage's width, so no shift.
     screen: Option<f32>,
+    /// Depth Versus: the lane it stands on, and what that lowers it on
+    /// screen (stage units).
+    z: f32,
+    lift: f32,
     /// What it is, for the `RUGEN_HARNESS_DRAWLOG` dump: kind (P player,
     /// I afterimage, E explod, J projectile), player / explod index, action.
     who: (char, usize, i32, usize),
@@ -928,6 +937,18 @@ fn queue_order(kind: char, seq: usize) -> std::cmp::Reverse<(u8, usize)> {
         _ => 2,
     };
     std::cmp::Reverse((group, seq))
+}
+
+/// Depth Versus: who stands clearly further in is drawn first, whatever the
+/// priorities of the fighters say. What a move lays behind or over the whole
+/// fight (its low and high priorities) stays there.
+fn lane_order(prio: i32, z: f32, front: f32) -> (i32, i32) {
+    let back = ((front - z) / 4.0).max(0.0) as i32;
+    match prio {
+        ..-1 => (-1, 0),
+        -1..=5 => (0, -back),
+        _ => (1, 0),
+    }
 }
 
 /// `blend` drawn at `opacity` (0..=1): a plain draw becomes a translucent
@@ -1541,6 +1562,7 @@ impl Match {
             }
         };
         world.combat = combat.into();
+        world.depth.on = setup.sim.depth && setup.net.is_none();
         // stronger and weaker fighters: a recording's own, else the panel's;
         // never online, where the server simulates the fight again
         let tuned = if setup.sim.movement.is_some() {
@@ -1561,6 +1583,7 @@ impl Match {
             match_wins: online_rules.then_some(world.round.config.match_wins),
             ai_level: teams.is_some().then_some(partner_level),
             colours,
+            depth: world.depth.on,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
             tuned,
@@ -2168,6 +2191,7 @@ impl Match {
                 }
                 self.lessons_clock(want.no_clock);
                 want.switch_cpu(&self.edits, &mut self.world);
+                want.switch_depth(&self.edits, &mut self.world);
                 self.edits = want;
             }
             self.edits.apply(&mut self.world);
@@ -2840,7 +2864,15 @@ impl Match {
         let tall = data.konst("size.height").unwrap_or(60.0).abs() * 1.7;
         let head_y = data.konst("size.head.pos.y").unwrap_or(0.0).abs() + 18.0;
         let tall = tall.max(head_y);
-        [p.pos[0] * ds, floor + (p.pos[1] - tall) * ds]
+        let z = self
+            .world
+            .player_by_id(p.id)
+            .map_or(0.0, |i| self.world.lane(i));
+        let (s, x) = (rugen_sim::depth::scale_at(z), self.world.cam_x);
+        [
+            x + (p.pos[0] * ds - x) * s,
+            floor + z * self.world.depth_unit() + (p.pos[1] - tall) * ds * s,
+        ]
     }
 
     /// Behind the fighters while a super starts: a dark band with its owner's
@@ -3714,6 +3746,8 @@ impl Match {
                         angle: img.angle * img.facing,
                         tint: tint(img_pfx.stacked(all_pfx)),
                         screen: None,
+                        z: self.world.lane(i),
+                        lift: 0.0,
                         who: ('I', i, img.action, img.anim_owner),
                     });
                 }
@@ -3739,6 +3773,8 @@ impl Match {
                 angle,
                 tint: pfx,
                 screen: None,
+                z: self.world.lane(i),
+                lift: 0.0,
                 who: ('P', i, p_action, p_owner),
             });
         }
@@ -3807,6 +3843,9 @@ impl Match {
                 e.owner,
                 e.anim.action,
             );
+            // on the lane of who it follows, else of who made it
+            let at = self.world.explods[ei].bind_id;
+            let at = self.world.player_by_id(at).unwrap_or(owner);
             let spr = self.sprite_from(r, src, frame.group, frame.number, &palmap);
             items.push(Item {
                 spr,
@@ -3823,6 +3862,8 @@ impl Match {
                 angle,
                 tint: tint(owner_pfx.stacked(all_pfx)),
                 screen,
+                z: self.world.lane(at),
+                lift: 0.0,
                 who: ('E', owner, action, src.unwrap_or(usize::MAX)),
             });
         }
@@ -3871,6 +3912,8 @@ impl Match {
                 angle: 0.0,
                 tint: tint(owner_pfx.stacked(all_pfx)),
                 screen: None,
+                z: self.world.shot_lane(pi),
+                lift: 0.0,
                 who: ('J', owner, anim_no, d),
             });
         }
@@ -3879,7 +3922,20 @@ impl Match {
         // before their player), then explods. Two copies of one sprite at the
         // same priority, an additive glow over a subtractive shade (Goku's
         // ki blasts), stack as their author saw them
-        items.sort_by_key(|it| (it.layer, it.prio, queue_order(it.who.0, it.seq)));
+        let front = items
+            .iter()
+            .filter(|it| it.who.0 == 'P')
+            .map(|it| it.z)
+            .fold(f32::MIN, f32::max);
+        let deep = self.world.in_depth();
+        items.sort_by_key(|it| {
+            let lane = if deep {
+                lane_order(it.prio, it.z, front)
+            } else {
+                (0, 0)
+            };
+            (it.layer, lane, it.prio, queue_order(it.who.0, it.seq))
+        });
         // subtractive draws use PalFX's "negative" multiply (Ikemen
         // `toShader` under TT_sub): each channel takes the mean of the other
         // two, so a palfx that keeps blue subtracts red
@@ -4200,6 +4256,12 @@ impl Match {
                     hud_top + it.pos[1] * u - ground + cam_y,
                 ];
                 it.scale = [it.scale[0] * u, it.scale[1] * u];
+            } else if self.world.in_depth() {
+                // further in: smaller, closer to the middle, higher up
+                let s = rugen_sim::depth::scale_at(it.z);
+                it.pos = [view.x + (it.pos[0] - view.x) * s, it.pos[1] * s];
+                it.scale = [it.scale[0] * s, it.scale[1] * s];
+                it.lift = it.z * self.world.depth_unit();
             }
         }
         if let Some(sv) = stage_visual.as_ref().filter(|_| !no_bg) {
@@ -4208,7 +4270,7 @@ impl Match {
         }
         for it in &items {
             let frame = &it.frame;
-            let origin = [it.pos[0], ground + it.pos[1] - cam_y];
+            let origin = [it.pos[0], ground + it.lift + it.pos[1] - cam_y];
             if let Some((tex, pal, axis)) = it.spr {
                 let mut d = Draw::new(
                     tex,
@@ -4706,7 +4768,7 @@ impl Match {
             let sy = frame.yscale * it.scale[1] * fx.yscale;
             let anchor = [
                 it.pos[0] + fx.offset[0],
-                floor - y * fx.yscale + fx.offset[1],
+                floor + it.lift - y * fx.yscale + fx.offset[1],
             ];
             let pos = [
                 anchor[0] + frame.x as f32 * it.scale[0] * it.facing,

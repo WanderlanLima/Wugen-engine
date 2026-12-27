@@ -1497,6 +1497,7 @@ see_catalogue = "KATALOGDA GÖR"
 arenas = "ARENALAR"
 desc_arcade = "CPU'ya karşı merdiveni tırman"
 desc_arena = "Platformlar ve stock'lar: onları sahneden at"
+desc_special = "Farklı kurallı dövüşler: derinlik ve platformlar"
 desc_bossrush = "En güçlü dövüşçüler arka arkaya"
 desc_catalog = "İndirilecek dövüşçüler, sahneler ve müzikler"
 desc_challenge = "CPU'ya karşı koşular, en iyi sonuçlar saklanır"
@@ -1562,6 +1563,7 @@ wait_line_server_hosted = "BU TURNUVAYI SUNUCU YÜRÜTÜR: HOST'U YOK, HER MAÇI
 your_fight_bot = "SENİN DÖVÜŞÜN: {name}"
 
 [training]
+depth = "DERİNLİK"
 after_block_hit = "BLOK / VURUŞ SONRASI"
 after_combo = "KOMBO SONRASI"
 after_first_hit = "İLK VURUŞTAN SONRA"
@@ -1998,3 +2000,11 @@ survival_rpg_when = "DÖVÜŞÇÜ daha sert vurur, ŞÖVALYE daha dayanıklıdı
 fight_messages_what = "Can çubuklarının altındaki kısa bildirimler: ilk saldırı, karşı vuruş, tehlike, kombo övgüsü ve diğerleri."
 fight_messages_how = "Otomatiktir. Sadece bilgi verir, dövüşü değiştirmez."
 fight_messages_when = "Tehlike bildirimi dörtte bir can veya altında çıkar: dikkatli oyna. Karşı vuruş, rakibi saldırısının ortasında yakaladığını söyler."
+
+[special]
+special = "ÖZEL"
+pick = "BİR MOD SEÇ"
+depth = "DEPTH VERSUS"
+depth_desc = "Darbeden kaçmak için ekranın içine gir, rakibini yakalamak için dışarı çık"
+depth_note = "{key} BASILI TUT, DERİNLİKTE YÜRÜMEK İÇİN ↑ VEYA ↓ BAS"
+arena_note = "PLATFORMLAR ARASINDA ZIPLA"

@@ -42,6 +42,8 @@ pub struct TrainingCfg {
     pub life_refill: bool,
     /// POWER ALWAYS FULL: both fighters' power stays at the maximum.
     pub power_full: bool,
+    /// DEPTH: the fight goes in and out of the screen (Depth Versus).
+    pub depth: bool,
 }
 
 impl Default for TrainingCfg {
@@ -60,6 +62,7 @@ impl Default for TrainingCfg {
             slot: 0,
             life_refill: false,
             power_full: false,
+            depth: false,
         }
     }
 }
@@ -233,6 +236,12 @@ impl TrainingCfg {
                 vec![t("training.normal"), t("training.always_full")],
                 usize::from(self.power_full),
             ),
+            (
+                "depth",
+                t("training.depth"),
+                on_off(),
+                usize::from(self.depth),
+            ),
         ]
     }
 
@@ -244,6 +253,7 @@ impl TrainingCfg {
             "inputs" => self.inputs = index % 2 == 1,
             "life_refill" => self.life_refill = index % 2 == 1,
             "power_full" => self.power_full = index % 2 == 1,
+            "depth" => self.depth = index % 2 == 1,
             "control" => {
                 self.control = [Control::Dummy, Control::Player, Control::Cpu][index.min(2)]
             }
@@ -348,9 +358,19 @@ pub struct Edits {
     pub immortal: bool,
     /// P2's computer level; 0: played by the recorded inputs.
     pub cpu: i32,
+    /// Depth Versus' rules, switched on in the middle of a Training.
+    pub depth: bool,
 }
 
 impl Edits {
+    /// Into depth or back to the line: only on a change, so a match without
+    /// the switch keeps the rules it was built with.
+    pub fn switch_depth(&self, was: &Edits, world: &mut rugen_sim::World) {
+        if self.depth != was.depth {
+            world.depth = rugen_sim::depth::Depth::new(self.depth);
+        }
+    }
+
     /// The computer takes P2 over or lets go of it: only on a change, so a
     /// match without it keeps the levels it was built with.
     pub fn switch_cpu(&self, was: &Edits, world: &mut rugen_sim::World) {
@@ -1158,6 +1178,7 @@ impl Training {
             immortal: self.cfg.immortal,
             // (the recorder's inputs reach P2 only while the computer lets go)
             cpu: if cpu { self.cfg.cpu.clamp(1, 8) } else { 0 },
+            depth: self.cfg.depth,
         }
     }
 

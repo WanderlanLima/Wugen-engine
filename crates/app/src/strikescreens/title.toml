@@ -2,7 +2,7 @@
 # The featured fighter stands as tall as the screen on the left, its name across
 # the foot with the button that tries it; the menu runs down the right, a bar as
 # tall as a thumb needs for each entry.
-# Data: menu[] {id label action desc exit right locked}, featured {name art present
+# Data: menu[] {id icon label action desc exit right locked}, featured {name art present
 # week away here},
 # event {on open many count tag event title text left timed has_cast cast update} (what
 # the project's owner tells the players), arenas {name line counts}, vol,
@@ -333,7 +333,7 @@ enter_time = 12
 
     [[node.children.children]]
     kind = "icon"
-    glyph = "{item.id}"
+    glyph = "{item.icon}"
     x = 17
     y = 14
     w = 24
@@ -355,7 +355,7 @@ enter_time = 12
 
     [[node.children.children]]
     kind = "icon"
-    glyph = "{item.id}"
+    glyph = "{item.icon}"
     x = 16
     y = 13
     w = 26

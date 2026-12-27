@@ -342,6 +342,15 @@ impl Layout {
         l
     }
 
+    /// Depth Versus cannot be played without its button (TAG's), so one the
+    /// player hid comes back.
+    pub fn with_depth(mut self, depth: bool) -> Self {
+        if let (true, Some(i)) = (depth, BUTTONS.iter().position(|b| b.1 == "TAG")) {
+            self.hidden[i] = false;
+        }
+        self
+    }
+
     /// The macro under a finger. It is pressed alone: a button beside it
     /// does not join in, as two neighbouring buttons do.
     fn macro_at(&self, x: f32, y: f32) -> Option<usize> {
@@ -719,6 +728,8 @@ pub struct Touch {
     pub pad: Pad,
     pub gesture: Gesture,
     pub macros: Macros,
+    /// The fight goes in and out of the screen (Depth Versus).
+    pub depth: bool,
     art: Option<Art>,
     skin: Option<Skin>,
 }
@@ -754,7 +765,10 @@ impl Touch {
     /// in [`Macros::tick`]: the macros that do not work are left out.
     pub fn draw_pad(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, sequences: bool) {
         let (w, h) = r.size();
-        let l = Layout::of(w as f32, h as f32, cfg);
+        let l = Layout::of(w as f32, h as f32, cfg).with_depth(self.depth);
+        // in Depth Versus the TAG button is the one that walks in and out
+        let depth = self.depth;
+        let says = |label: &'static str| if depth && label == "TAG" { "3D" } else { label };
         let mask = self.pad.mask(&l);
         let held = self.pad.macros(&l);
         let knob = self.pad.knob(&l);
@@ -780,7 +794,7 @@ impl Touch {
                 if !l.hidden[i] {
                     let on = mask & (1 << slot) != 0;
                     let a = strong(on, cfg.opacity_of(label));
-                    dressed(r, art, &skin, *d, a, on, label);
+                    dressed(r, art, &skin, *d, a, on, says(label));
                 }
             }
             for (i, (d, m)) in l.macros.iter().zip(&cfg.macros).enumerate() {
@@ -804,7 +818,7 @@ impl Touch {
             }
             let on = if mask & (1 << slot) != 0 { 1.8 } else { 1.0 };
             let a = cfg.opacity_of(label).clamp(0.1, 1.0);
-            disc(r, cam, art, *d, a * on, label);
+            disc(r, cam, art, *d, a * on, says(label));
         }
         for (i, (d, m)) in l.macros.iter().zip(&cfg.macros).enumerate() {
             if macro_steps(m).len() > 1 && !sequences {

@@ -1497,6 +1497,7 @@ see_catalogue = "ZOBACZ W KATALOGU"
 arenas = "ARENY"
 desc_arcade = "Wspinaj się po drabince przeciw CPU"
 desc_arena = "Platformy i stocki: wybij ich z areny"
+desc_special = "Walki na innych zasadach: głębia i platformy"
 desc_bossrush = "Najtwardsze postacie jedna po drugiej"
 desc_catalog = "Zawodnicy, areny i muzyka do pobrania"
 desc_challenge = "Serie przeciw CPU, rekordy zapisywane"
@@ -1562,6 +1563,7 @@ wait_line_server_hosted = "TĄ DRABINKĄ KIERUJE SERWER: NIKT JEJ NIE HOSTUJE, K
 your_fight_bot = "TWOJA WALKA: {name}"
 
 [training]
+depth = "GŁĘBIA"
 after_block_hit = "PO BLOKU / TRAFIENIU"
 after_combo = "PO COMBO"
 after_first_hit = "PO PIERWSZYM TRAFIENIU"
@@ -1998,3 +2000,11 @@ survival_rpg_when = "WOJOWNIK bije mocniej, RYCERZ wytrzymuje więcej, MAG ma wi
 fight_messages_what = "Krótkie komunikaty pod paskami życia: pierwszy atak, kontra, zagrożenie, pochwała combo i inne."
 fight_messages_how = "Działa samo. Tylko informują, nie zmieniają walki."
 fight_messages_when = "Komunikat o zagrożeniu pojawia się od ćwierci życia: graj ostrożnie. Ten o kontrze mówi, że trafiłeś rywala w trakcie jego ataku."
+
+[special]
+special = "SPECJALNE"
+pick = "WYBIERZ TRYB"
+depth = "DEPTH VERSUS"
+depth_desc = "Wejdź w głąb ekranu, by uniknąć ciosu, i wyjdź, by dopaść rywala"
+depth_note = "PRZYTRZYMAJ {key} I NACIŚNIJ ↑ LUB ↓, BY IŚĆ W GŁĄB"
+arena_note = "SKACZ MIĘDZY PLATFORMAMI"

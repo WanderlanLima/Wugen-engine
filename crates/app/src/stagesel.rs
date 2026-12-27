@@ -160,6 +160,10 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
             log::warn!("arena: no stage with an [Arena] section installed");
         }
     }
+    // (an arena's floor is a ledge: no room to walk into the screen)
+    if mode == Mode::Depth {
+        stages.retain(|s| !s.is_arena());
+    }
     stages.sort_by_cached_key(|s| {
         (
             s.remote.is_some(),

@@ -200,7 +200,11 @@ impl FightFx {
             }
             let s = w.data_scale(p.data);
             let mid = w.data[p.data].konst("size.mid.pos.y").unwrap_or(-60.0);
-            let at = [p.pos[0] * s + p.facing * 6.0 * u, (p.pos[1] + mid) * s];
+            let lift = w.lane(i) * w.depth_unit();
+            let at = [
+                p.pos[0] * s + p.facing * 6.0 * u,
+                (p.pos[1] + mid) * s + lift,
+            ];
             let max = p.life_max.max(1) as f32;
             let hurt = (last.life - p.life).max(0) as f32 / max;
             if self.ink {
@@ -210,7 +214,7 @@ impl FightFx {
             let sure = if left <= 0.25 { 0.9 } else { 0.5 };
             if self.blood && left <= BLOOD_LIFE && last.wait == 0 && self.dice() < sure {
                 self.seen[i].wait = BLOOD_WAIT;
-                self.bleed(at, -p.facing, p.ground * s, u);
+                self.bleed(at, -p.facing, p.ground * s + lift, u);
             }
         }
     }

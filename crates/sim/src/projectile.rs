@@ -275,6 +275,9 @@ impl World {
             }
             self.projs[k] = p;
         }
+        let projs = &self.projs;
+        self.depth
+            .drop_shots(|k| projs.get(k).is_some_and(|p| p.removed));
         self.projs.retain(|p| !p.removed);
     }
 

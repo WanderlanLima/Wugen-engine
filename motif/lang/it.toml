@@ -1499,6 +1499,7 @@ see_catalogue = "VEDI NEL CATALOGO"
 arenas = "ARENE"
 desc_arcade = "Sali la scala contro la CPU"
 desc_arena = "Piattaforme e stock: buttali fuori dallo stage"
+desc_special = "Scontri con altre regole: profondità e piattaforme"
 desc_bossrush = "I personaggi più forti uno dopo l'altro"
 desc_catalog = "Lottatori, scenari e musiche da scaricare"
 desc_challenge = "Sfide contro la CPU, con i record salvati"
@@ -1564,6 +1565,7 @@ wait_line_server_hosted = "QUESTO TABELLONE È GESTITO DAL SERVER: NESSUNO LO OS
 your_fight_bot = "LA TUA LOTTA: {name}"
 
 [training]
+depth = "PROFONDITÀ"
 after_block_hit = "DOPO PARATA / COLPO"
 after_combo = "DOPO COMBO"
 after_first_hit = "DOPO IL PRIMO COLPO"
@@ -2000,3 +2002,11 @@ survival_rpg_when = "LOTTATORE colpisce più forte, CAVALIERE resiste di più, M
 fight_messages_what = "Brevi avvisi sotto le barre della vita: primo attacco, contrattacco, pericolo, elogi alle combo e altro."
 fight_messages_how = "È automatico. Gli avvisi informano soltanto: non cambiano la lotta."
 fight_messages_when = "L'avviso di pericolo compare a un quarto di vita o meno: gioca con cautela. Quello di contrattacco dice che hai colpito il rivale durante la sua mossa."
+
+[special]
+special = "SPECIALI"
+pick = "SCEGLI UNA MODALITÀ"
+depth = "DEPTH VERSUS"
+depth_desc = "Entra nello schermo per schivare un colpo, esci per raggiungere l'avversario"
+depth_note = "TIENI PREMUTO {key} E PREMI ↑ O ↓ PER MUOVERTI IN PROFONDITÀ"
+arena_note = "SALTA TRA LE PIATTAFORME"

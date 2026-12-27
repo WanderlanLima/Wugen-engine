@@ -1501,6 +1501,7 @@ exit = "終了"
 arenas = "アリーナ"
 desc_arcade = "CPU とラダーを登る"
 desc_arena = "足場とストック: ステージから吹き飛ばせ"
+desc_special = "ルールの違うバトル: 3D移動と足場"
 desc_bossrush = "最強のファイターたちとの連戦"
 desc_catalog = "ダウンロードできるファイター、ステージ、きょく"
 desc_challenge = "CPU に挑むラン、ベスト記録を保存"
@@ -1565,6 +1566,7 @@ wait_line_server_hosted = "このトーナメントはサーバーが運営し�
 your_fight_bot = "あなたの試合: {name}"
 
 [training]
+depth = "3D移動"
 after_block_hit = "ガード / 被弾後"
 after_combo = "コンボ後"
 after_first_hit = "初段のあと"
@@ -2001,3 +2003,11 @@ survival_rpg_when = "ファイターは攻撃が強く、ナイトは守りが�
 fight_messages_what = "体力バーの下に出る短い表示。最初の攻撃、カウンター、危険、コンボなど。"
 fight_messages_how = "自動で出る。知らせるだけで、試合には影響しない。"
 fight_messages_when = "危険の表示は体力が4分の1以下で出る。落ち着いて戦おう。カウンターの表示は、相手の攻撃中に当てたことを知らせる。"
+
+[special]
+special = "スペシャル"
+pick = "モードを選択"
+depth = "DEPTH VERSUS"
+depth_desc = "画面の中へ動いて攻撃をよけ、手前へ出て相手をとらえよう"
+depth_note = "{key} を押しながら ↑ か ↓ で前後に移動"
+arena_note = "足場から足場へ飛び移れ"

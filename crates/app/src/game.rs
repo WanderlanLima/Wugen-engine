@@ -52,6 +52,9 @@ pub enum Mode {
     Watch,
     /// Smash-style fight on an `[Arena]` stage: stocks, blast zones, ring-out.
     Arena,
+    /// DEPTH VERSUS: a fight against the computer that also goes in and out
+    /// of the screen (`rugen_sim::depth`).
+    Depth,
     Netplay,
     Options,
     Exit,
@@ -84,6 +87,7 @@ impl Mode {
             Mode::Tutorial => t("common.tutorial"),
             Mode::Watch => t("practice.watch"),
             Mode::Arena => t("common.arena"),
+            Mode::Depth => t("special.depth"),
             Mode::Online => t("online.online"),
             Mode::Survival => t("common.survival"),
             Mode::BossRush => t("common.boss_rush"),
@@ -184,6 +188,8 @@ pub enum Transition {
     CupRedraw,
     /// CHALLENGE menu: a card per challenge mode (`ui/challenge.toml`).
     Challenge,
+    /// The SPECIAL modes' page: ARENA, DEPTH VERSUS (`ui/special.toml`).
+    Special,
     /// PRACTICE page: TRAINING, WATCH, DEBUGGER (`ui/practice.toml`).
     Practice,
     /// The content catalogue ([`crate::catalog`]).
@@ -799,6 +805,12 @@ impl Shell {
     }
 
     /// Fingers drive the on-screen pad here; elsewhere they tap the menus.
+    /// The fight on screen is played in depth (Depth Versus, or a Training
+    /// with it on): the glass shows its button.
+    fn depth_fight(&self) -> bool {
+        matches!(&self.screen, Screen::Match(m) if m.world.in_depth())
+    }
+
     fn wants_pad(&self) -> bool {
         self.pause.is_none()
             && self.debug_ui.is_none()
@@ -836,7 +848,8 @@ impl Shell {
             if !self.config.touch.pad {
                 return;
             }
-            let l = Layout::of(w, h, &self.config.touch);
+            self.touch.depth = self.depth_fight();
+            let l = Layout::of(w, h, &self.config.touch).with_depth(self.touch.depth);
             self.touch.pad.event(f, &l);
             self.touch.macros.hold(self.touch.pad.macros(&l));
             self.input.set_touch(self.touch.pad.mask(&l));
@@ -2880,12 +2893,14 @@ impl Shell {
                 }
             }
             Transition::Challenge
+            | Transition::Special
             | Transition::Practice
             | Transition::Catalog
             | Transition::Admin => {
                 self.run = None;
                 let kind = match t {
                     Transition::Challenge => UiKind::Challenge,
+                    Transition::Special => UiKind::Special,
                     Transition::Catalog => UiKind::Catalog,
                     Transition::Admin => UiKind::Admin,
                     _ => UiKind::Practice,
@@ -4410,6 +4425,7 @@ impl Shell {
             m.refresh_gpu(&mut g.renderer);
         }
         let menu = self.touch_menu();
+        self.touch.depth = self.depth_fight();
         let sequences = self.macro_sequences();
         // a real gamepad in player 1's hands clears the glass until it is touched
         let show_pad = matches!(

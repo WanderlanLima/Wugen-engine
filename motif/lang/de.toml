@@ -1497,6 +1497,7 @@ see_catalogue = "IM KATALOG ANSEHEN"
 arenas = "ARENEN"
 desc_arcade = "Erklimm die Leiter gegen die CPU"
 desc_arena = "Plattformen und Stocks: wirf sie von der Stage"
+desc_special = "Kämpfe mit anderen Regeln: Tiefe und Plattformen"
 desc_bossrush = "Die stärksten Charaktere hintereinander"
 desc_catalog = "Kämpfer, Stages und Musik zum Herunterladen"
 desc_challenge = "Läufe gegen die CPU, Rekorde werden gespeichert"
@@ -1562,6 +1563,7 @@ wait_line_server_hosted = "DIESES TURNIER LÄUFT ÜBER DEN SERVER: NIEMAND HOSTE
 your_fight_bot = "DEIN KAMPF: {name}"
 
 [training]
+depth = "TIEFE"
 after_block_hit = "NACH BLOCK / TREFFER"
 after_combo = "NACH COMBO"
 after_first_hit = "NACH ERSTEM TREFFER"
@@ -1998,3 +2000,11 @@ survival_rpg_when = "KÄMPFER schlägt härter, RITTER hält mehr aus, MAGIER ha
 fight_messages_what = "Kurze Hinweise unter den Lebensbalken: erster Angriff, Konter, Gefahr, Combo-Lob und mehr."
 fight_messages_how = "Automatisch. Die Hinweise informieren nur und ändern den Kampf nicht."
 fight_messages_when = "Der Gefahr-Hinweis kommt ab einem Viertel Leben: Spiele vorsichtig. Der Konter-Hinweis heißt, du hast den Gegner mitten im Angriff erwischt."
+
+[special]
+special = "SPEZIAL"
+pick = "WÄHLE EINEN MODUS"
+depth = "DEPTH VERSUS"
+depth_desc = "Tritt in den Bildschirm, um einem Schlag auszuweichen, und heraus, um den Gegner zu erwischen"
+depth_note = "HALTE {key} UND DRÜCKE ↑ ODER ↓ FÜR DIE TIEFE"
+arena_note = "SPRING VON PLATTFORM ZU PLATTFORM"

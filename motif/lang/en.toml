@@ -1501,6 +1501,7 @@ see_catalogue = "SEE IN THE CATALOGUE"
 arenas = "ARENAS"
 desc_arcade = "Climb the ladder vs the CPU"
 desc_arena = "Platforms and stocks: knock them off the stage"
+desc_special = "Fights with other rules: depth and platforms"
 desc_bossrush = "The toughest fighters back to back"
 desc_catalog = "Fighters, stages and songs to download"
 desc_challenge = "Runs against the CPU, best scores kept"
@@ -1566,6 +1567,7 @@ wait_line_server_hosted = "THIS BRACKET IS RUN BY THE SERVER: NOBODY HOSTS IT, E
 your_fight_bot = "YOUR FIGHT: {name}"
 
 [training]
+depth = "DEPTH"
 after_block_hit = "AFTER BLOCK / HIT"
 after_combo = "AFTER COMBO"
 after_first_hit = "AFTER FIRST HIT"
@@ -2002,3 +2004,11 @@ survival_rpg_when = "FIGHTER hits harder, KNIGHT lasts longer, MAGE has more pow
 fight_messages_what = "Short notices under the life bars: first attack, counter hit, danger, combo praise and more."
 fight_messages_how = "It is automatic. The notices only inform: they do not change the fight."
 fight_messages_when = "DANGER shows at a quarter of life or less: time to play it safe. Counter hit means you caught the rival in the middle of an attack."
+
+[special]
+special = "SPECIAL"
+pick = "PICK A MODE"
+depth = "DEPTH VERSUS"
+depth_desc = "Step into the screen to slip past a blow, step out to catch your enemy"
+depth_note = "HOLD {key} AND PRESS ↑ OR ↓ TO WALK IN AND OUT"
+arena_note = "JUMP BETWEEN PLATFORMS"

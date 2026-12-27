@@ -1497,6 +1497,7 @@ see_catalogue = "VER NO CATÁLOGO"
 arenas = "ARENAS"
 desc_arcade = "Suba a escada contra a CPU"
 desc_arena = "Plataformas e vidas: jogue-os para fora do cenário"
+desc_special = "Lutas com outras regras: profundidade e plataformas"
 desc_bossrush = "Os lutadores mais fortes em sequência"
 desc_catalog = "Lutadores, cenários e músicas para baixar"
 desc_challenge = "Corridas contra a CPU, melhores resultados guardados"
@@ -1562,6 +1563,7 @@ wait_line_server_hosted = "ESTE BRACKET É GERIDO PELO SERVIDOR: NINGUÉM O HOSP
 your_fight_bot = "SUA LUTA: {name}"
 
 [training]
+depth = "PROFUNDIDADE"
 after_block_hit = "APÓS BLOQUEIO / GOLPE"
 after_combo = "APÓS COMBO"
 after_first_hit = "APÓS O PRIMEIRO GOLPE"
@@ -1998,3 +2000,11 @@ survival_rpg_when = "LUTADOR bate mais forte, CAVALEIRO aguenta mais, MAGO tem m
 fight_messages_what = "Avisos curtos embaixo das barras de vida: primeiro ataque, contra-ataque, perigo, elogio de combo e outros."
 fight_messages_how = "É automático. Os avisos só informam: não mudam a luta."
 fight_messages_when = "PERIGO aparece com um quarto da vida ou menos: hora de jogar com cuidado. Contra-ataque avisa que você acertou o rival no meio do golpe dele."
+
+[special]
+special = "ESPECIAIS"
+pick = "ESCOLHA UM MODO"
+depth = "DEPTH VERSUS"
+depth_desc = "Entre na tela para escapar de um golpe, volte para alcançar o inimigo"
+depth_note = "SEGURE {key} E APERTE ↑ OU ↓ PARA ANDAR PARA O FUNDO OU PARA A FRENTE"
+arena_note = "PULE ENTRE AS PLATAFORMAS"

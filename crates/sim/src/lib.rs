@@ -19,6 +19,7 @@ pub mod chardata;
 pub mod collision;
 pub mod command;
 pub mod context;
+pub mod depth;
 pub mod explod;
 pub mod fx;
 pub mod hazards;

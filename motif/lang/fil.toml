@@ -1497,6 +1497,7 @@ see_catalogue = "TINGNAN SA KATALOGO"
 arenas = "ARENAS"
 desc_arcade = "Akyatin ang ladder laban sa CPU"
 desc_arena = "Mga platform at stock: patalsikin sila sa stage"
+desc_special = "Mga labang iba ang rules: lalim at mga platform"
 desc_bossrush = "Ang pinakamalalakas na fighter nang sunod-sunod"
 desc_catalog = "Mga fighter, stage at kanta na mada-download"
 desc_challenge = "Mga run laban sa CPU, naka-save ang best score"
@@ -1562,6 +1563,7 @@ wait_line_server_hosted = "PINATATAKBO NG SERVER ANG BRACKET NA ITO: WALANG HOST
 your_fight_bot = "LABAN MO: {name}"
 
 [training]
+depth = "LALIM"
 after_block_hit = "TAPOS NG BLOCK / HIT"
 after_combo = "TAPOS NG COMBO"
 after_first_hit = "TAPOS NG UNANG HIT"
@@ -1998,3 +2000,11 @@ survival_rpg_when = "Mas malakas humampas ang MANDIRIGMA, mas matibay ang KABALY
 fight_messages_what = "Maiikling abiso sa ilalim ng life bar: unang atake, counter, panganib, papuri sa combo at iba pa."
 fight_messages_how = "Awtomatiko. Nagbibigay-alam lang, hindi binabago ang laban."
 fight_messages_when = "Lumalabas ang abiso ng panganib sa sangkapat ng buhay o mas mababa: mag-ingat. Ang sa counter ay nagsasabing natamaan mo ang kalaban habang umaatake siya."
+
+[special]
+special = "ESPESYAL"
+pick = "PUMILI NG MODE"
+depth = "DEPTH VERSUS"
+depth_desc = "Pumasok sa screen para umiwas, lumabas para maabot ang kalaban"
+depth_note = "PINDUTIN NANG MATAGAL ANG {key} AT ↑ O ↓ PARA PUMASOK AT LUMABAS"
+arena_note = "TUMALON SA MGA PLATFORM"

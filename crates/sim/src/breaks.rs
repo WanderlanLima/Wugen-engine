@@ -165,6 +165,7 @@ impl World {
         self.enemy_roots(i).into_iter().find(|&e| {
             let (o, d) = (&self.players[e], self.rel_pos(i, e));
             self.arts.get(e).breaks.count >= BREAKS
+                && self.lanes_meet(i, e)
                 && !o.standby
                 && o.alive()
                 && o.tag == TagPhase::None

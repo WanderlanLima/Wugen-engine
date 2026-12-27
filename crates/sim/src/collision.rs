@@ -322,7 +322,7 @@ pub fn push_detection(w: &mut World) {
             if !pa_.player_push || !pb_.player_push {
                 continue;
             }
-            if w.players[a].team == w.players[b].team {
+            if w.players[a].team == w.players[b].team || !w.lanes_meet(a, b) {
                 continue;
             }
             let (ba, bb) = (clsn_world(w, a, 3), clsn_world(w, b, 3));
@@ -478,6 +478,9 @@ fn hittable(w: &mut World, getter: usize, attacker: usize, hd: &HitDef) -> bool 
 
 /// Attacker's Clsn1 overlaps getter's Clsn2.
 fn clsn_contact(w: &World, attacker: usize, getter: usize) -> bool {
+    if !w.lanes_meet(attacker, getter) {
+        return false;
+    }
     let a = clsn_world(w, attacker, 1);
     let b = clsn_world(w, getter, 2);
     boxes_overlap(
@@ -493,6 +496,9 @@ fn clsn_contact(w: &World, attacker: usize, getter: usize) -> bool {
 
 /// Where the attacks (Clsn1) of `a` and `b` meet, in stage units.
 pub(crate) fn attacks_meet(w: &World, a: usize, b: usize) -> Option<[f32; 2]> {
+    if !w.lanes_meet(a, b) {
+        return None;
+    }
     let boxes = |i: usize| -> Vec<[f32; 4]> {
         let (at, f) = (stage_pos(w, i), w.players[i].facing);
         clsn_world(w, i, 1)
@@ -584,7 +590,10 @@ pub fn hit_detection(w: &mut World) {
                 continue;
             }
             // guard distance
-            if !w.players[g].inguarddist && w.players[c].move_type == MoveType::A {
+            if !w.players[g].inguarddist
+                && w.players[c].move_type == MoveType::A
+                && w.lanes_threaten(c, g)
+            {
                 let dx = w.rel_pos(c, g)[0] * w.players[c].facing;
                 if dx < hd.guard_dist && dx > -hd.guard_dist {
                     w.players[g].inguarddist = true;
@@ -664,7 +673,11 @@ fn reversal_detection(w: &mut World) {
             continue;
         }
         for c in 0..n {
-            if c == g || w.players[c].removed || w.players[c].move_type != MoveType::A {
+            if c == g
+                || w.players[c].removed
+                || w.players[c].move_type != MoveType::A
+                || !w.lanes_meet(c, g)
+            {
                 continue;
             }
             let Some(hd) = w.players[c].hitdef.clone() else {
@@ -1326,7 +1339,7 @@ pub fn projectile_hit_detection(w: &mut World) {
                 continue;
             }
             let hd = &p.hitdef;
-            if hd.attr == 0 {
+            if hd.attr == 0 || (w.shot_lane(k) - w.lane(g)).abs() > crate::depth::HIT {
                 continue;
             }
             let team_ok = hd.affectteam == 0

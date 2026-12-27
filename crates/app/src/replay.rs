@@ -304,6 +304,7 @@ pub fn mode_name(mode: Option<crate::game::Mode>) -> &'static str {
         Some(Mode::Tutorial) => "tutorial",
         Some(Mode::Watch) => "watch",
         Some(Mode::Arena) => "arena",
+        Some(Mode::Depth) => "depth",
         Some(Mode::Survival) => "survival",
         Some(Mode::Tournament) => "tournament",
         Some(Mode::BossRush) => "boss_rush",

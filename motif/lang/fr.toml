@@ -1499,6 +1499,7 @@ see_catalogue = "VOIR AU CATALOGUE"
 arenas = "ARENAS"
 desc_arcade = "Gravissez l'échelle contre le CPU"
 desc_arena = "Plateformes et stocks : éjectez-les du stage"
+desc_special = "Des combats aux règles différentes : profondeur et plateformes"
 desc_bossrush = "Les combattants les plus coriaces à la suite"
 desc_catalog = "Combattants, décors et musiques à télécharger"
 desc_challenge = "Parcours contre le CPU, meilleurs scores conservés"
@@ -1564,6 +1565,7 @@ wait_line_server_hosted = "CE TABLEAU EST GÉRÉ PAR LE SERVEUR : PERSONNE NE L'
 your_fight_bot = "VOTRE COMBAT : {name}"
 
 [training]
+depth = "PROFONDEUR"
 after_block_hit = "APRÈS BLOCAGE / COUP"
 after_combo = "APRÈS COMBO"
 after_first_hit = "APRÈS LE PREMIER COUP"
@@ -2000,3 +2002,11 @@ survival_rpg_when = "COMBATTANT frappe plus fort, CHEVALIER résiste mieux, MAGE
 fight_messages_what = "De courts messages sous les barres de vie : première attaque, contre, danger, éloge de combo et autres."
 fight_messages_how = "C'est automatique. Ils informent seulement : ils ne changent pas le combat."
 fight_messages_when = "Le message de danger vient à un quart de vie ou moins : sois prudent. Celui de contre dit que tu as touché le rival en pleine attaque."
+
+[special]
+special = "SPÉCIAL"
+pick = "CHOISISSEZ UN MODE"
+depth = "DEPTH VERSUS"
+depth_desc = "Entrez dans l'écran pour esquiver un coup, ressortez pour rattraper l'adversaire"
+depth_note = "MAINTENEZ {key} ET APPUYEZ SUR ↑ OU ↓ POUR BOUGER EN PROFONDEUR"
+arena_note = "SAUTEZ DE PLATEFORME EN PLATEFORME"

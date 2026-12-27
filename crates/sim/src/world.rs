@@ -518,6 +518,8 @@ pub struct World {
     /// Arena AI plugin for computer fighters on `[Arena]` stages (a match
     /// rule, see [`crate::arena_ai`]).
     pub arena_ai: bool,
+    /// Depth Versus: lanes in and out of the screen ([`crate::depth`]).
+    pub depth: crate::depth::Depth,
     /// Team modes (default: a classic 1v1, see [`crate::team`]).
     pub teams: crate::team::Teams,
     /// Arena items (`[Arena] items`; empty otherwise).
@@ -577,6 +579,7 @@ impl World {
             supports: [None; 2],
             perks: Default::default(),
             arena_ai: false,
+            depth: Default::default(),
             teams: Default::default(),
             items: crate::items::Items::new(seed),
             hazard_t: 0,
@@ -1282,6 +1285,7 @@ impl World {
                     .copied()
                     .unwrap_or_default()
             };
+            let b = self.depth_input(i, b);
             let b = self.item_buttons(i, b);
             let b = self.perk_input(i, b);
             // an assisting partner does its move and nothing else: the
@@ -1333,6 +1337,8 @@ impl World {
 
         // stage hazards: platforms move or drop, the wind blows
         self.step_hazards();
+        // Depth Versus: in and out of the screen (depth.rs)
+        self.depth_step();
 
         // 3. run states, physics, landing (helpers spawned mid-loop run this tick too)
         let mut i = 0;
@@ -1650,6 +1656,7 @@ impl World {
             p.hitdef.hitonce = 0;
         }
         p.hitdef.attr |= 0; // keep as evaluated
+        self.depth_shot(i);
         self.projs.push(p);
     }
 
@@ -2233,7 +2240,7 @@ impl World {
             }
         }
         let p = &self.players[i];
-        if keys && p.state_no == 20 && (bb > 0) == (fb > 0) {
+        if keys && p.state_no == 20 && (bb > 0) == (fb > 0) && !self.depth_walks(i) {
             self.change_state(i, 0, None, None);
         }
         if keys {
@@ -4336,6 +4343,9 @@ impl World {
         if crate::hazards::any(self) {
             mix(self.hazard_t as u64);
         }
+        if self.in_depth() {
+            mix(self.depth.hash());
+        }
         h
     }
 }
@@ -4380,6 +4390,9 @@ impl World {
             let _ = write!(s, "{p:?}");
         }
         let _ = write!(s, "{:?}{:?}", self.explods, self.projs);
+        if self.depth.on {
+            let _ = write!(s, "{:?}", self.depth);
+        }
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for b in s.bytes() {
             h ^= u64::from(b);

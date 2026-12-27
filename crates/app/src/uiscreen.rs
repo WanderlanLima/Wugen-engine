@@ -41,6 +41,9 @@ pub enum UiKind {
     Stages,
     /// CHALLENGE menu: a card per challenge mode (`ui/challenge.toml`).
     Challenge,
+    /// SPECIAL modes: a card for each fight that is not a plain one
+    /// (`ui/special.toml`).
+    Special,
     /// PRACTICE page: TRAINING, WATCH and the DEBUGGER (`ui/practice.toml`).
     Practice,
     /// What the project's releases offer to download (`ui/catalog.toml`).
@@ -701,6 +704,7 @@ fn menu_desc(id: &str) -> &'static str {
         "tournament" => t("title.desc_tournament"),
         "versus" => t("title.desc_versus"),
         "arena" => t("title.desc_arena"),
+        "special" => t("title.desc_special"),
         "practice" => t("title.desc_practice"),
         "catalog" => t("title.desc_catalog"),
         "training" => t("title.desc_training"),
@@ -732,6 +736,9 @@ fn select_exit(mode: Mode, motif: &Path) -> Transition {
             if UiScreen::available(motif, UiKind::Practice) =>
         {
             Transition::Practice
+        }
+        Mode::Arena | Mode::Depth if UiScreen::available(motif, UiKind::Special) => {
+            Transition::Special
         }
         _ => Transition::Title,
     }
@@ -805,6 +812,7 @@ impl UiScreen {
             UiKind::Controls => "controls.toml",
             UiKind::Stages => "stages.toml",
             UiKind::Challenge => "challenge.toml",
+            UiKind::Special => "special.toml",
             UiKind::Practice => "practice.toml",
             UiKind::Catalog => "catalog.toml",
             UiKind::Admin => "admin.toml",
@@ -1898,11 +1906,16 @@ impl UiScreen {
                         json!({ "id": "tournament", "label": t("cup.name"), "action": "mode:tournament" }),
                     );
                 }
-                // ARENA (platform fighter rules) right after the two-player mode
+                // the SPECIAL modes (ARENA, DEPTH VERSUS) right after the
+                // two-player mode; a theme without the page keeps ARENA
                 let at = pos(&menu, "versus");
                 menu.insert(
                     at,
-                    json!({ "id": "arena", "label": t("common.arena"), "action": "mode:arena" }),
+                    if UiScreen::available(&self.motif, UiKind::Special) {
+                        json!({ "id": "special", "label": t("special.special"), "action": "special" })
+                    } else {
+                        json!({ "id": "arena", "label": t("common.arena"), "action": "mode:arena" })
+                    },
                 );
                 if !menu.iter().any(|m| m["id"] == "options") {
                     let at = menu
@@ -1939,6 +1952,7 @@ impl UiScreen {
                 for m in &mut menu {
                     let id = m["id"].as_str().unwrap_or("").to_string();
                     m["desc"] = Value::from(menu_desc(&id));
+                    m["icon"] = Value::from(if id == "special" { "star" } else { &id });
                     m["style"] = Value::from(if id == "exit" { "exit" } else { "main" });
                     m["exit"] = Value::from(id == "exit");
                     if can_try {
@@ -2016,6 +2030,12 @@ impl UiScreen {
             UiKind::Practice => json!({
                 "cards": crate::practice::cards(),
                 "note": crate::practice::note(),
+                "profile": self.profile_json(),
+                "keys": self.keys_json(),
+                "version": env!("CARGO_PKG_VERSION"),
+            }),
+            UiKind::Special => json!({
+                "cards": crate::special::cards(&self.config.input),
                 "profile": self.profile_json(),
                 "keys": self.keys_json(),
                 "version": env!("CARGO_PKG_VERSION"),
@@ -2510,7 +2530,7 @@ impl UiScreen {
                 self.refresh_data(sys);
                 None
             }
-            UiKind::Challenge | UiKind::Practice | UiKind::Catalog => {
+            UiKind::Challenge | UiKind::Special | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
             }
@@ -2670,7 +2690,7 @@ impl UiScreen {
         let to = self.act(a, sys)?;
         if !matches!(
             self.kind,
-            UiKind::Title | UiKind::Challenge | UiKind::Practice
+            UiKind::Title | UiKind::Challenge | UiKind::Special | UiKind::Practice
         ) {
             return Some(to);
         }
@@ -2961,6 +2981,7 @@ impl UiScreen {
             "online" => Some(Transition::Online),
             "profile" => Some(Transition::Profile),
             "challenge" => Some(Transition::Challenge),
+            "special" => Some(Transition::Special),
             "practice" => Some(Transition::Practice),
             "catalog" => Some(Transition::Catalog),
             "back" | "title" if matches!(self.kind, UiKind::Options) => {
@@ -2973,6 +2994,7 @@ impl UiScreen {
                 "training" => Transition::Select(Mode::Training),
                 "debugger" => Transition::Select(Mode::Debugger),
                 "arena" => Transition::Select(Mode::Arena),
+                "depth" => Transition::Select(Mode::Depth),
                 "tutorial" => Transition::Select(Mode::Tutorial),
                 "watch" => Transition::Select(Mode::Watch),
                 "survival" => Transition::Select(Mode::Survival),

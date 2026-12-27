@@ -136,6 +136,7 @@ mod sfx;
 mod shelves;
 mod show;
 mod smooth;
+mod special;
 mod sprites;
 mod stage;
 mod stagegen;
@@ -543,7 +544,10 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                     None
                 };
             let setup = play::FightSetup {
-                sim: Default::default(),
+                sim: play::SimRules {
+                    depth: args.iter().any(|a| a == "--depth"),
+                    ..Default::default()
+                },
                 life: None,
                 p1: p1.clone(),
                 p2: p2.unwrap_or(p1),
@@ -1268,6 +1272,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 (None, Some("admin")) => game::Transition::Admin,
                 (None, Some("practice")) => game::Transition::Practice,
                 (None, Some("challenge")) => game::Transition::Challenge,
+                (None, Some("special")) => game::Transition::Special,
                 (None, Some("options")) => game::Transition::Options,
                 (None, Some("controls")) => game::Transition::Controls(0),
                 _ => game::Transition::Title,

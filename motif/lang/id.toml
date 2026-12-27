@@ -1497,6 +1497,7 @@ see_catalogue = "LIHAT DI KATALOG"
 arenas = "ARENA"
 desc_arcade = "Naiki tangga melawan CPU"
 desc_arena = "Platform dan stock: lempar mereka keluar stage"
+desc_special = "Pertarungan dengan aturan lain: kedalaman dan platform"
 desc_bossrush = "Fighter terkuat berturut-turut"
 desc_catalog = "Petarung, arena dan lagu untuk diunduh"
 desc_challenge = "Run melawan CPU, skor terbaik disimpan"
@@ -1562,6 +1563,7 @@ wait_line_server_hosted = "BRACKET INI DIJALANKAN SERVER: TIDAK ADA HOST, TIAP M
 your_fight_bot = "GILIRANMU: {name}"
 
 [training]
+depth = "KEDALAMAN"
 after_block_hit = "SETELAH TANGKIS / HIT"
 after_combo = "SETELAH COMBO"
 after_first_hit = "SETELAH HIT PERTAMA"
@@ -1998,3 +2000,11 @@ survival_rpg_when = "PETARUNG memukul lebih keras, KESATRIA lebih tahan, PENYIHI
 fight_messages_what = "Pesan singkat di bawah bar nyawa: serangan pertama, serangan balik, bahaya, pujian combo, dan lainnya."
 fight_messages_how = "Otomatis. Pesan hanya memberi tahu, tidak mengubah pertarungan."
 fight_messages_when = "Pesan bahaya muncul saat nyawa seperempat atau kurang: mainlah hati-hati. Pesan serangan balik berarti kamu mengenai lawan di tengah serangannya."
+
+[special]
+special = "SPESIAL"
+pick = "PILIH MODE"
+depth = "DEPTH VERSUS"
+depth_desc = "Masuk ke dalam layar untuk menghindari serangan, keluar untuk mengejar lawan"
+depth_note = "TAHAN {key} DAN TEKAN ↑ ATAU ↓ UNTUK MASUK DAN KELUAR"
+arena_note = "LOMPAT ANTAR PLATFORM"

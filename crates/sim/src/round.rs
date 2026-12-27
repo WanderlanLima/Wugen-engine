@@ -220,6 +220,7 @@ impl World {
         self.round.over_flagged = vec![false; self.players.len()];
         self.explods.clear();
         self.projs.clear();
+        self.depth.clear();
         self.reset_items();
         self.reset_hazards();
         self.pausetime = 0;

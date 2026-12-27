@@ -351,6 +351,7 @@ impl Roster {
             | Mode::Debugger
             | Mode::Tutorial
             | Mode::Arena
+            | Mode::Depth
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
@@ -361,9 +362,12 @@ impl Roster {
         };
         // training, arena and watch: the cursor also picks the other side
         let chooses = match mode {
-            Mode::Versus | Mode::Training | Mode::Watch | Mode::Arena | Mode::Debugger => {
-                [true, true]
-            }
+            Mode::Versus
+            | Mode::Training
+            | Mode::Watch
+            | Mode::Arena
+            | Mode::Depth
+            | Mode::Debugger => [true, true],
             Mode::Arcade
             | Mode::Tutorial
             | Mode::Online
@@ -1763,6 +1767,7 @@ impl Roster {
         let setup = FightSetup {
             sim: crate::play::SimRules {
                 picked: (picked != crate::play::Colours::default()).then_some(picked),
+                depth: self.mode == Mode::Depth,
                 ..Default::default()
             },
             life: None,
