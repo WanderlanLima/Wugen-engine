@@ -286,6 +286,7 @@ impl World {
 
     /// Per-tick explod update (position, timers, animation, removal).
     pub(crate) fn update_explods(&mut self) {
+        self.free_follow();
         let n = self.explods.len();
         for i in 0..n {
             if self.explods[i].removed {
@@ -295,6 +296,7 @@ impl World {
             self.update_explod(&mut e);
             self.explods[i] = e;
         }
+        self.free_drop_fx();
         self.explods.retain(|e| !e.removed);
     }
 

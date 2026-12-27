@@ -1,0 +1,1129 @@
+//! Free Arena: a fight that walks anywhere on a floor. BEYOND JUMP's
+//! `arena-free` rules, on Wugen's own footing.
+//!
+//! The moves stay the 2D ones. Each fighter has a *line*, a direction on the
+//! floor it lives along: its x is measured on that line, its moves carry it
+//! along that line, and a blow reaches who is ahead on it and not too far to
+//! the side. BEYOND turns the whole world about a fighter while its states
+//! run; here the distances are measured along the line instead
+//! ([`World::rel_pos`]) and what the states moved is turned afterwards
+//! ([`World::free_settle`]), which comes to the same.
+//!
+//! The stick walks on the floor as the camera sees it, so up and down no
+//! longer jump and crouch: TAG's button jumps, and with down it crouches.
+//! The camera turns slowly to keep the two sides across the screen.
+//!
+//! All of it lives beside the players: off (the default) nothing here runs.
+//! A place on the floor is `x` and `z` (toward the camera at yaw 0) in stage
+//! units; angles are radians.
+
+use crate::explod::PosType;
+use crate::input::Buttons;
+use crate::player::{Bind, Player, assert};
+use crate::world::World;
+use rugen_cns::state::{MoveType, StateType};
+use std::f32::consts::PI;
+
+/// How far the floor goes away from and toward the camera (320x240 units).
+pub const BACK: f32 = 200.0;
+pub const FRONT: f32 = 120.0;
+/// A blow lands this far to the side of its line, and frightens this far.
+const HIT_SIDE: f32 = 20.0;
+const GUARD_SIDE: f32 = 40.0;
+/// An attack out of a run or a jump bends toward the enemy by up to this.
+const BEND: f32 = PI / 4.0;
+/// Under this cosine a fighter keeps the side of the screen it faces.
+const SIDE_ON: f32 = 0.17;
+/// Two taps up or down this close together step aside, this long and fast.
+const TAP: i32 = 14;
+const STEP: i32 = 12;
+const STEP_SPEED: f32 = 5.0;
+/// Walking speed of a fighter without one.
+const WALK: f32 = 2.4;
+/// The computer: fights closer than this and walks up beyond it; the chance
+/// (of 1000 at full level, a tick) of leaving an attack's line; how close to
+/// the edge it turns back.
+const STANCE: f32 = 110.0;
+const DODGE: f32 = 250.0;
+const DODGE_NEAR: f32 = 150.0;
+const EDGE: f32 = 60.0;
+/// The camera: tilt down, distance, how near and far it frames. (BEYOND
+/// looks from higher and further; on a phone's low screen that showed
+/// nothing but floor.)
+const PITCH: f32 = 14.0 * PI / 180.0;
+const FAR: f32 = 330.0;
+const ZOOM: (f32, f32) = (0.45, 1.0);
+const MARGIN: [f32; 2] = [60.0, 62.0];
+/// The height every screen shows (a phone's is the lowest).
+const SHOWN: f32 = 144.0;
+/// It turns when the fighters' line leaves the screen's by more than this,
+/// a share of the excess a tick, at most so much.
+const SLACK: f32 = 22.0 * PI / 180.0;
+const TURN_SHARE: f32 = 0.05;
+const TURN_MOST: f32 = 1.6 * PI / 180.0;
+/// Where the floor under the camera's aim shows, over the ground line.
+const LIFT: f32 = -24.0;
+/// Room over that floor for a fighter in the air, its own height, and how
+/// much of its flight the view follows, up to so high.
+const ROOM: f32 = 84.0;
+const TALL: f32 = 60.0;
+const FOLLOW: f32 = 0.7;
+const FOLLOW_MOST: f32 = 90.0;
+
+/// A place on the floor and the line through it: what is `d` ahead along it
+/// is at `x + d cos, z + d sin`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spot {
+    pub x: f32,
+    pub z: f32,
+    pub ang: f32,
+}
+
+impl Spot {
+    /// The floor under `x`, a coordinate along the line.
+    pub fn at(&self, x: f32) -> [f32; 2] {
+        let d = x - self.x;
+        [
+            self.x + d * libm::cosf(self.ang),
+            self.z + d * libm::sinf(self.ang),
+        ]
+    }
+
+    /// A place seen from the line: ahead along it, and to its side.
+    fn sees(&self, [x, z]: [f32; 2]) -> [f32; 2] {
+        let (dx, dz) = (x - self.x, z - self.z);
+        let (s, c) = (libm::sinf(self.ang), libm::cosf(self.ang));
+        [dx * c + dz * s, dz * c - dx * s]
+    }
+}
+
+/// The match's floor, camera included (the stick is read as it sees it).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Free {
+    pub on: bool,
+    walkers: Vec<Walker>,
+    /// By explod and by projectile index.
+    fx: Vec<Spot>,
+    shots: Vec<Spot>,
+    pub cam: Cam,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cam {
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+    pub zoom: f32,
+    /// How far it looks up after a fighter in the air (stage units).
+    pub up: f32,
+    placed: bool,
+}
+
+impl Default for Cam {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            z: 0.0,
+            yaw: 0.0,
+            zoom: ZOOM.1,
+            up: 0.0,
+            placed: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Walker {
+    id: i32,
+    z: f32,
+    ang: f32,
+    /// Where the stick points on the floor (length 1, or 0).
+    stick: [f32; 2],
+    crouch: bool,
+    /// The attack last looked at and its time then.
+    attack: Option<(i32, i32)>,
+    /// The last tap up / down (-1, 1), ticks it still counts, the stick's
+    /// side now, and the step aside: ticks left and where to.
+    tap: i8,
+    tap_time: i32,
+    side: i8,
+    step: i32,
+    to: [f32; 2],
+    /// The computer: ticks it keeps to `goal`, until the edge matters
+    /// again, and until its swerve changes.
+    keep: i32,
+    goal: [f32; 2],
+    edge: i32,
+    swerve: f32,
+    swerve_time: i32,
+}
+
+impl Free {
+    /// The rule on or off.
+    pub fn new(on: bool) -> Self {
+        Self {
+            on,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        *self = Self::new(self.on);
+    }
+
+    pub(crate) fn hash(&self) -> u64 {
+        let mut h: u64 = 1;
+        let mut mix = |v: f32| {
+            h = (h ^ u64::from(v.to_bits())).wrapping_mul(0x0100_0000_01b3);
+        };
+        for w in &self.walkers {
+            mix(w.z);
+            mix(w.ang);
+        }
+        for s in &self.shots {
+            mix(s.z);
+            mix(s.ang);
+        }
+        mix(self.cam.yaw);
+        h
+    }
+}
+
+/// `a` within half a turn of 0.
+fn wrap(a: f32) -> f32 {
+    let t = libm::fmodf(a, 2.0 * PI);
+    if t > PI {
+        t - 2.0 * PI
+    } else if t <= -PI {
+        t + 2.0 * PI
+    } else {
+        t
+    }
+}
+
+fn unit([x, z]: [f32; 2]) -> [f32; 2] {
+    let n = libm::sqrtf(x * x + z * z);
+    if n < 1e-4 { [0.0, 0.0] } else { [x / n, z / n] }
+}
+
+/// Everybody's x before some states ran.
+pub(crate) struct Before {
+    xs: Vec<(i32, f32)>,
+    fx: usize,
+    shots: usize,
+}
+
+impl World {
+    /// Is this fight on a free floor? (Never on an `[Arena]` stage.)
+    pub fn in_free(&self) -> bool {
+        let a = &self.stage.arena;
+        self.free.on && a.walls && a.stocks == 0 && a.blastzone.is_none()
+    }
+
+    fn walker(&self, i: usize) -> Walker {
+        let of = |i: usize| {
+            let l = self.free.walkers.get(i)?;
+            (l.id == self.players.get(i)?.id).then_some(*l)
+        };
+        let Some(p) = self.players.get(i) else {
+            return Walker::default();
+        };
+        of(i).unwrap_or_else(|| {
+            // born this tick: beside its root
+            let root = of(p.root).unwrap_or_default();
+            Walker {
+                id: p.id,
+                z: root.z,
+                ang: root.ang,
+                ..Default::default()
+            }
+        })
+    }
+
+    fn walker_mut(&mut self, i: usize) -> &mut Walker {
+        let w = self.walker(i);
+        let n = self.players.len();
+        self.free.walkers.resize(n, Walker::default());
+        self.free.walkers[i] = w;
+        &mut self.free.walkers[i]
+    }
+
+    /// Where player `i` stands and the line it is on (stage units).
+    pub fn free_spot(&self, i: usize) -> Spot {
+        let w = self.walker(i);
+        Spot {
+            x: self.players[i].pos[0] * self.local_scale(i),
+            z: w.z,
+            ang: w.ang,
+        }
+    }
+
+    /// The line of explod `k`, of projectile `k`.
+    pub fn free_fx(&self, k: usize) -> Spot {
+        self.free.fx.get(k).copied().unwrap_or_default()
+    }
+    pub fn free_shot(&self, k: usize) -> Spot {
+        self.free.shots.get(k).copied().unwrap_or_default()
+    }
+
+    /// The way `i` looks, as an angle on the floor.
+    fn heading(&self, i: usize) -> f32 {
+        let back = self.players[i].facing < 0.0;
+        self.walker(i).ang + if back { PI } else { 0.0 }
+    }
+
+    /// `j` from `i`: ahead along `i`'s line, and to its side.
+    pub(crate) fn free_rel(&self, i: usize, j: usize) -> [f32; 2] {
+        let b = self.free_spot(j);
+        self.free_spot(i).sees([b.x, b.z])
+    }
+
+    /// How far `j` is from `i` (stage units).
+    pub(crate) fn free_dist(&self, i: usize, j: usize) -> f32 {
+        let [a, s] = self.free_rel(i, j);
+        libm::sqrtf(a * a + s * s)
+    }
+
+    /// The side `i` faces, as seen from a line at angle `ang`.
+    fn facing_on(&self, i: usize, ang: f32) -> f32 {
+        let f = self.players[i].facing;
+        if libm::cosf(self.walker(i).ang - ang) < 0.0 {
+            -f
+        } else {
+            f
+        }
+    }
+
+    /// Do `a`'s blows reach as far to the side as `b` is?
+    pub(crate) fn free_meet(&self, a: usize, b: usize) -> bool {
+        self.free_rel(a, b)[1].abs() <= HIT_SIDE * self.depth_unit()
+    }
+    pub(crate) fn free_threaten(&self, a: usize, b: usize) -> bool {
+        self.free_rel(a, b)[1].abs() <= GUARD_SIDE * self.depth_unit()
+    }
+
+    /// Where `b` is for the boxes of `a`: its x on `a`'s line, its side.
+    pub(crate) fn free_seen(&self, a: usize, b: usize) -> (f32, f32) {
+        let s = self.free_spot(a);
+        (s.x + self.free_rel(a, b)[0], self.facing_on(b, s.ang))
+    }
+
+    /// The same for projectile `k`; `None` when `b` is too far to its side.
+    pub(crate) fn free_shot_sees(&self, k: usize, b: usize) -> Option<(f32, f32)> {
+        let (s, at) = (self.free_shot(k), self.free_spot(b));
+        let [ahead, side] = s.sees([at.x, at.z]);
+        (side.abs() <= HIT_SIDE * self.depth_unit())
+            .then(|| (s.x + ahead, self.facing_on(b, s.ang)))
+    }
+
+    /// `g` is about to be hit along a line at `ang`: it takes that line, so
+    /// the blow throws it the way it came.
+    pub(crate) fn free_struck(&mut self, g: usize, ang: f32) {
+        let f = self.facing_on(g, ang);
+        self.walker_mut(g).ang = ang;
+        self.players[g].set_facing(f);
+    }
+    pub(crate) fn free_line(&self, i: usize) -> f32 {
+        self.walker(i).ang
+    }
+
+    /// Look along `to`, on the side of the screen that way is on.
+    fn face(&mut self, i: usize, to: f32) {
+        let k = libm::cosf(to - self.free.cam.yaw);
+        let was = self.players[i].facing;
+        let f = if k > SIDE_ON {
+            1.0
+        } else if k < -SIDE_ON {
+            -1.0
+        } else {
+            was
+        };
+        self.walker_mut(i).ang = wrap(to - if f < 0.0 { PI } else { 0.0 });
+        if f != was {
+            self.players[i].set_facing(f);
+        }
+    }
+
+    /// The angle from `i` to `j`.
+    fn toward(&self, i: usize, j: usize) -> f32 {
+        let (a, b) = (self.free_spot(i), self.free_spot(j));
+        libm::atan2f(b.z - a.z, b.x - a.x)
+    }
+
+    /// In place of the 2D auto-turn: at rest a fighter looks at its enemy.
+    pub(crate) fn free_look(&mut self, i: usize) {
+        let Some(e) = self.nearest_enemy(i) else {
+            return;
+        };
+        if self.players[i].asserted(assert::NOAUTOTURN) || self.free_dist(i, e) < 1.0 {
+            return;
+        }
+        let was = self.players[i].facing;
+        self.face(i, self.toward(i, e));
+        let p = &self.players[i];
+        let turn = match p.state_type {
+            StateType::S => 5,
+            StateType::C => 6,
+            _ => return,
+        };
+        if p.facing != was && p.anim.action != turn {
+            self.change_anim(i, turn, None);
+        }
+    }
+
+    /// Read the stick as the camera sees it and TAG as the jump; what is
+    /// left in the buttons is what the fighter's commands get.
+    pub(crate) fn free_input(&mut self, i: usize, mut b: Buttons) -> Buttons {
+        if !self.in_free() {
+            return b;
+        }
+        let ai = self.players[i].ai_level > 0;
+        let mut w = self.walker(i);
+        w.stick = [0.0; 2];
+        w.crouch = false;
+        if self.round.round_state() != 2 {
+            (w.step, w.tap_time) = (0, 0);
+            *self.walker_mut(i) = w;
+            b.t = false;
+            return b;
+        }
+        let yaw = self.free.cam.yaw;
+        let (right, near) = (
+            [libm::cosf(yaw), libm::sinf(yaw)],
+            [-libm::sinf(yaw), libm::cosf(yaw)],
+        );
+        // (the computer keeps the 2D buttons it knows)
+        let (jump, crouch) = if ai {
+            (b.u && !b.d, b.d)
+        } else {
+            (b.t && !b.d, b.t && b.d)
+        };
+        let axis = |plus: bool, minus: bool| f32::from(i8::from(plus) - i8::from(minus));
+        let mut across = axis(b.r, b.l);
+        let mut along = if ai { 0.0 } else { axis(b.d, b.u) };
+        if ai && let Some(to) = self.free_cpu(i, &mut w) {
+            across = to[0] * right[0] + to[1] * right[1];
+            along = to[0] * near[0] + to[1] * near[1];
+        }
+        if !crouch {
+            w.stick = unit([
+                right[0] * across + near[0] * along,
+                right[1] * across + near[1] * along,
+            ]);
+        }
+        // two taps up or down: a step aside
+        let side = if across.abs() > 0.5 || ai || b.t {
+            0
+        } else {
+            along as i8
+        };
+        w.tap_time = (w.tap_time - 1).max(0);
+        if side != 0 && side != w.side {
+            let p = &self.players[i];
+            let free = p.ctrl && p.state_type == StateType::S;
+            if w.tap_time > 0 && w.tap == side && free {
+                (w.step, w.to, w.tap_time) = (STEP, w.stick, 0);
+            } else {
+                (w.tap, w.tap_time) = (side, TAP);
+            }
+        }
+        w.side = side;
+        if w.step > 0 {
+            w.step -= 1;
+            w.stick = w.to;
+        }
+        w.crouch = crouch;
+        *self.walker_mut(i) = w;
+        b.u = jump;
+        // (down stays in the commands: a fireball still needs it)
+        b.d = crouch || along > 0.5;
+        (b.r, b.l) = (across > 0.3, across < -0.3);
+        b.t = false;
+        // a run or a jump goes where the stick points
+        let p = &self.players[i];
+        let runs = (100..=106).contains(&p.state_no) && p.move_type == MoveType::I;
+        let leaps = p.state_no == 40 || (jump && p.ctrl && p.state_type == StateType::S);
+        if w.stick != [0.0; 2] && (runs || leaps) {
+            let to = libm::atan2f(w.stick[1], w.stick[0]);
+            let ahead = libm::cosf(to - yaw) * p.facing >= -1e-3;
+            if ahead || leaps {
+                let back = ahead == (p.facing < 0.0);
+                self.walker_mut(i).ang = wrap(to - if back { PI } else { 0.0 });
+                (b.r, b.l) = (!back, back);
+            }
+        }
+        b
+    }
+
+    /// The down key as the hardcoded crouch reads it: only with the jump
+    /// button.
+    pub(crate) fn free_down(&self, i: usize, db: i32) -> i32 {
+        if self.in_free() && !self.walker(i).crouch {
+            db.min(0)
+        } else {
+            db
+        }
+    }
+
+    /// Is `i` walking on the floor, whatever its forward and back say?
+    pub(crate) fn free_walks(&self, i: usize) -> bool {
+        self.in_free() && self.walker(i).stick != [0.0; 2]
+    }
+
+    /// Before the states run: attacks aim, walking up or down starts.
+    pub(crate) fn free_step(&mut self) {
+        if !self.in_free() {
+            return;
+        }
+        for i in 0..self.players.len() {
+            let p = &self.players[i];
+            if p.removed || p.pause_bool || p.hit_pause_time > 0 || p.helper_index > 0 {
+                continue;
+            }
+            let (no, time) = (p.state_no, p.state_time);
+            let mut w = self.walker(i);
+            if p.move_type == MoveType::A {
+                let fresh = w.attack.is_none_or(|(n, t)| n != no || time < t);
+                w.attack = Some((no, time));
+                *self.walker_mut(i) = w;
+                let held = self.players[i].bind.is_some();
+                if fresh
+                    && !held
+                    && let Some(e) = self.nearest_enemy(i)
+                    && self.free_dist(i, e) > 1.0
+                {
+                    // a super finds its enemy; the rest bend that way
+                    let (to, now) = (self.toward(i, e), self.heading(i));
+                    let most = if (3000..4000).contains(&no) { PI } else { BEND };
+                    let d = wrap(to - now);
+                    if d.abs() <= most {
+                        self.face(i, to);
+                    } else if d.abs() < PI / 2.0 {
+                        self.face(i, now + d.signum() * most);
+                    }
+                }
+                continue;
+            }
+            w.attack = None;
+            *self.walker_mut(i) = w;
+            let p = &self.players[i];
+            if p.ctrl
+                && p.alive()
+                && no == 0
+                && p.state_type == StateType::S
+                && w.stick != [0.0; 2]
+                && !p.asserted(assert::NOWALK)
+            {
+                self.change_state(i, 20, None, None);
+            }
+        }
+    }
+
+    pub(crate) fn free_before(&self) -> Before {
+        Before {
+            xs: self.players.iter().map(|p| (p.id, p.pos[0])).collect(),
+            fx: self.explods.len(),
+            shots: self.projs.len(),
+        }
+    }
+
+    /// Player `i`'s states ran as if its line were the x axis: turn what
+    /// they moved, and what they made, onto the line.
+    pub(crate) fn free_settle(&mut self, i: usize, was: &Before) {
+        let k = self.local_scale(i);
+        let (id, x0) = was.xs.get(i).copied().unwrap_or((0, 0.0));
+        let me = self.walker(i);
+        let line = Spot {
+            x: if id == self.players[i].id {
+                x0 * k
+            } else {
+                self.players[i].pos[0] * k
+            },
+            z: me.z,
+            ang: me.ang,
+        };
+        for j in 0..self.players.len().min(was.xs.len()) {
+            let p = &self.players[j];
+            if p.removed || was.xs[j].0 != p.id || (p.pos[0] == was.xs[j].1 && p.bind.is_none()) {
+                continue;
+            }
+            if let Some(b) = p.bind {
+                if j == i {
+                    self.free_bound(j, b);
+                }
+                continue;
+            }
+            let s = self.local_scale(j);
+            let [x, z] = line.at(self.players[j].pos[0] * s);
+            self.free_put(j, x, z);
+        }
+        // walking: straight where the stick points, at the walk's own speed
+        let p = &self.players[i];
+        if p.state_no == 20
+            && p.helper_index == 0
+            && p.acted
+            && p.bind.is_none()
+            && me.stick != [0.0; 2]
+            && !p.pause_bool
+        {
+            let ahead =
+                libm::cosf(libm::atan2f(me.stick[1], me.stick[0]) - self.heading(i)) > -0.35;
+            let data = self.data[p.data].clone();
+            let name = if ahead {
+                "velocity.walk.fwd.x"
+            } else {
+                "velocity.walk.back.x"
+            };
+            let speed = data.konst(name).unwrap_or(0.0).abs() * k;
+            let mut speed = if speed > 0.0 {
+                speed
+            } else {
+                WALK * self.depth_unit()
+            };
+            if me.step > 0 {
+                speed = speed.max(STEP_SPEED * self.depth_unit());
+            }
+            let (x, z) = (line.x + me.stick[0] * speed, line.z + me.stick[1] * speed);
+            self.free_put(i, x, z);
+            let anim = if ahead { 20 } else { 21 };
+            if self.players[i].anim.action != anim && data.air.get(anim).is_some() {
+                self.change_anim(i, anim, None);
+            }
+        }
+        // what it made starts on its line, or on its enemy's place
+        let enemy = self.nearest_enemy(i).map(|e| Spot {
+            ang: line.ang,
+            ..self.free_spot(e)
+        });
+        self.free.fx.resize(was.fx.min(self.explods.len()), line);
+        for e in self.explods.iter().skip(self.free.fx.len()) {
+            let there = e.postype == PosType::P2;
+            self.free.fx.push(enemy.filter(|_| there).unwrap_or(line));
+        }
+        self.free.shots.resize(was.shots, line);
+        self.free.shots.resize(self.projs.len(), line);
+    }
+
+    /// Stand `j` at a place on the floor.
+    fn free_put(&mut self, j: usize, x: f32, z: f32) {
+        self.walker_mut(j).z = z;
+        let s = self.local_scale(j);
+        let p = &mut self.players[j];
+        let d = x / s - p.pos[0];
+        p.pos[0] += d;
+        p.old_pos[0] += d;
+    }
+
+    /// Held by another: at its place on the other's line.
+    fn free_bound(&mut self, j: usize, b: Bind) {
+        let Some(o) = self.player_by_id(b.to) else {
+            return;
+        };
+        let at = self.free_spot(o);
+        let ahead = b.pos[0] * self.local_scale(j) * self.players[o].facing;
+        let [x, z] = at.at(at.x + ahead);
+        self.walker_mut(j).ang = at.ang;
+        self.free_put(j, x, z);
+    }
+
+    /// Helper `h` was just made by `i` at a place on `i`'s line, or its
+    /// enemy's.
+    pub(crate) fn free_born(&mut self, h: usize, i: usize, pt: PosType) {
+        if !self.in_free() {
+            return;
+        }
+        let mut line = self.free_spot(i);
+        if pt == PosType::P2
+            && let Some(e) = self.nearest_enemy(i)
+        {
+            line = Spot {
+                ang: line.ang,
+                ..self.free_spot(e)
+            };
+        }
+        let [x, z] = line.at(self.players[h].pos[0] * self.local_scale(h));
+        *self.walker_mut(h) = Walker {
+            id: self.players[h].id,
+            ang: line.ang,
+            ..Default::default()
+        };
+        self.free_put(h, x, z);
+    }
+
+    /// The spark just made by `c` shows on `g`, whom it hit.
+    pub(crate) fn free_spark(&mut self, c: usize, g: usize) {
+        if self.in_free() {
+            let ang = self.walker(c).ang;
+            let at = self.free_spot(g);
+            self.free.fx.resize(self.explods.len(), Spot { ang, ..at });
+        }
+    }
+
+    /// Explods that follow somebody are on its line; any made outside the
+    /// states are on their owner's.
+    pub(crate) fn free_follow(&mut self) {
+        if !self.in_free() {
+            return;
+        }
+        for k in 0..self.explods.len() {
+            let e = &self.explods[k];
+            let on = if k >= self.free.fx.len() {
+                Some(e.owner)
+            } else if e.bindtime != 0 {
+                self.player_by_id(e.bind_id)
+            } else {
+                None
+            };
+            if let Some(s) = on
+                .filter(|&i| i < self.players.len())
+                .map(|i| self.free_spot(i))
+            {
+                if k >= self.free.fx.len() {
+                    self.free.fx.push(s);
+                } else {
+                    self.free.fx[k] = s;
+                }
+            }
+        }
+    }
+
+    /// Explods and projectiles that ended leave the lists.
+    pub(crate) fn free_drop_fx(&mut self) {
+        let mut gone = self.explods.iter().map(|e| e.removed);
+        self.free.fx.retain(|_| !gone.next().unwrap_or(false));
+    }
+    pub(crate) fn free_drop_shots(&mut self) {
+        let mut gone = self.projs.iter().map(|p| p.removed);
+        self.free.shots.retain(|_| !gone.next().unwrap_or(false));
+    }
+
+    /// The walls: left and right (stage units), then far and near.
+    pub fn free_walls(&self) -> [f32; 4] {
+        let (st, u) = (&self.stage, self.depth_unit());
+        let (l, r) = self.camera_limits();
+        // never a corridor, whatever the 2D stage is cut to
+        let (l, r) = (l.min(-200.0 * u), r.max(200.0 * u));
+        [
+            l + st.screen_left,
+            r - st.screen_right,
+            -BACK * u,
+            FRONT * u,
+        ]
+    }
+
+    pub(crate) fn free_bounds(&mut self, i: usize) {
+        let [.., far, near] = self.free_walls();
+        let z = self.walker(i).z;
+        if self.players[i].player_type {
+            self.walker_mut(i).z = z.clamp(far, near);
+        }
+    }
+
+    /// Bodies are round on the floor and share the push.
+    pub(crate) fn free_push(&mut self) {
+        let n = self.players.len();
+        let solid = |p: &Player| !p.removed && p.player_type && p.player_push && !p.standby;
+        for a in 0..n {
+            for b in (a + 1)..n {
+                let (p, q) = (&self.players[a], &self.players[b]);
+                if !solid(p)
+                    || !solid(q)
+                    || p.team == q.team
+                    || p.bind.is_some()
+                    || q.bind.is_some()
+                {
+                    continue;
+                }
+                let (sa, sb) = (self.local_scale(a), self.local_scale(b));
+                // one over the other's head passes
+                let (ya, yb) = (p.pos[1] * sa, q.pos[1] * sb);
+                let tall = |i: usize, s: f32| {
+                    let d = &self.data[self.players[i].data];
+                    d.konst("size.height").unwrap_or(60.0).abs() * s
+                };
+                if ya - tall(a, sa) > yb || yb - tall(b, sb) > ya {
+                    continue;
+                }
+                let round = |i: usize, s: f32| {
+                    let (f, b) = self.player_width(i);
+                    (f + b) / 2.0 * s
+                };
+                let near = round(a, sa) + round(b, sb);
+                let (at, to) = (self.free_spot(a), self.free_spot(b));
+                let d = self.free_dist(a, b);
+                if d >= near {
+                    continue;
+                }
+                // (one inside the other: apart along the first one's line)
+                let way = if d > 0.01 {
+                    unit([to.x - at.x, to.z - at.z])
+                } else {
+                    let h = self.heading(a);
+                    [libm::cosf(h), libm::sinf(h)]
+                };
+                let over = near - d;
+                let half = over / 2.0;
+                (self.players[a].pushed, self.players[b].pushed) = (true, true);
+                self.free_put(b, to.x + way[0] * half, to.z + way[1] * half);
+                self.screen_bound(b);
+                // what a wall gave back goes to the other
+                let left = near - self.free_dist(a, b);
+                self.free_put(a, at.x - way[0] * left, at.z - way[1] * left);
+                self.screen_bound(a);
+                let left = near - self.free_dist(a, b);
+                if left > 0.01 {
+                    let to = self.free_spot(b);
+                    self.free_put(b, to.x + way[0] * left, to.z + way[1] * left);
+                    self.screen_bound(b);
+                }
+            }
+        }
+    }
+
+    /// Where the computer walks (`None`: it fights, with its own buttons).
+    fn free_cpu(&mut self, i: usize, w: &mut Walker) -> Option<[f32; 2]> {
+        let e = self.nearest_enemy(i)?;
+        let u = self.depth_unit();
+        let (at, to) = (self.free_spot(i), self.free_spot(e));
+        let d = [to.x - at.x, to.z - at.z];
+        let far = self.free_dist(i, e) / u;
+        let p = &self.players[i];
+        let level = p.ai_level as f32 / 8.0;
+        let free = p.ctrl && p.move_type != MoveType::A;
+        let attacked = self.players[e].move_type == MoveType::A && self.free_threaten(e, i);
+        w.edge = (w.edge - 1).max(0);
+        if free && attacked && w.keep <= 0 && far < DODGE_NEAR {
+            // (the same odds whatever the tick the attack is seen on)
+            if (self.rng.below(1000) as f32) < DODGE * level / 4.0 {
+                let [x, z] = unit(d);
+                let s = if self.free_rel(e, i)[1] < 0.0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                // away from the attack's own line
+                let h = self.walker(e).ang;
+                let side = [-libm::sinf(h) * s, libm::cosf(h) * s];
+                w.goal = unit([side[0] - x * 0.2, side[1] - z * 0.2]);
+                w.keep = 12 + self.rng.below(11) as i32;
+            }
+        }
+        let [left, right, back, front] = self.free_walls();
+        let wall = (at.x - left)
+            .min(right - at.x)
+            .min(at.z - back)
+            .min(front - at.z);
+        if free
+            && w.keep <= 0
+            && w.edge == 0
+            && wall < EDGE * u
+            && (self.rng.below(1000) as f32) < 120.0 * level
+        {
+            let mid = unit([(left + right) / 2.0 - at.x, (back + front) / 2.0 - at.z]);
+            let [x, z] = unit(d);
+            w.goal = unit([mid[0] * 0.75 + x * 0.25, mid[1] * 0.75 + z * 0.25]);
+            w.keep = 14 + self.rng.below(11) as i32;
+            w.edge = 60;
+        }
+        if w.keep > 0 {
+            w.keep -= 1;
+            return Some(w.goal);
+        }
+        if far <= STANCE {
+            return None;
+        }
+        w.swerve_time -= 1;
+        if w.swerve_time <= 0 {
+            w.swerve = (self.rng.below(111) as f32 - 55.0) * PI / 180.0;
+            w.swerve_time = 40 + self.rng.below(53) as i32;
+        }
+        let mut to = libm::atan2f(d[1], d[0]);
+        if far > STANCE * 1.8 {
+            to += w.swerve;
+        }
+        Some([libm::cosf(to), libm::sinf(to)])
+    }
+
+    /// The camera frames the fighters and turns to keep them side by side.
+    pub(crate) fn free_camera(&mut self) {
+        let u = self.depth_unit();
+        let who: Vec<usize> = (0..self.players.len())
+            .filter(|&i| {
+                let p = &self.players[i];
+                !p.removed && !p.standby && p.helper_index == 0 && p.player_type
+            })
+            .collect();
+        let mut cam = self.free.cam;
+        // (a super or a pause is watched from where it began)
+        let still = self.supertime > 0 || self.pausetime > 0;
+        if let (Some(&a), false) = (who.first(), still)
+            && let Some(b) = self.nearest_enemy(a)
+            && self.free_dist(a, b) > 40.0 * u
+        {
+            // the line between them, folded onto the screen's
+            let mut off = wrap(self.toward(a, b) - cam.yaw);
+            if off.abs() > PI / 2.0 {
+                off = wrap(off - PI);
+            }
+            let over = off.abs() - SLACK;
+            if over > 0.0 {
+                cam.yaw = wrap(cam.yaw + off.signum() * (over * TURN_SHARE).min(TURN_MOST));
+            }
+        }
+        let (s, c) = (libm::sinf(cam.yaw), libm::cosf(cam.yaw));
+        let mut lo = [f32::MAX; 2];
+        let mut hi = [f32::MIN; 2];
+        let mut top = 0.0f32;
+        for &i in &who {
+            let at = self.free_spot(i);
+            for (k, v) in [at.x * c + at.z * s, at.z * c - at.x * s]
+                .into_iter()
+                .enumerate()
+            {
+                lo[k] = lo[k].min(v);
+                hi[k] = hi[k].max(v);
+            }
+            top = top.max(-self.players[i].pos[1] * self.local_scale(i));
+        }
+        if lo[0] <= hi[0] {
+            let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+            let to = [mid[0] * c - mid[1] * s, mid[0] * s + mid[1] * c];
+            let wide = hi[0] - lo[0] + 2.0 * MARGIN[0] * u;
+            let tall = (hi[1] - lo[1]) * libm::sinf(PITCH) + 2.0 * MARGIN[1] * u;
+            let up = (top * FOLLOW).min(FOLLOW_MOST * u);
+            let zoom = (320.0 * u / wide)
+                .min(SHOWN * u / tall)
+                .min((ROOM * u + up) / (top + TALL * u))
+                .clamp(ZOOM.0, ZOOM.1);
+            if cam.placed {
+                cam.x += (to[0] - cam.x) * 0.2;
+                cam.z += (to[1] - cam.z) * 0.12;
+                let k = if zoom > cam.zoom { 0.05 } else { 0.12 };
+                cam.zoom += (zoom - cam.zoom) * k;
+                cam.up += (up - cam.up) * 0.2;
+            } else {
+                (cam.x, cam.z, cam.zoom, cam.placed) = (to[0], to[1], zoom, true);
+            }
+        }
+        self.free.cam = cam;
+        (self.cam_x, self.cam_y, self.cam_zoom) = (cam.x, 0.0, 1.0);
+    }
+
+    /// Where the floor at `x`, `z` is drawn: its x around the camera's, how
+    /// far under the ground line, the size of what stands there, and how
+    /// near it is (stage units, for the order of drawing).
+    pub fn free_point(&self, [x, z]: [f32; 2]) -> [f32; 4] {
+        let (cam, u) = (&self.free.cam, self.depth_unit());
+        let (dx, dz) = (x - cam.x, z - cam.z);
+        let (s, c) = (libm::sinf(cam.yaw), libm::cosf(cam.yaw));
+        let (across, near) = (dx * c + dz * s, dz * c - dx * s);
+        let w = 1.0 - near * libm::cosf(PITCH) / (FAR * u / cam.zoom);
+        let k = cam.zoom / w.max(0.2);
+        [
+            cam.x + across * k,
+            LIFT * u + cam.up + near * libm::sinf(PITCH) * k,
+            k,
+            near,
+        ]
+    }
+
+    /// The camera for a 3D scene: yaw, tilt, distance and zoom, and how far
+    /// over the ground line it aims.
+    pub fn free_view(&self) -> FreeView {
+        let u = self.depth_unit();
+        let cam = &self.free.cam;
+        FreeView {
+            at: [cam.x, cam.z],
+            yaw: cam.yaw,
+            pitch: PITCH,
+            away: FAR * u / cam.zoom,
+            zoom: cam.zoom,
+            lift: LIFT * u + cam.up,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FreeView {
+    pub at: [f32; 2],
+    pub yaw: f32,
+    pub pitch: f32,
+    pub away: f32,
+    pub zoom: f32,
+    pub lift: f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{CharData, Stage};
+
+    fn world(on: bool) -> Option<World> {
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../reference/mugen-1.1b1/chars/kfm/kfm.def");
+        let d = p.exists().then(|| CharData::load(&p).expect("kfm"))?;
+        let mut w = World::new(Stage::default(), 1);
+        w.add_player(d.clone(), 0, 1);
+        w.add_player(d, 1, 2);
+        w.free.on = on;
+        w.step(&[]);
+        for _ in 0..600 {
+            if w.round.round_state() == 2 {
+                break;
+            }
+            w.step(&[]);
+        }
+        w.step(&[]);
+        assert_eq!(w.round.round_state(), 2);
+        Some(w)
+    }
+
+    fn run(w: &mut World, n: usize, s: &str) {
+        let has = |c| s.contains(c);
+        let b = Buttons {
+            u: has('U'),
+            d: has('D'),
+            l: has('L'),
+            r: has('R'),
+            x: has('x'),
+            t: has('t'),
+            ..Default::default()
+        };
+        for _ in 0..n {
+            w.step(&[b, Buttons::default()]);
+        }
+    }
+
+    /// Put P2 `ahead` and `side` of P1 on the floor.
+    fn place(w: &mut World, ahead: f32, side: f32) {
+        let u = w.depth_unit();
+        w.free_put(0, 0.0, 0.0);
+        w.free_put(1, ahead * u, side * u);
+    }
+
+    #[test]
+    fn off_a_fight_is_the_one_it_was() {
+        let (Some(mut a), Some(mut b)) = (world(false), world(false)) else {
+            return;
+        };
+        b.free = Free::new(false);
+        for s in ["R", "U", "x", "D", "L", "xR"] {
+            run(&mut a, 30, s);
+            run(&mut b, 30, s);
+            assert_eq!(a.deep_checksum(), b.deep_checksum());
+        }
+        assert_eq!(a.free, Free::new(false));
+    }
+
+    #[test]
+    fn up_walks_away_and_tag_jumps() {
+        let Some(mut w) = world(true) else { return };
+        run(&mut w, 30, "U");
+        assert_eq!(w.players[0].state_no, 20);
+        assert_eq!(w.players[0].pos[1], 0.0, "up is no jump");
+        assert!(w.free_spot(0).z < -30.0, "{:?}", w.free_spot(0));
+        run(&mut w, 5, "");
+        assert_eq!(w.players[0].state_no, 0);
+        run(&mut w, 12, "t");
+        assert!(w.players[0].pos[1] < 0.0, "TAG's button jumps");
+        run(&mut w, 60, "");
+        run(&mut w, 10, "tD");
+        assert_eq!(w.players[0].state_type, StateType::C);
+    }
+
+    #[test]
+    fn a_jump_goes_where_the_stick_points() {
+        let Some(mut w) = world(true) else { return };
+        let z = w.free_spot(0).z;
+        run(&mut w, 6, "tD");
+        run(&mut w, 20, "");
+        run(&mut w, 2, "tU");
+        run(&mut w, 60, "U");
+        assert!(w.free_spot(0).z < z - 40.0);
+    }
+
+    #[test]
+    fn a_blow_reaches_who_it_was_aimed_at_and_throws_it_that_way() {
+        let Some(mut w) = world(true) else { return };
+        // P2 is right behind P1 on the screen: 2D could never reach it
+        place(&mut w, 0.0, -45.0);
+        run(&mut w, 2, "");
+        let (life, z) = (w.players[1].life, w.free_spot(1).z);
+        run(&mut w, 1, "x");
+        run(&mut w, 25, "");
+        assert!(w.players[1].life < life, "the punch turned to it");
+        assert!(w.free_spot(1).z < z, "pushed away from P1");
+        assert!(w.free_spot(1).x.abs() < 8.0);
+    }
+
+    #[test]
+    fn a_step_aside_slips_past_a_blow() {
+        let Some(mut w) = world(true) else { return };
+        place(&mut w, 45.0, 0.0);
+        run(&mut w, 2, "");
+        let life = w.players[1].life;
+        run(&mut w, 1, "x");
+        // (it aims as it begins, not after)
+        run(&mut w, 1, "");
+        let u = w.depth_unit();
+        w.free_put(1, 45.0 * u, 40.0 * u);
+        run(&mut w, 25, "");
+        assert_eq!(w.players[1].life, life);
+    }
+
+    #[test]
+    fn the_camera_comes_round_to_the_side() {
+        let Some(mut w) = world(true) else { return };
+        place(&mut w, 0.0, -90.0);
+        run(&mut w, 240, "");
+        let off = wrap(w.toward(0, 1) - w.free.cam.yaw);
+        assert!(libm::cosf(off).abs() > 0.85, "{off}");
+        // the stick's right is the screen's right whatever the yaw
+        let at = |w: &World| {
+            let s = w.free_spot(0);
+            w.free_point([s.x, s.z])[0]
+        };
+        let mut still = w.clone();
+        run(&mut w, 10, "L");
+        run(&mut still, 10, "");
+        assert!(at(&w) < at(&still));
+    }
+
+    #[test]
+    fn nobody_leaves_the_floor_or_stands_inside_another() {
+        let Some(mut w) = world(true) else { return };
+        run(&mut w, 400, "UL");
+        let ([l, _, far, _], s) = (w.free_walls(), w.free_spot(0));
+        assert!(s.z >= far && s.x >= l - 1.0, "{s:?}");
+        place(&mut w, 3.0, 2.0);
+        run(&mut w, 3, "");
+        assert!(w.free_dist(0, 1) > 20.0 * w.depth_unit());
+    }
+
+    #[test]
+    fn two_computers_fight_it_out_the_same_way_twice() {
+        let Some(mut w) = world(true) else { return };
+        for p in &mut w.players {
+            p.ai_level = 8;
+        }
+        let (life, mut deep) = (w.players[0].life + w.players[1].life, 0.0f32);
+        let mut hurt = false;
+        for _ in 0..1500 {
+            w.step(&[]);
+            for i in 0..2 {
+                let s = w.free_spot(i);
+                assert!(s.x.is_finite() && s.z.is_finite() && s.ang.is_finite());
+                deep = deep.max(s.z.abs());
+            }
+            hurt |= w.players[0].life + w.players[1].life < life;
+        }
+        assert!(hurt, "they never met");
+        assert!(deep > 10.0, "they never left the line");
+        let mut again = w.clone();
+        for _ in 0..300 {
+            w.step(&[]);
+            again.step(&[]);
+        }
+        assert_eq!(w.deep_checksum(), again.deep_checksum());
+    }
+}

@@ -152,7 +152,7 @@ impl World {
     /// floor is a ledge.)
     pub fn in_depth(&self) -> bool {
         let a = &self.stage.arena;
-        self.depth.on && a.walls && a.stocks == 0 && a.blastzone.is_none()
+        self.depth.on && !self.free.on && a.walls && a.stocks == 0 && a.blastzone.is_none()
     }
 
     /// Player `i`'s lane, in 320x240 units.
@@ -185,11 +185,17 @@ impl World {
 
     /// Can `a` and `b` touch, as far as depth goes?
     pub(crate) fn lanes_meet(&self, a: usize, b: usize) -> bool {
+        if self.in_free() {
+            return self.free_meet(a, b);
+        }
         (self.lane(a) - self.lane(b)).abs() <= HIT
     }
 
     /// Is an attack of `a` something `b` should mind (it may line up)?
     pub(crate) fn lanes_threaten(&self, a: usize, b: usize) -> bool {
+        if self.in_free() {
+            return self.free_threaten(a, b);
+        }
         (self.lane(a) - self.lane(b)).abs() <= ALIGN * AI_REACH
     }
 

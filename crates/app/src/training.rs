@@ -44,6 +44,8 @@ pub struct TrainingCfg {
     pub power_full: bool,
     /// DEPTH: the fight goes in and out of the screen (Depth Versus).
     pub depth: bool,
+    /// FREE ARENA, in the same row: one or the other.
+    pub free: bool,
 }
 
 impl Default for TrainingCfg {
@@ -63,6 +65,7 @@ impl Default for TrainingCfg {
             life_refill: false,
             power_full: false,
             depth: false,
+            free: false,
         }
     }
 }
@@ -239,8 +242,12 @@ impl TrainingCfg {
             (
                 "depth",
                 t("training.depth"),
-                on_off(),
-                usize::from(self.depth),
+                vec![t("training.off"), t("special.depth"), t("special.free")],
+                if self.free {
+                    2
+                } else {
+                    usize::from(self.depth)
+                },
             ),
         ]
     }
@@ -253,7 +260,7 @@ impl TrainingCfg {
             "inputs" => self.inputs = index % 2 == 1,
             "life_refill" => self.life_refill = index % 2 == 1,
             "power_full" => self.power_full = index % 2 == 1,
-            "depth" => self.depth = index % 2 == 1,
+            "depth" => (self.depth, self.free) = (index % 3 == 1, index % 3 == 2),
             "control" => {
                 self.control = [Control::Dummy, Control::Player, Control::Cpu][index.min(2)]
             }
@@ -360,6 +367,8 @@ pub struct Edits {
     pub cpu: i32,
     /// Depth Versus' rules, switched on in the middle of a Training.
     pub depth: bool,
+    /// And a Free Arena's.
+    pub free: bool,
 }
 
 impl Edits {
@@ -368,6 +377,9 @@ impl Edits {
     pub fn switch_depth(&self, was: &Edits, world: &mut rugen_sim::World) {
         if self.depth != was.depth {
             world.depth = rugen_sim::depth::Depth::new(self.depth);
+        }
+        if self.free != was.free {
+            world.free = rugen_sim::free::Free::new(self.free);
         }
     }
 
@@ -1179,6 +1191,7 @@ impl Training {
             // (the recorder's inputs reach P2 only while the computer lets go)
             cpu: if cpu { self.cfg.cpu.clamp(1, 8) } else { 0 },
             depth: self.cfg.depth,
+            free: self.cfg.free,
         }
     }
 

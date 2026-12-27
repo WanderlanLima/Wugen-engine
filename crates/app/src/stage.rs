@@ -364,12 +364,147 @@ impl Scenery {
             half: half.map(|h| h * unit / away),
             near: self.near,
             far: self.far,
+            turn: None,
+        }
+    }
+
+    /// The camera of a Free Arena, over the same floor. `half` is half of
+    /// what the screen shows (stage units at zoom 1) and `aim` how far right
+    /// of and under its middle the floor aimed at is.
+    fn free_view(
+        &self,
+        v: &rugen_sim::free::FreeView,
+        half: [f32; 2],
+        aim: [f32; 2],
+        [height, zoffset]: [f32; 2],
+    ) -> rugen_render::SceneView {
+        let tan = libm::tanf(self.fov.to_radians() / 2.0);
+        let unit = tan * -self.offset[2] / (height / 2.0);
+        let lift = self.offset[1] + (zoffset - height / 2.0) * unit;
+        let (sy, cy) = (libm::sinf(v.yaw), libm::cosf(v.yaw));
+        let (sp, cp) = (libm::sinf(v.pitch), libm::cosf(v.pitch));
+        let back = [-sy * cp, sp, cy * cp];
+        let at = [v.at[0] * unit - self.offset[0], -lift, v.at[1] * unit];
+        rugen_render::SceneView {
+            eye: [0, 1, 2].map(|i| at[i] + back[i] * v.away * unit),
+            scale: self.scale,
+            half: half.map(|h| h / (v.zoom * v.away)),
+            near: self.near,
+            far: self.far,
+            turn: Some((
+                [[cy, 0.0, sy], [sy * sp, cp, -cy * sp], back],
+                [aim[0] / half[0], -aim[1] / half[1]],
+            )),
+        }
+    }
+
+    /// A plain floor for a Free Arena on a stage that is only a picture:
+    /// tiles up to the walls (left, right, far, near) and past them, under
+    /// an evening sky.
+    fn plain([height, zoffset]: [f32; 2], walls: [f32; 4], u: f32) -> Self {
+        use rugen_formats::glb::{Alpha, Model, Part, Vertex};
+        let fov = 40.0f32;
+        // one model unit is a stage unit, the floor at 0
+        let away = height / 2.0 / libm::tanf(fov.to_radians() / 2.0);
+        let mut m = Model {
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            parts: Vec::new(),
+            images: Vec::new(),
+        };
+        let mut quad = |p: [[f32; 3]; 4], c: [[u8; 3]; 4]| {
+            let n = m.vertices.len() as u32;
+            for (pos, [r, g, b]) in p.into_iter().zip(c) {
+                m.vertices.push(Vertex {
+                    pos,
+                    uv: [0.0; 2],
+                    color: [r, g, b, 255],
+                });
+            }
+            m.indices.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
+        };
+        let [l, r, far, near] = walls;
+        let tile = 40.0 * u;
+        let mut flat = |x: [f32; 2], z: [f32; 2], y: f32, c: [u8; 3]| {
+            quad(
+                [
+                    [x[0], y, z[0]],
+                    [x[1], y, z[0]],
+                    [x[1], y, z[1]],
+                    [x[0], y, z[1]],
+                ],
+                [c; 4],
+            );
+        };
+        let haze = [44, 38, 70];
+        let wide = 1600.0 * u;
+        flat([-wide, wide], [-wide, wide], -1.5 * u, haze);
+        let (nx, nz) = (
+            libm::ceilf((r - l) / tile),
+            libm::ceilf((near - far) / tile),
+        );
+        let (tx, tz) = ((r - l) / nx, (near - far) / nz);
+        for i in 0..nx as i32 {
+            for k in 0..nz as i32 {
+                let (x, z) = (l + i as f32 * tx, far + k as f32 * tz);
+                let c = if (i + k) % 2 == 0 {
+                    [92, 98, 124]
+                } else {
+                    [74, 79, 104]
+                };
+                flat([x, x + tx], [z, z + tz], 0.0, c);
+            }
+        }
+        // the walls' line
+        let (t, line) = (3.0 * u, [255, 92, 60]);
+        flat([l - t, r + t], [far - t, far], 0.3 * u, line);
+        flat([l - t, r + t], [near, near + t], 0.3 * u, line);
+        flat([l - t, l], [far, near], 0.3 * u, line);
+        flat([r, r + t], [far, near], 0.3 * u, line);
+        let (low, high) = ([214, 116, 92], [30, 26, 62]);
+        let side = |k: usize| {
+            let a = k as f32 * std::f32::consts::PI / 12.0;
+            [wide * libm::cosf(a), wide * libm::sinf(a)]
+        };
+        for k in 0..24 {
+            let (a, b) = (side(k), side(k + 1));
+            for (y, c) in [([-1.5, 60.0], [haze, low]), ([60.0, 900.0], [low, high])] {
+                let (y0, y1) = (y[0] * u, y[1] * u);
+                quad(
+                    [
+                        [a[0], y0, a[1]],
+                        [b[0], y0, b[1]],
+                        [b[0], y1, b[1]],
+                        [a[0], y1, a[1]],
+                    ],
+                    [c[0], c[0], c[1], c[1]],
+                );
+            }
+        }
+        m.parts.push(Part {
+            start: 0,
+            end: m.indices.len() as u32,
+            image: None,
+            alpha: Alpha::Opaque,
+            no_depth: false,
+        });
+        Self {
+            path: Default::default(),
+            offset: [0.0, height / 2.0 - zoffset, -away],
+            scale: [1.0; 3],
+            fov,
+            near: 8.0 * u,
+            far: 5000.0 * u,
+            model: Some(m),
+            scene: None,
         }
     }
 }
 
 pub struct StageVisual {
     scenery: Option<Scenery>,
+    /// It is the plain floor of a Free Arena, not the stage's own.
+    plain: bool,
     pub framing: Framing,
     /// `[Shadow]` (MUGEN draws one by default: intensity 128, yscale 0.4).
     pub shadow: FloorFx,
@@ -560,6 +695,7 @@ impl StageVisual {
             warm_done: false,
             time: 0,
             scenery,
+            plain: false,
             resetbg: info.and_then(|s| flag(s, "resetbg")).unwrap_or(true),
             round: 0,
             platform_offsets: Vec::new(),
@@ -923,6 +1059,38 @@ impl StageVisual {
         }
     }
 
+    /// A Free Arena needs a floor: a stage without a model gets a plain one.
+    pub fn free_floor(&mut self, walls: [f32; 4], u: f32) {
+        if self
+            .scenery
+            .as_ref()
+            .is_none_or(|s| s.model.is_none() && s.scene.is_none())
+        {
+            let size = [self.localcoord[1], self.framing.zoffset];
+            self.scenery = Some(Scenery::plain(size, walls, u));
+            self.plain = true;
+        }
+    }
+
+    /// Draw the 3D floor of a Free Arena, without the stage's flat pictures
+    /// (see [`Scenery::free_view`]).
+    pub fn draw_free(
+        &mut self,
+        r: &mut Renderer,
+        v: &rugen_sim::free::FreeView,
+        half: [f32; 2],
+        aim: [f32; 2],
+        tint: Tint,
+    ) {
+        self.upload_model(r);
+        let size = [self.localcoord[1], self.framing.zoffset];
+        if let Some(s) = &self.scenery
+            && let Some(id) = s.scene
+        {
+            r.scene(id, &s.free_view(v, half, aim, size), tint);
+        }
+    }
+
     fn upload_model(&mut self, r: &mut Renderer) {
         if let Some(s) = self.scenery.as_mut()
             && s.scene.is_none()
@@ -1280,7 +1448,7 @@ impl StageVisual {
     /// Draw the elements of `layer` as seen through `view`.
     pub fn draw_bg(&mut self, r: &mut Renderer, layer: i32, view: &BgView, tint: Tint) {
         // the scenery fills the window: a preview's box has none
-        if layer == 0 && view.stage && view.clip.is_none() {
+        if layer == 0 && view.stage && view.clip.is_none() && !self.plain {
             self.upload_model(r);
             let [_, height] = self.localcoord;
             if let Some(s) = &self.scenery
@@ -1793,6 +1961,7 @@ mod tests {
         // the SFF is never read for the layout maths: an empty one
         let mut sv = StageVisual {
             scenery: None,
+            plain: false,
             framing: Framing::default(),
             shadow: FloorFx::read(&Def::parse(""), "shadow", 128.0, 0.4),
             reflection: FloorFx::read(&Def::parse(""), "reflection", 0.0, 1.0),
@@ -1891,6 +2060,35 @@ mod tests {
             }
             assert!((at(0.0, 100.0, 0.0)[1] - (zoffset - cam[1] - 100.0)).abs() < 0.5);
             assert!(at(100.0, 0.0, -5.0)[0] - at(0.0, 0.0, -5.0)[0] < 99.0);
+        }
+    }
+
+    /// A Free Arena's sprites and its scenery agree on where the floor is.
+    #[test]
+    fn a_free_camera_sees_the_floor_where_the_fighters_stand() {
+        let mut stage = rugen_sim::Stage::default();
+        stage.width = 1280.0;
+        let mut w = rugen_sim::World::new(stage, 1);
+        w.free.on = true;
+        let u = w.depth_unit();
+        let size = [720.0, 660.0];
+        let mut s = Scenery::plain(size, [-900.0, 900.0, -800.0, 480.0], u);
+        for (yaw, zoom, model) in [(0.0, 1.0, false), (0.7, 0.8, false), (-2.0, 0.5, true)] {
+            if model {
+                (s.offset, s.scale) = ([0.0, -3.3333, -10.99], [4.5; 3]);
+            }
+            let k = if model { 1.0 / 405.0 } else { 1.0 };
+            let cam = &mut w.free.cam;
+            (cam.x, cam.z, cam.yaw, cam.zoom) = (120.0, -60.0, yaw, zoom);
+            let v = w.free_view();
+            let half = [640.0, 288.0];
+            let eye = s.free_view(&v, half, [0.0, 90.0 + v.lift], size);
+            for [x, z] in [[120.0, -60.0], [0.0, 0.0], [300.0, -200.0], [-200.0, 90.0]] {
+                let p = eye.project([x * k, 0.0, z * k]);
+                let [px, py, ..] = w.free_point([x, z]);
+                assert!((p[0] * half[0] - (px - 120.0)).abs() < 1.0, "{p:?} {px}");
+                assert!((-p[1] * half[1] - (90.0 + py)).abs() < 1.0, "{p:?} {py}");
+            }
         }
     }
 

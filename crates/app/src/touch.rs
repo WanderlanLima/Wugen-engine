@@ -728,8 +728,9 @@ pub struct Touch {
     pub pad: Pad,
     pub gesture: Gesture,
     pub macros: Macros,
-    /// The fight goes in and out of the screen (Depth Versus).
-    pub depth: bool,
+    /// What TAG is called in a fight that needs it (Depth Versus, Free
+    /// Arena).
+    pub depth: Option<&'static str>,
     art: Option<Art>,
     skin: Option<Skin>,
 }
@@ -765,10 +766,10 @@ impl Touch {
     /// in [`Macros::tick`]: the macros that do not work are left out.
     pub fn draw_pad(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, sequences: bool) {
         let (w, h) = r.size();
-        let l = Layout::of(w as f32, h as f32, cfg).with_depth(self.depth);
+        let l = Layout::of(w as f32, h as f32, cfg).with_depth(self.depth.is_some());
         // in Depth Versus the TAG button is the one that walks in and out
         let depth = self.depth;
-        let says = |label: &'static str| if depth && label == "TAG" { "3D" } else { label };
+        let says = |label: &'static str| depth.filter(|_| label == "TAG").unwrap_or(label);
         let mask = self.pad.mask(&l);
         let held = self.pad.macros(&l);
         let knob = self.pad.knob(&l);

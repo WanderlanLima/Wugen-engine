@@ -520,6 +520,8 @@ pub struct World {
     pub arena_ai: bool,
     /// Depth Versus: lanes in and out of the screen ([`crate::depth`]).
     pub depth: crate::depth::Depth,
+    /// Free Arena: a floor to walk anywhere on ([`crate::free`]).
+    pub free: crate::free::Free,
     /// Team modes (default: a classic 1v1, see [`crate::team`]).
     pub teams: crate::team::Teams,
     /// Arena items (`[Arena] items`; empty otherwise).
@@ -580,6 +582,7 @@ impl World {
             perks: Default::default(),
             arena_ai: false,
             depth: Default::default(),
+            free: Default::default(),
             teams: Default::default(),
             items: crate::items::Items::new(seed),
             hazard_t: 0,
@@ -609,7 +612,11 @@ impl World {
     pub fn rel_pos(&self, i: usize, j: usize) -> [f32; 2] {
         let k = self.local_scale(j) / self.local_scale(i);
         let (a, b) = (&self.players[i], &self.players[j]);
-        [b.pos[0] * k - a.pos[0], b.pos[1] * k - a.pos[1]]
+        let y = b.pos[1] * k - a.pos[1];
+        if self.in_free() {
+            return [self.free_rel(i, j)[0] / self.local_scale(i), y];
+        }
+        [b.pos[0] * k - a.pos[0], y]
     }
 
     /// Stage units per local unit of data slot `d`: its localcoord, zoomed by
@@ -808,8 +815,14 @@ impl World {
                     && !self.assisting(*i)
             })
             .min_by(|(a, _), (b, _)| {
-                let da = self.rel_pos(me, *a)[0].abs();
-                let db = self.rel_pos(me, *b)[0].abs();
+                let far = |o: usize| {
+                    if self.in_free() {
+                        self.free_dist(me, o)
+                    } else {
+                        self.rel_pos(me, o)[0].abs()
+                    }
+                };
+                let (da, db) = (far(*a), far(*b));
                 da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
             })
             .map(|(i, _)| i)
@@ -848,6 +861,10 @@ impl World {
     /// camera's centre stays inside the bounds and players inside the
     /// screen), so the stage's ends hold the fighters where its art ends.
     pub fn play_bounds(&self) -> (f32, f32) {
+        if self.in_free() {
+            let [l, r, ..] = self.free_walls();
+            return (l, r);
+        }
         let st = &self.stage;
         let zoom = st.zoom_out.min(self.cam_zoom).max(0.05);
         let half = st.width / (2.0 * zoom);
@@ -1161,6 +1178,9 @@ impl World {
     }
 
     fn auto_turn(&mut self, i: usize) {
+        if self.in_free() {
+            return self.free_look(i);
+        }
         if self.players[i].asserted(assert::NOAUTOTURN) || !self.should_face_p2(i) {
             return;
         }
@@ -1286,6 +1306,7 @@ impl World {
                     .unwrap_or_default()
             };
             let b = self.depth_input(i, b);
+            let b = self.free_input(i, b);
             let b = self.item_buttons(i, b);
             let b = self.perk_input(i, b);
             // an assisting partner does its move and nothing else: the
@@ -1339,6 +1360,8 @@ impl World {
         self.step_hazards();
         // Depth Versus: in and out of the screen (depth.rs)
         self.depth_step();
+        // Free Arena: attacks aim, walks begin (free.rs)
+        self.free_step();
 
         // 3. run states, physics, landing (helpers spawned mid-loop run this tick too)
         let mut i = 0;
@@ -1346,6 +1369,7 @@ impl World {
             if !self.players[i].removed && !self.players[i].broken {
                 self.players[i].acted = false;
                 self.running = Some(i);
+                let was = self.in_free().then(|| self.free_before());
                 if self.players[i].tag == crate::team::TagPhase::None {
                     if self.players[i].stun.phase != crate::stun::StunPhase::None {
                         self.stun_phase_step(i);
@@ -1354,6 +1378,9 @@ impl World {
                     }
                 } else {
                     self.tag_phase_step(i);
+                }
+                if let Some(was) = was {
+                    self.free_settle(i, &was);
                 }
                 self.sanitize(i);
             }
@@ -1735,6 +1762,7 @@ impl World {
             }
         };
         self.players[i].children.push(id);
+        self.free_born(idx, i, pt);
         self.change_state(idx, stateno, Some(0), Some(true));
         // Ikemen `helperInit`: the statedef applies now, but the state body runs once,
         // at the helper's turn in this tick's run loop. Running it here as well made
@@ -1742,7 +1770,11 @@ impl World {
         self.apply_pending(idx);
         if self.running.is_some_and(|r| idx < r) {
             // reused a slot the run loop already passed: take this tick's turn now
+            let was = self.in_free().then(|| self.free_before());
             self.run(idx);
+            if let Some(was) = was {
+                self.free_settle(idx, &was);
+            }
             self.sanitize(idx);
         }
         Some(idx)
@@ -2197,6 +2229,7 @@ impl World {
         let p = &self.players[i];
         let data = self.data[p.data].clone();
         let (ub, db, fb, bb) = (p.input.ub, p.input.db, p.input.fb, p.input.bb);
+        let db = self.free_down(i, db);
         // Ikemen `actionPrepare`: the hardcoded basic actions read command input,
         // so helpers only take them with keyctrl
         let keys = p.helper_index == 0 || p.keyctrl;
@@ -2240,7 +2273,12 @@ impl World {
             }
         }
         let p = &self.players[i];
-        if keys && p.state_no == 20 && (bb > 0) == (fb > 0) && !self.depth_walks(i) {
+        if keys
+            && p.state_no == 20
+            && (bb > 0) == (fb > 0)
+            && !self.depth_walks(i)
+            && !self.free_walks(i)
+        {
             self.change_state(i, 0, None, None);
         }
         if keys {
@@ -4133,6 +4171,9 @@ impl World {
     }
 
     pub(crate) fn update_camera(&mut self) {
+        if self.in_free() {
+            return self.free_camera();
+        }
         let zoom_out = self.zoom_out_limit();
         let st = &self.stage;
         let (mut leftest, mut rightest, mut highest, mut lowest) =
@@ -4259,6 +4300,9 @@ impl World {
     }
 
     pub(crate) fn screen_bound(&mut self, i: usize) {
+        if self.in_free() {
+            self.free_bounds(i);
+        }
         // bounds are stage units, the position the fighter's own units
         let s = self.local_scale(i);
         let (xmin, xmax) = self.play_bounds();
@@ -4346,6 +4390,9 @@ impl World {
         if self.in_depth() {
             mix(self.depth.hash());
         }
+        if self.in_free() {
+            mix(self.free.hash());
+        }
         h
     }
 }
@@ -4392,6 +4439,9 @@ impl World {
         let _ = write!(s, "{:?}{:?}", self.explods, self.projs);
         if self.depth.on {
             let _ = write!(s, "{:?}", self.depth);
+        }
+        if self.free.on {
+            let _ = write!(s, "{:?}", self.free);
         }
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         for b in s.bytes() {

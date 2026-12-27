@@ -352,6 +352,7 @@ impl Roster {
             | Mode::Tutorial
             | Mode::Arena
             | Mode::Depth
+            | Mode::Free
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
@@ -367,6 +368,7 @@ impl Roster {
             | Mode::Watch
             | Mode::Arena
             | Mode::Depth
+            | Mode::Free
             | Mode::Debugger => [true, true],
             Mode::Arcade
             | Mode::Tutorial
@@ -1768,6 +1770,7 @@ impl Roster {
             sim: crate::play::SimRules {
                 picked: (picked != crate::play::Colours::default()).then_some(picked),
                 depth: self.mode == Mode::Depth,
+                free: self.mode == Mode::Free,
                 ..Default::default()
             },
             life: None,

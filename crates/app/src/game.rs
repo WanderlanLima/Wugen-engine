@@ -55,6 +55,9 @@ pub enum Mode {
     /// DEPTH VERSUS: a fight against the computer that also goes in and out
     /// of the screen (`rugen_sim::depth`).
     Depth,
+    /// FREE ARENA: a fight against the computer that walks anywhere on a
+    /// floor (`rugen_sim::free`).
+    Free,
     Netplay,
     Options,
     Exit,
@@ -88,6 +91,7 @@ impl Mode {
             Mode::Watch => t("practice.watch"),
             Mode::Arena => t("common.arena"),
             Mode::Depth => t("special.depth"),
+            Mode::Free => t("special.free"),
             Mode::Online => t("online.online"),
             Mode::Survival => t("common.survival"),
             Mode::BossRush => t("common.boss_rush"),
@@ -805,10 +809,14 @@ impl Shell {
     }
 
     /// Fingers drive the on-screen pad here; elsewhere they tap the menus.
-    /// The fight on screen is played in depth (Depth Versus, or a Training
-    /// with it on): the glass shows its button.
-    fn depth_fight(&self) -> bool {
-        matches!(&self.screen, Screen::Match(m) if m.world.in_depth())
+    /// What TAG's button is in the fight on screen, when that is played in
+    /// depth (it walks in and out) or on a free floor (it jumps).
+    fn depth_fight(&self) -> Option<&'static str> {
+        match &self.screen {
+            Screen::Match(m) if m.world.in_depth() => Some("3D"),
+            Screen::Match(m) if m.world.in_free() => Some(t("special.jump")),
+            _ => None,
+        }
     }
 
     fn wants_pad(&self) -> bool {
@@ -849,7 +857,7 @@ impl Shell {
                 return;
             }
             self.touch.depth = self.depth_fight();
-            let l = Layout::of(w, h, &self.config.touch).with_depth(self.touch.depth);
+            let l = Layout::of(w, h, &self.config.touch).with_depth(self.touch.depth.is_some());
             self.touch.pad.event(f, &l);
             self.touch.macros.hold(self.touch.pad.macros(&l));
             self.input.set_touch(self.touch.pad.mask(&l));

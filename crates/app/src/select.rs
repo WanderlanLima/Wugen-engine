@@ -89,6 +89,7 @@ impl SelectScreen {
             | Mode::Tutorial
             | Mode::Arena
             | Mode::Depth
+            | Mode::Free
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
@@ -368,6 +369,7 @@ impl SelectScreen {
             Mode::Watch => t("select.watch"),
             Mode::Arena => t("select.arena"),
             Mode::Depth => t("special.depth"),
+            Mode::Free => t("special.free"),
             Mode::Tutorial => t("select.tutorial"),
             Mode::Debugger => t("select.debugger"),
             Mode::Online => t("select.online"),

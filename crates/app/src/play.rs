@@ -344,6 +344,10 @@ pub struct SimRules {
     /// ([`rugen_sim::depth`]); never online.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub depth: bool,
+    /// Free Arena: the fight walks anywhere on a floor
+    /// ([`rugen_sim::free`]); never online.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub free: bool,
     /// The colours chosen on the select, per side and member (0: none; see
     /// `World::set_colours`), with `colours`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -543,6 +547,7 @@ impl SimRules {
             online: true,
             colours: false,
             depth: false,
+            free: false,
             picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
@@ -906,6 +911,8 @@ struct Item {
     /// screen (stage units).
     z: f32,
     lift: f32,
+    /// Free Arena: where its floor is drawn, [x, lift] and the size there.
+    floor: Option<[f32; 3]>,
     /// What it is, for the `RUGEN_HARNESS_DRAWLOG` dump: kind (P player,
     /// I afterimage, E explod, J projectile), player / explod index, action.
     who: (char, usize, i32, usize),
@@ -1563,6 +1570,7 @@ impl Match {
         };
         world.combat = combat.into();
         world.depth.on = setup.sim.depth && setup.net.is_none();
+        world.free.on = setup.sim.free && setup.net.is_none();
         // stronger and weaker fighters: a recording's own, else the panel's;
         // never online, where the server simulates the fight again
         let tuned = if setup.sim.movement.is_some() {
@@ -1584,6 +1592,7 @@ impl Match {
             ai_level: teams.is_some().then_some(partner_level),
             colours,
             depth: world.depth.on,
+            free: world.free.on,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
             tuned,
@@ -2856,6 +2865,15 @@ impl Match {
         }
     }
 
+    /// Free Arena: how near a place on the floor is and where it is drawn.
+    fn floor_at(&self, at: [f32; 2]) -> (Option<f32>, Option<[f32; 3]>) {
+        if !self.world.in_free() {
+            return (None, None);
+        }
+        let [x, lift, s, near] = self.world.free_point(at);
+        (Some(near / self.world.depth_unit()), Some([x, lift, s]))
+    }
+
     /// The spot over a fighter's head, in the world as it is drawn.
     fn over_head(&self, p: &rugen_sim::player::Player, floor: f32) -> [f32; 2] {
         let ds = self.world.data_scale(p.data);
@@ -2868,6 +2886,12 @@ impl Match {
             .world
             .player_by_id(p.id)
             .map_or(0.0, |i| self.world.lane(i));
+        if self.world.in_free() {
+            let i = self.world.player_by_id(p.id).unwrap_or(0);
+            let at = self.world.free_spot(i);
+            let [x, lift, s, _] = self.world.free_point([at.x, at.z]);
+            return [x, floor + lift + (p.pos[1] - tall) * ds * s];
+        }
         let (s, x) = (rugen_sim::depth::scale_at(z), self.world.cam_x);
         [
             x + (p.pos[0] * ds - x) * s,
@@ -3275,7 +3299,12 @@ impl Match {
         let scale = self.world.data_scale(p.anim_owner);
         let ground = self.world.stage.zoffset;
         let cam_y = self.world.cam_y + self.world.envshake.offset[1];
-        let feet = [p.pos[0] * scale, ground + p.pos[1] * scale - cam_y];
+        let mut feet = [p.pos[0] * scale, ground + p.pos[1] * scale - cam_y];
+        if self.world.in_free() {
+            let at = self.world.free_spot(i);
+            let [x, lift, s, _] = self.world.free_point([at.x, at.z]);
+            feet = [x, ground + lift + p.pos[1] * scale * s - cam_y];
+        }
         let frame = self.world.data[p.anim_owner]
             .air
             .get(p.anim.action)
@@ -3699,6 +3728,7 @@ impl Match {
                 p.facing,
                 p.spr_priority,
             );
+            let foot = [pos[0], self.world.free_spot(i).z];
             // a Tag fighter leaving the screen fades out in steps
             let blend = fade(resolve_blend(&frame, p.trans, p.alpha), p.tag_opacity());
             let angle = if p.angle_drawn {
@@ -3746,8 +3776,9 @@ impl Match {
                         angle: img.angle * img.facing,
                         tint: tint(img_pfx.stacked(all_pfx)),
                         screen: None,
-                        z: self.world.lane(i),
+                        z: self.floor_at(foot).0.unwrap_or(self.world.lane(i)),
                         lift: 0.0,
+                        floor: self.floor_at(foot).1,
                         who: ('I', i, img.action, img.anim_owner),
                     });
                 }
@@ -3773,8 +3804,9 @@ impl Match {
                 angle,
                 tint: pfx,
                 screen: None,
-                z: self.world.lane(i),
+                z: self.floor_at(foot).0.unwrap_or(self.world.lane(i)),
                 lift: 0.0,
+                floor: self.floor_at(foot).1,
                 who: ('P', i, p_action, p_owner),
             });
         }
@@ -3843,6 +3875,7 @@ impl Match {
                 e.owner,
                 e.anim.action,
             );
+            let foot = self.world.free_fx(ei).at(pos[0]);
             // on the lane of who it follows, else of who made it
             let at = self.world.explods[ei].bind_id;
             let at = self.world.player_by_id(at).unwrap_or(owner);
@@ -3862,8 +3895,9 @@ impl Match {
                 angle,
                 tint: tint(owner_pfx.stacked(all_pfx)),
                 screen,
-                z: self.world.lane(at),
+                z: self.floor_at(foot).0.unwrap_or(self.world.lane(at)),
                 lift: 0.0,
+                floor: self.floor_at(foot).1,
                 who: ('E', owner, action, src.unwrap_or(usize::MAX)),
             });
         }
@@ -3896,6 +3930,7 @@ impl Match {
                 pr.anim_no,
                 pr.anim.elem,
             );
+            let foot = self.world.free_shot(pi).at(pos[0]);
             let spr = self.sprite_from(r, Some(d), frame.group, frame.number, &palmap);
             items.push(Item {
                 spr,
@@ -3912,8 +3947,9 @@ impl Match {
                 angle: 0.0,
                 tint: tint(owner_pfx.stacked(all_pfx)),
                 screen: None,
-                z: self.world.shot_lane(pi),
+                z: self.floor_at(foot).0.unwrap_or(self.world.shot_lane(pi)),
                 lift: 0.0,
+                floor: self.floor_at(foot).1,
                 who: ('J', owner, anim_no, d),
             });
         }
@@ -3927,7 +3963,7 @@ impl Match {
             .filter(|it| it.who.0 == 'P')
             .map(|it| it.z)
             .fold(f32::MIN, f32::max);
-        let deep = self.world.in_depth();
+        let deep = self.world.in_depth() || self.world.in_free();
         items.sort_by_key(|it| {
             let lane = if deep {
                 lane_order(it.prio, it.z, front)
@@ -4101,6 +4137,9 @@ impl Match {
         // the fighters' own Zoom (supers, intros, wins); an arena stage keeps
         // its wide view, where the pit and the platforms matter
         let arena = self.is_arena();
+        // (a Free Arena has a camera of its own)
+        let free = self.world.in_free().then(|| self.world.free_view());
+        let still = arena || free.is_some();
         let sim = rugen_sim::view::View {
             x: self.world.cam_x,
             y: self.world.cam_y,
@@ -4108,11 +4147,11 @@ impl Match {
         };
         let cam = pulled_back(sim, self.view_in.max(self.world.zoom_out_limit()));
         let mut view = cam;
-        if self.fighter_zoom != crate::config::FighterZoom::Off && !arena {
+        if self.fighter_zoom != crate::config::FighterZoom::Off && !still {
             view = self.world.view();
             view.zoom *= cam.zoom / sim.zoom;
         }
-        let close = self.fx.close().filter(|_| !arena && !self.hud_hidden);
+        let close = self.fx.close().filter(|_| !still && !self.hud_hidden);
         if close.is_some() {
             // (one that already moves the view itself is left alone)
             let own = (view.zoom - cam.zoom).abs() > 0.01;
@@ -4120,7 +4159,9 @@ impl Match {
                 (view.x, view.zoom) = self.fx.view(&self.world, view.x, view.zoom, stage_w);
             }
         }
-        if !arena {
+        if free.is_some() {
+            (view.x, view.y, view.zoom) = (sim.x, 0.0, 1.0);
+        } else if !arena {
             let fighting = self.world.round.round_state() == 2;
             view = no_closer(view, cam, self.fighter_zoom.limit(fighting));
         }
@@ -4224,7 +4265,15 @@ impl Match {
         };
         let (no_bg, no_fg) = (no_bg || env.is_some(), no_fg || env.is_some());
         match stage_visual.as_mut().filter(|_| !no_bg) {
-            Some(sv) => sv.draw_bg(r, 0, &bg_view, bg_tint),
+            Some(sv) => match &free {
+                Some(v) => {
+                    sv.free_floor(self.world.free_walls(), self.world.depth_unit());
+                    let half = [screen_w * u / 2.0, screen_h * u / 2.0];
+                    let aim = [-shake[0], ground + v.lift - cam_y - center_y];
+                    sv.draw_free(r, v, half, aim, bg_tint);
+                }
+                None => sv.draw_bg(r, 0, &bg_view, bg_tint),
+            },
             None if env.is_some() => env_rect(r, env.unwrap_or_default()),
             None if no_bg => r.rect([-8000.0, -8000.0], [8000.0, 8000.0], [0.0, 0.0, 0.0, 1.0]),
             None => r.rect(
@@ -4256,6 +4305,10 @@ impl Match {
                     hud_top + it.pos[1] * u - ground + cam_y,
                 ];
                 it.scale = [it.scale[0] * u, it.scale[1] * u];
+            } else if let Some([x, lift, s]) = it.floor {
+                it.pos = [x, it.pos[1] * s];
+                it.scale = [it.scale[0] * s, it.scale[1] * s];
+                it.lift = lift;
             } else if self.world.in_depth() {
                 // further in: smaller, closer to the middle, higher up
                 let s = rugen_sim::depth::scale_at(it.z);
@@ -4266,7 +4319,11 @@ impl Match {
         }
         if let Some(sv) = stage_visual.as_ref().filter(|_| !no_bg) {
             self.draw_floor_fx(r, &items, ground - cam_y, sv.reflection, true);
-            self.draw_floor_fx(r, &items, ground - cam_y, sv.shadow, false);
+            let shadow = crate::stage::FloorFx {
+                soft: sv.shadow.soft || free.is_some(),
+                ..sv.shadow
+            };
+            self.draw_floor_fx(r, &items, ground - cam_y, shadow, false);
         }
         for it in &items {
             let frame = &it.frame;
@@ -4358,7 +4415,10 @@ impl Match {
         self.draw_debug_marker(r, u);
         self.draw_hazards(r, ground, cam_y, cam_x, screen_w * u);
         self.draw_arena_items(r, ground, cam_y);
-        if let Some(sv) = stage_visual.as_mut().filter(|_| !no_bg && !no_fg) {
+        if let Some(sv) = stage_visual
+            .as_mut()
+            .filter(|_| !no_bg && !no_fg && free.is_none())
+        {
             sv.draw_bg(r, 1, &bg_view, bg_tint);
         }
         if let Some(e) = env.filter(|e| !e.under) {

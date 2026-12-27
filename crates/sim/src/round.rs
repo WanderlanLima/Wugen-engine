@@ -221,6 +221,7 @@ impl World {
         self.explods.clear();
         self.projs.clear();
         self.depth.clear();
+        self.free.clear();
         self.reset_items();
         self.reset_hazards();
         self.pausetime = 0;

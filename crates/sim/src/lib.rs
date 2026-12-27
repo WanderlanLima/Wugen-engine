@@ -21,6 +21,7 @@ pub mod command;
 pub mod context;
 pub mod depth;
 pub mod explod;
+pub mod free;
 pub mod fx;
 pub mod hazards;
 pub mod headless;

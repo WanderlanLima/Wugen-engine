@@ -305,6 +305,17 @@ fn stage_pos(w: &World, i: usize) -> [f32; 2] {
     [p.pos[0] * scale, p.pos[1] * scale]
 }
 
+/// Where `b` is and faces for the boxes of `a`: on `a`'s own line in a Free
+/// Arena, else just where it is.
+fn seen_by(w: &World, a: usize, b: usize) -> ([f32; 2], f32) {
+    let at = stage_pos(w, b);
+    if w.in_free() {
+        let (x, facing) = w.free_seen(a, b);
+        return ([x, at[1]], facing);
+    }
+    (at, w.players[b].facing)
+}
+
 fn local_scale(w: &World, i: usize) -> f32 {
     w.local_scale(i)
 }
@@ -312,6 +323,9 @@ fn local_scale(w: &World, i: usize) -> f32 {
 // ------------------------------------------------------------------ push
 
 pub fn push_detection(w: &mut World) {
+    if w.in_free() {
+        return w.free_push();
+    }
     let n = w.players.len();
     for a in 0..n {
         for b in (a + 1)..n {
@@ -483,13 +497,14 @@ fn clsn_contact(w: &World, attacker: usize, getter: usize) -> bool {
     }
     let a = clsn_world(w, attacker, 1);
     let b = clsn_world(w, getter, 2);
+    let (at, facing) = seen_by(w, attacker, getter);
     boxes_overlap(
         &a,
         stage_pos(w, attacker),
         w.players[attacker].facing,
         &b,
-        stage_pos(w, getter),
-        w.players[getter].facing,
+        at,
+        facing,
     )
     .is_some()
 }
@@ -500,7 +515,11 @@ pub(crate) fn attacks_meet(w: &World, a: usize, b: usize) -> Option<[f32; 2]> {
         return None;
     }
     let boxes = |i: usize| -> Vec<[f32; 4]> {
-        let (at, f) = (stage_pos(w, i), w.players[i].facing);
+        let (at, f) = if i == a {
+            (stage_pos(w, i), w.players[i].facing)
+        } else {
+            seen_by(w, a, i)
+        };
         clsn_world(w, i, 1)
             .into_iter()
             .map(|r| {
@@ -628,6 +647,9 @@ pub fn hit_detection(w: &mut World) {
             if !clsn_contact(w, c, g) {
                 continue;
             }
+            if w.in_free() {
+                w.free_struck(g, w.free_line(c));
+            }
             let result = hit_result(w, c, g, &hd, HitSrc::Body);
             if result == 0 {
                 continue;
@@ -697,17 +719,12 @@ fn reversal_detection(w: &mut World) {
             }
             let a = clsn_world(w, c, 1);
             let b = clsn_world(w, g, 1);
-            if boxes_overlap(
-                &a,
-                stage_pos(w, c),
-                w.players[c].facing,
-                &b,
-                stage_pos(w, g),
-                w.players[g].facing,
-            )
-            .is_none()
-            {
+            let (at, facing) = seen_by(w, c, g);
+            if boxes_overlap(&a, stage_pos(w, c), w.players[c].facing, &b, at, facing).is_none() {
                 continue;
+            }
+            if w.in_free() {
+                w.free_struck(c, w.free_line(g));
             }
             let result = hit_result(w, g, c, &rhd, HitSrc::Body);
             if result == 0 {
@@ -779,7 +796,9 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
     if can_guard {
         let gst = w.players[g].state_type;
         if (hd.guardflag & hf::H != 0 && gst == StateType::S)
-            || (hd.guardflag & hf::L != 0 && gst == StateType::C)
+            // (in a Free Arena down walks: standing guards low blows too)
+            || (hd.guardflag & hf::L != 0
+                && (gst == StateType::C || (w.in_free() && gst == StateType::S)))
             || (hd.guardflag & hf::A != 0 && gst == StateType::A)
         {
             w.players[g].ghv.kill = hd.guard_kill;
@@ -1184,6 +1203,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         if spark >= 0 {
             let f = w.players[c].facing;
             w.spawn_spark(c, own_spark, spark, [x, y], f);
+            w.free_spark(c, g);
         }
         if snd[0] >= 0 && snd[1] >= 0 {
             w.events.push(Event::Sound {
@@ -1342,13 +1362,21 @@ pub fn projectile_hit_detection(w: &mut World) {
             if hd.attr == 0 || (w.shot_lane(k) - w.lane(g)).abs() > crate::depth::HIT {
                 continue;
             }
+            // where the target is on the projectile's way
+            let (at, facing) = if w.in_free() {
+                let Some((x, facing)) = w.free_shot_sees(k, g) else {
+                    continue;
+                };
+                ([x, stage_pos(w, g)[1]], facing)
+            } else {
+                (stage_pos(w, g), w.players[g].facing)
+            };
             let team_ok = hd.affectteam == 0
                 || ((w.players[g].team != w.players[c].team) == (hd.affectteam > 0));
             if !team_ok {
                 continue;
             }
-            let gs = local_scale(w, g);
-            let dist_x = (w.players[g].pos[0] * gs - p.pos[0]) * p.facing;
+            let dist_x = (at[0] - p.pos[0]) * p.facing;
             if !w.players[g].inguarddist
                 && dist_x < hd.guard_dist * local_scale(w, c)
                 && dist_x > -hd.guard_dist * local_scale(w, c)
@@ -1375,19 +1403,13 @@ pub fn projectile_hit_detection(w: &mut World) {
             }
             let a = proj_clsn(w, k, 1);
             let b = clsn_world(w, g, 2);
-            if boxes_overlap(
-                &a,
-                p.pos,
-                p.facing,
-                &b,
-                stage_pos(w, g),
-                w.players[g].facing,
-            )
-            .is_none()
-            {
+            if boxes_overlap(&a, p.pos, p.facing, &b, at, facing).is_none() {
                 continue;
             }
             let hd = hd.clone();
+            if w.in_free() {
+                w.free_struck(g, w.free_shot(k).ang);
+            }
             let result = hit_result(w, c, g, &hd, HitSrc::Proj(k));
             if result == 0 {
                 continue;

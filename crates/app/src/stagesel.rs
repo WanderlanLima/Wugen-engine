@@ -107,6 +107,20 @@ impl StageItem {
     }
 
     /// The stage def has an `[Arena]` section (blast zones, stocks, ring-out).
+    /// Has it a 3D model (`[BGdef] model`)?
+    pub fn is_3d(&self) -> bool {
+        self.def().is_some_and(|d| {
+            rugen_formats::vfs::read(&d).is_ok_and(|b| {
+                String::from_utf8_lossy(&b).lines().any(|l| {
+                    let l = l.split(';').next().unwrap_or("");
+                    l.split_once('=').is_some_and(|(k, v)| {
+                        k.trim().eq_ignore_ascii_case("model") && !v.trim().is_empty()
+                    })
+                })
+            })
+        })
+    }
+
     pub fn is_arena(&self) -> bool {
         self.def().is_some_and(|d| def_is_arena(&d))
     }
@@ -161,12 +175,14 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
         }
     }
     // (an arena's floor is a ledge: no room to walk into the screen)
-    if mode == Mode::Depth {
+    if matches!(mode, Mode::Depth | Mode::Free) {
         stages.retain(|s| !s.is_arena());
     }
     stages.sort_by_cached_key(|s| {
         (
             s.remote.is_some(),
+            // a Free Arena wants the 3D ones first
+            mode == Mode::Free && !s.is_3d(),
             s.name(),
             s.entry.id.to_ascii_lowercase(),
         )

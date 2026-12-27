@@ -9,7 +9,7 @@ use wgpu::util::DeviceExt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SceneId(usize);
 
-/// Where a model is looked at from, straight along -z.
+/// Where a model is looked at from: straight along -z, or as `turn` says.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneView {
     /// In the model's units after `scale`.
@@ -19,11 +19,17 @@ pub struct SceneView {
     pub half: [f32; 2],
     pub near: f32,
     pub far: f32,
+    /// The camera's right, up and backwards, and how far the picture is
+    /// moved on the screen (-1..=1 is all of it).
+    pub turn: Option<([[f32; 3]; 3], [f32; 2])>,
 }
 
 impl SceneView {
     /// Model to clip space, by columns.
     fn matrix(&self) -> [[f32; 4]; 4] {
+        if let Some((axes, shift)) = self.turn {
+            return self.turned(axes, shift);
+        }
         let ([ex, ey, ez], [sx, sy, sz]) = (self.eye, self.scale);
         let [w, h] = self.half;
         let k = self.far / (self.near - self.far);
@@ -33,6 +39,26 @@ impl SceneView {
             [0.0, 0.0, sz * k, -sz],
             [-ex / w, -ey / h, (self.near - ez) * k, ez],
         ]
+    }
+
+    fn turned(&self, [r, u, b]: [[f32; 3]; 3], shift: [f32; 2]) -> [[f32; 4]; 4] {
+        let k = self.far / (self.near - self.far);
+        // each clip coordinate as (what multiplies the point, the rest)
+        let row = |v: [f32; 3], by: f32| {
+            let at: f32 = (0..3).map(|i| v[i] * self.eye[i]).sum();
+            [v[0] * by, v[1] * by, v[2] * by, -at * by]
+        };
+        let w = row(b, -1.0);
+        let mut x = row(r, 1.0 / self.half[0]);
+        let mut y = row(u, 1.0 / self.half[1]);
+        let mut z = row(b, k);
+        z[3] += self.near * k;
+        for i in 0..4 {
+            x[i] += shift[0] * w[i];
+            y[i] += shift[1] * w[i];
+        }
+        let by = [self.scale[0], self.scale[1], self.scale[2], 1.0];
+        std::array::from_fn(|c| [x[c] * by[c], y[c] * by[c], z[c] * by[c], w[c] * by[c]])
     }
 
     /// Where a point of the model lands: -1..=1 across and up the screen.
@@ -410,7 +436,19 @@ mod tests {
             half: [0.5, 0.25],
             near: 1.0,
             far: 100.0,
+            turn: None,
         };
+        // looked at straight on, turned is the same
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let same = SceneView {
+            turn: Some((axes, [0.0; 2])),
+            ..v
+        };
+        for (a, b) in v.matrix().iter().zip(same.matrix()) {
+            for (a, b) in a.iter().zip(b) {
+                assert!((a - b).abs() < 1e-5, "{a} {b}");
+            }
+        }
         // the middle of the view, and its right edge 10 away (5 = 2.5 * 2)
         assert_eq!(v.project([0.0, 0.5, 0.0]), [0.0, 0.0]);
         assert_eq!(v.project([2.5, 0.5, 0.0]), [1.0, 0.0]);

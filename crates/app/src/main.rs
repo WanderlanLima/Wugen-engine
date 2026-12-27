@@ -546,6 +546,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             let setup = play::FightSetup {
                 sim: play::SimRules {
                     depth: args.iter().any(|a| a == "--depth"),
+                    free: args.iter().any(|a| a == "--free"),
                     ..Default::default()
                 },
                 life: None,
