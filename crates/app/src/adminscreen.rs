@@ -85,6 +85,27 @@ struct Local {
     fighter: bool,
 }
 
+impl Local {
+    /// Its name with no `.zip`.
+    fn stem(&self) -> &str {
+        self.name.rsplit_once('.').map_or(&self.name, |x| x.0)
+    }
+}
+
+/// It is a fighter, or may be one: the converter did not look yet.
+fn fights(e: &Entry) -> bool {
+    let end = ext(Path::new(&e.asset.name));
+    let may = ["zip", "rar", "7z", "rgc"].contains(&end.as_str());
+    e.kind.map_or(may, |k| k == Kind::Char)
+}
+
+/// What has the name `a` had before it went to the bin.
+fn in_place<'a>(s: &'a State, a: &Asset) -> Option<&'a Entry> {
+    let name = admin::was(&a.name);
+    let mut all = s.entries.iter();
+    all.find(|e| e.asset.name.eq_ignore_ascii_case(&name))
+}
+
 #[derive(Clone, Debug)]
 enum For {
     /// The fighters marked, by id.
@@ -96,6 +117,15 @@ enum For {
     Order,
     /// The fighters of the event being written.
     Cast,
+}
+
+/// What has a name that is in use: it takes the place of the other, or both
+/// stay ([`Page::clash`]).
+#[derive(Clone, Debug)]
+enum Clash {
+    Files(Vec<Local>),
+    /// What is marked in the bin.
+    Gone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +205,10 @@ pub struct Page {
     choosing: Option<For>,
     /// The next file sent takes this one's place.
     over: Option<Asset>,
+    /// The page asks what to do with these.
+    clash: Option<Clash>,
+    /// What was answered: both stay.
+    both: bool,
     /// The folder on show; `None`: loose files, or nothing chosen yet.
     folder: Option<PathBuf>,
     /// The one it was entered from: going back stops there.
@@ -357,6 +391,8 @@ impl Page {
             sure: None,
             choosing: None,
             over: None,
+            clash: None,
+            both: false,
             folder: None,
             top: None,
             files: Vec::new(),
@@ -532,6 +568,8 @@ impl Page {
             // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
+        } else if self.clash.take().is_some() {
+            // (what was marked still is)
         } else if std::mem::take(&mut self.homes) {
             // (what was ticked to send still is)
         } else if !std::mem::take(&mut self.tuning).is_empty() {
@@ -749,36 +787,145 @@ impl Page {
         all.cloned().collect()
     }
 
-    /// `files` as they would go, `to` the universe asked for.
-    fn parcels(&self, files: &[Local], to: Option<&str>) -> Vec<Parcel> {
-        let one = |l: &Local| {
+    /// The one in the game that `l` is, by the name of either.
+    fn old<'a>(&self, s: &'a State, l: &Local) -> Option<&'a Entry> {
+        if let Some(o) = &self.over {
+            return s.entries.iter().find(|e| e.asset.id == o.id);
+        }
+        if l.folder {
+            return None;
+        }
+        let name = admin::asset_name(&l.name);
+        let same = |e: &&Entry| e.asset.name.eq_ignore_ascii_case(&name);
+        let k = id_key(l.stem());
+        // (what came with others is not replaced alone)
+        let known = |e: &&Entry| {
+            let alike = l.fighter && matches!(e.kind, Some(Kind::Char) | None);
+            alike && e.shared == 1 && !k.is_empty() && id_key(&e.id) == k
+        };
+        let all = &s.entries;
+        all.iter().find(same).or_else(|| all.iter().find(known))
+    }
+
+    /// `files` as they would go, `to` the universe asked for the new ones.
+    fn parcels(&self, s: &State, files: &[Local], to: Option<&str>) -> Vec<Parcel> {
+        let mut names = s.names();
+        let jobs = admin::get(&self.lib).outbox().jobs;
+        names.extend(jobs.into_iter().filter(Job::left).map(|j| j.name));
+        let all = self.worlds(s);
+        let mut one = |l: &Local| {
+            let old = self.old(s, l);
             let mut name = l.name.clone();
-            if let Some(o) = &self.over {
-                // the old name, so it stays the same fighter
-                let was = o.name.rsplit_once('.').map_or(o.name.as_str(), |x| x.0);
+            let mut universe = to.filter(|_| l.fighter).map(str::to_string);
+            if let Some(e) = old {
+                // the old name: it stays the same fighter, or is a form of it
+                let was = e.asset.name.rsplit_once('.');
+                let was = was.map_or(e.asset.name.as_str(), |x| x.0);
                 name = format!("{was}.{}", ext(Path::new(&name)));
+                universe = None;
+                if self.both {
+                    name = admin::beside(&name, &names);
+                    if fights(e) {
+                        universe = Some(world(&all, e)).filter(|w| w != OTHERS);
+                    }
+                }
             }
+            names.push(name.clone());
             Parcel {
                 path: l.path.clone(),
                 name,
                 label: l.label.clone(),
                 size: l.size,
-                universe: to.filter(|_| l.fighter).map(str::to_string),
-                over: self.over.clone(),
+                universe,
+                over: old.filter(|_| !self.both).map(|e| e.asset.clone()),
             }
         };
-        files.iter().map(one).collect()
+        files.iter().map(&mut one).collect()
     }
 
     /// To the list of what is being sent, which comes up.
-    fn send(&mut self, files: &[Local], to: Option<&str>) {
-        let all = self.parcels(files, to);
+    fn send(&mut self, s: &State, files: &[Local], to: Option<&str>) {
+        let all = self.parcels(s, files, to);
         self.over = None;
+        self.both = false;
         self.choosing = None;
         self.adding = false;
         self.step = 0;
         self.browse(None);
         admin::get(&self.lib).post(all);
+    }
+
+    /// The names are settled: the new fighters' universe is asked.
+    fn sort_out(&mut self, s: &State, files: Vec<Local>) {
+        if files.iter().any(|l| l.fighter && self.old(s, l).is_none()) {
+            self.choosing = Some(For::Files(files));
+            self.turn();
+        } else {
+            self.send(s, &files, None);
+        }
+    }
+
+    /// What the question is about: each new one, and the one in the game.
+    fn clashes<'a>(&self, s: &'a State, c: &Clash) -> Vec<(String, u64, &'a Entry)> {
+        match c {
+            Clash::Files(files) => files
+                .iter()
+                .filter_map(|l| Some((l.label.clone(), l.size, self.old(s, l)?)))
+                .collect(),
+            Clash::Gone => self
+                .binned(s)
+                .into_iter()
+                .filter_map(|a| Some((admin::was(&a.name), a.size, in_place(s, &a)?)))
+                .collect(),
+        }
+    }
+
+    /// What is marked in the bin.
+    fn binned(&self, s: &State) -> Vec<Asset> {
+        let here = |a: &&Asset| self.picked.contains(&a.id.to_string());
+        s.gone.iter().filter(here).cloned().collect()
+    }
+
+    fn clash_view(&self, s: &State, c: &Clash) -> View {
+        let all = self.clashes(s, c);
+        let fighters = all.iter().all(|x| fights(x.2));
+        let from = match c {
+            Clash::Files(_) => "O NOVO",
+            Clash::Gone => "O DA LIXEIRA",
+        };
+        let lines = all.iter().map(|(label, new, e)| {
+            let new = if *new > 0 {
+                size(*new)
+            } else {
+                "UMA PASTA".into()
+            };
+            let text = format!(
+                "{from}: {new} · O QUE JÁ ESTÁ NO JOGO: {}",
+                size(e.asset.size)
+            );
+            line(&label.to_uppercase(), &text, off())
+        });
+        let (both, says) = if fighters {
+            (
+                "NOVA VARIANTE",
+                "VARIANTE: OS DOIS FICAM NO JOGO, NO MESMO CARTÃO E NO MESMO UNIVERSO. TROCANDO, O ANTIGO SAI DO JOGO E VAI PARA A LIXEIRA.",
+            )
+        } else {
+            (
+                "MANTER OS DOIS",
+                "MANTENDO OS DOIS, ESTE GANHA UM NÚMERO NO NOME. TROCANDO, O ANTIGO SAI DO JOGO E VAI PARA A LIXEIRA.",
+            )
+        };
+        View {
+            lines: lines.collect(),
+            side: idle("JÁ EXISTE", says),
+            acts: vec![
+                main(both, "both"),
+                btn("TROCAR O ANTIGO", "instead"),
+                btn("VOLTAR", "back"),
+            ],
+            ..Default::default()
+        }
     }
 
     /// The list of what is being sent is on show.
@@ -1093,21 +1240,51 @@ impl Page {
                 };
             }
             // --- the bin
-            "unbin" | "empty" => {
-                let here = |a: &&Asset| self.picked.contains(&a.id.to_string());
-                let some: Vec<Asset> = s.gone.iter().filter(here).cloned().collect();
-                if what == "empty" && !sure {
-                    self.sure = Some("empty");
+            "unbin" => {
+                let some = self.binned(&s);
+                if some.iter().any(|a| in_place(&s, a).is_some()) {
+                    self.clash = Some(Clash::Gone);
                 } else if !some.is_empty() {
-                    let all = what == "empty";
-                    hub.ask(if all {
-                        Cmd::Empty(some)
-                    } else {
-                        Cmd::Restore(some)
-                    });
+                    hub.ask(Cmd::Restore(some));
                     self.turn();
                 }
             }
+            "empty" if sure => {
+                let some = self.binned(&s);
+                if !some.is_empty() {
+                    hub.ask(Cmd::Empty(some));
+                    self.turn();
+                }
+            }
+            "empty" => self.sure = Some("empty"),
+            // --- a name that is in use
+            "both" | "instead" => match self.clash.take() {
+                Some(Clash::Files(files)) => {
+                    self.both = what == "both";
+                    self.sort_out(&s, files);
+                }
+                Some(Clash::Gone) => {
+                    let some = self.binned(&s);
+                    if what == "instead" {
+                        hub.ask(Cmd::Restore(some));
+                    } else {
+                        let all = self.worlds(&s);
+                        let (some, free): (Vec<Asset>, Vec<Asset>) =
+                            some.into_iter().partition(|a| in_place(&s, a).is_some());
+                        let of = |a: &Asset| {
+                            let e = in_place(&s, a).filter(|e| fights(e))?;
+                            Some(world(&all, e)).filter(|w| w != OTHERS)
+                        };
+                        let some = some.into_iter().map(|a| (a.clone(), of(&a)));
+                        hub.ask(Cmd::Beside(some.collect()));
+                        if !free.is_empty() {
+                            hub.ask(Cmd::Restore(free));
+                        }
+                    }
+                    self.turn();
+                }
+                None => {}
+            },
             "key" => self.typed = arg.trim().to_string(),
             "enter" => hub.ask(Cmd::Key(self.typed.clone())),
             "query" => self.query = arg.to_string(),
@@ -1119,6 +1296,7 @@ impl Page {
                 self.tuning.clear();
                 self.choosing = None;
                 self.over = None;
+                (self.clash, self.both) = (None, false);
                 self.turn();
                 (self.adding, self.homes) = (false, false);
                 if self.tab == SEND {
@@ -1280,19 +1458,18 @@ impl Page {
             "delete" => self.sure = Some("delete"),
             "send" => {
                 let files = self.chosen();
-                // one that takes another's place keeps its universe
-                if self.over.is_none() && files.iter().any(|l| l.fighter) {
-                    self.choosing = Some(For::Files(files));
-                    self.turn();
-                } else {
-                    self.send(&files, None);
+                self.both = false;
+                if files.iter().any(|l| self.old(&s, l).is_some()) {
+                    self.clash = Some(Clash::Files(files));
+                } else if !files.is_empty() {
+                    self.sort_out(&s, files);
                 }
             }
             "put" => {
                 let name = admin::group_name(self.picked.first().map_or("", String::as_str));
                 match self.choosing.clone() {
                     Some(For::Files(files)) => {
-                        self.send(&files, Some(name.as_str()).filter(|n| !n.is_empty()));
+                        self.send(&s, &files, Some(name.as_str()).filter(|n| !n.is_empty()));
                     }
                     Some(For::Fighters(ids)) if !name.is_empty() => {
                         self.edit(&s, |p| {
@@ -1311,7 +1488,7 @@ impl Page {
     }
 
     fn on_files(&self) -> bool {
-        self.tab == SEND && self.choosing.is_none() && !self.homes
+        self.tab == SEND && self.choosing.is_none() && self.clash.is_none() && !self.homes
     }
 
     /// What an action applies to and the buttons beside it.
@@ -1407,13 +1584,18 @@ impl Page {
                     format!("UNIVERSO DE {}", ids[0].to_uppercase())
                 }
                 Some(For::Fighters(ids)) => format!("UNIVERSO DOS {}", ids.len()),
-                Some(For::Files(l)) if l.len() == 1 => {
-                    format!("UNIVERSO DE {}", l[0].label.to_uppercase())
+                Some(For::Files(l)) => {
+                    // (one the game knows keeps its own)
+                    let new = l.iter().filter(|l| l.fighter && self.old(&s, l).is_none());
+                    match new.collect::<Vec<_>>().as_slice() {
+                        [l] => format!("UNIVERSO DE {}", l.label.to_uppercase()),
+                        new => format!("UNIVERSO DOS {}", new.len()),
+                    }
                 }
-                Some(For::Files(l)) => format!("UNIVERSO DOS {}", l.len()),
                 Some(For::Filter) => "VER UM UNIVERSO".into(),
                 Some(For::Order) => "ORDEM DOS UNIVERSOS".into(),
                 Some(For::Cast) => "LUTADORES DO EVENTO".into(),
+                None if self.clash.is_some() => "JÁ EXISTE NO JOGO".into(),
                 None => "MODO ADM".into(),
             },
             "needs_key": false,
@@ -1495,12 +1677,16 @@ impl Page {
                 !matches!(c, For::Order)
             })
             && self.tuning.is_empty()
+            && self.clash.is_none()
             && !self.homes
             && !(self.on_files() && self.asking() && !queue)
     }
 
     /// What the page is for, while nothing else is said.
     fn explain(&self, s: &State) -> String {
+        if self.clash.is_some() {
+            return "NADA MUDA ANTES DE VOCÊ ESCOLHER.".into();
+        }
         if self.tab == SEND && self.choosing.is_none() {
             if self.homes {
                 return "CADA RELEASE DO GITHUB GUARDA ATÉ 1000 ARQUIVOS, CONTANDO OS DA LIXEIRA."
@@ -1565,6 +1751,9 @@ impl Page {
             Some(For::Cast) => return self.cast_view(s),
             Some(c) => return self.universe_view(s, c),
             None => {}
+        }
+        if let Some(c) = &self.clash {
+            return self.clash_view(s, c);
         }
         match self.tab {
             SEND if self.homes => self.homes_view(s),
@@ -1790,12 +1979,8 @@ impl Page {
             } else {
                 size(l.size)
             };
-            let taken = self.taken(s, l);
-            let state = match (self.ticked.contains(&i), taken) {
-                (true, true) => "TROCA O QUE JÁ EXISTE",
-                (false, true) => "JÁ EXISTE",
-                _ => "",
-            };
+            let taken = self.over.is_none() && self.old(s, l).is_some();
+            let state = if taken { "JÁ EXISTE" } else { "" };
             let mut card = self.card(&i.to_string(), &l.label, &what, state, None, taken);
             card["on"] = json!(self.ticked.contains(&i));
             cards.push(card);
@@ -1841,7 +2026,7 @@ impl Page {
         };
         let mut side = side;
         if !files.is_empty() && s.loaded {
-            let to = admin::get(&self.lib).places(s, &self.parcels(&files, None));
+            let to = admin::get(&self.lib).places(s, &self.parcels(s, &files, None));
             let mut said: Vec<String> = Vec::new();
             for h in s.homes() {
                 let n = to.iter().filter(|t| **t == Some(h.id)).count();
@@ -2465,15 +2650,6 @@ impl Page {
             "on": on,
             "action": format!("adm:sel:{id}"),
         })
-    }
-
-    /// Its name is on the release already.
-    fn taken(&self, s: &State, l: &Local) -> bool {
-        let name = admin::asset_name(&l.name);
-        !l.folder
-            && s.entries
-                .iter()
-                .any(|e| e.asset.name.eq_ignore_ascii_case(&name))
     }
 
     /// The entries of this tab that the search and the chips let through, with

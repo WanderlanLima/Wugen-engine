@@ -204,9 +204,25 @@ def convert(asset, path, work, rugen, data):
     return got["items"], fails
 
 
+def form_id(catalog, name):
+    """`Kaito-2.zip`, sent beside `Kaito.zip`, is one more form of Kaito,
+    whatever its folder is called: the id that shares its card in the game."""
+    m = re.fullmatch(r"(.+)-(\d+)", pathlib.Path(name).stem)
+    if not m:
+        return None
+    for i in catalog["items"]:
+        source = pathlib.Path(catalog["sources"].get(i["source"], "")).stem
+        if i["kind"] == "char" and plain(m[1]) in {plain(i["id"]), plain(source)}:
+            return f"{i['id']}-{m[2]}"
+    return None
+
+
 def merge(catalog, asset, items, fails):
     """Add one file's items; a fighter that is there already is kept once."""
     k = key(asset)
+    form = form_id(catalog, asset["name"])
+    if form and [i["kind"] for i in items] == ["char"]:
+        items[0]["id"] = form
     for it in items:
         same = next(
             (

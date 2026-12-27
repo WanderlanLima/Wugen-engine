@@ -132,6 +132,8 @@ pub enum Cmd {
     Delete(Vec<Asset>),
     /// Out of it.
     Restore(Vec<Asset>),
+    /// Out of it, beside what has their names now; with their universes.
+    Beside(Vec<(Asset, Option<String>)>),
     /// For good.
     Empty(Vec<Asset>),
     /// The draft becomes what every player gets.
@@ -325,6 +327,14 @@ impl State {
             h.used = self.assets.iter().filter(|a| a.release == h.id).count();
         }
         all
+    }
+
+    /// The names in use: files, those in the bin by what each was called,
+    /// and what the converter made of them.
+    pub fn names(&self) -> Vec<String> {
+        let files = self.assets.iter().map(|a| was(&a.name));
+        let made = self.entries.iter().map(|e| e.id.clone());
+        files.chain(made).collect()
     }
 
     pub fn tag(&self, release: u64) -> String {
@@ -1033,8 +1043,12 @@ impl Admin {
             let new = b.jobs.iter().filter(|j| j.arrived() && !j.grouped);
             new.cloned().collect()
         };
+        // (the same file under another name has a universe already)
+        let there = self.lock().assets.clone();
+        let named = |j: &&Job| there.iter().any(|a| a.name.eq_ignore_ascii_case(&j.name));
         let sorted: Vec<(&str, &str)> = new
             .iter()
+            .filter(named)
             .filter_map(|j| Some((stem(&j.name), j.universe.as_deref()?)))
             .collect();
         if !sorted.is_empty() {
@@ -1080,7 +1094,7 @@ impl Admin {
                 continue;
             }
             // (the converter has nothing to do with the panel or the bin)
-            let change = matches!(c, Cmd::Delete(_) | Cmd::Restore(_));
+            let change = matches!(c, Cmd::Delete(_) | Cmd::Restore(_) | Cmd::Beside(_));
             let mut result = self.run(c);
             if change {
                 let line = match &result {
@@ -1275,6 +1289,29 @@ impl Admin {
                 Ok(match all.as_slice() {
                     [a] => format!("{} VOLTOU", was(&a.name).to_uppercase()),
                     _ => format!("{} VOLTARAM", all.len()),
+                })
+            }
+            Cmd::Beside(all) => {
+                let files: Vec<Asset> = all.iter().map(|x| x.0.clone()).collect();
+                let names = std::cell::RefCell::new(Vec::new());
+                self.each("TRAZENDO DE VOLTA", &files, |a| {
+                    let name = beside(&was(&a.name), &self.lock().names());
+                    self.rename(a, &name)?;
+                    names.borrow_mut().push(name);
+                    Ok(())
+                })?;
+                let names = names.into_inner();
+                let sorted: Vec<(&str, &str)> = names
+                    .iter()
+                    .zip(&all)
+                    .filter_map(|(n, x)| Some((stem(n), x.1.as_deref()?)))
+                    .collect();
+                if !sorted.is_empty() {
+                    self.group(&sorted)?;
+                }
+                Ok(match names.as_slice() {
+                    [n] => format!("{} VOLTOU, E O OUTRO CONTINUA NO JOGO", n.to_uppercase()),
+                    _ => format!("{} VOLTARAM, E OS OUTROS CONTINUAM NO JOGO", names.len()),
                 })
             }
             Cmd::Empty(all) => {
@@ -1608,6 +1645,17 @@ impl Admin {
             }
             return Ok(true);
         }
+        // under another name: the converter takes no fighter twice
+        let in_use = |a: &&Asset| {
+            ![GONE, PART].iter().any(|e| a.name.ends_with(e)) && !same(a, &name) && a.size == size
+        };
+        if job.is_some() && over.is_none() {
+            for n in there.iter().filter(in_use).map(|a| a.name.clone()) {
+                if whole(&n)?.is_some() {
+                    return Ok(true);
+                }
+            }
+        }
         let old: Vec<Asset> = there
             .iter()
             .filter(|a| same(a, &name) || over.is_some_and(|o| o.id == a.id))
@@ -1825,6 +1873,29 @@ pub fn was(name: &str) -> String {
     }
 }
 
+/// A free name for a form of the fighter whose file is `name`: `Kaito.zip`,
+/// `Kaito-2.zip`. The converter gives it the id `Kaito-2`, which shares the
+/// card of `Kaito` ([`crate::variants`]).
+pub fn beside(name: &str, taken: &[String]) -> String {
+    let (base, end) = name.rsplit_once('.').unwrap_or((name, ""));
+    let base = match base.rsplit_once('-') {
+        Some((b, n)) if !b.is_empty() && !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => {
+            b
+        }
+        _ => base,
+    };
+    // (`Kaito-2.rar` and `Kaito-2.zip` would be one fighter's id twice)
+    let taken: Vec<String> = taken
+        .iter()
+        .flat_map(|t| [plain(t), plain(stem(t))])
+        .collect();
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|b| !taken.contains(&plain(b)))
+        .map(|b| format!("{b}.{end}"))
+        .unwrap_or_default()
+}
+
 fn bin_name(name: &str, taken: &[String]) -> String {
     (1..)
         .map(|n| match n {
@@ -1904,6 +1975,18 @@ mod tests {
             taken.push(n.to_lowercase());
         }
         assert_eq!(was("Kaito.v2.zip.lixo"), "Kaito.v2.zip");
+    }
+
+    #[test]
+    fn a_form_gets_a_name_of_its_own() {
+        let names = |v: &[&str]| v.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let taken = names(&["Kaito.zip", "Kaito"]);
+        assert_eq!(beside("Kaito.zip", &taken), "Kaito-2.zip");
+        // whatever the file is, the id is taken once
+        let taken = names(&["Kaito.zip", "kaito-2.rar", "Kaito-3"]);
+        assert_eq!(beside("Kaito.zip", &taken), "Kaito-4.zip");
+        assert_eq!(beside("Kaito-2.7z", &taken), "Kaito-4.7z");
+        assert_eq!(beside("Zero-X.zip", &[]), "Zero-X-2.zip");
     }
 
     #[test]
