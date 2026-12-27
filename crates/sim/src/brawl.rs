@@ -71,6 +71,17 @@ const ROUND: f32 = 420.0;
 /// The fighters start this much further apart.
 const APART: f32 = 1.7;
 
+/// The computer lands after so many ticks up there without a reason, and
+/// takes so many of a hundred of its chance jumps.
+const IDLE: i32 = 45;
+const LEAPS: u32 = 40;
+/// Flying into somebody this near (across, and in height) knocks it away
+/// this fast, less every tick, and not again for so long.
+const RAM: [f32; 2] = [34.0, 50.0];
+const SHOVE: f32 = 11.0;
+const EASES: f32 = 0.88;
+const DAZED: i32 = 30;
+
 /// What a fighter does in an Arena Brawl.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Bout {
@@ -98,6 +109,14 @@ pub(crate) struct Bout {
     over: f32,
     /// Thrown off a wall since it was hit.
     bounced: bool,
+    /// The computer: ticks it has flown with nobody up there.
+    idle: i32,
+    /// What it made of the jump it is asking for.
+    leaps: Option<bool>,
+    /// Knocked away by one flying into it: how fast it still goes, and
+    /// ticks until that can happen again.
+    shove: [f32; 2],
+    dazed: i32,
 }
 
 impl Free {
@@ -208,6 +227,33 @@ impl World {
         false
     }
 
+    /// How high `i`'s feet are, over everything.
+    fn feet(&self, i: usize) -> f32 {
+        self.walker(i).y - self.players[i].pos[1].min(0.0) * self.local_scale(i)
+    }
+
+    /// The computer jumps by chance as it does in the 2D fight, where that
+    /// is a way in; here it may walk round, and jumps to who is over it.
+    /// Once for every press.
+    pub(crate) fn brawl_leaps(&mut self, i: usize, w: &mut Walker, jump: bool) -> bool {
+        if !jump {
+            w.bout.leaps = None;
+            return false;
+        }
+        if self.players[i].state_type == StateType::A {
+            return true;
+        }
+        if let Some(yes) = w.bout.leaps {
+            return yes;
+        }
+        let over = self
+            .nearest_enemy(i)
+            .is_some_and(|e| self.feet(e) - self.feet(i) > 30.0 * self.depth_unit());
+        let yes = over || self.rng.below(100) < LEAPS;
+        w.bout.leaps = Some(yes);
+        yes
+    }
+
     /// The computer: over a wall, or after an enemy that is up there.
     /// Returns whether it jumps.
     pub(crate) fn brawl_cpu(&mut self, i: usize, w: &mut Walker) -> bool {
@@ -215,30 +261,33 @@ impl World {
             return false;
         };
         let u = self.depth_unit();
-        let feet =
-            |j: usize| self.walker(j).y - self.players[j].pos[1].min(0.0) * self.local_scale(j);
-        let higher = (feet(e) - feet(i)) / u;
+        let higher = (self.feet(e) - self.feet(i)) / u;
         let p = &self.players[i];
         let airborne = p.state_type == StateType::A;
         let wall = w.bout.blocked > 0;
         w.bout.lift = 0;
+        // (one thrown up there comes down by itself)
+        let foe = &self.players[e];
+        let flies = self.walker(e).bout.fly;
+        let up_there = flies || (higher > 90.0 && foe.move_type != MoveType::H);
         if w.bout.fly {
-            w.bout.lift = if wall || higher > 12.0 {
+            w.bout.idle = if up_there || wall { 0 } else { w.bout.idle + 1 };
+            w.bout.lift = if w.bout.idle > IDLE {
+                -1
+            } else if wall || higher > 12.0 {
                 1
-            } else if higher < -12.0 || !self.walker(e).bout.fly {
+            } else if higher < -12.0 {
                 -1
             } else {
                 0
             };
             return false;
         }
+        w.bout.idle = 0;
         if !p.ctrl {
             return false;
         }
         let power = self.players[self.power_owner(i)].power;
-        // (one thrown up there comes down by itself)
-        let foe = &self.players[e];
-        let up_there = self.walker(e).bout.fly || (higher > 90.0 && foe.move_type != MoveType::H);
         let far_up = (up_there && higher > 50.0) || (wall && w.bout.over > CLIMB * u);
         if airborne {
             // near the top of the jump
@@ -284,6 +333,18 @@ impl World {
             }
             let mut w = self.walker(i);
             w.bout.blocked = (w.bout.blocked - 1).max(0);
+            w.bout.dazed = (w.bout.dazed - 1).max(0);
+            if w.bout.shove != [0.0; 2] {
+                let ([x, z], at) = (w.bout.shove, self.free_spot(i));
+                w.bout.shove = if x.abs().max(z.abs()) < 0.2 || self.players[i].bind.is_some() {
+                    [0.0; 2]
+                } else {
+                    [x * EASES, z * EASES]
+                };
+                self.free_put(i, at.x + x, at.z + z);
+                w.z = at.z + z;
+            }
+            let p = &self.players[i];
             let hurt = p.move_type == MoveType::H;
             if !hurt {
                 w.bout.bounced = false;
@@ -452,6 +513,7 @@ impl World {
         *self.walker_mut(i) = w;
         let [x, z] = w.bout.glide;
         self.free_put(i, from[0] + x, from[1] + z);
+        self.brawl_ram(i, [x, z], walk);
         if along {
             self.face(i, libm::atan2f(w.stick[1], w.stick[0]));
         } else if let Some(e) = self.nearest_enemy(i)
@@ -462,6 +524,42 @@ impl World {
         let t = w.bout.flown;
         let _ = (along && self.pose(i, 100, t)) || self.pose(i, 41, t);
         true
+    }
+
+    /// Player `i` flies at `go` a tick: fast into an enemy, it knocks it away.
+    fn brawl_ram(&mut self, i: usize, go: [f32; 2], walk: f32) {
+        let u = self.depth_unit();
+        let fast = libm::sqrtf(go[0] * go[0] + go[1] * go[1]);
+        let Some(e) = self.nearest_enemy(i) else {
+            return;
+        };
+        let p = &self.players[e];
+        if fast < walk * FLY * 1.2
+            || self.free_dist(i, e) > RAM[0] * u
+            || (self.feet(e) - self.feet(i)).abs() > RAM[1] * u
+            || p.move_type == MoveType::H
+            || p.bind.is_some()
+            || !p.alive()
+            || self.walker(e).bout.dazed > 0
+        {
+            return;
+        }
+        let a = self.toward(i, e);
+        let (dx, dz) = (libm::cosf(a), libm::sinf(a));
+        // (into it, not past it)
+        if dx * go[0] + dz * go[1] < fast * 0.5 {
+            return;
+        }
+        let w = self.walker_mut(e);
+        w.bout.shove = [dx * SHOVE * u, dz * SHOVE * u];
+        w.bout.dazed = DAZED;
+        self.walker_mut(i).bout.glide = [go[0] * -0.3, go[1] * -0.3];
+        let s = self.local_scale(e);
+        let p = &self.players[e];
+        let (at, f) = ([p.pos[0] * s, p.pos[1] * s - 30.0 * u], p.facing);
+        self.spawn_spark(e, false, 3, at, f);
+        self.free_spark(e, e);
+        self.art_sound(e, 5, 2);
     }
 
     /// A jump keeps the way it left the ground with, and bends to the stick.
@@ -940,6 +1038,44 @@ mod tests {
         let most = steps.iter().copied().fold(0.0, f32::max);
         assert!(steps[0] < most * 0.5 && steps[19] > most * 0.9, "{steps:?}");
         assert!(steps[21] > most * 0.3 && steps[39] < 0.1, "{steps:?}");
+    }
+
+    /// Flying fast into somebody knocks it away, once.
+    #[test]
+    fn a_flight_into_somebody_knocks_it_away() {
+        let Some(mut w) = world() else { return };
+        w.players[0].power = 3000;
+        stand(&mut w, 0, 0.0, 0.0);
+        stand(&mut w, 1, 170.0, 0.0);
+        run(&mut w, 3, "t");
+        run(&mut w, 12, "");
+        run(&mut w, 2, "t");
+        assert!(w.flies(0));
+        w.walker_mut(0).y = 10.0;
+        let was = w.free_spot(1).x;
+        let life = w.players[1].life;
+        run(&mut w, 60, "R");
+        let gone = w.free_spot(1).x - was;
+        assert!(gone > 50.0 && gone < 130.0, "{gone}");
+        assert_eq!(w.players[1].life, life);
+    }
+
+    /// A computer up there with nobody to fight comes down.
+    #[test]
+    fn the_computer_does_not_stay_up() {
+        let Some(mut w) = world() else { return };
+        stand(&mut w, 0, 0.0, 0.0);
+        stand(&mut w, 1, 200.0, 0.0);
+        let p = &mut w.players[1];
+        (p.ai_level, p.power) = (8, 3000);
+        let b = w.walker_mut(1);
+        (b.bout.fly, b.y) = (true, 120.0);
+        let long = (0..300).take_while(|_| {
+            run(&mut w, 1, "");
+            w.flies(1)
+        });
+        let long = long.count();
+        assert!((20..200).contains(&long), "{long}");
     }
 
     #[test]

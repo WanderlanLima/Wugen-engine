@@ -56,8 +56,10 @@ const PITCH: f32 = 14.0 * PI / 180.0;
 const FAR: f32 = 660.0;
 const ZOOM: (f32, f32) = (0.36, 1.0);
 /// An Arena Brawl's is steeper, more so to look over a hill, and further.
-const HIGH: [f32; 4] = [19.0, 28.0, 40.0, 55.0];
-const WIDE: (f32, f32) = (0.36, 0.72);
+const HIGH: [f32; 4] = [22.0, 30.0, 40.0, 55.0];
+const WIDE: (f32, f32) = (0.3, 0.56);
+/// Kept free under the feet there: a phone has its buttons at the bottom.
+const ROOM: f32 = 46.0;
 /// Half of what it may show across, and the least a fighter keeps from the
 /// edge once the camera is late.
 const SIDE: f32 = 118.0;
@@ -546,6 +548,7 @@ impl World {
             (jump, crouch)
         } else if ai {
             let up = self.brawl_cpu(i, &mut w);
+            let jump = self.brawl_leaps(i, &mut w, jump);
             (up || (jump && !w.bout.fly), crouch && !w.bout.fly)
         } else if self.brawl_button(i, &mut w, b.t, b.d) {
             // (going down is not walking near)
@@ -655,6 +658,7 @@ impl World {
                 let held = self.players[i].bind.is_some();
                 if fresh
                     && !held
+                    && self.free.scene == 0
                     && let Some(e) = self.nearest_enemy(i)
                     && self.free_dist(i, e) > 1.0
                 {
@@ -698,9 +702,15 @@ impl World {
     /// Player `i`'s states ran as if its line were the x axis: turn what
     /// they moved, and what they made, onto the line.
     pub(crate) fn free_settle(&mut self, i: usize, was: &Before) {
-        self.free.base = None;
+        let base = self.free.base.take();
         let k = self.local_scale(i);
-        let (id, x0) = was.xs.get(i).copied().unwrap_or((0, 0.0));
+        let (id, mut x0) = was.xs.get(i).copied().unwrap_or((0, 0.0));
+        // (a scene may have put it on another line)
+        if let Some((_, x)) = base.filter(|b| b.0 == i)
+            && (x - x0 * k).abs() > 1e-3
+        {
+            x0 = x / k;
+        }
         let me = self.walker(i);
         let line = Spot {
             x: if id == self.players[i].id {
@@ -1096,6 +1106,53 @@ impl World {
         self.free.scene = SCENE;
     }
 
+    /// How far it is to the edges, along `i`'s line. A fighter is held by
+    /// the floor's walls; what it throws is over once out of the picture
+    /// (many a move waits for that, its fighter hidden meanwhile).
+    pub(crate) fn free_edges(&self, i: usize) -> (f32, f32) {
+        let (l, r) = self.line_bounds(i);
+        if !self.in_free() || self.players[i].helper_index == 0 {
+            return (l, r);
+        }
+        let half = self.stage.width / 2.0 / self.free.cam.zoom.max(0.05);
+        let mid = self.eye_x(i);
+        (l.max(mid - half), r.min(mid + half))
+    }
+
+    /// `i` is about to place itself by the middle of the screen while it
+    /// holds its enemy in a scene (or is held in one): both then stand on
+    /// the picture's own plane, as the scene was drawn, whichever way their
+    /// lines ran before.
+    pub(crate) fn free_onto_screen(&mut self, i: usize) {
+        if !self.in_free() || self.free.scene == 0 {
+            return;
+        }
+        let p = &self.players[i];
+        let (own, team) = (p.data, p.team);
+        let holds = self
+            .players
+            .iter()
+            .any(|o| !o.removed && o.helper_index == 0 && o.team != team && o.state_owner == own);
+        if !holds && p.state_owner == own {
+            return;
+        }
+        let cam = self.free.cam;
+        let y = self.walker(self.free.scene_by).y;
+        let brawl = self.in_brawl();
+        let w = self.walker_mut(i);
+        let turned = libm::cosf(w.ang - cam.yaw) < 0.0;
+        w.ang = wrap(cam.yaw + if turned { PI } else { 0.0 });
+        w.z = cam.z;
+        if brawl {
+            w.y = y;
+        }
+        if let Some(b) = self.free.base.as_mut().filter(|b| b.0 == i) {
+            b.1 = cam.x;
+        } else {
+            self.free_put(i, cam.x, cam.z);
+        }
+    }
+
     /// The camera frames the fighters and turns to keep them side by side.
     /// It takes its time, but nobody leaves the picture: what the eased
     /// view would cut off, it follows at once.
@@ -1189,7 +1246,8 @@ impl World {
                 up: 0.0,
                 ..cam
             };
-            best.fit(&seen, u, [SIDE, ABOVE, BELOW], range.0, 0.96);
+            let below = if self.in_brawl() { ROOM } else { BELOW };
+            best.fit(&seen, u, [SIDE, ABOVE, below], range.0, 0.96);
             if cam.placed {
                 cam.x += (best.x - cam.x) * 0.2;
                 cam.z += (best.z - cam.z) * 0.12;
@@ -1383,6 +1441,48 @@ mod tests {
         w.free_put(1, 45.0 * u, 40.0 * u);
         run(&mut w, 25, "");
         assert_eq!(w.players[1].life, life);
+    }
+
+    /// A super that holds its enemy puts both by the middle of the screen:
+    /// they show there, whichever way the camera has turned.
+    #[test]
+    fn a_scene_stands_on_the_screens_own_plane() {
+        let Some(mut w) = world(true) else { return };
+        w.free_put(0, -90.0, 130.0);
+        w.free_put(1, 60.0, -70.0);
+        w.free.cam.yaw = 0.7;
+        (w.free.cam.x, w.free.cam.z) = (40.0, 25.0);
+        let own = w.players[0].data;
+        let p = &mut w.players[1];
+        (p.state_owner, p.move_type) = (own, MoveType::H);
+        for i in [0, 1] {
+            w.players[0].move_type = MoveType::A;
+            let was = w.free_before(i);
+            w.free_scene(i);
+            w.free_onto_screen(i);
+            let v = if i == 0 { -80.0 } else { 80.0 };
+            w.players[i].pos[0] = w.eye_x(i) / w.local_scale(i) + v;
+            w.free_settle(i, &was);
+            let s = w.free_spot(i);
+            let [x, _, k, _] = w.free_point([s.x, s.z, s.y]);
+            let x = (x - w.free.cam.x) / k;
+            assert!((x.abs() - 80.0).abs() < 1.0, "{i}: {x}");
+        }
+        let [a, b] = [0, 1].map(|i| w.free_spot(i));
+        let far = libm::hypotf(a.x - b.x, a.z - b.z);
+        assert!((far - 160.0).abs() < 1.0, "{far}");
+    }
+
+    /// What a fighter throws is over once out of the picture, not at the
+    /// far end of the floor.
+    #[test]
+    fn a_thrown_things_edge_is_the_pictures() {
+        let Some(mut w) = world(true) else { return };
+        let all = w.free_edges(0);
+        assert_eq!(all, w.line_bounds(0));
+        w.players[0].helper_index = 1;
+        let (l, r) = w.free_edges(0);
+        assert!(r - l <= w.stage.width / w.free.cam.zoom + 1.0, "{l} {r}");
     }
 
     #[test]

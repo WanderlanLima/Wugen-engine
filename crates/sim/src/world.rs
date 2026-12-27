@@ -3498,8 +3498,13 @@ impl World {
             }
             Sctrl::PosSet { x, y } => {
                 if let Some(v) = self.evf(i, x) {
-                    let cx = self.eye_x(i);
                     self.free_scene(i);
+                    self.free_onto_screen(i);
+                    let cx = if self.in_free() {
+                        self.eye_x(i) / self.local_scale(i)
+                    } else {
+                        self.eye_x(i)
+                    };
                     let p = &mut self.players[i];
                     p.pos[0] = cx + v;
                     p.old_pos[0] = p.pos[0];

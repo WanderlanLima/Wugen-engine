@@ -114,7 +114,7 @@ impl Context for Ctx<'_> {
                     T::BackEdgeDist | T::BackEdgeBodyDist | T::FrontEdgeDist | T::FrontEdgeBodyDist
                 );
                 let (xmin, xmax) = if dist {
-                    self.w.line_bounds(self.cur)
+                    self.w.free_edges(self.cur)
                 } else {
                     let (l, r) = self.w.screen_bounds();
                     let by = self.w.eye_x(self.cur) - self.w.cam_x;
