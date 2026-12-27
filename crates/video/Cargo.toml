@@ -1,0 +1,18 @@
+[package]
+name = "rugen-video"
+description = "Short silent clips for the menus: made small from an MP4, and played"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+# H.264 both ways, in C++ built from its source (BSD-2-Clause, Cisco)
+openh264 = "0.9.10"
+re_mp4 = "0.6"
+
+[lints]
+workspace = true

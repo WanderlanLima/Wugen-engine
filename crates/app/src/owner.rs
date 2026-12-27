@@ -238,6 +238,11 @@ pub fn event_name(e: &crate::events::Event) -> String {
             format!("LUTADOR DA SEMANA {}", who.unwrap_or_default())
         }
         Kind::Event => format!("EVENTO {}", e.title.to_uppercase()),
+        Kind::Show => {
+            let who = e.fighters.first().map(|k| crate::events::name(k));
+            let title = Some(e.title.to_uppercase()).filter(|t| !t.is_empty());
+            format!("VITRINE {}", title.or(who).unwrap_or_default())
+        }
         _ => format!("AVISO {}", e.title.to_uppercase()),
     }
     .trim_end()

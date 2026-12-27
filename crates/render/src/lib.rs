@@ -201,6 +201,7 @@ enum Kind {
     },
     Rgba {
         bind: wgpu::BindGroup,
+        tex: wgpu::Texture,
     },
     /// No texture: [`Renderer::shape`] and [`Renderer::fx`] compute their
     /// pixels.
@@ -1408,10 +1409,42 @@ impl Renderer {
             ],
         });
         self.store(Tex {
-            kind: Kind::Rgba { bind },
+            kind: Kind::Rgba { bind, tex },
             width: w,
             height: h,
         })
+    }
+
+    /// Put other pixels in a texture of [`add_rgba`](Self::add_rgba) or
+    /// [`add_smooth`](Self::add_smooth): a film's next frame. `false`: it is
+    /// not one of that size.
+    pub fn change_rgba(&mut self, id: TextureId, w: u32, h: u32, rgba: &[u8]) -> bool {
+        let Some(Tex {
+            kind: Kind::Rgba { tex, .. },
+            width,
+            height,
+        }) = self.textures.get(id.0)
+        else {
+            return false;
+        };
+        if id == self.white || [*width, *height] != [w, h] || rgba.len() != (w * h * 4) as usize {
+            return false;
+        }
+        self.queue.write_texture(
+            tex.as_image_copy(),
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        true
     }
 
     /// Upload a palette (up to 256 RGBA entries; shorter ones are zero-padded).
@@ -1964,7 +1997,7 @@ impl Renderer {
                     Some(b) => (if *field { 2 } else { 1 }, Some(b)),
                     None => continue,
                 },
-                (Kind::Rgba { bind }, _) => (0, Some(bind)),
+                (Kind::Rgba { bind, .. }, _) => (0, Some(bind)),
                 (Kind::Shapes, _) => (3, None),
                 (Kind::Effects, _) => (4, None),
                 (Kind::Indexed { .. }, None) | (Kind::Free, _) => continue,

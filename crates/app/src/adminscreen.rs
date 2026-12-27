@@ -7,8 +7,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::{Arc, Mutex};
 
 use rugen_content::Library;
 use serde_json::{Value, json};
@@ -21,6 +22,7 @@ use crate::outbox::{self, Job, LIMIT, Outbox, Step};
 use crate::owner::{self, Draft};
 use crate::panel::{Fighter, Panel, id_key};
 use crate::shelves;
+use crate::showcase::{self, Media, TAGS};
 use crate::tune;
 use crate::universe::Universes;
 use crate::variants::Variants;
@@ -51,6 +53,8 @@ const PAST: usize = 10;
 const SAFETY: usize = 11;
 /// Letters of an event's title and text, and of a fighter's name.
 const LONG: [usize; 3] = [40, 240, 60];
+/// And of a tag in the owner's words.
+const LABEL: usize = 22;
 
 /// What the chip that narrows the fighters by a mark goes through.
 const MARKS: [&str; 8] = [
@@ -123,12 +127,52 @@ enum For {
 #[derive(Debug)]
 struct Framing {
     id: String,
+    /// It is the banner of this event, not a fighter's.
+    banner: Option<String>,
     name: String,
     /// What was chosen, and the file the page draws it from.
     chosen: Option<(crate::uiscreen::MemImage, PathBuf)>,
     frame: crate::cardart::Frame,
     /// Being read, away from the screen.
     opening: Option<Receiver<anyhow::Result<(crate::uiscreen::MemImage, PathBuf)>>>,
+}
+
+/// The stretch of a video that becomes a clip of the showcase.
+#[derive(Debug)]
+struct Trim {
+    event: String,
+    file: PathBuf,
+    info: rugen_video::Info,
+    from: u32,
+    len: u32,
+}
+
+/// How long a clip may be, in seconds.
+const LENGTHS: [u32; 3] = [15, 30, 60];
+
+impl Trim {
+    /// From its first second to its last.
+    fn all(&self) -> bool {
+        self.from == 0 && f64::from(self.len) >= self.info.seconds
+    }
+}
+
+/// A clip or a link's banner on its way, away from the screen.
+struct Making {
+    event: String,
+    done: Receiver<anyhow::Result<Media>>,
+    /// The id of the YouTube video the banner is of.
+    youtube: Option<String>,
+    /// 0..100.
+    told: Arc<AtomicU32>,
+    seen: u32,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// What has a name that is in use: it takes the place of the other, or both
@@ -149,6 +193,9 @@ enum Field {
     Text,
     /// What the players read while the online is closed.
     Message,
+    /// Of the showcase: a YouTube address, a tag.
+    Link,
+    Label,
 }
 
 /// A text being written.
@@ -187,6 +234,12 @@ pub struct Page {
     sick: Vec<(String, String)>,
     /// The event being written, by its id.
     event: Option<String>,
+    /// Of the event being written, a banner or a clip: its tags are on show,
+    /// a video is being chosen, cut, made.
+    tagging: bool,
+    filming: bool,
+    trim: Option<Trim>,
+    making: Option<Making>,
     /// The PIN's keypad is up; the digits so far; what it says.
     pin: Option<Ask>,
     digits: String,
@@ -377,6 +430,19 @@ fn open_pictures() {
     );
 }
 
+/// The same for a video (`WUGEN_ADMIN_VIDEO`).
+fn open_videos() {
+    #[cfg(target_os = "android")]
+    crate::android::pick_video();
+    #[cfg(not(target_os = "android"))]
+    picked(
+        std::env::var_os("WUGEN_ADMIN_VIDEO")
+            .map(PathBuf::from)
+            .into_iter()
+            .collect(),
+    );
+}
+
 /// A storage's own folder has a number for a name.
 fn storage_name(path: &Path) -> Option<&'static str> {
     if path == Path::new("/storage/emulated/0") {
@@ -403,6 +469,10 @@ impl Page {
             tuning: Vec::new(),
             sick: Vec::new(),
             event: None,
+            tagging: false,
+            filming: false,
+            trim: None,
+            making: None,
             pin: owner::has_pin(lib).then_some(Ask::Enter),
             digits: String::new(),
             pin_line: String::new(),
@@ -470,7 +540,9 @@ impl Page {
                 match got {
                     Ok(c) => {
                         f.chosen = Some(c);
-                        f.frame = Default::default();
+                        if f.banner.is_none() {
+                            f.frame = Default::default();
+                        }
                     }
                     Err(e) => {
                         log::warn!("admin: picture: {e:#}");
@@ -479,6 +551,13 @@ impl Page {
                 }
             }
         }
+        if self.filming && new.is_some() {
+            (self.filming, self.away, self.seen) = (false, false, 0);
+            if let Some(file) = new.take().and_then(|p| p.into_iter().next()) {
+                self.cut(file);
+            }
+        }
+        let made = self.made();
         if let Some(paths) = new.filter(|_| self.tab == SEND) {
             self.away = false;
             match paths.as_slice() {
@@ -531,7 +610,122 @@ impl Page {
                 self.picked.retain(|k| there.contains(k));
             }
         }
-        moved || read
+        moved || read || made
+    }
+
+    /// A video was chosen: the stretch of it is next.
+    fn cut(&mut self, file: PathBuf) {
+        match rugen_video::probe(&file) {
+            Ok(info) => {
+                // (all of it, unless it is too long)
+                let len = (info.seconds.ceil() as u32).clamp(1, rugen_video::LONGEST);
+                self.trim = self.event.clone().map(|event| Trim {
+                    event,
+                    file,
+                    info,
+                    from: 0,
+                    len,
+                });
+            }
+            Err(e) => {
+                log::warn!("admin: video: {e:#}");
+                drop_copy(&file);
+                self.said = "ESTE VÍDEO NÃO ABRE: PRECISA SER MP4 EM H.264. O QUE O YOUTUBE STUDIO BAIXA É ASSIM.".into();
+            }
+        }
+    }
+
+    /// Do `f` away from the screen; what it makes goes in the event.
+    fn make(
+        &mut self,
+        event: String,
+        youtube: Option<String>,
+        f: impl FnOnce(&Library, &mut dyn FnMut(f32) -> bool) -> anyhow::Result<Media> + Send + 'static,
+    ) {
+        let (tx, done) = channel();
+        let (told, stop) = (
+            Arc::new(AtomicU32::new(0)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        self.making = Some(Making {
+            event,
+            done,
+            youtube,
+            told: told.clone(),
+            seen: 0,
+            stop: stop.clone(),
+        });
+        let lib = self.lib.clone();
+        std::thread::spawn(move || {
+            let got = f(&lib, &mut |at| {
+                told.store((at * 100.0) as u32, Ordering::Relaxed);
+                !stop.load(Ordering::Relaxed)
+            });
+            tx.send(got)
+        });
+    }
+
+    /// Look at what is being made; `true`: there is something to tell.
+    fn made(&mut self) -> bool {
+        let Some(m) = &mut self.making else {
+            return false;
+        };
+        let got = match m.done.try_recv() {
+            Err(TryRecvError::Empty) => {
+                let now = m.told.load(Ordering::Relaxed);
+                return std::mem::replace(&mut m.seen, now) != now;
+            }
+            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("the thread is gone")),
+            Ok(got) => got,
+        };
+        let (event, youtube) = (m.event.clone(), m.youtube.clone());
+        self.making = None;
+        match got {
+            Ok(media) => {
+                let s = admin::get(&self.lib).state();
+                self.said = "PRONTO, ESTÁ NO RASCUNHO. FALTA PUBLICAR.".into();
+                self.edit(&s, |p| {
+                    if let Some(e) = p.events.get_mut(&event) {
+                        if let Some(id) = youtube {
+                            e.show.youtube = id;
+                        }
+                        e.show.media = Some(media);
+                    }
+                });
+            }
+            Err(e) => {
+                log::warn!("admin: showcase: {e:#}");
+                self.said = if youtube.is_some() {
+                    "NÃO ACHEI ESSE VÍDEO NO YOUTUBE. CONFIRA O LINK E A INTERNET."
+                } else {
+                    "NÃO DEU PARA PREPARAR ESTE VÍDEO. TENTE OUTRO MP4."
+                }
+                .into();
+            }
+        }
+        true
+    }
+
+    /// The clip of the event on the page, to play beside it.
+    pub fn preview(&self) -> Option<PathBuf> {
+        let on = self.tab == EVENTS && self.choosing.is_none() && self.framing.is_none();
+        let (_, e) = self.written().filter(|_| on)?;
+        let clip = e.show.clip();
+        e.show.media.filter(|_| clip)?.local()
+    }
+
+    fn preview_json(&self) -> Value {
+        let show = self.written().map(|x| x.1.show);
+        let on = self.tab == EVENTS && self.choosing.is_none() && self.framing.is_none();
+        let file = show.filter(|_| on).and_then(|s| s.media);
+        let file = file.and_then(|m| Some((m.local()?, m.form == showcase::Form::Clip)));
+        match file {
+            Some((_, true)) => json!({ "on": true, "clip": true, "banner": false, "art": "" }),
+            Some((f, _)) => {
+                json!({ "on": true, "clip": false, "banner": true, "art": f.display().to_string() })
+            }
+            None => json!({ "on": false }),
+        }
     }
 
     /// Say something else about fighters, in the draft.
@@ -569,7 +763,9 @@ impl Page {
             return;
         };
         self.event = None;
-        if e.title.is_empty() && e.text.is_empty() && e.fighters.is_empty() {
+        self.tagging = false;
+        let bare = e.show == Default::default();
+        if e.title.is_empty() && e.text.is_empty() && e.fighters.is_empty() && bare {
             let s = admin::get(&self.lib).state();
             self.edit(&s, |p| {
                 p.events.remove(&id);
@@ -633,6 +829,10 @@ impl Page {
         } else if std::mem::take(&mut self.homes) {
             // (what was ticked to send still is)
         } else if !std::mem::take(&mut self.tuning).is_empty() {
+        } else if self.making.take().is_some() || std::mem::take(&mut self.tagging) {
+            // (what was being made is not wanted any more)
+        } else if let Some(t) = self.trim.take() {
+            drop_copy(&t.file);
         } else if self.event.is_some() {
             self.leave_event();
         } else if self.tab == SEND && !self.asking() {
@@ -971,6 +1171,11 @@ impl Page {
             "ESCOLHA UMA IMAGEM DO CELULAR. ELA APARECE NO CARTÃO, NA SELEÇÃO E NA TELA DE VS. A LUTA NÃO MUDA."
         };
         acts.push(btn("VOLTAR", "back"));
+        let says = match (&f.banner, f.chosen.is_some()) {
+            (None, _) => says,
+            (_, true) => "MOVA OS TRÊS CONTROLES ATÉ O QUADRO FICAR COMO VOCÊ QUER.",
+            (_, false) => "ESCOLHA UMA IMAGEM DO CELULAR. DEITADA, EM 16:9, ELA APARECE INTEIRA.",
+        };
         View {
             side: idle("IMAGEM", says),
             acts,
@@ -1009,8 +1214,17 @@ impl Page {
         };
         let pct = |v: f32| libm::roundf(v * 100.0) as i32;
         let dial = |name: &str, v: f32| json!({ "name": name, "v": v, "pct": pct(v) });
+        let wide = match &f.chosen {
+            Some((i, _)) if f.banner.is_some() => {
+                let [x, y, w, h] = f.frame.part_of([i.0, i.1], showcase::SIZE);
+                format!("{x:.4} {y:.4} {w:.4} {h:.4}")
+            }
+            _ => String::new(),
+        };
         json!({
-            "on": true,
+            "on": f.banner.is_none(),
+            "banner": f.banner.is_some(),
+            "wide": wide,
             "name": f.name.to_uppercase(),
             "initial": initial(&f.name),
             "image": now.clone().unwrap_or_default(),
@@ -1154,10 +1368,11 @@ impl Page {
             }
             // --- the events
             "event" => match arg {
-                "notice" | "event" | "week" => {
+                "notice" | "event" | "week" | "show" => {
                     let kind = match arg {
                         "notice" => events::Kind::Notice,
                         "event" => events::Kind::Event,
+                        "show" => events::Kind::Show,
                         _ => events::Kind::Week,
                     };
                     let id = rugen_fair::trust::random_hex(6);
@@ -1191,6 +1406,77 @@ impl Page {
                     e.move_day(end == "end", by, rugen_fair::trust::now())
                 });
             }
+            // --- the showcase
+            "banner" => {
+                if let Some((id, _)) = self.written() {
+                    self.framing = Some(Framing {
+                        id: String::new(),
+                        banner: Some(id),
+                        name: "BANNER".into(),
+                        chosen: None,
+                        frame: crate::cardart::Frame {
+                            zoom: 0.0,
+                            at: [0.5, 0.5],
+                        },
+                        opening: None,
+                    });
+                    self.away = true;
+                    open_pictures();
+                }
+            }
+            "video" if self.event.is_some() => {
+                (self.away, self.filming) = (true, true);
+                open_videos();
+            }
+            "trim" => {
+                if let Some(t) = &mut self.trim {
+                    let end = t.info.seconds as u32;
+                    match arg.split_once(':').unwrap_or_default() {
+                        ("from", by) => {
+                            let to = t.from.saturating_add_signed(by.parse().unwrap_or(0));
+                            t.from = to.min(end.saturating_sub(1));
+                        }
+                        (_, "0") => {
+                            t.from = 0;
+                            t.len = (t.info.seconds.ceil() as u32).min(rugen_video::LONGEST);
+                        }
+                        (_, n) => t.len = n.parse().unwrap_or(LENGTHS[1]),
+                    }
+                }
+            }
+            "film" => {
+                if let Some(t) = self.trim.take() {
+                    let take = rugen_video::Take {
+                        from: f64::from(t.from),
+                        len: f64::from(t.len),
+                    };
+                    self.make(t.event, None, move |lib, told| {
+                        let got = showcase::clip(lib, &t.file, take, told);
+                        drop_copy(&t.file);
+                        got
+                    });
+                }
+            }
+            "link" | "label" => {
+                if let Some((id, e)) = self.written() {
+                    let (field, text) = match what {
+                        "link" if e.show.youtube.is_empty() => (Field::Link, String::new()),
+                        "link" => (Field::Link, showcase::page(&e.show.youtube)),
+                        _ => (Field::Label, e.show.label),
+                    };
+                    self.fill = Some(("edit", text.clone()));
+                    self.editing = Some(Edit {
+                        field,
+                        ids: vec![id],
+                        text,
+                    });
+                }
+            }
+            "unlink" => self.edit_event(&s, |e| e.show.youtube.clear()),
+            "pin_it" => self.edit_event(&s, |e| e.show.pinned = !e.show.pinned),
+            "tags" => self.tagging = self.event.is_some(),
+            "mark_as" => self.edit_event(&s, |e| e.show.turn_tag(arg)),
+            "showcase" if !s.busy => hub.ask(Cmd::Showcase),
             // --- what is closed
             "shut" => {
                 let (lock, mode) = arg.split_once(':').unwrap_or_default();
@@ -1248,12 +1534,36 @@ impl Page {
                     e.text = arg.to_string();
                 }
             }
+            "write"
+                if self
+                    .editing
+                    .as_ref()
+                    .is_some_and(|e| e.field == Field::Link) =>
+            {
+                let Some(e) = self.editing.take() else { return };
+                let event = e.ids.into_iter().next().unwrap_or_default();
+                match showcase::youtube(&e.text) {
+                    // (a clip stays: the link is only where to watch it)
+                    Some(id) if self.written().is_some_and(|(_, e)| e.show.clip()) => {
+                        self.edit_event(&s, |e| e.show.youtube = id);
+                    }
+                    Some(id) => {
+                        self.make(event, Some(id.clone()), move |lib, _| {
+                            showcase::thumbnail(lib, &id)
+                        });
+                    }
+                    None => {
+                        self.said = "ISSO NÃO É UM LINK DE VÍDEO DO YOUTUBE. NO YOUTUBE, TOQUE EM COMPARTILHAR E COPIAR LINK.".into();
+                    }
+                }
+            }
             "write" | "original" => {
                 if let Some(e) = self.editing.take() {
                     let text = e.text.split_whitespace().collect::<Vec<_>>().join(" ");
                     let long = match e.field {
                         Field::Title => LONG[0],
                         Field::Text | Field::Message => LONG[1],
+                        Field::Label => LABEL,
                         _ => LONG[2],
                     };
                     let text: String = text.chars().take(long).collect();
@@ -1269,6 +1579,7 @@ impl Page {
                                 (Field::Author, _) => p.change(id, |f| f.author.clone_from(&said)),
                                 (Field::Title, Some(e)) => e.title.clone_from(&text),
                                 (Field::Text, Some(e)) => e.text.clone_from(&text),
+                                (Field::Label, Some(e)) => e.show.label.clone_from(&text),
                                 _ => {}
                             }
                         }
@@ -1409,6 +1720,7 @@ impl Page {
                     let name = named.and_then(|f| f.name.clone()).unwrap_or(e.name);
                     self.framing = Some(Framing {
                         id: e.id,
+                        banner: None,
                         name,
                         chosen: None,
                         frame: Default::default(),
@@ -1428,6 +1740,27 @@ impl Page {
                         "aside" => f.frame.at[0] = v,
                         _ => f.frame.at[1] = v,
                     }
+                }
+            }
+            "keep" if self.framing.as_ref().is_some_and(|f| f.banner.is_some()) => {
+                let got = self.framing.as_ref().and_then(|f| {
+                    let (img, _) = f.chosen.as_ref()?;
+                    Some(showcase::keep_banner(&self.lib, img, &f.frame))
+                });
+                match got {
+                    Some(Ok(media)) => {
+                        self.edit_event(&s, |e| {
+                            e.show.media = Some(media);
+                            // (a picture of its own is no video's cover)
+                            e.show.youtube.clear();
+                        });
+                        self.unframe();
+                    }
+                    Some(Err(e)) => {
+                        log::warn!("admin: banner: {e:#}");
+                        self.said = "NÃO DEU PARA GUARDAR A IMAGEM.".into();
+                    }
+                    None => {}
                 }
             }
             "keep" => {
@@ -1490,6 +1823,10 @@ impl Page {
             "query" => self.query = arg.to_string(),
             "tab" => {
                 self.tab = arg.parse().unwrap_or(0).min(TABS.len() - 1);
+                (self.filming, self.making) = (false, None);
+                if let Some(t) = self.trim.take() {
+                    drop_copy(&t.file);
+                }
                 self.editing = None;
                 self.steps = false;
                 self.leave_event();
@@ -1770,6 +2107,8 @@ impl Page {
                 Field::Title => format!("TÍTULO, ATÉ {} LETRAS", LONG[0]),
                 Field::Text => format!("TEXTO, ATÉ {} LETRAS", LONG[1]),
                 Field::Message => format!("RECADO DO ONLINE, ATÉ {} LETRAS", LONG[1]),
+                Field::Link => "LINK DO VÍDEO NO YOUTUBE".into(),
+                Field::Label => format!("ETIQUETA, ATÉ {LABEL} LETRAS"),
             };
             let fighter = matches!(e.field, Field::Name | Field::Author);
             json!({
@@ -1796,6 +2135,8 @@ impl Page {
                 Some(For::Filter) => "VER UM UNIVERSO".into(),
                 Some(For::Order) => "ORDEM DOS UNIVERSOS".into(),
                 Some(For::Cast) => "LUTADORES DO EVENTO".into(),
+                None if self.framing.as_ref().is_some_and(|f| f.banner.is_some()) => "BANNER".into(),
+                None if self.trim.is_some() => "CORTAR O VÍDEO".into(),
                 None if self.clash.is_some() => "JÁ EXISTE NO JOGO".into(),
                 None if self.framing.is_some() => "IMAGEM DO CARTÃO".into(),
                 None => "MODO ADM".into(),
@@ -1810,6 +2151,7 @@ impl Page {
             "shelves": shelves,
             "rows": rows,
             "framing": self.framing_json(&s),
+            "preview": self.preview_json(),
             "show_lines": !view.lines.is_empty(),
             "lines": view.lines,
             "empty": view.empty,
@@ -1901,6 +2243,18 @@ impl Page {
             }
             .into();
         }
+        if let Some(m) = &self.making {
+            return match &m.youtube {
+                Some(_) => "BUSCANDO A CAPA DO VÍDEO NO YOUTUBE...".into(),
+                None => format!(
+                    "PREPARANDO O VÍDEO: {}%. PODE DEMORAR, FIQUE NESTA PÁGINA.",
+                    m.seen
+                ),
+            };
+        }
+        if self.filming {
+            return "ESPERANDO VOCÊ ESCOLHER O VÍDEO...".into();
+        }
         if self.tab == SEND && self.choosing.is_none() {
             if self.homes {
                 return "CADA RELEASE DO GITHUB GUARDA ATÉ 1000 ARQUIVOS, CONTANDO OS DA LIXEIRA."
@@ -1932,6 +2286,10 @@ impl Page {
                 "TOQUE NO UNIVERSO E EM ENVIAR, OU ESCREVA NA BUSCA O NOME DE UM NOVO."
             }
             (Some(For::Cast), _) => "TOQUE PARA PÔR OU TIRAR DO EVENTO.",
+            (None, EVENTS) if self.trim.is_some() => {
+                "O VÍDEO VAI SEM SOM, PORQUE A TELA INICIAL TEM A MÚSICA DO JOGO."
+            }
+            (None, EVENTS) if self.tagging => "APARECEM EM CIMA DO VÍDEO OU BANNER, ATÉ TRÊS.",
             (None, EVENTS) if self.event.is_some() => {
                 "TUDO FICA NO RASCUNHO. OS DIAS COMEÇAM E TERMINAM À MEIA-NOITE DE BRASÍLIA."
             }
@@ -1983,6 +2341,15 @@ impl Page {
                 }
             }
             EVENTS => match self.written() {
+                Some(_) if self.trim.is_some() => self.trim_view(),
+                Some((_, e)) if self.tagging => tags_view(&e.show),
+                Some((_, e)) if e.kind == events::Kind::Show => {
+                    let mut v = event_view(&e, self.sure.is_some());
+                    if self.making.is_some() {
+                        v.acts = vec![btn("CANCELAR", "back")];
+                    }
+                    v
+                }
                 Some((_, e)) => event_view(&e, self.sure.is_some()),
                 None => self.events_view(),
             },
@@ -2139,6 +2506,12 @@ impl Page {
                     "O CONVERSOR PÕE AQUI O QUE O JOGO BAIXA. CHEIO, ELE CRIA O PRÓXIMO SOZINHO",
                     off(),
                 )
+            } else if h.tag == showcase::HOME {
+                line(
+                    &title,
+                    "SÓ PARA OS VÍDEOS E BANNERS DA TELA INICIAL. NADA MAIS ENTRA AQUI",
+                    off(),
+                )
             } else {
                 line(
                     &title,
@@ -2153,6 +2526,13 @@ impl Page {
             lines.push(l);
         }
         let sure = self.sure == Some("home");
+        if s.showcase().is_none() {
+            lines.push(line(
+                "VITRINE",
+                "UM RELEASE SÓ PARA OS VÍDEOS E BANNERS DA TELA INICIAL",
+                btn("CRIAR", "showcase"),
+            ));
+        }
         View {
             lines,
             side: idle(
@@ -2518,6 +2898,57 @@ impl Page {
         }
     }
 
+    /// Where in a video the clip begins, and how long it is.
+    fn trim_view(&self) -> View {
+        let Some(t) = &self.trim else {
+            return View::default();
+        };
+        let clock = |s: u32| format!("{}:{:02}", s / 60, s % 60);
+        let whole = t.info.seconds.ceil() as u32;
+        let end = (t.from + t.len).min(whole);
+        let step = |label: &str, by: i32| btn(label, &format!("trim:from:{by}"));
+        let mut from = line("COMEÇA EM", &clock(t.from), step("+ 5 S", 5));
+        from["c"] = step("- 5 S", -5);
+        let mut fine = line("AJUSTE FINO", "DE UM EM UM SEGUNDO", step("+ 1 S", 1));
+        fine["c"] = step("- 1 S", -1);
+        let mut lines = vec![from, fine];
+        let pick = |on: bool, label: &str, len: u32| toggle(on, label, &format!("trim:len:{len}"));
+        let some = |n: u32| pick(t.len == n && !t.all(), &format!("{n} SEGUNDOS"), n);
+        let all = if whole > rugen_video::LONGEST {
+            pick(
+                t.len == rugen_video::LONGEST,
+                "3 MINUTOS",
+                rugen_video::LONGEST,
+            )
+        } else {
+            pick(t.all(), "INTEIRO", 0)
+        };
+        let mut len = line(
+            "DURAÇÃO",
+            &format!("VAI ATÉ {} DE {}", clock(end), clock(whole)),
+            all,
+        );
+        len["c"] = some(LENGTHS[2]);
+        lines.push(len);
+        let mut short = line("MAIS CURTO", "BAIXA MAIS RÁPIDO", some(LENGTHS[1]));
+        short["c"] = some(LENGTHS[0]);
+        lines.push(short);
+        // (what [`rugen_video`] writes, more or less)
+        let mb = (f64::from(end - t.from) * 0.25).min(42.0);
+        View {
+            lines,
+            side: idle(
+                "VÍDEO",
+                &format!(
+                    "CADA JOGADOR BAIXA ISTO UMA VEZ, ANTES DE VER: PERTO DE {} MB. O LIMITE É DE 3 MINUTOS.",
+                    (mb.ceil() as u32).max(1)
+                ),
+            ),
+            acts: vec![main("PREPARAR", "film"), btn("CANCELAR", "back")],
+            ..Default::default()
+        }
+    }
+
     fn events_view(&self) -> View {
         let now = rugen_fair::trust::now();
         let mut all: Vec<(&String, &Event)> = self.draft.panel.events.iter().collect();
@@ -2531,9 +2962,15 @@ impl Page {
                     (_, When::On) => "NO AR",
                     (_, When::Over) => "TERMINOU",
                 };
+                let mut said = vec![state.to_string()];
+                if e.show.pinned {
+                    said.push("FIXA".into());
+                }
+                said.extend(e.show.media.as_ref().map(Media::said));
+                said.push(dates(e));
                 line(
                     &owner::event_name(e),
-                    &format!("{state} · {}", dates(e)),
+                    &said.join(" · "),
                     btn("MUDAR", &format!("event:{id}")),
                 )
             })
@@ -2547,10 +2984,11 @@ impl Page {
             lines,
             side: idle(
                 "EVENTOS",
-                "AVISO FICA ATÉ VOCÊ TIRAR. EVENTO TEM COMEÇO E FIM E DÁ UM SELO AOS LUTADORES DELE. O LUTADOR DA SEMANA APARECE GRANDE NA TELA INICIAL.",
+                "VITRINE É O VÍDEO OU BANNER GRANDE. EVENTO TEM DATA E DÁ SELO AOS LUTADORES. AVISO É SÓ TEXTO.",
             ),
             acts: vec![
-                main("NOVO EVENTO", "event:event"),
+                main("NOVA VITRINE", "event:show"),
+                btn("NOVO EVENTO", "event:event"),
                 btn("NOVO AVISO", "event:notice"),
                 btn("DA SEMANA", "event:week"),
             ],
@@ -3546,6 +3984,7 @@ fn dates(e: &Event) -> String {
 /// One event being written: a line for each thing it says.
 fn event_view(e: &Event, sure: bool) -> View {
     let week = e.kind == events::Kind::Week;
+    let show = e.kind == events::Kind::Show;
     let or = |t: &str, none: &str| {
         if t.is_empty() {
             none.to_string()
@@ -3555,12 +3994,17 @@ fn event_view(e: &Event, sure: bool) -> View {
     };
     let day = |at: u64| owner::say_when(at).chars().take(10).collect::<String>();
     let mut lines = Vec::new();
+    if show {
+        lines.extend(show_lines(&e.show));
+    }
     if !week {
         lines.push(line(
             "TÍTULO",
-            &or(&e.title, "FALTA ESCREVER"),
+            &or(&e.title, if show { "OPCIONAL" } else { "FALTA ESCREVER" }),
             btn("ESCREVER", "title"),
         ));
+    }
+    if !week && !show {
         lines.push(line(
             "TEXTO",
             &or(&e.text, "OPCIONAL"),
@@ -3592,7 +4036,7 @@ fn event_view(e: &Event, sure: bool) -> View {
     let mut acts = vec![main("PRONTO", "back")];
     let drop = if sure { "APAGAR MESMO?" } else { "APAGAR" };
     acts.push(danger(drop, "uncreate"));
-    if e.kind == events::Kind::Notice && e.until != 0 {
+    if (show || e.kind == events::Kind::Notice) && e.until != 0 {
         acts.push(btn("SEM FIM", "forever"));
     }
     let (kind, note) = match e.kind {
@@ -3604,6 +4048,10 @@ fn event_view(e: &Event, sure: bool) -> View {
             "EVENTO",
             "APARECE COMO AVISO DE QUE VAI COMEÇAR 7 DIAS ANTES.",
         ),
+        events::Kind::Show => (
+            "VITRINE",
+            "O VÍDEO EM ARQUIVO TOCA NO JOGO, SEM ANÚNCIO. PELO LINK TOCA O PLAYER DO YOUTUBE, E ELE DECIDE SE MOSTRA ANÚNCIO.",
+        ),
         _ => (
             "AVISO",
             "FICA NA TELA INICIAL. SEM FIM, SÓ SAI QUANDO VOCÊ APAGAR.",
@@ -3613,6 +4061,72 @@ fn event_view(e: &Event, sure: bool) -> View {
         lines,
         side: idle(kind, note),
         acts,
+        ..Default::default()
+    }
+}
+
+/// What a banner or a clip has that the other events do not.
+fn show_lines(w: &showcase::Show) -> Vec<Value> {
+    let said = w.media.as_ref().map(Media::said);
+    let said = said.unwrap_or_else(|| "FALTA ESCOLHER".into());
+    let mut media = line("VÍDEO OU BANNER", &said, btn("BANNER", "banner"));
+    media["c"] = btn("VÍDEO", "video");
+    let linked = !w.youtube.is_empty();
+    let mut link = line(
+        "YOUTUBE",
+        &match (linked, w.clip()) {
+            (false, _) => "OPCIONAL".to_string(),
+            (true, true) => "BOTÃO ASSISTIR AO LADO DO VÍDEO".into(),
+            (true, false) => "TOCA AQUI PELO PLAYER DO YOUTUBE".into(),
+        },
+        btn(if linked { "TROCAR" } else { "COLAR LINK" }, "link"),
+    );
+    if linked {
+        link["c"] = btn("TIRAR", "unlink");
+    }
+    let tags = Some(w.tags_said()).filter(|t| !t.is_empty());
+    vec![
+        media,
+        link,
+        line(
+            "ETIQUETAS",
+            &tags.unwrap_or_else(|| "NENHUMA".into()),
+            btn("ESCOLHER", "tags"),
+        ),
+        line(
+            "FIXAR NA TELA",
+            if w.pinned {
+                "FICA PRESO. SÓ REVEZA COM OUTRO FIXO OU NOVO PERSONAGEM"
+            } else {
+                "PASSA JUNTO COM OS LUTADORES EM DESTAQUE"
+            },
+            toggle(w.pinned, "FIXAR", "pin_it"),
+        ),
+    ]
+}
+
+fn tags_view(w: &showcase::Show) -> View {
+    let mut lines: Vec<Value> = TAGS
+        .iter()
+        .map(|(tag, id, name)| {
+            let on = w.tags.contains(tag);
+            let label = if on { "MARCADA" } else { "MARCAR" };
+            line(name, "", toggle(on, label, &format!("mark_as:{id}")))
+        })
+        .collect();
+    let own = if w.label.is_empty() {
+        "ESCREVA O QUE QUISER".to_string()
+    } else {
+        w.label.to_uppercase()
+    };
+    lines.push(line("OUTRA", &own, btn("ESCREVER", "label")));
+    View {
+        lines,
+        side: idle(
+            "ETIQUETAS",
+            "AS QUATRO PRONTAS APARECEM NO IDIOMA DE CADA JOGADOR. A SUA APARECE COMO VOCÊ ESCREVER.",
+        ),
+        acts: vec![main("PRONTO", "back")],
         ..Default::default()
     }
 }

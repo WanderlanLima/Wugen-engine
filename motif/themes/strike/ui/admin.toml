@@ -9,7 +9,7 @@
 # star tuned faded placed place changed action}}, show_lines lines[] {title text wide b c barred bar full},
 # show_queue queue[] {title text home bar live done failed b} (files being sent),
 # show_shelves shelves[] {named world alone count press cards[]} (fighters),
-# framing {on name initial image has tall card big (crops) moves zoom side high {name v pct}},
+# preview {on clip banner art}, framing {on banner wide name initial image has tall card big (crops) moves zoom side high {name v pct}},
 # empty, side {barred bar told[] {text} idle marked name long second facts listed list[] {text} initial face whole portrait pictured formed forms[]}, acts[], edit
 # {on title ok original cancel}, draft, refresh. A button is {on label action
 # main lit danger}.
@@ -2968,6 +2968,362 @@ enter_time = 10
     color_focus = [1.0, 1.0, 1.0, 0.0]
 
 # ---- the first time
+[[node]]
+kind = "panel"
+dock = "stretch-x"
+x = 244
+y = 78
+w = 664
+h = 594
+visible = "framing.banner"
+enter = "fade"
+enter_time = 10
+
+  [[node.children]]
+  kind = "panel"
+  x = 10
+  y = 20
+  w = 500
+  h = 281
+  skew = 20
+  radius = 0
+  color = [0.185, 0.185, 0.205, 0.95]
+  color_to = [0.04, 0.04, 0.048, 0.95]
+
+  [[node.children]]
+  kind = "image"
+  image = "{framing.image}"
+  x = 12
+  y = 22
+  w = 496
+  h = 277
+  skew = 20
+  crop = "{framing.wide}"
+  fit = "cover"
+  visible = "framing.moves"
+
+  [[node.children]]
+  kind = "text"
+  text = "16:9"
+  x = 10
+  y = 20
+  w = 500
+  h = 281
+  align = "center"
+  font = 3
+  scale = 2.4
+  bank = 12
+  visible = "!framing.moves"
+
+  [[node.children]]
+  kind = "panel"
+  x = 10
+  y = 20
+  w = 500
+  h = 281
+  skew = 20
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.9]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 332
+  w = "100%"
+  h = 74
+  visible = "framing.moves"
+  color = [0.098, 0.098, 0.112, 0.9]
+  color_to = [0.04, 0.04, 0.048, 0.9]
+  border = 1.2
+  border_color = [0.4, 0.4, 0.44, 0.5]
+
+  [[node.children]]
+  kind = "text"
+  text = "{framing.zoom.name}"
+  x = 18
+  y = 332
+  w = 140
+  h = 74
+  font = 1
+  scale = 1.0
+  bank = 11
+  visible = "framing.moves"
+
+  [[node.children]]
+  kind = "panel"
+  x = 170
+  y = 332
+  w = "68%"
+  h = 74
+  radius = 0
+  visible = "framing.moves"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 34
+    w = "100%"
+    h = 6
+    radius = 0
+    color = [0.3, 0.3, 0.34, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 34
+    w = "{framing.zoom.pct}%"
+    h = 6
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "tr"
+      x = -9
+      y = -14
+      w = 18
+      h = 34
+      skew = 5
+      radius = 0
+      color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "slider"
+    id = "frame_zoom"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 74
+    min = 0
+    max = 1
+    step = 0.005
+    value = "framing.zoom.v"
+    on_change = "adm:zoom:{value}"
+    glide = true
+    border = 0
+    knob = [1, 1]
+    knob_color = [1.0, 1.0, 1.0, 0.0]
+    track_color = [1.0, 1.0, 1.0, 0.0]
+    color2 = [1.0, 1.0, 1.0, 0.0]
+    color_focus = [1.0, 1.0, 1.0, 0.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 416
+  w = "100%"
+  h = 74
+  visible = "framing.moves"
+  color = [0.098, 0.098, 0.112, 0.9]
+  color_to = [0.04, 0.04, 0.048, 0.9]
+  border = 1.2
+  border_color = [0.4, 0.4, 0.44, 0.5]
+
+  [[node.children]]
+  kind = "text"
+  text = "{framing.side.name}"
+  x = 18
+  y = 416
+  w = 140
+  h = 74
+  font = 1
+  scale = 1.0
+  bank = 11
+  visible = "framing.moves"
+
+  [[node.children]]
+  kind = "panel"
+  x = 170
+  y = 416
+  w = "68%"
+  h = 74
+  radius = 0
+  visible = "framing.moves"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 34
+    w = "100%"
+    h = 6
+    radius = 0
+    color = [0.3, 0.3, 0.34, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 34
+    w = "{framing.side.pct}%"
+    h = 6
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "tr"
+      x = -9
+      y = -14
+      w = 18
+      h = 34
+      skew = 5
+      radius = 0
+      color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "slider"
+    id = "frame_side"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 74
+    min = 0
+    max = 1
+    step = 0.005
+    value = "framing.side.v"
+    on_change = "adm:aside:{value}"
+    glide = true
+    border = 0
+    knob = [1, 1]
+    knob_color = [1.0, 1.0, 1.0, 0.0]
+    track_color = [1.0, 1.0, 1.0, 0.0]
+    color2 = [1.0, 1.0, 1.0, 0.0]
+    color_focus = [1.0, 1.0, 1.0, 0.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 500
+  w = "100%"
+  h = 74
+  visible = "framing.moves"
+  color = [0.098, 0.098, 0.112, 0.9]
+  color_to = [0.04, 0.04, 0.048, 0.9]
+  border = 1.2
+  border_color = [0.4, 0.4, 0.44, 0.5]
+
+  [[node.children]]
+  kind = "text"
+  text = "{framing.high.name}"
+  x = 18
+  y = 500
+  w = 140
+  h = 74
+  font = 1
+  scale = 1.0
+  bank = 11
+  visible = "framing.moves"
+
+  [[node.children]]
+  kind = "panel"
+  x = 170
+  y = 500
+  w = "68%"
+  h = 74
+  radius = 0
+  visible = "framing.moves"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 34
+    w = "100%"
+    h = 6
+    radius = 0
+    color = [0.3, 0.3, 0.34, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 34
+    w = "{framing.high.pct}%"
+    h = 6
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "tr"
+      x = -9
+      y = -14
+      w = 18
+      h = 34
+      skew = 5
+      radius = 0
+      color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "slider"
+    id = "frame_high"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 74
+    min = 0
+    max = 1
+    step = 0.005
+    value = "framing.high.v"
+    on_change = "adm:high:{value}"
+    glide = true
+    border = 0
+    knob = [1, 1]
+    knob_color = [1.0, 1.0, 1.0, 0.0]
+    track_color = [1.0, 1.0, 1.0, 0.0]
+    color2 = [1.0, 1.0, 1.0, 0.0]
+    color_focus = [1.0, 1.0, 1.0, 0.0]
+
+# ---- the first time
+
+# ---- the banner or clip of the event being written, as the title shows it
+[[node]]
+kind = "panel"
+radius = 0
+color = [0.04, 0.04, 0.048, 1.0]
+visible = "preview.on"
+dock = "right"
+x = 934
+y = 484
+w = 280
+h = 158
+skew = 12
+
+[[node]]
+kind = "image"
+image = "{preview.art}"
+fit = "cover"
+visible = "preview.banner"
+dock = "right"
+x = 934
+y = 484
+w = 280
+h = 158
+skew = 12
+
+[[node]]
+kind = "image"
+image = "mem:reel"
+fit = "contain"
+visible = "preview.clip"
+dock = "right"
+x = 934
+y = 484
+w = 280
+h = 158
+skew = 12
+
+[[node]]
+kind = "panel"
+radius = 0
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.8]
+visible = "preview.on"
+dock = "right"
+x = 934
+y = 484
+w = 280
+h = 158
+skew = 12
+
 [[node]]
 kind = "panel"
 dock = "top"

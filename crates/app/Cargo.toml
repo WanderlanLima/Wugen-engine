@@ -43,6 +43,7 @@ ab_glyph = "0.2"
 image-webp = "0.2"
 rugen-ui.workspace = true
 rugen-update.workspace = true
+rugen-video.workspace = true
 
 # a lower nice value for the background preparation threads
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]

@@ -216,6 +216,7 @@ fn kept(lib: &Library) -> PathBuf {
 /// Read the panel kept here (at launch, before the menus).
 pub fn read_kept(lib: &Library) {
     crate::cardart::start(lib);
+    crate::showcase::start(lib);
     if let Ok(text) = std::fs::read_to_string(kept(lib)) {
         match open(&text, crate::admin::own_key(lib).as_ref()) {
             Ok(p) => set(p),
@@ -254,6 +255,7 @@ pub fn refresh(lib: &Library) {
         log::info!("panel: {e:#}");
     }
     crate::cardart::fetch(lib);
+    crate::showcase::fetch(lib);
 }
 
 // ------------------------------------------------------------- the menus

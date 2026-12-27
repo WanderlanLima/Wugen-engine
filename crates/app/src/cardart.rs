@@ -221,8 +221,13 @@ impl Default for Frame {
 impl Frame {
     /// `x y w h` of the frame, as parts of a picture of `size`.
     pub fn part(&self, size: [u32; 2]) -> [f32; 4] {
+        self.part_of(size, SIZE)
+    }
+
+    /// The same, for a frame as wide and high as `to`.
+    pub fn part_of(&self, size: [u32; 2], to: [u32; 2]) -> [f32; 4] {
         let (w, h) = (size[0].max(1) as f32, size[1].max(1) as f32);
-        let ratio = SIZE[0] as f32 / SIZE[1] as f32;
+        let ratio = to[0] as f32 / to[1] as f32;
         let (fw, fh) = if w / h > ratio {
             (h * ratio, h)
         } else {
@@ -301,7 +306,7 @@ pub fn cut(img: &MemImage, part: [f32; 4], size: [u32; 2]) -> MemImage {
     (size[0], size[1], out)
 }
 
-fn encode(img: &MemImage) -> anyhow::Result<Vec<u8>> {
+pub fn encode(img: &MemImage) -> anyhow::Result<Vec<u8>> {
     use image_webp::{ColorType, WebPEncoder};
     let mut out = Vec::new();
     let enc = WebPEncoder::new(&mut out);

@@ -3,7 +3,8 @@
 # the foot with the button that tries it; the menu runs down the right, a bar as
 # tall as a thumb needs for each entry.
 # Data: menu[] {id label action desc exit right locked}, featured {name art present
-# week away here},
+# week away here named empty}, show {on art clip banner title roomy tight tagged t1 t2 t3
+# {label new fixed buff nerf own} watch many count} (the owner's showcase, `mem:reel` its clip),
 # event {on open many count tag event title text left timed has_cast cast update} (what
 # the project's owner tells the players), arenas {name line counts}, vol,
 # player {on shown out y unfolds list top high some none title place playing paused mute
@@ -57,7 +58,7 @@ enter_time = 16
   h = 230
   color = [0.93, 0.09, 0.25, 0.9]
   pulse = [0.04, 150.0]
-  visible = "!featured.present"
+  visible = "featured.empty"
 
   [[node.children]]
   kind = "text"
@@ -71,7 +72,7 @@ enter_time = 16
   h = 60
   align = "center"
   wrap = true
-  visible = "!featured.present"
+  visible = "featured.empty"
 
   [[node.children]]
   kind = "image"
@@ -144,7 +145,7 @@ h = 340
 color = [0.04, 0.04, 0.048, 0.97]
 n = [0.0, 0.6, 0.0, 0.0]
 dock = "left"
-visible = "featured.cutout"
+visible = "featured.named"
 
 [[node]]
 kind = "panel"
@@ -153,7 +154,7 @@ x = 34
 y = 500
 w = 600
 h = 104
-visible = "featured.cutout"
+visible = "featured.named"
 enter = "left"
 enter_time = 16
 
@@ -200,6 +201,334 @@ enter_time = 16
   font = 3
   scale = 2.9
   bank = 17
+
+# ---- the owner's banner or clip (crate::showcase): it takes the featured
+# fighter's place, whose button stays
+[[node]]
+kind = "panel"
+dock = "left"
+x = 34
+y = 138
+w = 690
+h = 100
+visible = "show.on"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "hbox"
+  x = 2
+  y = 0
+  w = 690
+  h = 30
+  gap = 12
+  align = "center"
+  visible = "show.tagged"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t1.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [1.0, 0.84, 0.16, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 15
+    visible = "show.t1.new"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t1.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.15, 0.33, 1.0, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t1.fixed"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t1.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.1, 0.72, 0.36, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t1.buff"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t1.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.93, 0.09, 0.25, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t1.nerf"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t1.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [1.0, 1.0, 1.0, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 15
+    visible = "show.t1.own"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t2.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [1.0, 0.84, 0.16, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 15
+    visible = "show.t2.new"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t2.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.15, 0.33, 1.0, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t2.fixed"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t2.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.1, 0.72, 0.36, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t2.buff"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t2.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.93, 0.09, 0.25, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t2.nerf"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t2.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [1.0, 1.0, 1.0, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 15
+    visible = "show.t2.own"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t3.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [1.0, 0.84, 0.16, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 15
+    visible = "show.t3.new"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t3.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.15, 0.33, 1.0, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t3.fixed"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t3.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.1, 0.72, 0.36, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t3.buff"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t3.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [0.93, 0.09, 0.25, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 11
+    visible = "show.t3.nerf"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{show.t3.label}"
+    h = 28
+    pad = 13
+    skew = 6
+    color = [1.0, 1.0, 1.0, 1.0]
+    font = 1
+    scale = 1.0
+    bank = 15
+    visible = "show.t3.own"
+
+  [[node.children]]
+  kind = "text"
+  text = "{show.title}"
+  x = 0
+  y = 38
+  w = 684
+  h = 56
+  font = 3
+  scale = 1.75
+  bank = 17
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  visible = "show.roomy"
+  pop = "show.title"
+  arrive = [-24, 0, 10]
+
+  [[node.children]]
+  kind = "text"
+  text = "{show.title}"
+  x = 0
+  y = 38
+  w = 392
+  h = 56
+  font = 3
+  scale = 1.75
+  bank = 17
+  wrap = true
+  max_lines = 1
+  ellipsis = true
+  visible = "show.tight"
+  pop = "show.title"
+  arrive = [-24, 0, 10]
+
+[[node]]
+kind = "panel"
+x = 18
+y = 252
+w = 580
+h = 326
+skew = 24
+radius = 0
+color = [0.93, 0.09, 0.25, 0.95]
+color_to = [0.15, 0.33, 1.0, 0.7]
+across = true
+visible = "show.on"
+dock = "left"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "panel"
+id = "showcase"
+x = 34
+y = 240
+w = 580
+h = 326
+skew = 24
+radius = 0
+color = [0.04, 0.04, 0.048, 1.0]
+visible = "show.on"
+dock = "left"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "image"
+image = "{show.art}"
+x = 34
+y = 240
+w = 580
+h = 326
+skew = 24
+fit = "cover"
+visible = "show.banner"
+dock = "left"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "image"
+image = "mem:reel"
+x = 34
+y = 240
+w = 580
+h = 326
+skew = 24
+fit = "contain"
+visible = "show.clip"
+dock = "left"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "panel"
+x = 34
+y = 240
+w = 580
+h = 326
+skew = 24
+radius = 0
+border = 3
+border_color = [1.0, 1.0, 1.0, 0.9]
+visible = "show.on"
+dock = "left"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "text"
+text = "{show.count}"
+x = 544
+y = 250
+h = 24
+pad = 10
+skew = 5
+color = [0.04, 0.04, 0.048, 0.8]
+font = 1
+scale = 0.9
+bank = 11
+visible = "show.many"
+dock = "left"
+enter = "left"
+enter_time = 16
 
 [[node]]
 kind = "image"
@@ -665,6 +994,32 @@ color = [0.04, 0.04, 0.048, 0.95]
     font = 2
     scale = 0.9
     bank = 12
+
+# the video of the showcase on YouTube
+[[node]]
+kind = "button"
+id = "watch"
+x = 52
+y = 512
+w = 170
+h = 42
+skew = 8
+radius = 2
+text = "@title.watch"
+font = 1
+scale = 1.15
+color = [0.04, 0.04, 0.048, 0.88]
+color_focus = [0.93, 0.09, 0.25, 1.0]
+border = 2
+border_color = [1.0, 1.0, 1.0, 0.9]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+bank = 11
+bank_focus = 11
+on_press = "watch"
+visible = "show.watch"
+dock = "left"
+enter = "fade"
+enter_time = 16
 
 # a newer release is out (crate::update): opens OPTIONS > UPDATE (or the
 # CATALOGUE, when only fighters or stages have a newer version)

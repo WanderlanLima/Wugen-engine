@@ -140,6 +140,8 @@ pub enum Cmd {
     Publish,
     /// How often each file was downloaded.
     Count,
+    /// Make the release of the showcase ([`crate::showcase`]).
+    Showcase,
 }
 
 /// A release of Wugen-conteudo, and how many files it holds.
@@ -302,6 +304,8 @@ pub struct State {
     run: u64,
     after: Option<(u64, std::time::Instant)>,
     pub assets: Vec<Asset>,
+    /// The files of the showcase's own release.
+    shown: Vec<Asset>,
     /// The releases, the one the converter fills among them.
     homes: Vec<Home>,
     pub notes: Vec<String>,
@@ -335,6 +339,11 @@ impl State {
         let files = self.assets.iter().map(|a| was(&a.name));
         let made = self.entries.iter().map(|e| e.id.clone());
         files.chain(made).collect()
+    }
+
+    /// The showcase's release, once there is one.
+    pub fn showcase(&self) -> Option<&Home> {
+        self.homes.iter().find(|h| h.tag == crate::showcase::HOME)
     }
 
     pub fn tag(&self, release: u64) -> String {
@@ -1326,6 +1335,12 @@ impl Admin {
             Cmd::Publish => self.publish_panel(),
             Cmd::Count => self.count(),
             Cmd::Home => self.new_home(),
+            Cmd::Showcase => {
+                self.say("CRIANDO O RELEASE...");
+                self.pull()?;
+                self.show_home()?;
+                Ok("O RELEASE VITRINE ESTÁ PRONTO: SÓ VÍDEOS E BANNERS VÃO PARA LÁ".into())
+            }
             // (not a call: `work` sees to it)
             Cmd::Wake => Ok(String::new()),
         }
@@ -1395,16 +1410,13 @@ impl Admin {
         let (release, body) = (main.id, main.body.clone().unwrap_or_default());
         let mut assets = Vec::new();
         for r in &ours {
-            for page in 1.. {
-                let path = format!("releases/{}/assets?per_page=100&page={page}", r.id);
-                let got: Vec<Asset> = serde_json::from_str(&self.call("GET", &path, None)?)?;
-                let n = got.len();
-                assets.extend(got.into_iter().map(|a| Asset { release: r.id, ..a }));
-                if n < 100 {
-                    break;
-                }
-            }
+            assets.extend(self.files_of(r.id)?);
         }
+        let show = homes.iter().find(|h| h.tag == crate::showcase::HOME);
+        let shown = match show.map(|h| h.id) {
+            Some(id) => self.files_of(id)?,
+            None => Vec::new(),
+        };
         // uploads that were cut just before they took their name
         for i in 0..assets.len() {
             let Some(name) = assets[i].name.strip_suffix(PART).map(str::to_string) else {
@@ -1452,11 +1464,27 @@ impl Admin {
             s.run = run.map_or(s.run, |r| r.0);
             s.entries = entries(&assets, &list);
             (s.assets, s.groups, s.notes) = (assets, groups, notes);
+            s.shown = shown;
             s.homes = homes;
             (s.gone, s.live, s.foreign) = (gone, live, foreign);
             (s.release, s.body, s.converting, s.loaded) = (release, body, converting, true);
         });
         Ok(())
+    }
+
+    /// Every file of a release.
+    fn files_of(&self, release: u64) -> anyhow::Result<Vec<Asset>> {
+        let mut all = Vec::new();
+        for page in 1.. {
+            let path = format!("releases/{release}/assets?per_page=100&page={page}");
+            let got: Vec<Asset> = serde_json::from_str(&self.call("GET", &path, None)?)?;
+            let n = got.len();
+            all.extend(got.into_iter().map(|a| Asset { release, ..a }));
+            if n < 100 {
+                break;
+            }
+        }
+        Ok(all)
     }
 
     /// Reading is open to anybody: only writing shows what the key can do.
@@ -1565,7 +1593,10 @@ impl Admin {
             "NADA MUDOU: NÃO HÁ O QUE PUBLICAR"
         );
         let unfinished = draft.panel.events.values().any(|e| !e.whole());
-        anyhow::ensure!(!unfinished, "FALTA O TÍTULO OU O LUTADOR EM UM DOS EVENTOS");
+        anyhow::ensure!(
+            !unfinished,
+            "FALTA O TÍTULO, O LUTADOR OU O VÍDEO EM UM ITEM DE EVENTOS"
+        );
         let mut p = draft.panel.clone();
         p.version = crate::panel::VERSION;
         p.serial = live.serial.max(crate::panel::get().serial) + 1;
@@ -1578,6 +1609,7 @@ impl Admin {
             "ESTE APARELHO AINDA NÃO PODE PUBLICAR. VEJA SEGURANÇA > OUTRO APARELHO. O RASCUNHO FICOU GUARDADO."
         );
         self.send_art(&mut p)?;
+        self.send_shows(&mut p)?;
         self.say("PUBLICANDO...");
         let blob = key.sign(crate::panel::PURPOSE, &p)?;
         let text = serde_json::to_string(&blob)?;
@@ -1591,6 +1623,7 @@ impl Admin {
         crate::panel::take(&self.lib, &text)?;
         crate::owner::published(&self.lib, &live, &p);
         self.drop_art(&p);
+        self.drop_shows(&p);
         Ok(if crate::panel::in_build(&key.public()) {
             "PUBLICADO: OS JOGADORES RECEBEM QUANDO ABRIREM O JOGO".into()
         } else {
@@ -1662,6 +1695,82 @@ impl Admin {
         for a in old {
             match self.delete(a) {
                 Ok(()) => self.with(|s| s.assets.retain(|x| x.id != a.id)),
+                Err(e) => log::warn!("admin: {}: {e:#}", a.name),
+            }
+        }
+    }
+
+    /// The showcase's release, made when there is none yet.
+    fn show_home(&self) -> anyhow::Result<u64> {
+        if let Some(id) = self.lock().showcase().map(|h| h.id) {
+            return Ok(id);
+        }
+        let tag = crate::showcase::HOME;
+        let body = serde_json::json!({
+            "tag_name": tag,
+            "name": "Vitrine do Wugen",
+            "body": "Vídeos e banners da tela inicial, enviados pelo Modo Adm. Nada mais entra aqui.",
+            "prerelease": true,
+        });
+        let id = self.make_release(&body)?;
+        self.with(|s| {
+            s.homes.push(Home {
+                id,
+                tag: tag.into(),
+                used: 0,
+                ours: false,
+            });
+        });
+        crate::owner::note(&self.lib, "VITRINE FOI CRIADO".into());
+        Ok(id)
+    }
+
+    /// The banners and clips of `p` that are not there go up.
+    fn send_shows(&self, p: &mut crate::panel::Panel) -> anyhow::Result<()> {
+        let mut all: Vec<&mut crate::showcase::Media> = p
+            .events
+            .values_mut()
+            .filter_map(|e| e.show.media.as_mut())
+            .collect();
+        let n = all.len();
+        for (i, m) in all.iter_mut().enumerate() {
+            let name = m.file();
+            let same = |a: &Asset| {
+                a.name == name
+                    && a.size == m.bytes
+                    && a.state == "uploaded"
+                    && a.digest
+                        .as_deref()
+                        .is_none_or(|d| plain_hash(d) == m.sha256)
+            };
+            let there = self.lock().shown.clone();
+            if !there.iter().any(same) {
+                let home = self.show_home()?;
+                self.say(format!("ENVIANDO VÍDEOS E BANNERS: {} DE {n}...", i + 1));
+                let file = m.local().context(
+                    "UM VÍDEO OU BANNER NÃO ESTÁ MAIS NESTE APARELHO. ESCOLHA DE NOVO EM EVENTOS",
+                )?;
+                // (one cut on its way holds the name)
+                for a in there.iter().filter(|a| a.name == name) {
+                    self.call("DELETE", &format!("releases/assets/{}", a.id), None)?;
+                    self.with(|s| s.shown.retain(|x| x.id != a.id));
+                }
+                self.carry(home, &file, &name, &name, m.bytes, None)?;
+            }
+            m.tag = crate::showcase::HOME.into();
+        }
+        Ok(())
+    }
+
+    /// Those nothing shows any more leave the release (this device keeps
+    /// them, should an older panel come back).
+    fn drop_shows(&self, p: &crate::panel::Panel) {
+        let media = p.events.values().filter_map(|e| e.show.media.as_ref());
+        let used: Vec<String> = media.map(crate::showcase::Media::file).collect();
+        let there = self.lock().shown.clone();
+        for a in there.iter().filter(|a| !used.contains(&a.name)) {
+            match self.call("DELETE", &format!("releases/assets/{}", a.id), None) {
+                Ok(_) => self.with(|s| s.shown.retain(|x| x.id != a.id)),
                 Err(e) => log::warn!("admin: {}: {e:#}", a.name),
             }
         }
@@ -1778,13 +1887,12 @@ impl Admin {
         {
             self.make_home()?;
         }
-        let (key, home) = {
+        let home = {
             let s = self.lock();
-            let home = match job {
+            match job {
                 None => s.release,
                 Some(j) => home_for(&s, &self.files(), j).ok_or(Full)?,
-            };
-            (s.key.clone(), home)
+            }
         };
         if let Some(j) = job.filter(|j| j.release != home) {
             self.files_with(|b| {
@@ -1793,6 +1901,20 @@ impl Admin {
                 }
             });
         }
+        self.carry(home, file, part, name, size, job)
+    }
+
+    /// `file` to the release `home`, as `part`.
+    fn carry(
+        &self,
+        home: u64,
+        file: &Path,
+        part: &str,
+        name: &str,
+        size: u64,
+        job: Option<&Job>,
+    ) -> anyhow::Result<Asset> {
+        let key = self.lock().key.clone();
         let url = format!(
             "{}/repos/{REPO}/releases/{home}/assets?name={part}",
             hosts().1
@@ -1839,7 +1961,11 @@ impl Admin {
             release: home,
             ..new
         };
-        self.with(|s| s.assets.push(new.clone()));
+        self.with(|s| {
+            let own = s.showcase().is_some_and(|h| h.id == home);
+            let list = if own { &mut s.shown } else { &mut s.assets };
+            list.push(new.clone());
+        });
         anyhow::ensure!(whole, "O ENVIO CHEGOU INCOMPLETO. TENTE DE NOVO.");
         Ok(new)
     }
@@ -1855,10 +1981,6 @@ impl Admin {
 
     /// The next `conteudo-<n>`, and what waits sorted again. Its name.
     fn make_home(&self) -> anyhow::Result<String> {
-        #[derive(Deserialize)]
-        struct New {
-            id: u64,
-        }
         let tag = self.lock().next_home();
         let body = serde_json::json!({
             "tag_name": tag,
@@ -1866,12 +1988,11 @@ impl Admin {
             "body": "Mais arquivos para o jogo, enviados pelo Modo Adm.",
             "prerelease": true,
         });
-        let new: New =
-            serde_json::from_str(&self.call("POST", "releases", Some(&body.to_string()))?)?;
+        let id = self.make_release(&body)?;
         self.with(|s| {
             let at = s.homes.iter().take_while(|h| h.ours).count();
             let home = Home {
-                id: new.id,
+                id,
                 tag: tag.clone(),
                 used: 0,
                 ours: true,
@@ -1882,6 +2003,15 @@ impl Admin {
         self.files_with(|b| settle(&s, b));
         crate::owner::note(&self.lib, format!("{} FOI CRIADO", tag.to_uppercase()));
         Ok(tag)
+    }
+
+    fn make_release(&self, body: &serde_json::Value) -> anyhow::Result<u64> {
+        #[derive(Deserialize)]
+        struct New {
+            id: u64,
+        }
+        let text = self.call("POST", "releases", Some(&body.to_string()))?;
+        Ok(serde_json::from_str::<New>(&text)?.id)
     }
 
     /// Put fighters in universes (`(id, universe)`) and save the list.
