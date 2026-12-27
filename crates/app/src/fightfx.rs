@@ -203,7 +203,7 @@ impl FightFx {
             let (mut x, mut lift, mut size) = (p.pos[0] * s, w.lane(i) * w.depth_unit(), 1.0);
             if w.in_free() {
                 let at = w.free_spot(i);
-                [x, lift, size, _] = w.free_point([at.x, at.z]);
+                [x, lift, size, _] = w.free_point([at.x, at.z, at.y]);
             }
             let at = [x + p.facing * 6.0 * u, (p.pos[1] + mid) * s * size + lift];
             let max = p.life_max.max(1) as f32;

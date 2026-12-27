@@ -737,7 +737,9 @@ fn select_exit(mode: Mode, motif: &Path) -> Transition {
         {
             Transition::Practice
         }
-        Mode::Arena | Mode::Depth | Mode::Free if UiScreen::available(motif, UiKind::Special) => {
+        Mode::Arena | Mode::Depth | Mode::Free | Mode::Brawl
+            if UiScreen::available(motif, UiKind::Special) =>
+        {
             Transition::Special
         }
         _ => Transition::Title,
@@ -2996,6 +2998,7 @@ impl UiScreen {
                 "arena" => Transition::Select(Mode::Arena),
                 "depth" => Transition::Select(Mode::Depth),
                 "free" => Transition::Select(Mode::Free),
+                "brawl" => Transition::Select(Mode::Brawl),
                 "tutorial" => Transition::Select(Mode::Tutorial),
                 "watch" => Transition::Select(Mode::Watch),
                 "survival" => Transition::Select(Mode::Survival),

@@ -348,6 +348,9 @@ pub struct SimRules {
     /// ([`rugen_sim::free`]); never online.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub free: bool,
+    /// Arena Brawl, a Free Arena with hills ([`rugen_sim::brawl`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub brawl: bool,
     /// The colours chosen on the select, per side and member (0: none; see
     /// `World::set_colours`), with `colours`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -548,6 +551,7 @@ impl SimRules {
             colours: false,
             depth: false,
             free: false,
+            brawl: false,
             picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
@@ -1571,6 +1575,10 @@ impl Match {
         world.combat = combat.into();
         world.depth.on = setup.sim.depth && setup.net.is_none();
         world.free.on = setup.sim.free && setup.net.is_none();
+        if setup.sim.brawl && setup.net.is_none() {
+            let ground = visual.as_ref().and_then(|v| v.ground(world.stage.width));
+            world.free = rugen_sim::free::Free::brawl(ground.map(std::sync::Arc::new));
+        }
         // stronger and weaker fighters: a recording's own, else the panel's;
         // never online, where the server simulates the fight again
         let tuned = if setup.sim.movement.is_some() {
@@ -1593,6 +1601,7 @@ impl Match {
             colours,
             depth: world.depth.on,
             free: world.free.on,
+            brawl: world.free.brawl,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
             tuned,
@@ -2200,7 +2209,9 @@ impl Match {
                 }
                 self.lessons_clock(want.no_clock);
                 want.switch_cpu(&self.edits, &mut self.world);
-                want.switch_depth(&self.edits, &mut self.world);
+                let width = self.world.stage.width;
+                let ground = || self.stage_visual.as_ref().and_then(|v| v.ground(width));
+                want.switch_depth(&self.edits, &mut self.world, ground);
                 self.edits = want;
             }
             self.edits.apply(&mut self.world);
@@ -2866,7 +2877,7 @@ impl Match {
     }
 
     /// Free Arena: how near a place on the floor is and where it is drawn.
-    fn floor_at(&self, at: [f32; 2]) -> (Option<f32>, Option<[f32; 3]>) {
+    fn floor_at(&self, at: [f32; 3]) -> (Option<f32>, Option<[f32; 3]>) {
         if !self.world.in_free() {
             return (None, None);
         }
@@ -2889,7 +2900,7 @@ impl Match {
         if self.world.in_free() {
             let i = self.world.player_by_id(p.id).unwrap_or(0);
             let at = self.world.free_spot(i);
-            let [x, lift, s, _] = self.world.free_point([at.x, at.z]);
+            let [x, lift, s, _] = self.world.free_point([at.x, at.z, at.y]);
             return [x, floor + lift + (p.pos[1] - tall) * ds * s];
         }
         let (s, x) = (rugen_sim::depth::scale_at(z), self.world.cam_x);
@@ -3302,7 +3313,7 @@ impl Match {
         let mut feet = [p.pos[0] * scale, ground + p.pos[1] * scale - cam_y];
         if self.world.in_free() {
             let at = self.world.free_spot(i);
-            let [x, lift, s, _] = self.world.free_point([at.x, at.z]);
+            let [x, lift, s, _] = self.world.free_point([at.x, at.z, at.y]);
             feet = [x, ground + lift + p.pos[1] * scale * s - cam_y];
         }
         let frame = self.world.data[p.anim_owner]
@@ -3723,12 +3734,18 @@ impl Match {
             let p_none = p.anim_none;
             // rollback corrections ease in on screen (display only)
             let off = self.smooth.offset(crate::smooth::Key::Player(p.id));
+            // (one that flies is that much over the ground its shadow is on)
+            let air = self.world.flight(i);
             let (pos, facing, prio) = (
-                [(p.pos[0] + off[0]) * scale, (p.pos[1] + off[1]) * scale],
+                [
+                    (p.pos[0] + off[0]) * scale,
+                    (p.pos[1] + off[1]) * scale - air,
+                ],
                 p.facing,
                 p.spr_priority,
             );
-            let foot = [pos[0], self.world.free_spot(i).z];
+            let spot = self.world.free_spot(i);
+            let foot = [pos[0], spot.z, spot.y - air];
             // a Tag fighter leaving the screen fades out in steps
             let blend = fade(resolve_blend(&frame, p.trans, p.alpha), p.tag_opacity());
             let angle = if p.angle_drawn {
@@ -3763,7 +3780,7 @@ impl Match {
                     let blend = resolve_blend(&f, ai_trans, ai_alpha);
                     items.push(Item {
                         spr,
-                        pos: [img.pos[0] * scale, img.pos[1] * scale],
+                        pos: [img.pos[0] * scale, img.pos[1] * scale - air],
                         facing: img.facing,
                         vfacing: 1.0,
                         scale: [scale * img.scale[0], scale * img.scale[1]],
@@ -3875,7 +3892,7 @@ impl Match {
                 e.owner,
                 e.anim.action,
             );
-            let foot = self.world.free_fx(ei).at(pos[0]);
+            let foot = self.world.free_fx(ei).place(pos[0]);
             // on the lane of who it follows, else of who made it
             let at = self.world.explods[ei].bind_id;
             let at = self.world.player_by_id(at).unwrap_or(owner);
@@ -3930,7 +3947,7 @@ impl Match {
                 pr.anim_no,
                 pr.anim.elem,
             );
-            let foot = self.world.free_shot(pi).at(pos[0]);
+            let foot = self.world.free_shot(pi).place(pos[0]);
             let spr = self.sprite_from(r, Some(d), frame.group, frame.number, &palmap);
             items.push(Item {
                 spr,
@@ -4811,9 +4828,11 @@ impl Match {
             if !reflection && w.players[it.who.1].asserted(assert::NOSHADOW) {
                 continue;
             }
-            let y = it.pos[1];
+            // (in a brawl it tells where who is up there will come down)
+            let below = w.in_brawl();
+            let y = if below { 0.0 } else { it.pos[1] };
             let mut alpha = 1.0;
-            if let Some([top, bottom]) = fx.fade {
+            if let Some([top, bottom]) = fx.fade.filter(|_| !below) {
                 if y <= top {
                     continue;
                 }

@@ -58,6 +58,9 @@ pub enum Mode {
     /// FREE ARENA: a fight against the computer that walks anywhere on a
     /// floor (`rugen_sim::free`).
     Free,
+    /// A Free Arena with hills, flight and wilder physics
+    /// ([`rugen_sim::brawl`]).
+    Brawl,
     Netplay,
     Options,
     Exit,
@@ -92,6 +95,7 @@ impl Mode {
             Mode::Arena => t("common.arena"),
             Mode::Depth => t("special.depth"),
             Mode::Free => t("special.free"),
+            Mode::Brawl => t("special.brawl"),
             Mode::Online => t("online.online"),
             Mode::Survival => t("common.survival"),
             Mode::BossRush => t("common.boss_rush"),
@@ -3301,7 +3305,9 @@ impl Shell {
             }
             Transition::StageSelect(mut plan) => {
                 if plan.mode == Mode::Training {
-                    if self.training_cfg.free {
+                    if self.training_cfg.brawl {
+                        plan.list = Mode::Brawl;
+                    } else if self.training_cfg.free {
                         plan.list = Mode::Free;
                     } else if self.training_cfg.depth {
                         plan.list = Mode::Depth;

@@ -614,7 +614,8 @@ impl World {
         let (a, b) = (&self.players[i], &self.players[j]);
         let y = b.pos[1] * k - a.pos[1];
         if self.in_free() {
-            return [self.free_rel(i, j)[0] / self.local_scale(i), y];
+            let s = self.local_scale(i);
+            return [self.free_rel(i, j)[0] / s, y + self.free_down_to(i, j) / s];
         }
         [b.pos[0] * k - a.pos[0], y]
     }
@@ -4316,7 +4317,9 @@ impl World {
             }
             x = x.clamp(lo + xmin, hi + xmax);
         }
-        x = x.clamp(self.stage.left_bound / s, self.stage.right_bound / s);
+        if !self.in_brawl() {
+            x = x.clamp(self.stage.left_bound / s, self.stage.right_bound / s);
+        }
         let p = &mut self.players[i];
         if x != p.pos[0] {
             p.pos[0] = x;

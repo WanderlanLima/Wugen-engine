@@ -548,6 +548,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 sim: play::SimRules {
                     depth: args.iter().any(|a| a == "--depth"),
                     free: args.iter().any(|a| a == "--free"),
+                    brawl: args.iter().any(|a| a == "--brawl"),
                     ..Default::default()
                 },
                 life: None,

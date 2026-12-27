@@ -353,6 +353,7 @@ impl Roster {
             | Mode::Arena
             | Mode::Depth
             | Mode::Free
+            | Mode::Brawl
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
@@ -369,6 +370,7 @@ impl Roster {
             | Mode::Arena
             | Mode::Depth
             | Mode::Free
+            | Mode::Brawl
             | Mode::Debugger => [true, true],
             Mode::Arcade
             | Mode::Tutorial
@@ -1771,6 +1773,7 @@ impl Roster {
                 picked: (picked != crate::play::Colours::default()).then_some(picked),
                 depth: self.mode == Mode::Depth,
                 free: self.mode == Mode::Free,
+                brawl: self.mode == Mode::Brawl,
                 ..Default::default()
             },
             life: None,

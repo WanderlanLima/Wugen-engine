@@ -105,6 +105,9 @@ const ODD: &[&str] = &[
     "tatamideathmatch",
 ];
 
+/// Round, but too small or bare for an Arena Brawl.
+const SMALL: &[&str] = &["mbskyhigh", "ultimeciacastlebridge"];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
     Round,
@@ -112,13 +115,14 @@ pub enum Shape {
     Odd,
 }
 
+fn key(id: &str) -> String {
+    let id = id.chars().filter(char::is_ascii_alphanumeric);
+    id.map(|c| c.to_ascii_lowercase()).collect()
+}
+
 /// What is known of the 3D stage `id` (`None`: a 2D one, or nobody's).
 pub fn known(id: &str) -> Option<Shape> {
-    let key: String = id
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect();
+    let key = key(id);
     let has = |l: &[&str]| l.binary_search(&key.as_str()).is_ok();
     if has(ROUND) {
         Some(Shape::Round)
@@ -134,11 +138,12 @@ pub fn known(id: &str) -> Option<Shape> {
 pub fn listed(mode: Mode, id: &str, solid: Option<bool>) -> bool {
     let shape = known(id);
     if !solid.unwrap_or(shape.is_some()) {
-        return !matches!(mode, Mode::Depth | Mode::Free);
+        return !matches!(mode, Mode::Depth | Mode::Free | Mode::Brawl);
     }
     match mode {
         // (one nobody measured may be round)
         Mode::Free => matches!(shape, Some(Shape::Round) | None),
+        Mode::Brawl => matches!(shape, Some(Shape::Round) | None) && !SMALL.contains(&&*key(id)),
         Mode::Depth => solid.is_some() || shape != Some(Shape::Odd),
         // its own `[Arena]` stages, whatever they are made of
         Mode::Arena => true,
@@ -158,6 +163,9 @@ mod tests {
         let modes = |id: &str, solid| {
             [Mode::Versus, Mode::Online, Mode::Depth, Mode::Free].map(|m| listed(m, id, solid))
         };
+        let brawl = |id: &str| listed(Mode::Brawl, id, None);
+        assert!(brawl("BT3_Plains") && !brawl("mbskyhigh") && !brawl("WindMill"));
+        assert!(!brawl("Namek") && listed(Mode::Brawl, "mine", Some(true)));
         assert_eq!(modes("Namek", None), [true, true, false, false]);
         assert_eq!(modes("BT3_RockyArea", None), [false, false, true, true]);
         assert_eq!(modes("MAAB_Stage_1", None), [false, false, true, false]);

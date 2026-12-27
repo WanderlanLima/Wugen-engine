@@ -1,6 +1,7 @@
 //! The SPECIAL modes (`ui/special.toml`): fights that are not a plain one
-//! against another, a card each. FREE ARENA ([`rugen_sim::free`]), DEPTH
-//! VERSUS ([`rugen_sim::depth`]) and ARENA (platforms and stocks).
+//! against another, a card each. FREE ARENA ([`rugen_sim::free`]), ARENA
+//! BRAWL ([`rugen_sim::brawl`]), DEPTH VERSUS ([`rugen_sim::depth`]) and
+//! ARENA (platforms and stocks).
 
 use serde_json::{Value, json};
 
@@ -18,6 +19,14 @@ pub fn cards(input: &crate::config::Input) -> Value {
         "note": tf("special.free_note", &[("key", &jump)]),
         "action": "mode:free",
     })];
+    out.push(json!({
+        "id": "brawl",
+        "icon": "bolt",
+        "title": t("special.brawl"),
+        "desc": t("special.brawl_desc"),
+        "note": tf("special.brawl_note", &[("key", &jump)]),
+        "action": "mode:brawl",
+    }));
     out.push(json!({
         "id": "depth",
         "icon": "versus",

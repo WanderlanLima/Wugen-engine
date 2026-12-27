@@ -14,6 +14,7 @@
 pub mod anim;
 pub mod arena_ai;
 pub mod arts;
+pub mod brawl;
 pub mod breaks;
 pub mod chardata;
 pub mod collision;
@@ -23,6 +24,7 @@ pub mod depth;
 pub mod explod;
 pub mod free;
 pub mod fx;
+pub mod ground;
 pub mod hazards;
 pub mod headless;
 pub mod hit;

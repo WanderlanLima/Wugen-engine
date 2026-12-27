@@ -310,8 +310,8 @@ fn stage_pos(w: &World, i: usize) -> [f32; 2] {
 fn seen_by(w: &World, a: usize, b: usize) -> ([f32; 2], f32) {
     let at = stage_pos(w, b);
     if w.in_free() {
-        let (x, facing) = w.free_seen(a, b);
-        return ([x, at[1]], facing);
+        let ([x, down], facing) = w.free_seen(a, b);
+        return ([x, at[1] + down], facing);
     }
     (at, w.players[b].facing)
 }
@@ -653,6 +653,9 @@ pub fn hit_detection(w: &mut World) {
             let result = hit_result(w, c, g, &hd, HitSrc::Body);
             if result == 0 {
                 continue;
+            }
+            if result == 1 {
+                w.brawl_hit(c, g);
             }
             let hd = w.players[c].hitdef.clone().unwrap();
             let gst = w.players[g].state_type;
@@ -1087,6 +1090,9 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
                 let by_y = match src {
                     HitSrc::Proj(k) => w.projs[k].pos[1] / local_scale(w, c),
                     HitSrc::Item { pos, .. } => pos[1] / local_scale(w, c),
+                    HitSrc::Body if w.in_brawl() => {
+                        w.players[c].pos[1] + w.free_down_to(g, c) / local_scale(w, c)
+                    }
                     HitSrc::Body => w.players[c].pos[1],
                 };
                 let g_y = w.players[g].pos[1];
@@ -1365,10 +1371,10 @@ pub fn projectile_hit_detection(w: &mut World) {
             }
             // where the target is on the projectile's way
             let (at, facing) = if w.in_free() {
-                let Some((x, facing)) = w.free_shot_sees(k, g) else {
+                let Some(([x, down], facing)) = w.free_shot_sees(k, g) else {
                     continue;
                 };
-                ([x, stage_pos(w, g)[1]], facing)
+                ([x, stage_pos(w, g)[1] + down], facing)
             } else {
                 (stage_pos(w, g), w.players[g].facing)
             };
@@ -1414,6 +1420,9 @@ pub fn projectile_hit_detection(w: &mut World) {
             let result = hit_result(w, c, g, &hd, HitSrc::Proj(k));
             if result == 0 {
                 continue;
+            }
+            if result == 1 {
+                w.brawl_hit(c, g);
             }
             let pr = &mut w.projs[k];
             pr.contactflag = true;

@@ -391,16 +391,28 @@ impl Scenery {
         let lift = self.offset[1] + self.rest.unwrap_or(zoffset - height / 2.0) * unit;
         let (sy, cy) = (libm::sinf(v.yaw), libm::cosf(v.yaw));
         let (sp, cp) = (libm::sinf(v.pitch), libm::cosf(v.pitch));
-        let back = [-sy * cp, sp, cy * cp];
-        let at = [v.at[0] * unit - self.offset[0], -lift, v.at[1] * unit];
+        // a level camera whose picture is slid down: the floor lies as if
+        // seen from above, and heights stay as they are, like the fighters'
+        // ([`rugen_sim::World::free_point`])
+        let back = [-sy * cp, 0.0, cy * cp];
+        let out = [-sy / cp, sp / cp, cy / cp];
+        let at = [
+            v.at[0] * unit - self.offset[0],
+            v.y * unit - lift,
+            v.at[1] * unit,
+        ];
+        // a hill nearer than any floor in the picture is only in the way
+        let low = (half[1] - aim[1]).max(1.0);
+        let seen = low / (sp * v.zoom + low * cp / v.away);
+        let near = (v.away - seen * cp) * 0.7 * unit;
         rugen_render::SceneView {
-            eye: [0, 1, 2].map(|i| at[i] + back[i] * v.away * unit),
+            eye: [0, 1, 2].map(|i| at[i] + out[i] * v.away * unit),
             scale: self.scale,
             half: half.map(|h| h / (v.zoom * v.away)),
-            near: self.near,
+            near: near.max(self.near),
             far: self.far,
             turn: Some((
-                [[cy, 0.0, sy], [sy * sp, cp, -cy * sp], back],
+                [[cy, 0.0, sy], [sy * sp, 1.0, -cy * sp], back],
                 [aim[0] / half[0], -aim[1] / half[1]],
             )),
         }
@@ -1074,6 +1086,45 @@ impl StageVisual {
             }
             Err(e) => log::warn!("stage model {}: {e}", s.path.display()),
         }
+    }
+
+    /// The ground of an Arena Brawl, read off the scenery's model, on a
+    /// stage `width` wide in the fight's units.
+    pub fn ground(&self, width: f32) -> Option<rugen_sim::ground::Ground> {
+        use rugen_formats::glb::Alpha;
+        let s = self.scenery.as_ref()?;
+        let m = s.model.as_ref()?;
+        let [height, zoffset] = [self.localcoord[1], self.framing.zoffset];
+        let tan = libm::tanf(s.fov.to_radians() / 2.0);
+        let unit = tan * -s.offset[2] / (height / 2.0);
+        let lift = s.offset[1] + s.rest.unwrap_or(zoffset - height / 2.0) * unit;
+        let place = |i: u32| {
+            let p = m.vertices[i as usize].pos;
+            let p = [0, 1, 2].map(|k| p[k] * s.scale[k]);
+            [
+                (p[0] + s.offset[0]) / unit,
+                (p[1] + lift) / unit,
+                p[2] / unit,
+            ]
+        };
+        let u = width / 320.0;
+        // leaves and glass are no floor, unless there is nothing else
+        let read = |all: bool| {
+            let parts = m.parts.iter();
+            let solid = parts.filter(|p| (all || p.alpha == Alpha::Opaque) && !p.no_depth);
+            let tris = solid
+                .flat_map(|p| m.indices[p.start as usize..p.end as usize].chunks_exact(3))
+                .map(|t| [place(t[0]), place(t[1]), place(t[2])]);
+            rugen_sim::ground::Ground::read(tris, u)
+        };
+        let t = std::time::Instant::now();
+        let central = |g: &rugen_sim::ground::Ground| g.home.iter().all(|v| v.abs() < 300.0 * u);
+        let g = match read(false) {
+            Some(g) if central(&g) => Some(g),
+            other => read(true).or(other),
+        };
+        log::info!("stage ground: {g:?} in {:?}", t.elapsed());
+        g
     }
 
     /// Forget the scenery's file once a still of it is drawn.
@@ -2151,7 +2202,7 @@ mod tests {
             let eye = s.free_view(&v, half, [0.0, 90.0 + v.lift], size);
             for [x, z] in [[120.0, -60.0], [0.0, 0.0], [300.0, -200.0], [-200.0, 90.0]] {
                 let p = eye.project([x * k, 0.0, z * k]);
-                let [px, py, ..] = w.free_point([x, z]);
+                let [px, py, ..] = w.free_point([x, z, 0.0]);
                 assert!((p[0] * half[0] - (px - 120.0)).abs() < 1.0, "{p:?} {px}");
                 assert!((-p[1] * half[1] - (90.0 + py)).abs() < 1.0, "{p:?} {py}");
             }

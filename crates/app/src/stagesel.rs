@@ -180,7 +180,7 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
         }
     }
     // (an arena's floor is a ledge: no room to walk into the screen)
-    if matches!(mode, Mode::Depth | Mode::Free) {
+    if matches!(mode, Mode::Depth | Mode::Free | Mode::Brawl) {
         stages.retain(|s| !s.is_arena());
     }
     // 2D stages in the 2D modes, 3D ones in the 3D modes

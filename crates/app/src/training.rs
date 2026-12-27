@@ -46,6 +46,8 @@ pub struct TrainingCfg {
     pub depth: bool,
     /// FREE ARENA, in the same row: one or the other.
     pub free: bool,
+    /// And ARENA BRAWL.
+    pub brawl: bool,
 }
 
 impl Default for TrainingCfg {
@@ -66,6 +68,7 @@ impl Default for TrainingCfg {
             power_full: false,
             depth: false,
             free: false,
+            brawl: false,
         }
     }
 }
@@ -242,8 +245,15 @@ impl TrainingCfg {
             (
                 "depth",
                 t("training.depth"),
-                vec![t("training.off"), t("special.depth"), t("special.free")],
-                if self.free {
+                vec![
+                    t("training.off"),
+                    t("special.depth"),
+                    t("special.free"),
+                    t("special.brawl"),
+                ],
+                if self.brawl {
+                    3
+                } else if self.free {
                     2
                 } else {
                     usize::from(self.depth)
@@ -260,7 +270,10 @@ impl TrainingCfg {
             "inputs" => self.inputs = index % 2 == 1,
             "life_refill" => self.life_refill = index % 2 == 1,
             "power_full" => self.power_full = index % 2 == 1,
-            "depth" => (self.depth, self.free) = (index % 3 == 1, index % 3 == 2),
+            "depth" => {
+                (self.depth, self.free, self.brawl) =
+                    (index % 4 == 1, index % 4 == 2, index % 4 == 3);
+            }
             "control" => {
                 self.control = [Control::Dummy, Control::Player, Control::Cpu][index.min(2)]
             }
@@ -367,19 +380,29 @@ pub struct Edits {
     pub cpu: i32,
     /// Depth Versus' rules, switched on in the middle of a Training.
     pub depth: bool,
-    /// And a Free Arena's.
+    /// And a Free Arena's, an Arena Brawl's.
     pub free: bool,
+    pub brawl: bool,
 }
 
 impl Edits {
     /// Into depth or back to the line: only on a change, so a match without
     /// the switch keeps the rules it was built with.
-    pub fn switch_depth(&self, was: &Edits, world: &mut rugen_sim::World) {
+    pub fn switch_depth(
+        &self,
+        was: &Edits,
+        world: &mut rugen_sim::World,
+        ground: impl FnOnce() -> Option<rugen_sim::ground::Ground>,
+    ) {
         if self.depth != was.depth {
             world.depth = rugen_sim::depth::Depth::new(self.depth);
         }
-        if self.free != was.free {
-            world.free = rugen_sim::free::Free::new(self.free);
+        if (self.free, self.brawl) != (was.free, was.brawl) {
+            world.free = if self.brawl {
+                rugen_sim::free::Free::brawl(ground().map(std::sync::Arc::new))
+            } else {
+                rugen_sim::free::Free::new(self.free)
+            };
         }
     }
 
@@ -1192,6 +1215,7 @@ impl Training {
             cpu: if cpu { self.cfg.cpu.clamp(1, 8) } else { 0 },
             depth: self.cfg.depth,
             free: self.cfg.free,
+            brawl: self.cfg.brawl,
         }
     }
 

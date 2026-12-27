@@ -1955,7 +1955,7 @@ impl World {
     }
 
     fn clash_step(&mut self) {
-        if !self.combat.clash || self.round.round_state() != 2 {
+        if !(self.combat.clash || self.in_brawl()) || self.round.round_state() != 2 {
             return;
         }
         let ready = |w: &World, i: usize| {
