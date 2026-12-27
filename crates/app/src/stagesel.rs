@@ -39,12 +39,12 @@ const THUMB_QUEUE: usize = 12;
 /// Rendered strip thumbnail ("snapshot"): the stage at its starting camera,
 /// drawn once offscreen and kept in the stage's cache directory (which is
 /// keyed by its content, so a changed stage gets a new one).
-const SNAP_FILE: &str = "strip_preview2.png";
+const SNAP_FILE: &str = "strip_preview3.png";
 const SNAP_W: u32 = 344;
 const SNAP_H: u32 = 152;
 /// The same for the big preview of a 3D stage: its model is too much to keep
 /// loaded behind a menu.
-const STILL_FILE: &str = "preview_3d.png";
+const STILL_FILE: &str = "preview_3d2.png";
 const STILL_W: u32 = 960;
 const STILL_H: u32 = 468;
 /// Ticks the cursor rests before the preview loads (fast scrolling loads nothing).
@@ -183,11 +183,17 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
     if matches!(mode, Mode::Depth | Mode::Free) {
         stages.retain(|s| !s.is_arena());
     }
+    // 2D stages in the 2D modes, 3D ones in the 3D modes
+    stages.retain(|s| {
+        let solid = s.manifest.is_some().then(|| s.is_3d());
+        crate::stage3d::listed(mode, &s.entry.id, solid)
+    });
     stages.sort_by_cached_key(|s| {
         (
             s.remote.is_some(),
-            // a Free Arena wants the 3D ones first
-            mode == Mode::Free && !s.is_3d(),
+            // the ones made for a Free Arena come last elsewhere
+            mode == Mode::Depth
+                && crate::stage3d::known(&s.entry.id) == Some(crate::stage3d::Shape::Round),
             s.name(),
             s.entry.id.to_ascii_lowercase(),
         )
@@ -199,6 +205,9 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
 #[derive(Debug)]
 pub struct StagePlan {
     pub mode: Mode,
+    /// Whose stages are listed: `mode`'s, but for a training in depth or on
+    /// a free floor.
+    pub list: Mode,
     /// The fight to start; its stage is filled in here.
     pub setup: FightSetup,
     pub portraits: [Portrait; 2],
@@ -243,6 +252,7 @@ impl StagePlan {
         };
         Self {
             mode: Mode::Online,
+            list: Mode::Online,
             setup,
             portraits: [
                 Portrait::new(names[0].clone(), None),
@@ -401,7 +411,7 @@ impl StageSel {
 
     pub fn new(plan: StagePlan, lib: &Library) -> Self {
         let t = std::time::Instant::now();
-        let mut items = load_stages(lib, plan.mode);
+        let mut items = load_stages(lib, plan.list);
         if plan.online.as_ref().is_some_and(|o| o.arena) {
             items.retain(StageItem::is_arena);
         }
@@ -1256,6 +1266,7 @@ mod tests {
         };
         let plan = StagePlan {
             mode: Mode::Versus,
+            list: Mode::Versus,
             setup,
             portraits: [
                 Portrait::new("A".into(), None),

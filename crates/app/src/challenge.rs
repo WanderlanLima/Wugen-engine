@@ -750,7 +750,8 @@ pub fn bosses(lib: &rugen_content::Library) -> (Vec<String>, bool) {
 }
 
 /// Stages a ladder (Arcade, CHALLENGE runs) fights on: every installed stage except the
-/// `[Arena]` ones (stocks and blast zones belong to ARENA), else whatever
+/// `[Arena]` ones (stocks and blast zones belong to ARENA) and the 3D ones
+/// (they have their own modes), else whatever
 /// there is.
 pub fn fight_stages(lib: &rugen_content::Library) -> Vec<PathBuf> {
     let all: Vec<PathBuf> = lib
@@ -763,7 +764,8 @@ pub fn fight_stages(lib: &rugen_content::Library) -> Vec<PathBuf> {
         .filter(|p| {
             rugen_formats::def::Def::open(p).is_ok_and(|d| {
                 let a = rugen_sim::Stage::from_def(&d).arena;
-                a.stocks <= 0 && a.blastzone.is_none()
+                let solid = d.section("bgdef").and_then(|s| s.raw("model"));
+                a.stocks <= 0 && a.blastzone.is_none() && solid.is_none_or(|m| m.trim().is_empty())
             })
         })
         .cloned()

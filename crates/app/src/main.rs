@@ -139,6 +139,7 @@ mod smooth;
 mod special;
 mod sprites;
 mod stage;
+mod stage3d;
 mod stagegen;
 mod stagesel;
 mod storyboard;

@@ -302,6 +302,10 @@ struct Scenery {
     fov: f32,
     near: f32,
     far: f32,
+    /// How far under the middle of the screen the ground line rests, when
+    /// the def's own is below the stage's height (640x480 ones made for
+    /// a wide screen); else as the def says.
+    rest: Option<f32>,
     /// Read ([`StageVisual::load_model`]) and waiting for the GPU.
     model: Option<rugen_formats::glb::Model>,
     scene: Option<rugen_render::SceneId>,
@@ -337,6 +341,7 @@ impl Scenery {
             fov: one("fov", 40.0).min(170.0),
             near,
             far: one("far", 10000.0).max(near * 2.0),
+            rest: None,
             model: None,
             scene: None,
         })
@@ -353,7 +358,7 @@ impl Scenery {
         let middle = view.origin[1] + half[1];
         let ground = zoffset - view.pos[1] / view.zoom - view.shake_y;
         // from the model's floor up to the ground line (0 when they meet)
-        let lift = self.offset[1] + (zoffset - height / 2.0) * unit;
+        let lift = self.offset[1] + self.rest.unwrap_or(zoffset - height / 2.0) * unit;
         // as far as the stage's own height needs: a shorter or a taller
         // window cuts or adds, it does not look from elsewhere
         let away = height / 2.0 / view.zoom * unit / tan;
@@ -383,7 +388,7 @@ impl Scenery {
     ) -> rugen_render::SceneView {
         let tan = libm::tanf(self.fov.to_radians() / 2.0);
         let unit = tan * -self.offset[2] / (height / 2.0);
-        let lift = self.offset[1] + (zoffset - height / 2.0) * unit;
+        let lift = self.offset[1] + self.rest.unwrap_or(zoffset - height / 2.0) * unit;
         let (sy, cy) = (libm::sinf(v.yaw), libm::cosf(v.yaw));
         let (sp, cp) = (libm::sinf(v.pitch), libm::cosf(v.pitch));
         let back = [-sy * cp, sp, cy * cp];
@@ -498,6 +503,7 @@ impl Scenery {
             fov,
             near: 8.0 * u,
             far: 5000.0 * u,
+            rest: None,
             model: Some(m),
             scene: None,
         }
@@ -674,7 +680,14 @@ impl StageVisual {
         let scenery = is_stage
             .then(|| Scenery::read(&def, dir))
             .flatten()
-            .filter(|s| s.offset[2] < 0.0);
+            .filter(|s| s.offset[2] < 0.0)
+            .map(|mut s| {
+                if framing.zoffset > framing.height {
+                    let screen = localcoord[0] * 9.0 / 16.0;
+                    s.rest = Some(framing.ground_level(screen) - screen / 2.0);
+                }
+                s
+            });
         let mut sv = Self {
             framing,
             shadow: FloorFx {
@@ -1397,7 +1410,8 @@ impl StageVisual {
         start_x: f32,
         aspect: f32,
     ) -> rugen_render::Camera {
-        let screen = [size[1] * aspect, size[1]];
+        // (the width fills the screen, as in a fight)
+        let screen = [size[0], size[0] / aspect];
         let ground_level = self.framing.ground_level(screen[1]);
         let origin = [
             start_x - screen[0] / 2.0,
@@ -2073,6 +2087,7 @@ mod tests {
             fov: 40.0,
             near: 0.5,
             far: 22000.0,
+            rest: None,
             model: None,
             scene: None,
         };

@@ -3299,7 +3299,14 @@ impl Shell {
                     u.restore_picks(&picks, sys);
                 }
             }
-            Transition::StageSelect(plan) => {
+            Transition::StageSelect(mut plan) => {
+                if plan.mode == Mode::Training {
+                    if self.training_cfg.free {
+                        plan.list = Mode::Free;
+                    } else if self.training_cfg.depth {
+                        plan.list = Mode::Depth;
+                    }
+                }
                 self.screen = match self.system.as_ref() {
                     Some(sys) if UiScreen::available(&self.motif_dir, UiKind::Stages) => {
                         match UiScreen::load_stages(
@@ -3321,13 +3328,14 @@ impl Shell {
                     // a theme without a stage screen: a random stage, straight to the VS screen
                     _ => {
                         let mut plan = *plan;
-                        let stages = self.lib.stages();
+                        let stages: Vec<PathBuf> =
+                            crate::stagesel::load_stages(&self.lib, plan.list)
+                                .iter()
+                                .filter_map(crate::stagesel::StageItem::def)
+                                .collect();
                         let k = (self.ticks as usize) % stages.len().max(1);
-                        plan.setup.stage = stages
-                            .get(k)
-                            .and_then(|e| self.lib.prepare_stage(e).ok())
-                            .map(|(d, m)| m.def_path(&d))
-                            .or_else(|| self.lib.default_stage());
+                        plan.setup.stage =
+                            stages.get(k).cloned().or_else(|| self.lib.default_stage());
                         self.transition(Transition::Versus(plan.setup, plan.portraits));
                         return;
                     }

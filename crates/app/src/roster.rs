@@ -1831,6 +1831,7 @@ impl Roster {
         };
         Some(Transition::StageSelect(Box::new(StagePlan {
             mode: self.mode,
+            list: self.mode,
             names: [name(self, 0), name(self, 1)],
             picks,
             setup,
