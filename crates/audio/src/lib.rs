@@ -394,6 +394,24 @@ pub struct Audio {
     music_volume: f32,
     /// Volume of the current track itself (system.def `bgm.volume`), 0..=2.
     music_track: f32,
+    /// The player paused it: the app coming back does not start it.
+    music_held: bool,
+    /// Seconds the current track lasts, and whether it starts again.
+    music_len: f64,
+    music_loops: bool,
+}
+
+/// The music on now ([`Audio::track`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub path: std::path::PathBuf,
+    /// Seconds: where it is, and all of it.
+    pub at: f64,
+    pub len: f64,
+    /// It came to its end.
+    pub over: bool,
+    /// It never does: it starts again by itself.
+    pub loops: bool,
 }
 
 impl Audio {
@@ -413,6 +431,9 @@ impl Audio {
             music: None,
             music_volume: 1.0,
             music_track: 1.0,
+            music_held: false,
+            music_len: 0.0,
+            music_loops: false,
         })
     }
 
@@ -447,6 +468,16 @@ impl Audio {
         {
             return;
         }
+        self.stream(path, volume, looping, 0.0);
+    }
+
+    /// Play a music file once, from `at` seconds. False when it cannot.
+    pub fn play_track(&mut self, path: &std::path::Path, volume: f32, at: f64) -> bool {
+        self.stream(path, volume, false, at);
+        self.music.is_some()
+    }
+
+    fn stream(&mut self, path: &std::path::Path, volume: f32, looping: bool, at: f64) {
         self.stop_music();
         self.music_track = volume.clamp(0.0, 2.0);
         // music inside a stage's .rgs streams from memory (its bytes are stored as they were)
@@ -469,13 +500,64 @@ impl Audio {
             }
         };
         let vol = Decibels::from(volume_db(self.music_gain()));
+        self.music_len = data.duration().as_secs_f64();
+        self.music_loops = looping;
         let mut data = data.with_settings(StreamingSoundSettings::new().volume(vol));
+        // (one that was all but over starts again)
+        if at > 0.0 && at < self.music_len - 1.0 {
+            data = data.start_position(at);
+        }
         if looping {
             data = data.loop_region(..);
         }
         match self.manager.play(data) {
             Ok(h) => self.music = Some((path.to_path_buf(), h)),
             Err(e) => log::warn!("music {}: {e}", path.display()),
+        }
+    }
+
+    pub fn track(&self) -> Option<Track> {
+        let (path, h) = self.music.as_ref()?;
+        Some(Track {
+            path: path.clone(),
+            at: h.position(),
+            len: self.music_len,
+            over: h.state() == PlaybackState::Stopped,
+            loops: self.music_loops,
+        })
+    }
+
+    /// Pause the music, or go on.
+    pub fn hold_music(&mut self, on: bool) {
+        if self.music_held == on {
+            return;
+        }
+        self.music_held = on;
+        let soft = Tween {
+            duration: std::time::Duration::from_millis(180),
+            ..Default::default()
+        };
+        if let Some((_, h)) = self.music.as_mut() {
+            if on {
+                h.pause(soft);
+            } else {
+                h.resume(soft);
+            }
+        }
+    }
+
+    /// Loudness of the current track alone, 0..=2.
+    pub fn set_track_volume(&mut self, v: f32) {
+        let v = v.clamp(0.0, 2.0);
+        if (self.music_track - v).abs() > 0.001 {
+            self.music_track = v;
+            self.refresh_music();
+        }
+    }
+
+    pub fn seek_music(&mut self, at: f64) {
+        if let Some((_, h)) = self.music.as_mut() {
+            h.seek_to(at.clamp(0.0, (self.music_len - 0.5).max(0.0)));
         }
     }
 
@@ -496,12 +578,14 @@ impl Audio {
             .set_volume(Decibels::IDENTITY, Tween::default());
         if let Some((_, h)) = self.music.as_mut()
             && h.state() != PlaybackState::Stopped
+            && !self.music_held
         {
             h.resume(Tween::default());
         }
     }
 
     pub fn stop_music(&mut self) {
+        self.music_held = false;
         if let Some((_, mut h)) = self.music.take() {
             h.stop(Tween::default());
         }

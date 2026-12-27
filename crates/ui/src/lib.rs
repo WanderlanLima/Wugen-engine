@@ -414,6 +414,11 @@ pub struct NodeDef {
     /// edge fades, and only what is in reach is laid out. One inside the
     /// items of another makes shelves: rows that each scroll sideways.
     pub glide: bool,
+    /// Inside an item of a gliding list: the item's handle. Whoever holds it,
+    /// finger or mouse, carries the item up and down the list, and the others
+    /// make room; let go somewhere else this fires, with `{from}` and `{to}`
+    /// the places. Nodes `when = "carried"` show on the one being carried.
+    pub on_drag: Option<String>,
     /// The id of a gliding scroller: this node is its bar. A press or a drag
     /// on it scrolls, its first child is the thumb; gone when all fits.
     pub bar_of: Option<String>,
@@ -1032,6 +1037,26 @@ struct Glide {
     rate: f32,
 }
 
+/// An item of a gliding list on its way to another place.
+#[derive(Clone, Debug)]
+struct Carry {
+    list: String,
+    from: usize,
+    /// Where it would be if let go now.
+    to: usize,
+    /// The action, its places still to be filled in.
+    action: String,
+    /// The pointer, and how far below the item's top it took hold.
+    y: f32,
+    hold: f32,
+    /// The mouse holds it, not a finger.
+    mouse: bool,
+    /// How far each item stands from its place, on its way to make room.
+    shifts: Vec<f32>,
+    /// Let go: the ticks since. The host reorders its data in between.
+    dropped: Option<u8>,
+}
+
 /// The finger on a gliding scroller.
 #[derive(Clone, Debug)]
 struct Grip {
@@ -1106,6 +1131,11 @@ pub struct Ui {
     shelves: HashMap<String, Shelf>,
     glides: HashMap<String, Glide>,
     grip: Option<Grip>,
+    carry: Option<Carry>,
+    /// The item let go last slides into its place: list, item, how far off.
+    landing: Option<(String, usize, f32)>,
+    /// The slider a finger is on (one that glides), and where.
+    knob: Option<(String, f32)>,
     /// The button is still down from a press that did its work: on a bar, a
     /// `slides` button, or one that sent the focus elsewhere.
     press_spent: bool,
@@ -1517,6 +1547,9 @@ impl Ui {
             shelves: HashMap::new(),
             glides: HashMap::new(),
             grip: None,
+            carry: None,
+            landing: None,
+            knob: None,
             press_spent: false,
             followed: None,
             held: HashMap::new(),
@@ -2219,7 +2252,13 @@ impl Ui {
         self.cur_top |= n.top;
         self.cur_modal |= n.modal;
         if let Some(c) = n.cut {
-            self.cur_quad = Some(Quad::of(rect, c));
+            let mut q = Quad::of(rect, c);
+            // (upright ones inside each other: what both show)
+            if let Some(o) = self.cur_quad.filter(|_| c == [0.0; 4]) {
+                q.y0 = q.y0.max(o.y0);
+                q.y1 = q.y1.min(o.y1).max(q.y0);
+            }
+            self.cur_quad = Some(q);
         }
         if let Some(a) = n.angle
             && a != 0.0
@@ -2522,8 +2561,11 @@ impl Ui {
             }
         });
         // what a cursor is on stays laid out with its neighbours
-        let held = [self.focus.as_deref(), self.focus2.as_deref()]
+        let mut held = [self.focus.as_deref(), self.focus2.as_deref(), None]
             .map(|f| shelf.and_then(|_| item_of(f?, &key)));
+        held[2] = (self.carry.as_ref())
+            .filter(|c| c.list == key)
+            .map(|c| c.from);
         for i in 0..item_count {
             if let Some(s) = shelf {
                 let from = i as f32 * s.step - scroll;
@@ -2567,6 +2609,8 @@ impl Ui {
                 self.layout_children(cursor, &n.children, slot, &c, &prefix, child_clip, late, p);
                 let fade = (seen / cell).clamp(0.0, 1.0);
                 for inst in &mut self.instances[before..] {
+                    // (the one being carried is wherever the finger is)
+                    let fade = if held[2] == Some(i) { 1.0 } else { fade };
                     inst.fade *= fade;
                     inst.away |= fade < 0.4;
                     inst.offpage |= fade <= 0.0;
@@ -2835,6 +2879,7 @@ impl Ui {
             *t += 1.0;
         }
         self.glide_on();
+        self.carry_on();
         self.lights_move = true;
         self.layout(p);
         self.lights_move = false;
@@ -2905,6 +2950,22 @@ impl Ui {
                 })
                 .cloned();
             let click = self.mouse_down && !self.mouse_was_down;
+            if click && self.carry.is_none() && self.lift(mx, my, true) {
+                self.mouse_was_down = true;
+                self.mouse_seen = self.mouse;
+                self.wheel = 0.0;
+                return events;
+            }
+            if let Some(c) = self.carry.as_mut().filter(|c| c.mouse) {
+                c.y = my;
+                if !self.mouse_down {
+                    self.drop_item();
+                }
+                self.mouse_was_down = self.mouse_down;
+                self.mouse_seen = self.mouse;
+                self.wheel = 0.0;
+                return events;
+            }
             // (the arrow it pressed may be gone before the button is up)
             self.press_spent &= self.mouse_down;
             if self.press_spent || self.press_scroll(mx, my, click) {
@@ -3169,6 +3230,142 @@ impl Ui {
         }
     }
 
+    /// Take hold of the item whose handle is there.
+    fn lift(&mut self, x: f32, y: f32, mouse: bool) -> bool {
+        let hit = self.instances.iter().rev().find(|i| {
+            self.defs[i.def].on_drag.is_some()
+                && !i.away
+                && i.rect.contains(x, y)
+                && i.clip.is_none_or(|c| c.contains(x, y))
+                && self.reachable(i)
+        });
+        let Some((i, list)) = hit.and_then(|i| Some((i, i.scroll_owner.clone()?))) else {
+            return false;
+        };
+        let (Some(s), Some(from), Some(o)) = (
+            self.shelves.get(&list).filter(|s| !s.sideways),
+            item_of(&i.key, &list),
+            self.find(&list),
+        ) else {
+            return false;
+        };
+        let at = self.scroll.get(&list).copied().unwrap_or(0.0);
+        let top = o.rect.y + from as f32 * s.step - at;
+        let action = self.defs[i.def].on_drag.clone().unwrap_or_default();
+        self.carry = Some(Carry {
+            from,
+            to: from,
+            action,
+            y,
+            hold: y - top,
+            mouse,
+            shifts: vec![0.0; s.items],
+            dropped: None,
+            list: list.clone(),
+        });
+        self.glides.remove(&list);
+        self.landing = None;
+        true
+    }
+
+    /// Let go of it.
+    fn drop_item(&mut self) {
+        let Some(c) = self.carry.as_mut().filter(|c| c.dropped.is_none()) else {
+            return;
+        };
+        c.dropped = Some(0);
+        if c.to != c.from {
+            let a = c.action.replace("{from}", &c.from.to_string());
+            let a = a.replace("{to}", &c.to.to_string());
+            self.pending.push(Event::Action(a));
+        }
+    }
+
+    /// The top of the carried item: under the pointer, inside the list.
+    fn carried_at(&self, c: &Carry) -> Option<f32> {
+        let (r, s) = (self.find(&c.list)?.rect, self.shelves.get(&c.list)?);
+        Some((c.y - c.hold).clamp(r.y - 6.0, (r.y + s.view - s.step + 6.0).max(r.y)))
+    }
+
+    /// A tick of the item being carried: the list scrolls when it is held
+    /// near an end, and the others make room.
+    fn carry_on(&mut self) {
+        if let Some((_, _, off)) = self.landing.as_mut() {
+            *off *= 0.72;
+            if off.abs() < 0.5 {
+                self.landing = None;
+            }
+        }
+        let Some(mut c) = self.carry.take() else {
+            return;
+        };
+        let (Some(top), Some(s), Some(r)) = (
+            self.carried_at(&c),
+            self.shelves.get(&c.list).copied(),
+            self.find(&c.list).map(|o| o.rect),
+        ) else {
+            return;
+        };
+        // (the list changed under it)
+        if s.items != c.shifts.len() {
+            return;
+        }
+        let at = self.scroll.entry(c.list.clone()).or_insert(0.0);
+        match c.dropped.as_mut() {
+            Some(0) => c.dropped = Some(1),
+            // the new order is there: from where it was let go to its place
+            Some(_) => {
+                let place = r.y + c.to as f32 * s.step - *at;
+                self.landing = Some((c.list, c.to, top - place));
+                return;
+            }
+            None => {
+                let edge = s.step * 0.6;
+                let (above, below) = (r.y + edge - c.y, c.y - (r.y + s.view - edge));
+                let push = |far: f32| (far / edge).clamp(0.0, 1.5) * 9.0;
+                *at = (*at + push(below) - push(above)).clamp(0.0, s.max);
+                let to = libm::roundf((top - r.y + *at) / s.step).max(0.0) as usize;
+                c.to = to.min(s.items.saturating_sub(1));
+            }
+        }
+        for (i, off) in c.shifts.iter_mut().enumerate() {
+            let want = if i > c.from && i <= c.to {
+                -s.step
+            } else if i < c.from && i >= c.to {
+                s.step
+            } else {
+                0.0
+            };
+            *off += (want - *off) * if c.dropped.is_some() { 1.0 } else { 0.32 };
+        }
+        self.carry = Some(c);
+    }
+
+    /// How far from its place this is drawn, and whether it is the item
+    /// being carried.
+    fn moved_by(&self, i: &Instance) -> (f32, bool) {
+        if let Some(c) = &self.carry
+            && let Some(k) = item_of(&i.key, &c.list)
+        {
+            if k != c.from {
+                return (c.shifts.get(k).copied().unwrap_or(0.0), false);
+            }
+            let place = self.find(&c.list).zip(self.shelves.get(&c.list));
+            let place = place.map(|(o, s)| {
+                let at = self.scroll.get(&c.list).copied().unwrap_or(0.0);
+                o.rect.y + k as f32 * s.step - at
+            });
+            let off = self.carried_at(c).zip(place).map_or(0.0, |(t, p)| t - p);
+            return (off, true);
+        }
+        if let Some((list, k, off)) = &self.landing
+            && item_of(&i.key, list) == Some(*k)
+        {
+            return (*off, true);
+        }
+        (0.0, false)
+    }
+
     /// A press on a bar or a `slides` button: it scrolls and takes no focus.
     fn press_scroll(&mut self, x: f32, y: f32, click: bool) -> bool {
         let hit = self
@@ -3242,6 +3439,17 @@ impl Ui {
 
     /// A finger came down: what coasts there stops.
     pub fn grab(&mut self, x: f32, y: f32) {
+        if self.lift(x, y, false) {
+            return;
+        }
+        let slider = self.instances.iter().rev().find(|i| {
+            let d = &self.defs[i.def];
+            d.kind == Kind::Slider && d.glide && i.rect.contains(x, y) && self.reachable(i)
+        });
+        if let Some(i) = slider {
+            self.knob = Some((i.key.clone(), x));
+            return;
+        }
         let under: Vec<String> = self
             .instances
             .iter()
@@ -3269,6 +3477,21 @@ impl Ui {
 
     /// The finger moved: the first move tells a row from the shelves.
     pub fn pull(&mut self, dx: f32, dy: f32) {
+        if let Some(c) = self.carry.as_mut().filter(|c| c.dropped.is_none()) {
+            c.y += dy;
+            return;
+        }
+        if let Some((k, x)) = self.knob.as_mut() {
+            *x += dx;
+            let (k, x) = (k.clone(), *x);
+            if let Some(i) = self.find(&k).cloned() {
+                let frac = ((x - i.rect.x) / i.rect.w.max(1.0)).clamp(0.0, 1.0);
+                if let Some(a) = self.slider_change(&i, frac) {
+                    self.pending.push(Event::Action(a));
+                }
+            }
+            return;
+        }
         let Some(mut g) = self.grip.take() else {
             return;
         };
@@ -3302,6 +3525,8 @@ impl Ui {
     /// The finger lifted: what it threw coasts to a whole item.
     pub fn release(&mut self) {
         const RATE: f32 = 0.09;
+        self.knob = None;
+        self.drop_item();
         let Some(g) = self.grip.take().filter(|g| g.bar.is_none()) else {
             return;
         };
@@ -3727,11 +3952,39 @@ impl Ui {
         }
         let instances = std::mem::take(&mut self.instances);
         let mut tip: Option<(String, Rect)> = None;
-        let order = instances
-            .iter()
-            .filter(|i| !i.top)
-            .chain(instances.iter().filter(|i| i.top));
-        for inst in order {
+        self.instances = instances;
+        let moves: Vec<(f32, bool)> = if self.carry.is_some() || self.landing.is_some() {
+            self.instances.iter().map(|i| self.moved_by(i)).collect()
+        } else {
+            Vec::new()
+        };
+        let mut instances = std::mem::take(&mut self.instances);
+        let step = [
+            self.carry.as_ref().map(|c| &c.list),
+            self.landing.as_ref().map(|l| &l.0),
+        ];
+        let step = step.into_iter().flatten().find_map(|l| self.shelves.get(l));
+        let step = step.map_or(0.0, |s| s.step);
+        for (i, (dy, _)) in instances.iter_mut().zip(&moves) {
+            i.rect.y += dy;
+            // (a window of the item's own goes with it)
+            if let Some(q) = i.quad.as_mut().filter(|q| q.y1 - q.y0 <= step) {
+                q.y0 += dy;
+                q.y1 += dy;
+            }
+        }
+        // (what is carried passes over its neighbours)
+        let up = |k: usize| moves.get(k).is_some_and(|m| m.1);
+        let order = [(false, false), (false, true), (true, false), (true, true)]
+            .into_iter()
+            .flat_map(|way| {
+                let all = instances.iter().enumerate();
+                all.filter(move |(k, i)| (i.top, up(*k)) == way)
+            });
+        for (k, inst) in order {
+            if self.defs[inst.def].when.as_deref() == Some("carried") && !up(k) {
+                continue;
+            }
             if inst.offpage {
                 continue;
             }
@@ -3791,6 +4044,13 @@ impl Ui {
                 1.0,
                 None,
             );
+        }
+        for (i, (dy, _)) in instances.iter_mut().zip(&moves) {
+            i.rect.y -= dy;
+            if let Some(q) = i.quad.as_mut().filter(|q| q.y1 - q.y0 <= step) {
+                q.y0 -= dy;
+                q.y1 -= dy;
+            }
         }
         self.instances = instances;
     }
@@ -4735,6 +4995,97 @@ y = 20
         ui.mouse_button(true);
         let ev = ui.tick(Nav::default(), &mut p);
         assert_eq!(ev, vec![Event::Action("quit".into())]);
+    }
+
+    /// An item held by its handle goes where it is let go, by finger and by
+    /// mouse; a tap on the handle does nothing.
+    #[test]
+    fn items_are_carried_by_their_handle() {
+        let def = ScreenDef::parse(
+            r#"
+[[node]]
+kind = "list"
+id = "l"
+x = 0
+y = 0
+w = 200
+h = 100
+cell_h = 20
+glide = true
+items = "a"
+  [[node.children]]
+  kind = "button"
+  id = "row"
+  w = 200
+  h = 20
+  on_press = "pick:{item}"
+    [[node.children.children]]
+    kind = "panel"
+    x = 160
+    w = 40
+    h = 20
+    on_drag = "move:{from}:{to}"
+"#,
+        )
+        .unwrap();
+        let mut ui = Ui::new(def, serde_json::json!({ "a": [0, 1, 2, 3, 4, 5, 6, 7] }));
+        let mut p = TestPainter::new();
+        let mut tick = |ui: &mut Ui| ui.tick(Nav::default(), &mut p);
+        tick(&mut ui);
+        // the second one, two places down
+        assert!(ui.glides_at(180.0, 30.0));
+        ui.grab(180.0, 30.0);
+        for _ in 0..4 {
+            ui.pull(0.0, 10.0);
+            assert!(tick(&mut ui).is_empty());
+        }
+        ui.release();
+        assert_eq!(tick(&mut ui), vec![Event::Action("move:1:3".into())]);
+        for _ in 0..30 {
+            assert!(tick(&mut ui).is_empty());
+        }
+        assert!(ui.carry.is_none() && ui.landing.is_none());
+        // held at the foot of the list it goes on scrolling, to the last
+        ui.grab(180.0, 30.0);
+        ui.pull(0.0, 90.0);
+        for _ in 0..60 {
+            tick(&mut ui);
+        }
+        ui.release();
+        assert_eq!(tick(&mut ui), vec![Event::Action("move:1:7".into())]);
+        for _ in 0..30 {
+            tick(&mut ui);
+        }
+        // off the handle a finger scrolls as before
+        ui.scroll.clear();
+        tick(&mut ui);
+        ui.grab(50.0, 30.0);
+        ui.pull(0.0, -20.0);
+        tick(&mut ui);
+        assert!(ui.scroll["l"] > 0.0 && ui.carry.is_none());
+        ui.release();
+        for _ in 0..60 {
+            tick(&mut ui);
+        }
+        ui.scroll.clear();
+        tick(&mut ui);
+        // the mouse: a click without a move changes nothing
+        ui.mouse_move(Some((180.0, 10.0)));
+        tick(&mut ui);
+        ui.mouse_button(true);
+        assert!(tick(&mut ui).is_empty());
+        ui.mouse_button(false);
+        assert!(tick(&mut ui).is_empty());
+        for _ in 0..5 {
+            tick(&mut ui);
+        }
+        ui.mouse_button(true);
+        tick(&mut ui);
+        ui.mouse_move(Some((180.0, 32.0)));
+        tick(&mut ui);
+        ui.mouse_button(false);
+        tick(&mut ui);
+        assert_eq!(tick(&mut ui), vec![Event::Action("move:0:1".into())]);
     }
 
     /// A click on a row's pips or slider part picks under the cursor; a

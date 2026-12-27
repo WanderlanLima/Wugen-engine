@@ -35,7 +35,13 @@ const GAME: &str = "WanderlanLima/Wugen-engine";
 const REPO: &str = "WanderlanLima/Wugen-conteudo";
 const SOURCE: &str = "conteudo";
 /// What the converter makes: the game downloads from it.
-pub const MADE: &str = "catalogo";
+const MADE: &str = "catalogo";
+
+/// `<base>-<n>`: the converter and the game go on there when one is full.
+fn is_more(tag: &str, base: &str) -> bool {
+    let n = tag.strip_prefix(base).and_then(|t| t.strip_prefix('-'));
+    n.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
 /// Publishing over it would throw away what the other device decided.
 pub const FOREIGN: &str = "O QUE ESTÁ PUBLICADO FOI ASSINADO POR OUTRO APARELHO SEU. O JOGO PRECISA CONHECER O CÓDIGO DESTE: VEJA SEGURANÇA.";
 const PART: &str = ".part";
@@ -145,6 +151,11 @@ pub struct Home {
 }
 
 impl Home {
+    /// The converter fills it, and makes the next one itself.
+    pub fn made(&self) -> bool {
+        self.tag == MADE || is_more(&self.tag, MADE)
+    }
+
     /// Places for more files.
     pub fn free(&self) -> usize {
         let kept = if self.tag == SOURCE { outbox::KEPT } else { 0 };
@@ -207,7 +218,7 @@ struct Full;
 
 impl std::fmt::Display for Full {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("NÃO HÁ MAIS LUGAR NO RELEASE. ESCOLHA OUTRO EM DESTINO, OU CRIE UM")
+        f.write_str("NÃO HÁ MAIS LUGAR NOS RELEASES")
     }
 }
 
@@ -551,7 +562,11 @@ fn plain_hash(digest: &str) -> &str {
 }
 
 /// Where each of `files` goes: what takes another's place, to where that is.
+/// `None`: to a release that is made when its turn comes.
 fn places(s: &State, b: &Outbox, files: &[Parcel]) -> Vec<Option<u64>> {
+    // (when the one the owner chose is full, the numbered ones follow)
+    let more = s.homes.iter().filter(|h| is_more(&h.tag, SOURCE));
+    let more: Vec<u64> = more.map(|h| h.id).collect();
     let mut rooms = s.rooms(b);
     let mut out: Vec<Option<u64>> = Vec::with_capacity(files.len());
     for p in files {
@@ -564,7 +579,13 @@ fn places(s: &State, b: &Outbox, files: &[Parcel]) -> Vec<Option<u64>> {
         let stays = old.and_then(|a| rooms.iter().find(|r| r.id == a.release && r.free > 0));
         let home = match stays {
             Some(r) => Some(r.id),
-            None => outbox::plan(&rooms, b.to, 1)[0],
+            None => {
+                let to = outbox::plan(&rooms, b.to, 1)[0];
+                to.or_else(|| {
+                    more.iter()
+                        .find_map(|m| outbox::plan(&rooms, Some(*m), 1)[0])
+                })
+            }
         };
         for r in rooms.iter_mut().filter(|r| Some(r.id) == home) {
             r.free -= 1;
@@ -596,7 +617,7 @@ fn settle(s: &State, b: &mut Outbox) {
 }
 
 /// Where a file goes now that its turn came: where it was said, unless that
-/// filled up meanwhile and the owner did not choose it.
+/// filled up meanwhile. `None`: all are full.
 fn home_for(s: &State, b: &Outbox, j: &Job) -> Option<u64> {
     let homes = s.homes();
     let open = |h: &&Home| h.ours && h.free() > 0;
@@ -604,7 +625,8 @@ fn home_for(s: &State, b: &Outbox, j: &Job) -> Option<u64> {
         return Some(j.release);
     }
     let mut free = homes.iter().filter(open);
-    free.find(|h| b.to.is_none_or(|t| t == h.id)).map(|h| h.id)
+    free.find(|h| b.to.is_none_or(|t| t == h.id) || is_more(&h.tag, SOURCE))
+        .map(|h| h.id)
 }
 
 /// A game nobody looks at is stopped within seconds, and what it sends with
@@ -1139,24 +1161,27 @@ impl Admin {
         }
         #[derive(Deserialize)]
         struct Page {
-            id: u64,
             #[serde(default)]
             name: String,
             #[serde(default)]
             assets: Vec<File>,
         }
         self.say("CONTANDO OS DOWNLOADS...");
-        let page: Page =
-            serde_json::from_str(&self.call("GET", "releases/tags/catalogo", None)?)?;
+        if !self.lock().loaded {
+            self.pull()?;
+        }
+        let made = self.lock().homes.clone();
         let mut files: Vec<File> = Vec::new();
-        for n in 1.. {
-            let path = format!("releases/{}/assets?per_page=100&page={n}", page.id);
-            let got: Vec<File> = serde_json::from_str(&self.call("GET", &path, None)?)?;
-            let last = got.len() < 100;
-            files.extend(got);
-            self.say(format!("CONTANDO OS DOWNLOADS... {} ARQUIVOS", files.len()));
-            if last {
-                break;
+        for h in made.iter().filter(|h| h.made()) {
+            for n in 1.. {
+                let path = format!("releases/{}/assets?per_page=100&page={n}", h.id);
+                let got: Vec<File> = serde_json::from_str(&self.call("GET", &path, None)?)?;
+                let last = got.len() < 100;
+                files.extend(got);
+                self.say(format!("CONTANDO OS DOWNLOADS... {} ARQUIVOS", files.len()));
+                if last {
+                    break;
+                }
             }
         }
         // (the converted files are named after what the catalogue lists)
@@ -1311,7 +1336,7 @@ impl Admin {
         all.sort_by_key(|r| {
             (
                 !is_ours(r),
-                ![SOURCE, MADE].contains(&r.tag_name.as_str()),
+                r.tag_name != SOURCE && !r.tag_name.starts_with(MADE),
                 r.tag_name.clone(),
             )
         });
@@ -1627,6 +1652,11 @@ impl Admin {
         size: u64,
         job: Option<&Job>,
     ) -> anyhow::Result<Asset> {
+        if let Some(j) = job
+            && home_for(&self.state(), &self.outbox(), j).is_none()
+        {
+            self.make_home()?;
+        }
         let (key, home) = {
             let s = self.lock();
             let home = match job {
@@ -1697,6 +1727,17 @@ impl Admin {
     fn new_home(&self) -> anyhow::Result<String> {
         self.say("CRIANDO O RELEASE...");
         self.pull()?;
+        let line = format!("{} FOI CRIADO", self.make_home()?.to_uppercase());
+        self.files_with(|b| b.stuck = None);
+        Ok(line)
+    }
+
+    /// The next `conteudo-<n>`, and what waits sorted again. Its name.
+    fn make_home(&self) -> anyhow::Result<String> {
+        #[derive(Deserialize)]
+        struct New {
+            id: u64,
+        }
         let tag = self.lock().next_home();
         let body = serde_json::json!({
             "tag_name": tag,
@@ -1704,16 +1745,22 @@ impl Admin {
             "body": "Mais arquivos para o jogo, enviados pelo Modo Adm.",
             "prerelease": true,
         });
-        self.call("POST", "releases", Some(&body.to_string()))?;
-        self.pull()?;
-        let s = self.state();
-        self.files_with(|b| {
-            settle(&s, b);
-            b.stuck = None;
+        let new: New =
+            serde_json::from_str(&self.call("POST", "releases", Some(&body.to_string()))?)?;
+        self.with(|s| {
+            let at = s.homes.iter().take_while(|h| h.ours).count();
+            let home = Home {
+                id: new.id,
+                tag: tag.clone(),
+                used: 0,
+                ours: true,
+            };
+            s.homes.insert(at, home);
         });
-        let line = format!("{} FOI CRIADO", tag.to_uppercase());
-        crate::owner::note(&self.lib, line.clone());
-        Ok(line)
+        let s = self.state();
+        self.files_with(|b| settle(&s, b));
+        crate::owner::note(&self.lib, format!("{} FOI CRIADO", tag.to_uppercase()));
+        Ok(tag)
     }
 
     /// Put fighters in universes (`(id, universe)`) and save the list.
@@ -1989,7 +2036,16 @@ mod tests {
         assert_eq!(to, [Some(1), Some(2), Some(1), Some(2)]);
         b.to = Some(1);
         let to = places(&s, &b, &files(&["x.mp3", "y.mp3", "z.mp3"]));
-        assert_eq!(to, [Some(1), Some(1), None], "only where the owner said");
+        assert_eq!(to, [Some(1), Some(1), Some(2)], "then the next one");
+        assert_eq!(s.homes().iter().filter(|h| h.made()).count(), 1);
+        // all full: one more is made when the turn comes
+        s.assets.extend((0..999).map(|i| Asset {
+            release: 2,
+            ..asset(6000 + i, &format!("b{i}.mp3"))
+        }));
+        let to = places(&s, &Outbox::default(), &files(&["x.mp3", "y.mp3", "z.mp3"]));
+        assert_eq!(to, [Some(1), Some(1), None]);
+        assert!(is_more("conteudo-12", SOURCE) && !is_more("conteudo-stages", SOURCE));
         assert_eq!(s.next_home(), "conteudo-3");
         assert_eq!(s.tag(3), "CATALOGO");
     }

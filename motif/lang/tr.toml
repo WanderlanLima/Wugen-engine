@@ -1181,6 +1181,13 @@ this_fighter_has_no_command_file = "BU DÖVÜŞÇÜNÜN KOMUT DOSYASI YOK"
 training = "ANTRENMAN"
 what_the_dummy_does = "DUMMY NE YAPAR"
 
+[player]
+playlist = "ÇALMA LİSTESİ"
+order = "SIRAYI DEĞİŞTİRMEK İÇİN SÜRÜKLE"
+none = "HENÜZ MÜZİK YOK"
+get = "MÜZİK İNDİR"
+silent = "MÜZİK SESİ AYARLARDA SIFIRDA"
+
 [practice]
 back_to_title = "BAŞLIĞA DÖN"
 cpu_level_options = "CPU SEVİYESİ: SEÇENEKLER"

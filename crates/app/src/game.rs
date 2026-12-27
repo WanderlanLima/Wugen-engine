@@ -599,6 +599,7 @@ impl Shell {
         let data_dir = lib.data_dir();
         let motif_dir = lib.motif_dir_for(&config.video.theme);
         let lang_watch = crate::themes::Watch::new(&crate::lang::dir(&lib.assets));
+        crate::jukebox::open(&lib.root, crate::uiscreen::has_player(&motif_dir));
         let config_fullscreen = config.video.fullscreen;
         let mut touch = crate::touch::Touch::default();
         touch.dress(&motif_dir);
@@ -802,7 +803,7 @@ impl Shell {
         match &self.screen {
             _ if self.pause.is_some() => Menu::Pause,
             // (over a notice the corner button closes it)
-            Screen::Ui(u) if u.kind == UiKind::Title && !u.notice_open() => Menu::Title,
+            Screen::Ui(u) if u.kind == UiKind::Title && !u.covered() => Menu::Title,
             Screen::Ui(u) if matches!(u.kind, UiKind::Select(_)) => Menu::Select,
             Screen::Ui(u) if u.kind == UiKind::Stages => Menu::Stages,
             Screen::Online(o) => o.touch_menu(),
@@ -1310,6 +1311,7 @@ impl Shell {
         self.theme_watch = crate::themes::is_user(&self.motif_dir)
             .then(|| crate::themes::Watch::new(&self.motif_dir));
         self.touch.dress(&self.motif_dir);
+        self.open_jukebox();
         log::info!("ui theme: {}", self.motif_dir.display());
     }
 
@@ -1337,8 +1339,18 @@ impl Shell {
         }
     }
 
+    /// The songs of the menus, when the player's theme can work them.
+    fn open_jukebox(&self) {
+        let motif = self.lib.motif_dir_for(&self.config.video.theme);
+        crate::jukebox::open(&self.lib.root, crate::uiscreen::has_player(&motif));
+    }
+
     /// system.def `[Music]`: `<screen>.bgm`, `<screen>.bgm.volume`, `<screen>.bgm.loop`.
     fn play_system_music(&mut self, screen: &str) {
+        let own = crate::music::for_screen(&self.lib.root, screen).is_some();
+        if crate::jukebox::enter(own) {
+            return;
+        }
         let Some(sys) = self.system.as_ref() else {
             return;
         };
@@ -3715,6 +3727,10 @@ impl Shell {
             }
         }
         self.tick_inner();
+        if let Some(a) = self.audio.as_mut() {
+            let c = &self.config.audio;
+            crate::jukebox::drive(a, c.master <= 0.0 || c.music <= 0.0);
+        }
         if crate::framestats::enabled() {
             crate::framestats::add(crate::framestats::Phase::Update, start.elapsed());
         }
@@ -4799,6 +4815,7 @@ impl ApplicationHandler for Shell {
         if let Some(a) = self.audio.as_mut() {
             a.suspend();
         }
+        crate::jukebox::keep();
         self.input.release_all();
         self.touch.release();
         if let Some(e) = self.touch_edit.as_mut() {

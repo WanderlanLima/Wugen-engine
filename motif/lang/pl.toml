@@ -1181,6 +1181,13 @@ this_fighter_has_no_command_file = "TA POSTAĆ NIE MA PLIKU KOMEND"
 training = "TRENING"
 what_the_dummy_does = "CO ROBI MANEKIN"
 
+[player]
+playlist = "PLAYLISTA"
+order = "PRZECIĄGNIJ, BY ZMIENIĆ KOLEJNOŚĆ"
+none = "NIE MA JESZCZE MUZYKI"
+get = "POBIERZ MUZYKĘ"
+silent = "GŁOŚNOŚĆ MUZYKI W OPCJACH JEST NA ZERO"
+
 [practice]
 back_to_title = "POWRÓT DO TYTUŁU"
 cpu_level_options = "POZIOM CPU: OPCJE"

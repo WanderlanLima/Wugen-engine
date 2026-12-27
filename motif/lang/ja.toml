@@ -1184,6 +1184,13 @@ this_fighter_has_no_command_file = "このファイターにはコマンドフ�
 training = "トレーニング"
 what_the_dummy_does = "ダミーの行動"
 
+[player]
+playlist = "プレイリスト"
+order = "ドラッグで順番を変更"
+none = "音楽はまだありません"
+get = "音楽をダウンロード"
+silent = "設定で音楽音量が0です"
+
 [practice]
 back_to_title = "タイトルへ"
 cpu_level_options = "CPU レベル: 設定"

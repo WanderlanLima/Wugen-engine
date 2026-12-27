@@ -1181,6 +1181,13 @@ this_fighter_has_no_command_file = "FIGHTER INI TIDAK PUNYA BERKAS COMMAND"
 training = "TRAINING"
 what_the_dummy_does = "APA YANG DILAKUKAN DUMMY"
 
+[player]
+playlist = "PLAYLIST"
+order = "GESER UNTUK MENGUBAH URUTAN"
+none = "BELUM ADA MUSIK"
+get = "UNDUH MUSIK"
+silent = "VOLUME MUSIK NOL DI OPSI"
+
 [practice]
 back_to_title = "KEMBALI KE JUDUL"
 cpu_level_options = "LEVEL CPU: OPSI"

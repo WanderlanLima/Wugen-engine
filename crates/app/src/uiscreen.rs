@@ -468,6 +468,9 @@ pub struct UiScreen {
     /// Title: the owner's notices ([`crate::events`]): the one on show, and
     /// whether it is open.
     event_at: usize,
+    /// The music player is wanted, and how far it and its list are out.
+    player_open: bool,
+    player: crate::jukebox::Look,
     event_open: bool,
     /// Title: why something just asked for does not open ([`crate::control`]).
     stop: Option<crate::control::Stop>,
@@ -1190,6 +1193,54 @@ impl UiScreen {
     }
 
     /// One of the owner's notices lies over the title.
+    /// Something lies over the title that the back button closes.
+    pub fn covered(&self) -> bool {
+        self.notice_open() || self.player_open
+    }
+
+    /// The music player's part of the title alone.
+    fn show_player(&mut self) {
+        let v = crate::jukebox::json(self.player_open, self.player);
+        if self.ui.data()["player"] != v {
+            self.ui.data_mut()["player"] = v;
+        }
+    }
+
+    /// Put away the list, else the player; `false`: neither is out.
+    fn close_player(&mut self) -> bool {
+        if !std::mem::take(&mut self.player.list) && !std::mem::take(&mut self.player_open) {
+            return false;
+        }
+        crate::jukebox::keep();
+        self.show_player();
+        true
+    }
+
+    /// The list comes out and goes in; the song moves on.
+    fn tick_player(&mut self) {
+        let ease = |at: &mut f32, want: bool| {
+            let off = f32::from(want) - *at;
+            if off.abs() < 0.004 {
+                *at += off;
+            } else {
+                *at += off * if off > 0.0 { 0.17 } else { 0.28 };
+            }
+            off != 0.0
+        };
+        let p = &mut self.player;
+        let moves = ease(&mut p.grown, self.player_open && p.list);
+        // (the list goes in before the card does)
+        let moves = ease(&mut p.out, self.player_open || p.grown > 0.2) || moves;
+        if moves {
+            self.show_player();
+        } else if self.ticks % if self.player_open { 12 } else { 30 } == 0 {
+            if self.ticks % 180 == 0 {
+                crate::jukebox::scan();
+            }
+            self.show_player();
+        }
+    }
+
     pub fn notice_open(&self) -> bool {
         self.event_open || self.stop.is_some()
     }
@@ -1441,6 +1492,8 @@ impl UiScreen {
             featured: Vec::new(),
             feature_at: 0,
             event_at: 0,
+            player_open: false,
+            player: crate::jukebox::Look::default(),
             event_open: false,
             stop: None,
             told: (0, 0),
@@ -1895,6 +1948,7 @@ impl UiScreen {
                     "version": env!("CARGO_PKG_VERSION"),
                     "update": crate::update::title_json(),
                     "event": self.event_json(),
+                    "player": crate::jukebox::json(self.player_open, self.player),
                 })
             }
             UiKind::Debug => self.debug.clone(),
@@ -2359,6 +2413,9 @@ impl UiScreen {
         if self.kind != UiKind::Title {
             return false;
         }
+        if self.close_player() {
+            return true;
+        }
         if let Some(sys) = sys.filter(|_| self.notice_open()) {
             self.close_notice();
             self.refresh_data(sys);
@@ -2387,6 +2444,11 @@ impl UiScreen {
         sfx: &mut dyn FnMut(Option<(i32, i32)>),
     ) -> Option<Transition> {
         match self.kind {
+            UiKind::Title if self.covered() && !self.notice_open() => {
+                sfx(sys.title.cancel_snd);
+                self.close_player();
+                None
+            }
             UiKind::Title if self.notice_open() => {
                 sfx(sys.title.cancel_snd);
                 self.close_notice();
@@ -2814,6 +2876,40 @@ impl UiScreen {
             };
         }
         if self.kind == UiKind::Title
+            && let Some(what) = a.strip_prefix("player:")
+        {
+            match what {
+                "open" => {
+                    self.player_open = true;
+                    crate::jukebox::scan();
+                    self.show_player();
+                    let first = self.ui.data()["player"]["some"] == true;
+                    let first = if first { "player_play" } else { "player_get" };
+                    self.ui.set_focus(Some(first));
+                }
+                "close" => {
+                    self.player.list = false;
+                    self.close_player();
+                }
+                "list" => {
+                    self.player.list = !self.player.list;
+                    if self.player.list {
+                        // (it opens where the music is)
+                        self.show_player();
+                        let k = crate::jukebox::at();
+                        self.ui.set_focus(Some(&format!("songs[{k}].song")));
+                    }
+                }
+                "get" => {
+                    crate::catalogscreen::songs_first();
+                    return Some(Transition::Catalog);
+                }
+                _ => crate::jukebox::act(what),
+            }
+            self.show_player();
+            return None;
+        }
+        if self.kind == UiKind::Title
             && let Some(what) = a.strip_prefix("event:")
         {
             match what {
@@ -3028,7 +3124,10 @@ impl UiScreen {
                 self.refresh_data(sys);
             }
         }
-        if self.kind == UiKind::Title && self.ticks % FEATURE_TICKS == 0 && !self.notice_open() {
+        if self.kind == UiKind::Title && self.ui.has("player") {
+            self.tick_player();
+        }
+        if self.kind == UiKind::Title && self.ticks % FEATURE_TICKS == 0 && !self.covered() {
             self.feature_at = (self.feature_at + 1) % self.featured.len().max(1);
             self.event_at += 1;
             self.refresh_data(sys);
@@ -3537,6 +3636,13 @@ fn result_menu(r: &ResultInfo) -> Vec<Value> {
         add("quit", t("result.quit"));
     }
     menu
+}
+
+/// The theme's title has the music player.
+pub fn has_player(motif: &Path) -> bool {
+    motif_file(motif, "ui/title.toml")
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .is_some_and(|t| t.contains("id = \"player\""))
 }
 
 /// Resolve a relative screenpack file through the theme's chain

@@ -6,7 +6,7 @@
 # dots[] {on} keys[] {label on del action} lost}, ready, tabs[] {label count
 # counted hot on action}, searches, chips_on chips[], show_cards rows[] {cards[] {name
 # second state alert face has_face no_face initial on hidden paused boss new
-# star tuned faded placed place changed action}}, show_lines lines[] {title text wide b c barred bar full brim},
+# star tuned faded placed place changed action}}, show_lines lines[] {title text wide b c barred bar full},
 # show_queue queue[] {title text home bar live done failed b} (files being sent),
 # show_shelves shelves[] {named world alone count press cards[]} (fighters),
 # empty, side {barred bar told[] {text} idle marked name long second facts listed list[] {text} initial face whole portrait pictured formed forms[]}, acts[], edit
@@ -1233,21 +1233,6 @@ visible = "ready"
       radius = 0
       color = [1.0, 0.84, 0.16, 1.0]
       visible = "item.full"
-
-      [[node.children.children.children]]
-      kind = "text"
-      text = "QUASE CHEIO"
-      anchor = "tr"
-      x = 14
-      y = 24
-      h = 26
-      pad = 10
-      skew = 5
-      color = [1.0, 0.84, 0.16, 1.0]
-      font = 1
-      scale = 0.85
-      bank = 15
-      visible = "item.brim"
 
       [[node.children.children.children]]
       kind = "panel"

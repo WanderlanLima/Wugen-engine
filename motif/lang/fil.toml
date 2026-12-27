@@ -1181,6 +1181,13 @@ this_fighter_has_no_command_file = "WALANG COMMAND FILE ANG FIGHTER NA ITO"
 training = "TRAINING"
 what_the_dummy_does = "ANO ANG GINAGAWA NG DUMMY"
 
+[player]
+playlist = "PLAYLIST"
+order = "I-DRAG PARA BAGUHIN ANG AYOS"
+none = "WALA PANG MUSIKA"
+get = "MAG-DOWNLOAD NG MUSIKA"
+silent = "NASA ZERO ANG VOLUME NG MUSIKA SA OPTIONS"
+
 [practice]
 back_to_title = "BALIK SA TITLE"
 cpu_level_options = "CPU LEVEL: OPTIONS"

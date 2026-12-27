@@ -5,7 +5,9 @@
 # Data: menu[] {id label action desc exit right locked}, featured {name art present
 # week away here},
 # event {on open many count tag event title text left timed has_cast cast update} (what
-# the project's owner tells the players), arenas {name line counts}, vol, ranked {rating line}, profile, keys,
+# the project's owner tells the players), arenas {name line counts}, vol,
+# player {on shown out y unfolds list top high some none title place playing paused mute
+# loud volume fill at len part done silent songs[] {n name on off playing held bad x press}}, ranked {rating line}, profile, keys,
 # update {on line action} (a newer release, else newer fighters and stages).
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
@@ -582,7 +584,7 @@ color = [0.04, 0.04, 0.048, 0.95]
   dock = "right"
   x = 760
   y = 8
-  w = 496
+  w = 420
   h = 34
   gap = 9
   justify = "end"
@@ -1105,3 +1107,1199 @@ top = true
   border = 2
   border_color = [1.0, 1.0, 1.0, 0.0]
   border_color_focus = [1.0, 1.0, 1.0, 1.0]
+
+# ---- the music of the menus (crate::jukebox): its button, in the footer
+[[node]]
+kind = "button"
+id = "player"
+dock = "right bottom"
+x = 1196
+y = 675
+w = 60
+h = 40
+on_press = "player:open"
+visible = "player.on"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 60
+  h = 40
+  skew = 8
+  color = [0.098, 0.098, 0.112, 0.9]
+  color_to = [0.04, 0.04, 0.048, 0.9]
+  border = 1.4
+  border_color = [0.4, 0.4, 0.44, 0.8]
+
+  [[node.children]]
+  kind = "panel"
+  cut = [0, 0, 0, 0]
+  visible = "player.playing"
+  x = 18
+  y = 10
+  w = 28
+  h = 20
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 9.0
+    w = 4
+    h = 20
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    sway = [0.0, 8.4, 47.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 7
+    y = 9.0
+    w = 4
+    h = 20
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    sway = [0.0, 8.4, 34.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 14
+    y = 9.0
+    w = 4
+    h = 20
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    sway = [0.0, 8.4, 58.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 21
+    y = 9.0
+    w = 4
+    h = 20
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    sway = [0.0, 8.4, 41.0]
+
+  [[node.children]]
+  kind = "panel"
+  visible = "player.paused"
+  x = 18
+  y = 10
+  w = 28
+  h = 20
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 14.0
+    w = 4
+    h = 6.0
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 7
+    y = 8.0
+    w = 4
+    h = 12.0
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 14
+    y = 11.6
+    w = 4
+    h = 8.4
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 21
+    y = 15.0
+    w = 4
+    h = 5.0
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 14
+  y = 19
+  w = 34
+  h = 3
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  angle = -24
+  visible = "player.mute"
+
+  [[node.children]]
+  kind = "panel"
+  x = -1
+  y = -1
+  w = 62
+  h = 42
+  skew = 8
+  border = 2.5
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  glow = [0.93, 0.09, 0.25, 0.8]
+  glow_w = 14
+  when = "focus"
+
+[[node]]
+kind = "panel"
+dock = "fill"
+w = "100%"
+h = "100%"
+radius = 0
+color = [0.04, 0.04, 0.048, 0.62]
+alpha_from = "player.out"
+visible = "player.shown"
+modal = true
+top = true
+
+[[node]]
+kind = "button"
+dock = "fill"
+w = "100%"
+h = "100%"
+radius = 0
+on_press = "player:close"
+id = "player_away"
+visible = "player.shown"
+modal = true
+top = true
+
+# the player: the card, and the list that comes out of it
+[[node]]
+kind = "panel"
+dock = "right bottom"
+x = 820
+y = "{player.y}"
+w = 436
+h = 720
+radius = 0
+visible = "player.shown"
+modal = true
+top = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = "{player.top}"
+  w = 436
+  h = "{player.high}"
+  radius = 0
+  cut = [0, 0, 0, 0]
+  visible = "player.list"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 436
+    h = 352
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 436
+      h = 400
+      radius = 0
+      color = [0.07, 0.065, 0.08, 0.985]
+      color_to = [0.04, 0.04, 0.048, 0.985]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 286
+      y = -60
+      w = 90
+      h = 520
+      skew = 150
+      radius = 0
+      color = [0.15, 0.33, 1.0, 0.16]
+      color_to = [0.15, 0.33, 1.0, 0.02]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 176
+      y = -60
+      w = 60
+      h = 520
+      skew = 150
+      radius = 0
+      color = [0.93, 0.09, 0.25, 0.2]
+      color_to = [0.93, 0.09, 0.25, 0.02]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "@player.playlist"
+      x = 18
+      y = 10
+      w = 240
+      h = 30
+      font = 3
+      scale = 1.0
+      bank = 19
+      ellipsis = true
+      wrap = true
+      max_lines = 1
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "@player.order"
+      font = 2
+      scale = 0.8
+      bank = 12
+      x = 200
+      y = 12
+      w = 218
+      h = 26
+      align = "right"
+      ellipsis = true
+      wrap = true
+      max_lines = 1
+
+      [[node.children.children.children]]
+      kind = "list"
+      id = "songs"
+      x = 12
+      y = 50
+      w = 412
+      h = 292
+      glide = true
+      cell_h = 52
+      gap = 6
+      bleed = 10
+      items = "player.songs"
+
+        [[node.children.children.children.children]]
+        kind = "button"
+        id = "song"
+        x = "{item.x}"
+        w = 412
+        h = 52
+        on_press = "{item.press}"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 412
+          h = 52
+          skew = 6
+          color = [0.098, 0.098, 0.112, 0.96]
+          color_to = [0.04, 0.04, 0.048, 0.96]
+          across = true
+          border = 1.1
+          border_color = [0.4, 0.4, 0.44, 0.45]
+          visible = "item.off"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 412
+          h = 52
+          skew = 6
+          color = [0.93, 0.09, 0.25, 1.0]
+          color_to = [0.68, 0.03, 0.17, 0.75]
+          across = true
+          visible = "item.on"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.n}"
+          x = 10
+          y = 0
+          w = 38
+          h = 52
+          align = "center"
+          font = 1
+          scale = 0.95
+          bank = 12
+          visible = "item.off"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          cut = [0, 0, 0, 0]
+          visible = "item.playing"
+          x = 17
+          y = 16
+          w = 24
+          h = 20
+          radius = 0
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 0
+            y = 9.0
+            w = 3
+            h = 20
+            radius = 0
+            color = [1.0, 1.0, 1.0, 1.0]
+            sway = [0.0, 8.4, 47.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 6
+            y = 9.0
+            w = 3
+            h = 20
+            radius = 0
+            color = [1.0, 1.0, 1.0, 1.0]
+            sway = [0.0, 8.4, 34.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 12
+            y = 9.0
+            w = 3
+            h = 20
+            radius = 0
+            color = [1.0, 1.0, 1.0, 1.0]
+            sway = [0.0, 8.4, 58.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 18
+            y = 9.0
+            w = 3
+            h = 20
+            radius = 0
+            color = [1.0, 1.0, 1.0, 1.0]
+            sway = [0.0, 8.4, 41.0]
+
+          [[node.children.children.children.children.children]]
+          kind = "icon"
+          glyph = "tri_right"
+          x = 20
+          y = 18
+          w = 16
+          h = 16
+          color = [1.0, 1.0, 1.0, 1.0]
+          visible = "item.held"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.name}"
+          x = 56
+          y = 0
+          w = 292
+          h = 52
+          font = 1
+          scale = 1.0
+          bank = 11
+          visible = "!item.bad"
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{item.name}"
+          x = 56
+          y = 0
+          w = 292
+          h = 52
+          font = 1
+          scale = 1.0
+          bank = 8
+          visible = "item.bad"
+          ellipsis = true
+          wrap = true
+          max_lines = 1
+
+          # held by its handle
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = -2
+          w = 412
+          h = 56
+          skew = 6
+          color = [0.15, 0.33, 1.0, 0.3]
+          border = 3
+          border_color = [0.38, 0.68, 1.0, 1.0]
+          glow = [0.15, 0.33, 1.0, 0.95]
+          glow_w = 24
+          when = "carried"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = -1
+          y = -1
+          w = 414
+          h = 54
+          skew = 6
+          border = 2.5
+          border_color = [1.0, 1.0, 1.0, 1.0]
+          when = "focus"
+
+          # the handle: it carries the song up and down
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 350
+          y = 0
+          w = 62
+          h = 52
+          radius = 0
+          on_drag = "player:move:{from}:{to}"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 20
+            y = 18
+            w = 22
+            h = 3
+            radius = 0
+            color = [1.0, 1.0, 1.0, 0.7]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 20
+            y = 25
+            w = 22
+            h = 3
+            radius = 0
+            color = [1.0, 1.0, 1.0, 0.7]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 20
+            y = 32
+            w = 22
+            h = 3
+            radius = 0
+            color = [1.0, 1.0, 1.0, 0.7]
+
+  # the light that runs ahead of it
+  [[node.children]]
+  kind = "panel"
+  x = -4
+  y = "{player.top}"
+  w = 444
+  h = 4
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.38, 0.68, 1.0, 1.0]
+  across = true
+  glow = [1.0, 0.31, 0.4, 0.9]
+  glow_w = 20
+  shine = [50, 90]
+  visible = "player.list"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 442
+  w = 436
+  h = 222
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 436
+    h = 222
+    color = [0.1, 0.095, 0.115, 0.99]
+    color_to = [0.04, 0.04, 0.048, 0.99]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.28]
+    glow = [0.04, 0.04, 0.048, 0.9]
+    glow_w = 26
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 436
+    h = 4
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [0.15, 0.33, 1.0, 1.0]
+    across = true
+
+    [[node.children.children]]
+    kind = "panel"
+    cut = [0, 0, 0, 0]
+    visible = "player.playing"
+    x = 22
+    y = 24
+    w = 40
+    h = 30
+    radius = 0
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 13.5
+      w = 6
+      h = 30
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+      sway = [0.0, 12.6, 47.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 10
+      y = 13.5
+      w = 6
+      h = 30
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+      sway = [0.0, 12.6, 34.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 20
+      y = 13.5
+      w = 6
+      h = 30
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+      sway = [0.0, 12.6, 58.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 30
+      y = 13.5
+      w = 6
+      h = 30
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+      sway = [0.0, 12.6, 41.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    visible = "player.paused"
+    x = 22
+    y = 24
+    w = 40
+    h = 30
+    radius = 0
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 21.0
+      w = 6
+      h = 9.0
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 10
+      y = 12.0
+      w = 6
+      h = 18.0
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 20
+      y = 17.4
+      w = 6
+      h = 12.6
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 30
+      y = 22.5
+      w = 6
+      h = 7.5
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{player.title}"
+    x = 74
+    y = 14
+    w = 246
+    h = 34
+    font = 1
+    scale = 1.25
+    bank = 11
+    pop = "player.title"
+    arrive = [40, 0, 12]
+    visible = "player.some"
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{player.place}"
+    font = 2
+    scale = 0.82
+    bank = 12
+    x = 74
+    y = 44
+    w = 160
+    h = 20
+    visible = "player.some"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@player.none"
+    x = 74
+    y = 14
+    w = 246
+    h = 50
+    font = 1
+    scale = 1.1
+    bank = 12
+    wrap = true
+    max_lines = 2
+    visible = "player.none"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "player_close"
+    x = 376
+    y = 14
+    w = 46
+    h = 42
+    on_press = "player:close"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 46
+      h = 42
+      skew = 8
+      color = [0.185, 0.185, 0.205, 0.95]
+      color_to = [0.098, 0.098, 0.112, 0.95]
+      border = 1.4
+      border_color = [0.4, 0.4, 0.44, 0.8]
+      light = "top"
+
+      [[node.children.children.children]]
+      kind = "icon"
+      glyph = "cross"
+      x = 14
+      y = 12
+      w = 18
+      h = 18
+      color = [1.0, 1.0, 1.0, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = -1
+      y = -1
+      w = 48
+      h = 44
+      skew = 8
+      border = 2.5
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      when = "focus"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "player_list"
+    x = 322
+    y = 14
+    w = 46
+    h = 42
+    on_press = "player:list"
+    visible = "player.some"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 46
+      h = 42
+      skew = 8
+      color = [0.185, 0.185, 0.205, 0.95]
+      color_to = [0.098, 0.098, 0.112, 0.95]
+      border = 1.4
+      border_color = [0.4, 0.4, 0.44, 0.8]
+      light = "top"
+
+      [[node.children.children.children]]
+      kind = "icon"
+      glyph = "chev_right"
+      x = 14
+      y = 12
+      w = 18
+      h = 18
+      color = [1.0, 0.31, 0.4, 1.0]
+      angle = -90
+      visible = "!player.unfolds"
+
+      [[node.children.children.children]]
+      kind = "icon"
+      glyph = "chev_right"
+      x = 14
+      y = 12
+      w = 18
+      h = 18
+      color = [1.0, 1.0, 1.0, 1.0]
+      angle = 90
+      visible = "player.unfolds"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = -1
+      y = -1
+      w = 48
+      h = 44
+      skew = 8
+      border = 2.5
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      when = "focus"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 24
+    y = 74
+    w = 388
+    h = 52
+    radius = 0
+    visible = "player.some"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 18
+      w = "100%"
+      h = 5
+      radius = 0
+      color = [0.185, 0.185, 0.205, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 18
+      w = "{player.done}%"
+      h = 5
+      radius = 0
+      color = [0.93, 0.09, 0.25, 1.0]
+      color_to = [1.0, 0.31, 0.4, 1.0]
+      across = true
+      glow = [0.93, 0.09, 0.25, 0.6]
+      glow_w = 8
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "{player.done}%"
+      y = 0
+      w = 1
+      h = 40
+      radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5
+        y = 11
+        w = 10
+        h = 19
+        skew = 4
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+
+      [[node.children.children.children]]
+      kind = "slider"
+      id = "player_seek"
+      x = 0
+      y = 0
+      w = "100%"
+      h = 40
+      min = 0
+      max = 1
+      step = 0.01
+      value = "player.part"
+      on_change = "player:seek:{value}"
+      glide = true
+      border = 0
+      knob = [1, 1]
+      knob_color = [1.0, 1.0, 1.0, 0.0]
+      track_color = [1.0, 1.0, 1.0, 0.0]
+      color2 = [1.0, 1.0, 1.0, 0.0]
+      color_focus = [1.0, 1.0, 1.0, 0.0]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{player.at}"
+      font = 2
+      scale = 0.8
+      bank = 12
+      x = 0
+      y = 30
+      w = 80
+      h = 20
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{player.len}"
+      font = 2
+      scale = 0.8
+      bank = 12
+      anchor = "tr"
+      x = 0
+      y = 30
+      w = 80
+      h = 20
+      align = "right"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 24
+    y = 142
+    w = 388
+    h = 58
+    radius = 0
+    visible = "player.some"
+
+      [[node.children.children.children]]
+      kind = "button"
+      id = "player_prev"
+      x = 0
+      y = 4
+      w = 52
+      h = 50
+      on_press = "player:prev"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 52
+        h = 50
+        skew = 8
+        color = [0.185, 0.185, 0.205, 0.95]
+        color_to = [0.098, 0.098, 0.112, 0.95]
+        border = 1.4
+        border_color = [0.4, 0.4, 0.44, 0.8]
+        light = "top"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 15
+        y = 17
+        w = 4
+        h = 16
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "tri_left"
+        x = 20
+        y = 16
+        w = 18
+        h = 18
+        color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -1
+        y = -1
+        w = 54
+        h = 52
+        skew = 8
+        border = 2.5
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+
+      [[node.children.children.children]]
+      kind = "button"
+      id = "player_play"
+      x = 60
+      y = 0
+      w = 78
+      h = 58
+      on_press = "player:play"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 78
+        h = 58
+        skew = 8
+        color = [0.93, 0.09, 0.25, 1.0]
+        color_to = [0.68, 0.03, 0.17, 1.0]
+        across = true
+        glow = [0.93, 0.09, 0.25, 0.45]
+        glow_w = 16
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 28
+        y = 18
+        w = 7
+        h = 22
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "player.playing"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 42
+        y = 18
+        w = 7
+        h = 22
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "player.playing"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "tri_right"
+        x = 28
+        y = 17
+        w = 24
+        h = 24
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "player.paused"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -1
+        y = -1
+        w = 80
+        h = 60
+        skew = 8
+        border = 2.5
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+
+      [[node.children.children.children]]
+      kind = "button"
+      id = "player_next"
+      x = 146
+      y = 4
+      w = 52
+      h = 50
+      on_press = "player:next"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 52
+        h = 50
+        skew = 8
+        color = [0.185, 0.185, 0.205, 0.95]
+        color_to = [0.098, 0.098, 0.112, 0.95]
+        border = 1.4
+        border_color = [0.4, 0.4, 0.44, 0.8]
+        light = "top"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "tri_right"
+        x = 14
+        y = 16
+        w = 18
+        h = 18
+        color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 33
+        y = 17
+        w = 4
+        h = 16
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -1
+        y = -1
+        w = 54
+        h = 52
+        skew = 8
+        border = 2.5
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+
+      [[node.children.children.children]]
+      kind = "button"
+      id = "player_mute"
+      x = 212
+      y = 4
+      w = 52
+      h = 50
+      on_press = "player:mute"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 52
+        h = 50
+        skew = 8
+        color = [0.185, 0.185, 0.205, 0.95]
+        color_to = [0.098, 0.098, 0.112, 0.95]
+        border = 1.4
+        border_color = [0.4, 0.4, 0.44, 0.8]
+        light = "top"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "audio"
+        x = 14
+        y = 13
+        w = 24
+        h = 24
+        color = [0.38, 0.68, 1.0, 1.0]
+        visible = "player.loud"
+
+        [[node.children.children.children.children]]
+        kind = "icon"
+        glyph = "audio"
+        x = 14
+        y = 13
+        w = 24
+        h = 24
+        color = [1.0, 1.0, 1.0, 0.4]
+        visible = "player.mute"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 10
+        y = 23
+        w = 32
+        h = 4
+        radius = 0
+        color = [1.0, 0.31, 0.4, 1.0]
+        angle = -38
+        visible = "player.mute"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -1
+        y = -1
+        w = 54
+        h = 52
+        skew = 8
+        border = 2.5
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        when = "focus"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 282
+      y = 4
+      w = 104
+      h = 50
+      radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 24
+        w = "100%"
+        h = 6
+        radius = 0
+        color = [0.185, 0.185, 0.205, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 24
+        w = "{player.fill}%"
+        h = 6
+        radius = 0
+        color = [0.15, 0.33, 1.0, 1.0]
+        color_to = [0.38, 0.68, 1.0, 1.0]
+        across = true
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = "{player.fill}%"
+        y = 0
+        w = 1
+        h = 50
+        radius = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = -5
+          y = 15
+          w = 10
+          h = 24
+          skew = 5
+          radius = 0
+          color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "slider"
+        id = "player_volume"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 50
+        min = 0
+        max = 1
+        step = 0.01
+        value = "player.volume"
+        on_change = "player:volume:{value}"
+        glide = true
+        border = 0
+        knob = [1, 1]
+        knob_color = [1.0, 1.0, 1.0, 0.0]
+        track_color = [1.0, 1.0, 1.0, 0.0]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        color_focus = [1.0, 1.0, 1.0, 0.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@player.silent"
+    font = 2
+    scale = 0.78
+    bank = 14
+    x = 24
+    y = 200
+    w = 388
+    h = 20
+    visible = "player.silent"
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+    [[node.children.children]]
+    kind = "button"
+    id = "player_get"
+    x = 24
+    y = 110
+    w = 388
+    h = 70
+    skew = 10.8
+    radius = 2
+    text = "@player.get"
+    font = 1
+    scale = 1.5
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [1.0, 0.31, 0.4, 1.0]
+    across = true
+    color_focus = [0.93, 0.09, 0.25, 1.0]
+    color_to_focus = [0.68, 0.03, 0.17, 1.0]
+    glow = [0.93, 0.09, 0.25, 0.4]
+    glow_focus = [0.93, 0.09, 0.25, 0.8]
+    glow_w = 22
+    bank = 11
+    bank_focus = 11
+    shine = [110, 30]
+    on_press = "player:get"
+    visible = "player.none"
+    border = 2
+    border_color = [1.0, 1.0, 1.0, 0.0]
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]

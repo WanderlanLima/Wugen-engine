@@ -1181,6 +1181,13 @@ this_fighter_has_no_command_file = "ESTE LUTADOR NÃO TEM ARQUIVO DE COMANDOS"
 training = "TREINO"
 what_the_dummy_does = "O QUE O BONECO FAZ"
 
+[player]
+playlist = "PLAYLIST"
+order = "ARRASTE PARA MUDAR A ORDEM"
+none = "NENHUMA MÚSICA AINDA"
+get = "BAIXAR MÚSICAS"
+silent = "O VOLUME DA MÚSICA ESTÁ EM ZERO NAS OPÇÕES"
+
 [practice]
 back_to_title = "VOLTAR AO TÍTULO"
 cpu_level_options = "NÍVEL DA CPU: OPÇÕES"

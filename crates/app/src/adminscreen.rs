@@ -1694,6 +1694,7 @@ impl Page {
         let b = admin::get(&self.lib).outbox();
         let homes = s.homes();
         let next = places_said(s, &[outbox::plan(&s.rooms(&b), None, 1)[0]]);
+        let new = s.next_home().to_uppercase();
         let pick = |on: bool, id: String| {
             let label = if on { "DESTINO" } else { "ENVIAR PARA CÁ" };
             toggle(on, label, &format!("to:{id}"))
@@ -1701,7 +1702,7 @@ impl Page {
         let mut lines = vec![line(
             "AUTOMÁTICO",
             &match next.as_str() {
-                "" => "ESTÃO TODOS CHEIOS: CRIE MAIS UM".to_string(),
+                "" => format!("TODOS CHEIOS. O PRÓXIMO, {new}, É CRIADO SOZINHO"),
                 n => format!("ENCHE UM E PASSA PARA O PRÓXIMO. AGORA: {n}"),
             },
             pick(b.to.is_none(), "auto".into()),
@@ -1726,10 +1727,10 @@ impl Page {
                     &said.join(" · "),
                     pick(b.to == Some(h.id), h.id.to_string()),
                 )
-            } else if h.tag == admin::MADE {
+            } else if h.made() {
                 line(
                     &title,
-                    "O GITHUB PÕE AQUI OS CONVERTIDOS. SE ENCHER, OS NOVOS NÃO ENTRAM NO JOGO",
+                    "O CONVERSOR PÕE AQUI O QUE O JOGO BAIXA. CHEIO, ELE CRIA O PRÓXIMO SOZINHO",
                     off(),
                 )
             } else {
@@ -1743,18 +1744,15 @@ impl Page {
             l["bar"] = json!(percent(h.used as u64, LIMIT as u64));
             let full = h.used * 10 >= LIMIT * 9;
             l["full"] = json!(full);
-            // (where the buttons are not)
-            l["brim"] = json!(full && !h.ours);
             lines.push(l);
         }
-        let new = s.next_home().to_uppercase();
         let sure = self.sure == Some("home");
         View {
             lines,
             side: idle(
                 "DESTINO",
                 &format!(
-                    "PARA ONDE VÃO OS ARQUIVOS QUE VOCÊ ENVIAR. O QUE TROCA OUTRO FICA ONDE O ANTIGO ESTAVA. CRIAR FAZ O RELEASE {new} NO WUGEN-CONTEUDO."
+                    "PARA ONDE VÃO OS ARQUIVOS QUE VOCÊ ENVIAR. O QUE TROCA OUTRO FICA ONDE O ANTIGO ESTAVA. QUANDO NÃO HÁ MAIS LUGAR, {new} É CRIADO SOZINHO."
                 ),
             ),
             acts: vec![
@@ -1857,7 +1855,7 @@ impl Page {
             }
             let lost = to.iter().filter(|t| t.is_none()).count();
             if lost > 0 {
-                said.insert(0, format!("{lost} SEM LUGAR: VEJA DESTINO"));
+                said.push(format!("{lost} EM {} (NOVO)", s.next_home().to_uppercase()));
             }
             side["listed"] = json!(true);
             let list: Vec<Value> = said.iter().take(3).map(|t| json!({ "text": t })).collect();
@@ -2052,19 +2050,14 @@ impl Page {
         );
         // GitHub holds a thousand files a release
         let homes = s.homes();
-        let read = |h: &&admin::Home| h.ours || h.tag == admin::MADE;
+        let read = |h: &&admin::Home| h.ours || h.made();
         let used: Vec<String> = homes
             .iter()
             .filter(read)
             .map(|h| format!("{} {}", h.tag.to_uppercase(), h.used))
             .collect();
-        let tight = homes.iter().filter(read).any(|h| h.used * 10 >= LIMIT * 9);
         line_of(
-            if tight {
-                format!("UM RELEASE ESTÁ QUASE CHEIO (CABEM {LIMIT})")
-            } else {
-                format!("RELEASES: CABEM {LIMIT} EM CADA")
-            },
+            format!("RELEASES: CABEM {LIMIT} EM CADA"),
             &used.join(" · "),
             see(true, "homes"),
         );
@@ -3012,7 +3005,7 @@ fn job_line(s: &State, b: &Outbox, j: &Job) -> Value {
         _ => 0,
     });
     l["home"] = json!(match s.tag(j.release) {
-        t if t.is_empty() && s.loaded => "SEM LUGAR".to_string(),
+        t if t.is_empty() && s.loaded => s.next_home().to_uppercase(),
         t => t,
     });
     l["live"] = json!(j.step == Step::Sending);

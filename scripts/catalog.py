@@ -33,6 +33,10 @@ import zipfile
 
 SOURCE = "conteudo"
 OUTPUT = "catalogo"
+# GitHub takes 1000 files a release; some places stay free for catalog.json
+# and for what is replaced. When one is full the next is made: catalogo-2...
+# (never `conteudo...`: what the converter makes would be converted again)
+ROOM = 990
 VERSION = 1
 ARCHIVES = {".zip", ".rar", ".7z", ".rgc", ".rgs"}
 GROUPS = {"universos.txt", "universes.txt"}
@@ -70,7 +74,7 @@ arraste os arquivos e salve com **Update release**. O catálogo é refeito em se
 Para separar os personagens por universo, anexe um `universos.txt` com uma linha para cada: \
 `SMASH LEAGUE: Kaito, Ryo`.
 
-Um release aceita até 1000 arquivos de até 2 GB. Para mais, crie outro com a tag `conteudo-2`.
+Um release aceita até 1000 arquivos de até 2 GB. O Modo Adm do jogo cria o próximo sozinho; à mão, crie outro com a tag `conteudo-2`.
 """
 
 
@@ -315,6 +319,50 @@ def release(tag):
     return json.loads(r.stdout) if r.returncode == 0 else None
 
 
+def outputs():
+    """The releases the game downloads from, in order: {tag: names on it}."""
+    repo = os.environ["GH_REPO"]
+    r = gh("api", "--paginate", f"repos/{repo}/releases?per_page=100", "--jq", ".[] | {id, tag_name, draft}")
+    out = {}
+    for rel in map(json.loads, r.stdout.splitlines()):
+        m = re.fullmatch(OUTPUT + r"(?:-(\d+))?", rel["tag_name"])
+        if m and not rel["draft"]:
+            n = gh("api", "--paginate", f"repos/{repo}/releases/{rel['id']}/assets?per_page=100", "--jq", ".[].name")
+            out[int(m[1] or 1)] = (rel["tag_name"], set(n.stdout.splitlines()))
+    return dict(out[k] for k in sorted(out))
+
+
+def spread(held, names, room=ROOM):
+    """{name: tag} for files to publish: over the one of that name, else the
+    first release with room, else one more. `held` is brought up to date."""
+    where = {}
+    for name in names:
+        tag = next((t for t, there in held.items() if name in there), None)
+        tag = tag or next((t for t, there in held.items() if len(there) < room), None)
+        if tag is None:
+            n = 2
+            while f"{OUTPUT}-{n}" in held:
+                n += 1
+            tag = f"{OUTPUT}-{n}"
+            held[tag] = set()
+        held[tag].add(name)
+        where[name] = tag
+    return where
+
+
+def publish(held, files):
+    """Upload `files`, making releases as needed; {name: its address}."""
+    old = set(held)
+    where = spread(held, [f.name for f in files])
+    base = f"https://github.com/{os.environ['GH_REPO']}/releases/download"
+    for tag in dict.fromkeys(where.values()):
+        if tag not in old:
+            text = f"Continuação de `{OUTPUT}`, que encheu. Gerado automaticamente: não edite."
+            gh("release", "create", tag, "--prerelease", "--title", f"Catálogo do jogo: {tag} (automático)", "--notes", text)
+        gh("release", "upload", tag, "--clobber", *[str(f) for f in files if where[f.name] == tag])
+    return {name: f"{base}/{tag}/{name}" for name, tag in where.items()}
+
+
 def release_assets(rel):
     repo = os.environ["GH_REPO"]
     r = gh("api", "--paginate", f"repos/{repo}/releases/{rel['id']}/assets?per_page=100", "--jq", ".[]")
@@ -392,7 +440,7 @@ def sync(a):
         with tempfile.TemporaryDirectory() as d:
             gh("release", "download", asset["tag"], "-p", asset["name"], "-D", d)
             texts.append(pathlib.Path(d, asset["name"]).read_text(errors="replace"))
-    base = f"https://github.com/{os.environ['GH_REPO']}/releases/download/{OUTPUT}/"
+    held = outputs()
     start, tmp = time.time(), pathlib.Path(tempfile.mkdtemp())
     stale = drop(catalog, gone)
     while True:
@@ -417,23 +465,24 @@ def sync(a):
             for it in catalog["items"][before:]:
                 if it["kind"] == "music":
                     continue
-                it["url"] = base + it["file"]
                 shutil.move(work / it["file"], out / it["file"])
                 if it["face"]:
                     shutil.move(work / it["face"]["file"], art / it["face"]["file"])
         art_pack(catalog, [i for i in catalog["items"] if i.get("face")], art, out)
-        for p in catalog["packs"]:
-            p["url"] = base + p["file"]
-        files = sorted(str(p) for p in out.iterdir())
-        if files:
-            gh("release", "upload", OUTPUT, "--clobber", *files)
+        urls = publish(held, sorted(out.iterdir()))
+        for i in catalog["items"] + catalog["packs"]:
+            if i["file"] in urls and i.get("kind") != "music":
+                i["url"] = urls[i["file"]]
         apply_groups(catalog, texts, map(key, lists))
         # after its files: it must never name one that is not there yet
         (tmp / "catalog.json").write_text(finish(catalog))
         gh("release", "upload", OUTPUT, "--clobber", str(tmp / "catalog.json"))
         keep = {i["file"] for i in catalog["items"]} | {p["file"] for p in catalog["packs"]}
         for name in set(stale) - keep:
-            gh("release", "delete-asset", OUTPUT, name, "--yes", check=False)
+            for tag, there in held.items():
+                if name in there:
+                    gh("release", "delete-asset", tag, name, "--yes", check=False)
+                    there.discard(name)
         stale = []
         if not new or time.time() - start > BUDGET:
             break

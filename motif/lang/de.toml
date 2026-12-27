@@ -1181,6 +1181,13 @@ this_fighter_has_no_command_file = "DIESER CHARAKTER HAT KEINE COMMAND-DATEI"
 training = "TRAINING"
 what_the_dummy_does = "WAS DER DUMMY TUT"
 
+[player]
+playlist = "PLAYLIST"
+order = "ZIEHEN ÄNDERT DIE REIHENFOLGE"
+none = "NOCH KEINE MUSIK"
+get = "MUSIK LADEN"
+silent = "DIE MUSIKLAUTSTÄRKE STEHT IN DEN OPTIONEN AUF NULL"
+
 [practice]
 back_to_title = "ZUM TITEL"
 cpu_level_options = "CPU-STUFE: OPTIONEN"

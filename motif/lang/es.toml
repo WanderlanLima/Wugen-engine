@@ -1183,6 +1183,13 @@ this_fighter_has_no_command_file = "ESTE PERSONAJE NO TIENE ARCHIVO DE COMANDOS"
 training = "ENTRENAMIENTO"
 what_the_dummy_does = "QUÉ HACE EL MANIQUÍ"
 
+[player]
+playlist = "LISTA"
+order = "ARRASTRA PARA CAMBIAR EL ORDEN"
+none = "AÚN NO HAY MÚSICA"
+get = "DESCARGAR MÚSICA"
+silent = "EL VOLUMEN DE LA MÚSICA ESTÁ A CERO EN OPCIONES"
+
 [practice]
 back_to_title = "VOLVER AL TÍTULO"
 cpu_level_options = "NIVEL DE LA CPU: OPCIONES"

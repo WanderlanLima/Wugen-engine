@@ -1185,6 +1185,13 @@ this_fighter_has_no_command_file = "THIS FIGHTER HAS NO COMMAND FILE"
 training = "TRAINING"
 what_the_dummy_does = "WHAT THE DUMMY DOES"
 
+[player]
+playlist = "PLAYLIST"
+order = "DRAG TO CHANGE THE ORDER"
+none = "NO SONGS YET"
+get = "GET SONGS"
+silent = "THE MUSIC VOLUME IS AT ZERO IN OPTIONS"
+
 [practice]
 back_to_title = "BACK TO TITLE"
 cpu_level_options = "CPU LEVEL: OPTIONS"

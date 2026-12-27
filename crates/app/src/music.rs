@@ -3,6 +3,7 @@
 //! * `title`, `select` and `vs` (any extension below) play on that screen,
 //!   before the theme's own song.
 //! * A stage whose `bgmusic` file is missing finds it there by name.
+//! * In the menus the player on the title plays them all ([`crate::jukebox`]).
 //! * Every other song is for fights on stages without music: one is drawn
 //!   per fight.
 
@@ -20,7 +21,7 @@ fn stem(p: &Path) -> String {
 }
 
 /// The songs in `root/music/`, sorted.
-fn songs(root: &Path) -> Vec<PathBuf> {
+pub fn songs(root: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(root.join("music")) else {
         return Vec::new();
     };

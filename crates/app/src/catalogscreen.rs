@@ -61,13 +61,28 @@ fn missing(r: &Row) -> bool {
     !r.1 && !matches!(r.2, Some(Job::Queued | Job::Running(_) | Job::Done))
 }
 
+/// The next visit starts at the songs.
+static SONGS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn songs_first() {
+    SONGS.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Page {
     pub fn open() -> Self {
+        let songs = SONGS.swap(false, std::sync::atomic::Ordering::Relaxed);
         if let Some(c) = crate::catalog::get() {
             c.look_installed();
             c.retry();
             c.renew(crate::catalog::STALE);
             c.check_updates();
+            if songs {
+                return Self {
+                    tab: 2,
+                    ..Self::default()
+                }
+                .grouped();
+            }
             // the notice of the title leads here: to the tab it is about
             if let Some(tab) = KINDS.iter().position(|k| !c.outdated(k.0).is_empty()) {
                 return Self {

@@ -96,6 +96,7 @@ mod inkgen;
 mod inkscreens;
 mod input;
 mod invite;
+mod jukebox;
 mod keepscreen;
 mod keylabel;
 mod kit;
