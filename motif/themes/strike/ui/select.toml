@@ -6,10 +6,10 @@
 # Data: title, prompt, rows[] {world named count cells[] {index kind press
 # name_up face has_face warn broken p1 p2 fighter remote preparing progress bad paused new star event}},
 # place {row world at}, forms {open strip can many name count cells[] {name_up
-# face body whole on press}}, join {on line done}, help {on one name_up face
+# face body whole plate cutout on press}}, join {on line done}, help {on one name_up face
 # body}, world_on (the universe shown alone), solo1 / solo2 / aid1 / aid2,
 # card1/card2 {name_up author portrait body body_shows
-# body_waits status ok bad record picked cpu present; facts* = those flags
+# plate cutout body_waits status ok bad record picked cpu present; facts* = those flags
 # while no team mode is on; team_on modes[] sizes[] {label on off}
 # slots[] {label face has_face picked next empty} team_hint colour colour_n},
 # lead1 / lead2 / pair (who has the stage), beside1 / beside2, ready,
@@ -80,7 +80,7 @@ visible = "solo1"
   x = 14
   tint = [0.93, 0.09, 0.25, 0.55]
   sway = [7, 4, 240]
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [150, 0, 20]
   image = "{card1.body}"
@@ -93,7 +93,7 @@ visible = "solo1"
   [[node.children]]
   kind = "image"
   x = 0
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [60, 0, 12]
   image = "{card1.body}"
@@ -107,7 +107,7 @@ visible = "solo1"
   kind = "image"
   x = 0
   tint = [1.0, 0.31, 0.4, 0.95]
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [60, 0, 12]
   once = 18
@@ -118,6 +118,66 @@ visible = "solo1"
   h = 660
   fit = "contain"
   fit_y = 1
+
+  # a picture with a background of its own: on the theme's slant
+  [[node.children]]
+  kind = "panel"
+  x = "2%"
+  y = 62
+  w = "79%"
+  h = 560
+  skew = 80
+  radius = 0
+  color = [0.93, 0.09, 0.25, 0.9]
+  color_to = [0.93, 0.09, 0.25, 0.15]
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [120, 0, 18]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.body}"
+  x = "-1%"
+  y = 52
+  w = "79%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.body}"
+  tint = [1.0, 1.0, 1.0, 0.75]
+  blend = "add"
+  once = 14
+  x = "-1%"
+  y = 52
+  w = "79%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "panel"
+  x = "-1%"
+  y = 52
+  w = "79%"
+  h = 560
+  skew = 80
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.85]
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
 
   # its sprites are being opened
   [[node.children]]
@@ -693,7 +753,7 @@ visible = "solo2"
   x = -14
   tint = [0.15, 0.33, 1.0, 0.55]
   sway = [7, 4, 240]
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [-150, 0, 20]
   image = "{card2.body}"
@@ -707,7 +767,7 @@ visible = "solo2"
   [[node.children]]
   kind = "image"
   x = 0
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [-60, 0, 12]
   image = "{card2.body}"
@@ -722,7 +782,7 @@ visible = "solo2"
   kind = "image"
   x = 0
   tint = [0.38, 0.68, 1.0, 0.95]
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [-60, 0, 12]
   once = 18
@@ -734,6 +794,68 @@ visible = "solo2"
   fit = "contain"
   fit_y = 1
   flip = true
+
+  # a picture with a background of its own: on the theme's slant
+  [[node.children]]
+  kind = "panel"
+  x = "2%"
+  y = 62
+  w = "79%"
+  h = 560
+  skew = 80
+  radius = 0
+  color = [0.15, 0.33, 1.0, 0.9]
+  color_to = [0.15, 0.33, 1.0, 0.15]
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-120, 0, 18]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.body}"
+  x = "-1%"
+  y = 52
+  w = "79%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  flip = true
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-60, 0, 12]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.body}"
+  tint = [1.0, 1.0, 1.0, 0.75]
+  blend = "add"
+  once = 14
+  x = "-1%"
+  y = 52
+  w = "79%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  flip = true
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-60, 0, 12]
+
+  [[node.children]]
+  kind = "panel"
+  x = "-1%"
+  y = 52
+  w = "79%"
+  h = 560
+  skew = 80
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.85]
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-60, 0, 12]
 
   # its sprites are being opened
   [[node.children]]
@@ -1304,12 +1426,25 @@ enter_time = 14
   fit = "contain"
   fit_y = 1
   alpha = 0.5
-  visible = "help.whole"
+  visible = "help.cutout"
+
+  [[node.children]]
+  kind = "image"
+  image = "{help.body}"
+  x = "-6%"
+  y = 190
+  w = "52%"
+  h = 400
+  skew = 57
+  fit = "cover"
+  fit_y = 0.06
+  alpha = 0.45
+  visible = "help.plate"
 
   [[node.children]]
   kind = "image"
   tint = [1.0, 0.6, 0.1, 0.7]
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [150, 0, 20]
   sway = [-7, 4, 240]
@@ -1323,7 +1458,7 @@ enter_time = 14
 
   [[node.children]]
   kind = "image"
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [60, 0, 12]
   image = "{card1.body}"
@@ -1337,7 +1472,7 @@ enter_time = 14
   [[node.children]]
   kind = "image"
   tint = [1.0, 0.84, 0.16, 0.95]
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [60, 0, 12]
   once = 18
@@ -1349,6 +1484,66 @@ enter_time = 14
   h = 660
   fit = "contain"
   fit_y = 1
+
+  # a picture with a background of its own: on the theme's slant
+  [[node.children]]
+  kind = "panel"
+  x = "14.5%"
+  y = 62
+  w = "72%"
+  h = 560
+  skew = 80
+  radius = 0
+  color = [1.0, 0.6, 0.1, 0.9]
+  color_to = [1.0, 0.6, 0.1, 0.15]
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [120, 0, 18]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.body}"
+  x = "12%"
+  y = 52
+  w = "72%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.body}"
+  tint = [1.0, 1.0, 1.0, 0.75]
+  blend = "add"
+  once = 14
+  x = "12%"
+  y = 52
+  w = "72%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "panel"
+  x = "12%"
+  y = 52
+  w = "72%"
+  h = 560
+  skew = 80
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.85]
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
 
   [[node.children]]
   kind = "text"
@@ -1610,12 +1805,25 @@ enter_time = 14
   fit = "contain"
   fit_y = 1
   alpha = 0.5
-  visible = "help.whole"
+  visible = "help.cutout"
+
+  [[node.children]]
+  kind = "image"
+  image = "{help.body}"
+  x = "-6%"
+  y = 190
+  w = "52%"
+  h = 400
+  skew = 57
+  fit = "cover"
+  fit_y = 0.06
+  alpha = 0.45
+  visible = "help.plate"
 
   [[node.children]]
   kind = "image"
   tint = [1.0, 0.6, 0.1, 0.7]
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [150, 0, 20]
   sway = [-7, 4, 240]
@@ -1629,7 +1837,7 @@ enter_time = 14
 
   [[node.children]]
   kind = "image"
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [60, 0, 12]
   image = "{card2.body}"
@@ -1643,7 +1851,7 @@ enter_time = 14
   [[node.children]]
   kind = "image"
   tint = [1.0, 0.84, 0.16, 0.95]
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [60, 0, 12]
   once = 18
@@ -1655,6 +1863,66 @@ enter_time = 14
   h = 660
   fit = "contain"
   fit_y = 1
+
+  # a picture with a background of its own: on the theme's slant
+  [[node.children]]
+  kind = "panel"
+  x = "14.5%"
+  y = 62
+  w = "72%"
+  h = 560
+  skew = 80
+  radius = 0
+  color = [1.0, 0.6, 0.1, 0.9]
+  color_to = [1.0, 0.6, 0.1, 0.15]
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [120, 0, 18]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.body}"
+  x = "12%"
+  y = 52
+  w = "72%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.body}"
+  tint = [1.0, 1.0, 1.0, 0.75]
+  blend = "add"
+  once = 14
+  x = "12%"
+  y = 52
+  w = "72%"
+  h = 560
+  skew = 80
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "panel"
+  x = "12%"
+  y = 52
+  w = "72%"
+  h = 560
+  skew = 80
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.85]
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [60, 0, 12]
 
   [[node.children]]
   kind = "text"
@@ -1897,7 +2165,7 @@ visible = "pair"
   x = 14
   tint = [0.93, 0.09, 0.25, 0.55]
   sway = [7, 4, 240]
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [150, 0, 20]
   image = "{card1.body}"
@@ -1910,7 +2178,7 @@ visible = "pair"
   [[node.children]]
   kind = "image"
   x = 0
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [60, 0, 12]
   image = "{card1.body}"
@@ -1924,7 +2192,7 @@ visible = "pair"
   kind = "image"
   x = 0
   tint = [1.0, 0.31, 0.4, 0.95]
-  visible = "card1.body_shows"
+  visible = "card1.cutout"
   pop = "card1.body"
   arrive = [60, 0, 12]
   once = 18
@@ -1935,6 +2203,66 @@ visible = "pair"
   h = 470
   fit = "contain"
   fit_y = 1
+
+  # a picture with a background of its own: on the theme's slant
+  [[node.children]]
+  kind = "panel"
+  x = "3.5%"
+  y = 118
+  w = "82%"
+  h = 470
+  skew = 64
+  radius = 0
+  color = [0.93, 0.09, 0.25, 0.9]
+  color_to = [0.93, 0.09, 0.25, 0.15]
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [120, 0, 18]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.body}"
+  x = "1%"
+  y = 108
+  w = "82%"
+  h = 470
+  skew = 64
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.body}"
+  tint = [1.0, 1.0, 1.0, 0.75]
+  blend = "add"
+  once = 14
+  x = "1%"
+  y = 108
+  w = "82%"
+  h = 470
+  skew = 64
+  fit = "cover"
+  fit_y = 0.06
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
+
+  [[node.children]]
+  kind = "panel"
+  x = "1%"
+  y = 108
+  w = "82%"
+  h = 470
+  skew = 64
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.85]
+  visible = "card1.plate"
+  pop = "card1.body"
+  arrive = [60, 0, 12]
 
   # its sprites are being opened
   [[node.children]]
@@ -2462,7 +2790,7 @@ visible = "pair"
   x = -14
   tint = [0.15, 0.33, 1.0, 0.55]
   sway = [7, 4, 240]
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [-150, 0, 20]
   image = "{card2.body}"
@@ -2476,7 +2804,7 @@ visible = "pair"
   [[node.children]]
   kind = "image"
   x = 0
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [-60, 0, 12]
   image = "{card2.body}"
@@ -2491,7 +2819,7 @@ visible = "pair"
   kind = "image"
   x = 0
   tint = [0.38, 0.68, 1.0, 0.95]
-  visible = "card2.body_shows"
+  visible = "card2.cutout"
   pop = "card2.body"
   arrive = [-60, 0, 12]
   once = 18
@@ -2503,6 +2831,68 @@ visible = "pair"
   fit = "contain"
   fit_y = 1
   flip = true
+
+  # a picture with a background of its own: on the theme's slant
+  [[node.children]]
+  kind = "panel"
+  x = "3.5%"
+  y = 118
+  w = "82%"
+  h = 470
+  skew = 64
+  radius = 0
+  color = [0.15, 0.33, 1.0, 0.9]
+  color_to = [0.15, 0.33, 1.0, 0.15]
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-120, 0, 18]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.body}"
+  x = "1%"
+  y = 108
+  w = "82%"
+  h = 470
+  skew = 64
+  fit = "cover"
+  fit_y = 0.06
+  flip = true
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-60, 0, 12]
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.body}"
+  tint = [1.0, 1.0, 1.0, 0.75]
+  blend = "add"
+  once = 14
+  x = "1%"
+  y = 108
+  w = "82%"
+  h = 470
+  skew = 64
+  fit = "cover"
+  fit_y = 0.06
+  flip = true
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-60, 0, 12]
+
+  [[node.children]]
+  kind = "panel"
+  x = "1%"
+  y = 108
+  w = "82%"
+  h = 470
+  skew = 64
+  radius = 0
+  border = 2
+  border_color = [1.0, 1.0, 1.0, 0.85]
+  visible = "card2.plate"
+  pop = "card2.body"
+  arrive = [-60, 0, 12]
 
   # its sprites are being opened
   [[node.children]]
@@ -5734,7 +6124,7 @@ enter_time = 12
       h = 334
       fit = "contain"
       fit_y = 1
-      visible = "item.whole"
+      visible = "item.cutout"
 
       [[node.children.children.children]]
       kind = "image"
@@ -5746,6 +6136,30 @@ enter_time = 12
       fit = "contain"
       fit_y = 0.5
       visible = "item.part"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "{item.body}"
+      x = 4
+      y = 2
+      w = 146
+      h = 348
+      skew = 15.7
+      fit = "cover"
+      fit_y = 0.06
+      visible = "item.plate"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 4
+      y = 170
+      w = 146
+      h = 182
+      skew = 8.2
+      radius = 0
+      color = [0.04, 0.04, 0.048, 0.0]
+      color_to = [0.04, 0.04, 0.048, 1.0]
+      visible = "item.plate"
 
       [[node.children.children.children]]
       kind = "text"

@@ -464,6 +464,9 @@ pub struct UiScreen {
     pause_focus: Option<String>,
     /// Title: installed fighters the feature panel cycles through (newest first).
     featured: Vec<Featured>,
+    /// VERSUS, RESULT: whose picture has a background of its own
+    /// ([`crate::cardart::fills`]).
+    plates: [bool; 2],
     feature_at: usize,
     /// Title: the owner's notices ([`crate::events`]): the one on show, and
     /// whether it is open.
@@ -838,7 +841,9 @@ impl UiScreen {
         let [a, b] = sides;
         for (i, p) in [a, b].into_iter().enumerate() {
             if let Some((w, h, rgba, _)) = p.image {
-                s.mem.insert(format!("p{}", i + 1), (w, h, rgba));
+                let img = (w, h, rgba);
+                s.plates[i] = crate::cardart::fills(&img);
+                s.mem.insert(format!("p{}", i + 1), img);
             }
             s.mem
                 .insert(format!("name{}", i + 1), (0, 0, p.name.into_bytes()));
@@ -1052,6 +1057,7 @@ impl UiScreen {
         let mut s = Self::load(UiKind::Result, motif, root, sys, config, lib)?;
         for (i, art) in info.arts.iter().enumerate() {
             if let Some(img) = art {
+                s.plates[i] = crate::cardart::fills(img);
                 s.mem.insert(format!("p{}", i + 1), img.clone());
             }
         }
@@ -1323,10 +1329,13 @@ impl UiScreen {
 
     /// Fighter on the title's feature panel.
     fn featured_json(&self) -> Value {
+        let plate = |f: &Featured| crate::cardart::is_plate(Path::new(&f.art));
         match self.featured.get(self.feature_at) {
             Some(f) => json!({
                 "name": f.name,
                 "art": f.art,
+                "plate": plate(f),
+                "cutout": !plate(f),
                 "source": f.source,
                 "present": true,
                 "week": f.week,
@@ -1490,6 +1499,7 @@ impl UiScreen {
             panel: "moves",
             pause_focus: None,
             featured: Vec::new(),
+            plates: [false; 2],
             feature_at: 0,
             event_at: 0,
             player_open: false,
@@ -1622,7 +1632,8 @@ impl UiScreen {
                 };
                 let side = |i: usize| {
                     let has = self.mem.contains_key(&format!("p{i}"));
-                    json!({ "name": name(i), "name_up": name(i).to_uppercase(), "art": format!("mem:p{i}"), "has_art": has, "team": team(i) })
+                    let plate = self.plates[i - 1];
+                    json!({ "name": name(i), "name_up": name(i).to_uppercase(), "art": format!("mem:p{i}"), "has_art": has, "plate": has && plate, "cutout": has && !plate, "team": team(i) })
                 };
                 let (stage_name, stage_thumb) = setup
                     .and_then(|s| s.stage.as_ref())
@@ -1641,6 +1652,7 @@ impl UiScreen {
                     let w = r.winner;
                     let winner_name = w.map(|i| r.names[i].clone()).unwrap_or_default();
                     let has_art = w.is_some_and(|i| r.arts[i].is_some());
+                    let plate = w.is_some_and(|i| self.plates[i]);
                     let headline = match w {
                         Some(_) => t("result.winner"),
                         None => t("result.draw"),
@@ -1654,6 +1666,8 @@ impl UiScreen {
                         "winner": winner_name,
                         "winner_art": w.map(|i| format!("mem:p{}", i + 1)).unwrap_or_default(),
                         "has_art": has_art,
+                        "plate": plate,
+                        "cutout": has_art && !plate,
                         "p1": r.names[0],
                         "p2": r.names[1],
                         "rounds": format!("{} - {}", r.wins[0], r.wins[1]),
@@ -3822,7 +3836,15 @@ impl Host<'_> {
             self.mem
                 .and_then(|m| m.get(name))
                 .filter(|(w, h, _)| *w > 0 && *h > 0)
-                .map(|(w, h, rgba)| (self.r.add_rgba(*w, *h, rgba), *w, *h, None))
+                .map(|(w, h, rgba)| {
+                    // (the owner's pictures are no pixel art)
+                    let tex = if [*w, *h] == crate::cardart::SIZE {
+                        self.r.add_smooth(*w, *h, rgba)
+                    } else {
+                        self.r.add_rgba(*w, *h, rgba)
+                    };
+                    (tex, *w, *h, None)
+                })
         } else if let Some(spec) = key.strip_prefix("sff:") {
             let mut it = spec
                 .split(',')

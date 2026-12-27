@@ -391,6 +391,9 @@ pub struct NodeDef {
     /// Image fit alignment 0..1 per axis (default 0.5; `fit_y = 1` sits on the bottom edge).
     pub fit_x: Option<f32>,
     pub fit_y: Option<f32>,
+    /// Image: the part drawn, bound text `x y w h` with each 0..1 of the
+    /// picture (`fit` places that part).
+    pub crop: Option<String>,
     /// Slanted clip of the node and its subtree: horizontal insets
     /// `[top-left, bottom-left, top-right, bottom-right]` in virtual pixels.
     pub cut: Option<[f32; 4]>,
@@ -1387,6 +1390,24 @@ fn wrap_text(p: &mut dyn Painter, font: i32, scale: f32, text: &str, width: f32)
 /// The scale `text` draws at to fit `width`: `scale` when it fits, else the
 /// largest smaller whole scale that does (pixel fonts stay crisp), else
 /// the fraction that makes it fit (never below a quarter of `scale`).
+/// The texels a `crop` of `x y w h` names.
+fn part_of(p: &mut dyn Painter, key: &str, crop: &str) -> Option<[u32; 4]> {
+    let mut v = crop.split_whitespace().map(|v| v.parse::<f32>().ok());
+    let [x, y, w, h] = [v.next()??, v.next()??, v.next()??, v.next()??];
+    let (iw, ih) = p.image_size(key)?;
+    let at = |v: f32, of: u32| libm::roundf(v.clamp(0.0, 1.0) * of as f32) as u32;
+    let (sx, sy) = (
+        at(x, iw).min(iw.saturating_sub(1)),
+        at(y, ih).min(ih.saturating_sub(1)),
+    );
+    Some([
+        sx,
+        sy,
+        at(w, iw).clamp(1, iw - sx),
+        at(h, ih).clamp(1, ih - sy),
+    ])
+}
+
 fn fit_scale(p: &mut dyn Painter, font: i32, scale: f32, text: &str, width: f32) -> f32 {
     if width <= 0.0 || text.is_empty() {
         return scale;
@@ -4055,20 +4076,23 @@ impl Ui {
         self.instances = instances;
     }
 
-    /// `src` texels and destination of an image drawn with the node's `fit`.
+    /// `src` texels and destination of an image, or of a `part` of it, drawn with
+    /// the node's `fit`.
     fn fit_image(
         p: &mut dyn Painter,
         key: &str,
         n: &NodeDef,
         rect: Rect,
+        part: Option<[u32; 4]>,
     ) -> (Option<[u32; 4]>, Rect) {
         let mode = n.fit.as_deref().unwrap_or("stretch");
         if mode == "stretch" {
-            return (None, rect);
+            return (part, rect);
         }
-        let Some((iw, ih)) = p.image_size(key) else {
+        let Some((iw, ih)) = part.map(|c| (c[2], c[3])).or_else(|| p.image_size(key)) else {
             return (None, rect);
         };
+        let (px, py) = part.map_or((0, 0), |c| (c[0], c[1]));
         if iw == 0 || ih == 0 || rect.w <= 0.0 || rect.h <= 0.0 {
             return (None, rect);
         }
@@ -4084,8 +4108,8 @@ impl Ui {
             }
             let sy = (ihf - sh) * fy;
             let src = [
-                sx.max(0.0) as u32,
-                sy.max(0.0) as u32,
+                px + sx.max(0.0) as u32,
+                py + sy.max(0.0) as u32,
                 (sw as u32).max(1),
                 (sh as u32).max(1),
             ];
@@ -4095,7 +4119,7 @@ impl Ui {
             let (w, h) = (iwf * s, ihf * s);
             // the slack is split on whole units so the picture sits square in its box
             (
-                None,
+                part,
                 Rect {
                     x: rect.x + libm::roundf((rect.w - w) * fx),
                     y: rect.y + libm::roundf((rect.h - h) * fy),
@@ -4373,7 +4397,9 @@ impl Ui {
                         tint: n.tint,
                         add,
                     };
-                    let (src, dst) = Self::fit_image(p, &key, n, rect);
+                    let crop = n.crop.as_ref().map(|c| interpolate(c, &inst.ctx));
+                    let part = crop.and_then(|c| part_of(p, &key, &c));
+                    let (src, dst) = Self::fit_image(p, &key, n, rect, part);
                     p.draw_image_fx(&key, src, dst, &fx, clip);
                 }
             }
@@ -6622,6 +6648,39 @@ fit_y = 1
                 .all(|r| r.is_some_and(|r| r.deg == -3.0 && r.cx == 200.0))
         );
         assert_eq!(p.rot, None, "transform reset after drawing");
+    }
+
+    #[test]
+    fn a_crop_keeps_its_shape() {
+        let part = |fit: &str| {
+            let text = format!(
+                r#"
+[[node]]
+kind = "image"
+image = "x"
+crop = "{{part}}"
+w = 200
+h = 100
+{fit}
+"#
+            );
+            let n = ScreenDef::parse(&text).unwrap().node.remove(0);
+            let mut p = rec();
+            let src = part_of(&mut p, "x", "0.5 0.25 0.5 0.5");
+            let all = Rect {
+                w: 200.0,
+                h: 100.0,
+                ..Rect::default()
+            };
+            Ui::fit_image(&mut p, "x", &n, all, src)
+        };
+        // 50x100 texels of a 100x200 picture, from (50, 50)
+        assert_eq!(part("").0, Some([50, 50, 50, 100]));
+        let (src, dst) = part("fit = \"cover\"\nfit_y = 0");
+        assert_eq!((src, dst.w, dst.h), (Some([50, 50, 50, 25]), 200.0, 100.0));
+        let (src, dst) = part("fit = \"contain\"");
+        assert_eq!((src, dst.w, dst.h), (Some([50, 50, 50, 100]), 50.0, 100.0));
+        assert_eq!(part_of(&mut rec(), "x", "not a part"), None);
     }
 
     #[test]

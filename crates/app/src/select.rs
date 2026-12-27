@@ -64,7 +64,7 @@ impl SelectScreen {
                 Ok((dir, m)) => {
                     let load = |p: &Option<rugen_content::PortraitInfo>| {
                         let p = p.as_ref()?;
-                        let (w, h, rgba) = rugen_content::read_png(&dir.join(&p.file)).ok()?;
+                        let (w, h, rgba) = crate::cardart::read(&dir.join(&p.file)).ok()?;
                         Some((w, h, rgba, p.axis))
                     };
                     let small = load(&m.portrait_small);

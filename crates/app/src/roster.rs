@@ -618,9 +618,10 @@ impl Roster {
     }
 
     /// Forms share a card: on shelves with one cursor (a second player has no
-    /// button to open them), and not in what a search finds.
+    /// button to open them). What a search finds shares one too: the card
+    /// shows the form that was found.
     fn stacks(&self) -> bool {
-        self.shelved() && !self.dual() && self.query.is_empty()
+        self.shelved() && !self.dual()
     }
 
     /// Sort the cells into cards again.
@@ -866,6 +867,19 @@ impl Roster {
     fn lay_out(&mut self) {
         let worlds: Vec<usize> = (0..self.cells.len()).map(|c| self.world_of(c)).collect();
         self.lay_out_by(|c| worlds[c]);
+        // a cursor on a form that is behind another now: on that card
+        if self.stacks()
+            && let Slot::Char(c) = self.hover_slot[0]
+            && !self.slots.contains(&Slot::Char(c))
+        {
+            let kin = |s: &&Slot| matches!(s, Slot::Char(o) if self.kin(*o, c));
+            if let Some(&s) = self.slots.iter().find(kin) {
+                self.hover_slot[0] = s;
+                if let Slot::Char(o) = s {
+                    self.hover = Some(o);
+                }
+            }
+        }
     }
 
     fn lay_out_by(&mut self, world_of: impl Fn(usize) -> usize) {
@@ -875,7 +889,8 @@ impl Roster {
             for &c in &self.order {
                 let first = self.card(c).first().copied().unwrap_or(c);
                 if seen.insert(first) {
-                    heads.push((first, self.front(c)));
+                    let found = !self.query.is_empty() && !self.form.contains_key(&first);
+                    heads.push((first, if found { c } else { self.front(c) }));
                 }
             }
             if self.sort == Sort::Universe && self.universe.is_none() {
@@ -1002,8 +1017,12 @@ impl Roster {
     /// opponent is in TRAINING; the computer plays it at COMPUTER LEVEL.
     pub fn set_cpu(&mut self, cpu: [bool; 2]) {
         if self.mode == Mode::Versus {
-            self.human = [!cpu[0], !cpu[1]];
+            let had = std::mem::replace(&mut self.human, [!cpu[0], !cpu[1]]);
             self.picking = self.next_picking();
+            // with one cursor left the forms share their cards again
+            if self.human != had {
+                self.reorder();
+            }
         }
     }
 
@@ -1336,7 +1355,12 @@ impl Roster {
 
     /// Search text from the input widget.
     pub fn set_query(&mut self, q: &str) {
-        self.query = q.to_ascii_lowercase();
+        let q = q.to_ascii_lowercase();
+        if self.query != q && !q.is_empty() {
+            // (the cards show what is found, not what was looked at before)
+            self.form.clear();
+        }
+        self.query = q;
         self.reorder();
     }
 
@@ -1662,7 +1686,7 @@ impl Roster {
         let c = self.picks[side].first().and_then(|&i| self.cells.get(i));
         let img = c.and_then(|c| {
             let p = c.manifest.portrait_big.as_ref()?;
-            let (w, h, rgba) = rugen_content::read_png(&c.dir.join(&p.file)).ok()?;
+            let (w, h, rgba) = crate::cardart::read(&c.dir.join(&p.file)).ok()?;
             Some((w, h, rgba, p.axis))
         });
         Portrait::new(
@@ -2008,6 +2032,7 @@ impl Roster {
                 let face = of(&manifest.portrait_small).or_else(|| of(&manifest.portrait_big));
                 let body = self.figure(c);
                 let whole = body.is_some();
+                let plate = self.is_plate(c);
                 json!({
                     "name_up": name(c),
                     "initial": initial(&manifest.display_name),
@@ -2016,6 +2041,8 @@ impl Roster {
                     "no_face": face.is_none(),
                     "body": body.map(|b| b.display().to_string()).unwrap_or_default(),
                     "whole": whole,
+                    "plate": whole && plate,
+                    "cutout": whole && !plate,
                     "part": !whole && face.is_some(),
                     "on": c == cell,
                     "remote": self.cells[c].remote.is_some(),
@@ -2091,7 +2118,11 @@ impl Roster {
             );
             let body = self.figure(c);
             v["body"] = Value::from(body.map_or(String::new(), |b| b.display().to_string()));
-            v["whole"] = Value::from(v["body"] != "");
+            let whole = v["body"] != "";
+            let plate = self.is_plate(c);
+            v["whole"] = Value::from(whole);
+            v["plate"] = Value::from(whole && plate);
+            v["cutout"] = Value::from(whole && !plate);
         }
         v
     }
@@ -2119,6 +2150,14 @@ impl Roster {
         drawn(&c.manifest)
             .map(|f| c.dir.join(f))
             .or_else(|| self.bodies.get(&cell).cloned().flatten())
+    }
+
+    /// Its large picture has a background of its own.
+    fn is_plate(&self, cell: usize) -> bool {
+        self.shelved()
+            && self.cells.get(cell).is_some_and(|c| {
+                drawn(&c.manifest).is_some_and(|f| crate::cardart::is_plate(&c.dir.join(f)))
+            })
     }
 
     /// Fighters with no portrait: read the standing sprite of the one a
@@ -2376,6 +2415,10 @@ impl Roster {
             && self.shelf_fits > 0
             && c.pending.is_none()
             && cell.is_some_and(|i| !self.bodies.contains_key(&i));
+        // one that fills its rectangle is drawn on the theme's slant
+        let plate = look.is_none() && cell.is_some_and(|i| self.is_plate(i));
+        v["plate"] = Value::from(!waits && plate);
+        v["cutout"] = Value::from(!waits && !plate);
         v["body_waits"] = Value::from(waits);
         v["body_shows"] = Value::from(!waits);
         v["body"] = Value::from(body.unwrap_or_else(|| portrait.clone()));
@@ -2904,8 +2947,38 @@ mod tests {
         let again = paper(Mode::Arcade, &ids, "forms");
         assert_eq!(rows(&again), rows(&r));
         // a second player's cursor finds every one of them
-        let two = paper(Mode::Versus, &ids, "forms");
+        let mut two = paper(Mode::Versus, &ids, "forms");
         assert_eq!(two.slots.len(), 7);
+        // the computer has no cursor: one card for each fighter again
+        two.set_cpu([false, true]);
+        assert_eq!(rows(&two), rows(&r));
+        two.set_cpu([false, false]);
+        assert_eq!(two.slots.len(), 7);
+        clear_paper(&r);
+    }
+
+    /// A search finds the fighter once, as the form that was looked for.
+    #[test]
+    fn a_search_shows_one_card_for_all_forms() {
+        let mut r = paper(Mode::Arcade, &["Kaito", "Kaito-3", "Mia"], "find");
+        let found = |r: &Roster| {
+            let mut all: Vec<String> = rows(r).into_iter().flat_map(|w| w.1).collect();
+            all.retain(|i| i != "?");
+            all
+        };
+        r.set_query("kaito");
+        assert_eq!(found(&r), ["Kaito"]);
+        assert_eq!(
+            r.data(&Profile::default(), "")["rows"][0]["cells"][0]["forms"],
+            "×2"
+        );
+        r.set_query("kaito-3");
+        assert_eq!(found(&r), ["Kaito-3"]);
+        // the other one is on the card still
+        r.action("look:0");
+        r.action("form:0");
+        assert_eq!(found(&r), ["Kaito"]);
+        assert_eq!(r.hover, Some(0));
         clear_paper(&r);
     }
 

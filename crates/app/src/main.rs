@@ -65,6 +65,7 @@ mod android;
 mod bench;
 mod beyondgen;
 mod botfight;
+mod cardart;
 mod catalog;
 mod catalogitem;
 mod catalogscreen;

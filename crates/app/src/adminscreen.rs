@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use rugen_content::Library;
 use serde_json::{Value, json};
 
-use crate::admin::{self, Asset, Cmd, Entry, Parcel, State};
+use crate::admin::{self, Asset, Cmd, Entry, Parcel, State, drop_copy};
 use crate::catalog::{Kind, size};
 use crate::control::{self, Lock};
 use crate::events::{self, Event, When};
@@ -119,6 +119,18 @@ enum For {
     Cast,
 }
 
+/// The picture of a fighter: chosen, moved into the frame, kept in the draft.
+#[derive(Debug)]
+struct Framing {
+    id: String,
+    name: String,
+    /// What was chosen, and the file the page draws it from.
+    chosen: Option<(crate::uiscreen::MemImage, PathBuf)>,
+    frame: crate::cardart::Frame,
+    /// Being read, away from the screen.
+    opening: Option<Receiver<anyhow::Result<(crate::uiscreen::MemImage, PathBuf)>>>,
+}
+
 /// What has a name that is in use: it takes the place of the other, or both
 /// stay ([`Page::clash`]).
 #[derive(Clone, Debug)]
@@ -203,6 +215,8 @@ pub struct Page {
     sure: Option<&'static str>,
     /// The universes are on show, for this.
     choosing: Option<For>,
+    /// A fighter's picture is being chosen.
+    framing: Option<Framing>,
     /// The next file sent takes this one's place.
     over: Option<Asset>,
     /// The page asks what to do with these.
@@ -349,6 +363,20 @@ fn open_manager(_lib: &Library, folder: bool) {
     }
 }
 
+/// Let the owner choose a picture ([`picked`] follows). A computer has no
+/// gallery here: `WUGEN_ADMIN_PICTURE` stands in.
+fn open_pictures() {
+    #[cfg(target_os = "android")]
+    crate::android::pick_picture();
+    #[cfg(not(target_os = "android"))]
+    picked(
+        std::env::var_os("WUGEN_ADMIN_PICTURE")
+            .map(PathBuf::from)
+            .into_iter()
+            .collect(),
+    );
+}
+
 /// A storage's own folder has a number for a name.
 fn storage_name(path: &Path) -> Option<&'static str> {
     if path == Path::new("/storage/emulated/0") {
@@ -390,6 +418,7 @@ impl Page {
             only: None,
             sure: None,
             choosing: None,
+            framing: None,
             over: None,
             clash: None,
             both: false,
@@ -420,7 +449,36 @@ impl Page {
     }
 
     pub fn moved(&mut self) -> bool {
-        let new = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut new = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(f) = &mut self.framing {
+            if new.is_some() {
+                (self.away, self.seen) = (false, 0);
+            }
+            if let Some(path) = new.take().and_then(|p| p.into_iter().next()) {
+                let (tx, rx) = channel();
+                let lib = self.lib.clone();
+                f.opening = Some(rx);
+                std::thread::spawn(move || {
+                    let got = crate::cardart::open(&lib, &path);
+                    drop_copy(&path);
+                    tx.send(got)
+                });
+            }
+            if let Some(got) = f.opening.as_ref().and_then(|o| o.try_recv().ok()) {
+                f.opening = None;
+                self.seen = 0;
+                match got {
+                    Ok(c) => {
+                        f.chosen = Some(c);
+                        f.frame = Default::default();
+                    }
+                    Err(e) => {
+                        log::warn!("admin: picture: {e:#}");
+                        self.said = "NÃO DEU PARA ABRIR ESTA IMAGEM. TENTE OUTRA.".into();
+                    }
+                }
+            }
+        }
         if let Some(paths) = new.filter(|_| self.tab == SEND) {
             self.away = false;
             match paths.as_slice() {
@@ -568,6 +626,8 @@ impl Page {
             // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
+        } else if self.framing.is_some() {
+            self.unframe();
         } else if self.clash.take().is_some() {
             // (what was marked still is)
         } else if std::mem::take(&mut self.homes) {
@@ -878,6 +938,91 @@ impl Page {
                 .filter_map(|a| Some((admin::was(&a.name), a.size, in_place(s, &a)?)))
                 .collect(),
         }
+    }
+
+    /// Done with the picture, whatever became of it.
+    fn unframe(&mut self) {
+        self.framing = None;
+        self.away = false;
+        crate::cardart::close(&self.lib);
+    }
+
+    /// The picture a card shows: the draft's, else the fighter's own.
+    fn art_of(&self, id: &str) -> Option<PathBuf> {
+        let f = self.draft.panel.fighter(id)?;
+        crate::cardart::card_of(f.art.as_ref()?)
+    }
+
+    fn framing_view(&self, f: &Framing) -> View {
+        let own = |f: &Framing| {
+            let f = self.draft.panel.fighter(&f.id);
+            f.is_some_and(|f| f.art.is_some())
+        };
+        let mut acts = Vec::new();
+        let says = if f.chosen.is_some() {
+            acts.push(main("USAR ESTA", "keep"));
+            acts.push(btn("OUTRA IMAGEM", "picture"));
+            "MOVA OS TRÊS CONTROLES ATÉ O ROSTO FICAR BOM NOS TRÊS LUGARES. VALE PARA TODOS DEPOIS DE PUBLICAR."
+        } else {
+            acts.push(main("ESCOLHER IMAGEM", "picture"));
+            if own(f) {
+                acts.push(btn("USAR A ORIGINAL", "bare"));
+            }
+            "ESCOLHA UMA IMAGEM DO CELULAR. ELA APARECE NO CARTÃO, NA SELEÇÃO E NA TELA DE VS. A LUTA NÃO MUDA."
+        };
+        acts.push(btn("VOLTAR", "back"));
+        View {
+            side: idle("IMAGEM", says),
+            acts,
+            ..Default::default()
+        }
+    }
+
+    /// The three places a picture shows in, for the page to draw.
+    fn framing_json(&self, s: &State) -> Value {
+        let Some(f) = &self.framing else {
+            return json!({ "on": false });
+        };
+        let part = f.chosen.as_ref().map(|(i, _)| f.frame.part([i.0, i.1]));
+        // (as wide and high as the theme's: `strikescreens/select.toml`)
+        let crop = |w: f32, h: f32| {
+            let Some(p) = part else {
+                return String::new();
+            };
+            let [x, y, w, h] = crate::cardart::covered(p, w, h, 0.06);
+            format!("{x:.4} {y:.4} {w:.4} {h:.4}")
+        };
+        let now = match &f.chosen {
+            Some((_, path)) => Some(path.display().to_string()),
+            None => {
+                let e = fighters(s).find(|e| e.id == f.id);
+                let full = self.draft.panel.fighter(&f.id).and_then(|f| {
+                    Some(
+                        crate::cardart::local(f.art.as_ref()?)?
+                            .full
+                            .display()
+                            .to_string(),
+                    )
+                });
+                full.or_else(|| self.art.clone()).or_else(|| self.face(e?))
+            }
+        };
+        let pct = |v: f32| libm::roundf(v * 100.0) as i32;
+        let dial = |name: &str, v: f32| json!({ "name": name, "v": v, "pct": pct(v) });
+        json!({
+            "on": true,
+            "name": f.name.to_uppercase(),
+            "initial": initial(&f.name),
+            "image": now.clone().unwrap_or_default(),
+            "has": now.is_some(),
+            "tall": crop(146.0, 348.0),
+            "card": crop(116.0, 88.0),
+            "big": crop(300.0, 300.0),
+            "moves": f.chosen.is_some(),
+            "zoom": dial("APROXIMAR", f.frame.zoom),
+            "side": dial("LADO", f.frame.at[0]),
+            "high": dial("ALTURA", f.frame.at[1]),
+        })
     }
 
     /// What is marked in the bin.
@@ -1257,6 +1402,61 @@ impl Page {
                 }
             }
             "empty" => self.sure = Some("empty"),
+            // --- a fighter's picture
+            "image" => {
+                if let Some(e) = self.entry(&s) {
+                    let named = self.draft.panel.fighter(&e.id);
+                    let name = named.and_then(|f| f.name.clone()).unwrap_or(e.name);
+                    self.framing = Some(Framing {
+                        id: e.id,
+                        name,
+                        chosen: None,
+                        frame: Default::default(),
+                        opening: None,
+                    });
+                }
+            }
+            "picture" if self.framing.is_some() => {
+                self.away = true;
+                open_pictures();
+            }
+            "zoom" | "aside" | "high" => {
+                if let (Some(f), Ok(v)) = (&mut self.framing, arg.parse::<f32>()) {
+                    let v = v.clamp(0.0, 1.0);
+                    match what {
+                        "zoom" => f.frame.zoom = v,
+                        "aside" => f.frame.at[0] = v,
+                        _ => f.frame.at[1] = v,
+                    }
+                }
+            }
+            "keep" => {
+                let got = self.framing.as_ref().and_then(|f| {
+                    let (img, _) = f.chosen.as_ref()?;
+                    let art = crate::cardart::keep(&self.lib, img, &f.frame);
+                    Some((f.id.clone(), art))
+                });
+                match got {
+                    Some((id, Ok(art))) => {
+                        self.edit(&s, |p| p.change(&id, |f| f.art = Some(art)));
+                        self.unframe();
+                        if self.said.is_empty() {
+                            self.said = "A IMAGEM ESTÁ NO RASCUNHO. FALTA PUBLICAR.".into();
+                        }
+                    }
+                    Some((_, Err(e))) => {
+                        log::warn!("admin: picture: {e:#}");
+                        self.said = "NÃO DEU PARA GUARDAR A IMAGEM.".into();
+                    }
+                    None => {}
+                }
+            }
+            "bare" => {
+                if let Some(id) = self.framing.as_ref().map(|f| f.id.clone()) {
+                    self.edit(&s, |p| p.change(&id, |f| f.art = None));
+                    self.unframe();
+                }
+            }
             // --- a name that is in use
             "both" | "instead" => match self.clash.take() {
                 Some(Clash::Files(files)) => {
@@ -1297,6 +1497,7 @@ impl Page {
                 self.choosing = None;
                 self.over = None;
                 (self.clash, self.both) = (None, false);
+                self.unframe();
                 self.turn();
                 (self.adding, self.homes) = (false, false);
                 if self.tab == SEND {
@@ -1596,6 +1797,7 @@ impl Page {
                 Some(For::Order) => "ORDEM DOS UNIVERSOS".into(),
                 Some(For::Cast) => "LUTADORES DO EVENTO".into(),
                 None if self.clash.is_some() => "JÁ EXISTE NO JOGO".into(),
+                None if self.framing.is_some() => "IMAGEM DO CARTÃO".into(),
                 None => "MODO ADM".into(),
             },
             "needs_key": false,
@@ -1607,6 +1809,7 @@ impl Page {
             "show_shelves": !shelves.is_empty(),
             "shelves": shelves,
             "rows": rows,
+            "framing": self.framing_json(&s),
             "show_lines": !view.lines.is_empty(),
             "lines": view.lines,
             "empty": view.empty,
@@ -1678,6 +1881,7 @@ impl Page {
             })
             && self.tuning.is_empty()
             && self.clash.is_none()
+            && self.framing.is_none()
             && !self.homes
             && !(self.on_files() && self.asking() && !queue)
     }
@@ -1686,6 +1890,16 @@ impl Page {
     fn explain(&self, s: &State) -> String {
         if self.clash.is_some() {
             return "NADA MUDA ANTES DE VOCÊ ESCOLHER.".into();
+        }
+        if let Some(f) = &self.framing {
+            return if f.opening.is_some() {
+                "ABRINDO A IMAGEM..."
+            } else if self.away {
+                "ESPERANDO VOCÊ ESCOLHER A IMAGEM..."
+            } else {
+                "FICA NO RASCUNHO ATÉ VOCÊ PUBLICAR."
+            }
+            .into();
         }
         if self.tab == SEND && self.choosing.is_none() {
             if self.homes {
@@ -1754,6 +1968,9 @@ impl Page {
         }
         if let Some(c) = &self.clash {
             return self.clash_view(s, c);
+        }
+        if let Some(f) = &self.framing {
+            return self.framing_view(f);
         }
         match self.tab {
             SEND if self.homes => self.homes_view(s),
@@ -2707,6 +2924,9 @@ impl Page {
     }
 
     fn face(&self, e: &Entry) -> Option<String> {
+        if let Some(own) = self.art_of(&e.id) {
+            return Some(own.display().to_string());
+        }
         let c = crate::catalog::get()?;
         let face = e.face.as_ref().filter(|f| c.has_face(f))?;
         Some(c.dir().join(face).display().to_string())
@@ -2938,9 +3158,12 @@ impl Page {
         let list = facts.iter().map(|f| json!({ "text": f.to_uppercase() }));
         v["list"] = list.collect();
         v["listed"] = json!(true);
-        let face = self.art.clone().or_else(|| self.face(e));
-        v["whole"] = json!(self.art.is_some());
-        v["portrait"] = json!(self.art.is_none() && face.is_some());
+        // (the owner's picture, as it will be once it is published)
+        let own = self.art_of(&e.id).map(|p| p.display().to_string());
+        let whole = own.is_none() && self.art.is_some();
+        let face = own.or_else(|| self.art.clone()).or_else(|| self.face(e));
+        v["whole"] = json!(whole);
+        v["portrait"] = json!(!whole && face.is_some());
         v["initial"] = json!(initial(&e.name));
         v["pictured"] = json!(face.is_some());
         v["face"] = json!(face.unwrap_or_default());
@@ -2964,6 +3187,7 @@ impl Page {
                 btn("AGRUPAR", "join")
             });
             acts.push(btn("AUTOR", "author"));
+            acts.push(if one { btn("IMAGEM", "image") } else { off() });
             acts.push(btn("UNIVERSO", "universe"));
             let first = marked.iter().all(|e| p.place(&e.id) != usize::MAX);
             acts.push(toggle(first, "PÔR NA FRENTE", "first"));
@@ -2989,10 +3213,6 @@ impl Page {
         } else {
             off()
         });
-        // (deleting stays in the corner)
-        if self.tab == 0 {
-            acts.push(off());
-        }
         let files = files_of(marked);
         let taken: usize = files
             .iter()

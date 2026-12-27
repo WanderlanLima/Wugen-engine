@@ -654,6 +654,12 @@ impl Catalog {
 
     /// The portrait file of `item`, once unpacked.
     pub fn face_path(&self, item: &Item) -> Option<PathBuf> {
+        // (the owner's own picture of it comes first)
+        if item.kind == Kind::Char
+            && let Some(own) = crate::cardart::card(&item.id)
+        {
+            return Some(own);
+        }
         let f = item.face.as_ref()?;
         self.has_face(&f.file).then(|| self.dir.join(&f.file))
     }

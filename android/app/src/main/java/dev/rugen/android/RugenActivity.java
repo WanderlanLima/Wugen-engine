@@ -11,7 +11,12 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.ImageDecoder;
+import android.graphics.Matrix;
 import android.hardware.input.InputManager;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -55,6 +60,9 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     private static final int PICK_STAGES = 2;
     private static final int SEND_FILES = 11;
     private static final int SEND_FOLDER = 12;
+    private static final int SEND_PICTURE = 13;
+    /** The longest side of a picture handed to the game. */
+    private static final int PICTURE = 1440;
     private static final int NOTIFY = 40;
     /** The notification was asked for once. */
     private boolean asked;
@@ -450,6 +458,12 @@ public final class RugenActivity extends NativeActivity implements InputManager.
             new Thread(() -> nativePicked(toSend(chosen, folder)), "send").start();
             return;
         }
+        if (request == SEND_PICTURE) {
+            List<Uri> chosen = result == RESULT_OK && data != null ? uris(data) : new ArrayList<>();
+            new Thread(() -> nativePicked(chosen.isEmpty() ? "" : picture(chosen.get(0))), "picture")
+                    .start();
+            return;
+        }
         if (result != RESULT_OK || data == null
                 || (request != PICK_FIGHTERS && request != PICK_STAGES)) {
             return;
@@ -495,6 +509,95 @@ public final class RugenActivity extends NativeActivity implements InputManager.
                 nativePicked(roots);
             }
         });
+    }
+
+    /** Open the phone's pictures: one for a fighter's card. */
+    public void pickPicture() {
+        runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*");
+            try {
+                startActivityForResult(i, SEND_PICTURE);
+            } catch (ActivityNotFoundException e) {
+                toast(getString(R.string.no_picker));
+                nativePicked("");
+            }
+        });
+    }
+
+    /** The picture as a PNG the game reads, whatever it was; empty: it is none. */
+    private String picture(Uri uri) {
+        File to = new File(new File(new File(getCacheDir(), "wugen-send"),
+                Long.toString(System.currentTimeMillis())), "0/imagem.png");
+        try {
+            Bitmap b = upright(uri);
+            if (b == null) {
+                throw new IOException(getString(R.string.unreadable));
+            }
+            float k = Math.min(1f, (float) PICTURE / Math.max(b.getWidth(), b.getHeight()));
+            if (k < 1f) {
+                b = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)),
+                        Math.max(1, Math.round(b.getHeight() * k)), true);
+            }
+            File dir = to.getParentFile();
+            if (!dir.isDirectory() && !dir.mkdirs()) {
+                throw new IOException(dir.getPath());
+            }
+            try (OutputStream out = new FileOutputStream(to)) {
+                b.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            return to.getPath();
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            toast(getString(R.string.unreadable) + '\n' + e.getMessage());
+            return "";
+        }
+    }
+
+    /** Read the picture no bigger than it has to be, turned as it was taken. */
+    private Bitmap upright(Uri uri) throws IOException {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return ImageDecoder.decodeBitmap(
+                    ImageDecoder.createSource(getContentResolver(), uri), (d, info, source) -> {
+                        // (its pixels are read back)
+                        d.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                        int n = shrink(info.getSize().getWidth(), info.getSize().getHeight());
+                        d.setTargetSampleSize(n);
+                    });
+        }
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            BitmapFactory.decodeStream(in, null, o);
+        }
+        o.inSampleSize = shrink(o.outWidth, o.outHeight);
+        o.inJustDecodeBounds = false;
+        Bitmap b;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            b = BitmapFactory.decodeStream(in, null, o);
+        }
+        int turn = 0;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            int how = in == null ? 0 : new ExifInterface(in).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+            turn = how == ExifInterface.ORIENTATION_ROTATE_90 ? 90
+                    : how == ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                    : how == ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+        }
+        if (b == null || turn == 0) {
+            return b;
+        }
+        Matrix m = new Matrix();
+        m.postRotate(turn);
+        return Bitmap.createBitmap(b, 0, 0, b.getWidth(), b.getHeight(), m, true);
+    }
+
+    private static int shrink(int w, int h) {
+        int n = 1;
+        while (Math.max(w, h) / (n * 2) >= PICTURE) {
+            n *= 2;
+        }
+        return n;
     }
 
     /** The phone's storage and its cards, one per line; empty: not allowed. */

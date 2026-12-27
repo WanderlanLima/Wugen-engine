@@ -486,11 +486,9 @@ fn cards_paged(n: usize) -> bool {
 /// `old`: here, in a version the catalogue replaced.
 fn card(c: &Catalog, (i, here, job): &Row, temp: bool, old: bool) -> Value {
     let here = *here && !old;
-    let face = i
-        .face
-        .as_ref()
-        .filter(|f| c.has_face(&f.file))
-        .map(|f| c.dir().join(&f.file).display().to_string())
+    let face = c
+        .face_path(i)
+        .map(|f| f.display().to_string())
         .unwrap_or_default();
     let (state, busy, progress) = match job {
         _ if here && temp => (t("catalog.temporary").to_string(), false, 1.0),

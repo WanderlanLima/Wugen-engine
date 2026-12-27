@@ -292,6 +292,12 @@ pub fn pick(folder: bool) {
     call_void("pickToSend", "(Z)V", &[Arg::Flag(folder)]);
 }
 
+/// Open the phone's pictures for the owner's page: the one chosen comes as a
+/// PNG, the right way up ([`crate::adminscreen::picked`] follows).
+pub fn pick_picture() {
+    call_void("pickPicture", "()V", &[]);
+}
+
 /// The phone's storage and its cards, when the game may read them.
 pub fn storage_roots() -> Vec<std::path::PathBuf> {
     let all = call_string("storageRoots").unwrap_or_default();

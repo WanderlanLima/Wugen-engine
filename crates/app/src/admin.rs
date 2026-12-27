@@ -520,6 +520,7 @@ fn entries(assets: &[Asset], l: &Listing) -> Vec<Entry> {
         let ext = a.name.rsplit_once('.').map_or("", |x| x.1).to_lowercase();
         let name = a.name.to_lowercase();
         let own = [LISTS[0], LISTS[1], crate::panel::FILE].contains(&name.as_str());
+        let own = own || crate::cardart::is_art(&name);
         if own || ["part", "lixo"].contains(&ext.as_str()) {
             continue;
         }
@@ -559,7 +560,7 @@ fn entries(assets: &[Asset], l: &Listing) -> Vec<Entry> {
 
 /// The activity copies what the file manager does not give a path for into
 /// `wugen-send/<pick>/<n>/`: once sent it goes.
-fn drop_copy(path: &Path) {
+pub fn drop_copy(path: &Path) {
     let home = path.parent();
     let ours = home.and_then(|p| p.parent()?.parent());
     if let Some(home) = home.filter(|_| ours.is_some_and(|p| p.ends_with("wugen-send"))) {
@@ -1576,6 +1577,8 @@ impl Admin {
             !crate::panel::refused(&key.public()),
             "ESTE APARELHO AINDA NÃO PODE PUBLICAR. VEJA SEGURANÇA > OUTRO APARELHO. O RASCUNHO FICOU GUARDADO."
         );
+        self.send_art(&mut p)?;
+        self.say("PUBLICANDO...");
         let blob = key.sign(crate::panel::PURPOSE, &p)?;
         let text = serde_json::to_string(&blob)?;
         let dir = self.lib.cache_dir();
@@ -1587,11 +1590,81 @@ impl Admin {
         done?;
         crate::panel::take(&self.lib, &text)?;
         crate::owner::published(&self.lib, &live, &p);
+        self.drop_art(&p);
         Ok(if crate::panel::in_build(&key.public()) {
             "PUBLICADO: OS JOGADORES RECEBEM QUANDO ABRIREM O JOGO".into()
         } else {
             "PUBLICADO, MAS SÓ ESTE APARELHO ACEITA POR ENQUANTO. VEJA SEGURANÇA".into()
         })
+    }
+
+    /// The pictures of `p` that are not on a release go up; each says where
+    /// it is.
+    fn send_art(&self, p: &mut crate::panel::Panel) -> anyhow::Result<()> {
+        let wants: Vec<String> = p
+            .fighters
+            .values()
+            .filter_map(|f| Some(f.art.as_ref()?.file()))
+            .collect();
+        let there = |s: &State, name: &str| {
+            let a = s.assets.iter().find(|a| a.name == name)?;
+            let home = s.homes.iter().find(|h| h.id == a.release)?;
+            Some(home.tag.clone())
+        };
+        let left = |s: &State| wants.iter().filter(|w| there(s, w).is_none()).count();
+        let (all, mut n) = (left(&self.lock()), 0);
+        for (id, f) in &mut p.fighters {
+            let Some(art) = &mut f.art else { continue };
+            let name = art.file();
+            // (two fighters may share one)
+            if there(&self.lock(), &name).is_none() {
+                n += 1;
+                self.say(format!("ENVIANDO AS IMAGENS: {n} DE {all}..."));
+                let file = crate::cardart::local(art).with_context(|| {
+                    format!(
+                        "A IMAGEM DE {} NÃO ESTÁ MAIS NESTE APARELHO. ESCOLHA DE NOVO",
+                        id.to_uppercase()
+                    )
+                })?;
+                let size = std::fs::metadata(&file.full)?.len();
+                // (a file of its own, in no list: where there is room)
+                let job = Job {
+                    id: u64::MAX,
+                    path: file.full.clone(),
+                    name: name.clone(),
+                    label: name.clone(),
+                    size,
+                    universe: None,
+                    over: None,
+                    release: 0,
+                    step: crate::outbox::Step::Sending,
+                    grouped: false,
+                };
+                self.put(&file.full, &name, None, Some(&job))?;
+            }
+            art.tag = there(&self.lock(), &name).context("A IMAGEM NÃO CHEGOU AO GITHUB")?;
+        }
+        Ok(())
+    }
+
+    /// Pictures no fighter wears any more leave the releases (this device
+    /// has them still, should an older panel come back).
+    fn drop_art(&self, p: &crate::panel::Panel) {
+        let used: Vec<String> = p
+            .fighters
+            .values()
+            .filter_map(|f| Some(f.art.as_ref()?.file()))
+            .collect();
+        let all = self.lock().assets.clone();
+        let old = all
+            .iter()
+            .filter(|a| crate::cardart::is_art(&a.name) && !used.contains(&a.name));
+        for a in old {
+            match self.delete(a) {
+                Ok(()) => self.with(|s| s.assets.retain(|x| x.id != a.id)),
+                Err(e) => log::warn!("admin: {}: {e:#}", a.name),
+            }
+        }
     }
 
     /// One of the page's own files, on the first release: the game looks for

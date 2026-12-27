@@ -1,7 +1,7 @@
 # Strike: VERSUS. Coordinates are 1280x720.
 # One slash across the whole screen: P1 under it, P2 over it, their names in
 # opposite corners.
-# Data: p1/p2 {name name_up art has_art team}, stage {name thumb has_thumb},
+# Data: p1/p2 {name name_up art has_art plate cutout team}, stage {name thumb has_thumb},
 # countdown, waiting {on line progress}.
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
@@ -80,7 +80,7 @@ h = "100%"
     anchor = "bl"
     tint = [0.04, 0.04, 0.048, 0.7]
     sway = [10, 4, 220]
-    visible = "p1.has_art"
+    visible = "p1.cutout"
 
     [[node.children.children]]
     kind = "image"
@@ -92,7 +92,7 @@ h = "100%"
     fit = "contain"
     fit_y = 1
     anchor = "bl"
-    visible = "p1.has_art"
+    visible = "p1.cutout"
 
   # ---- P2
   [[node.children]]
@@ -151,7 +151,7 @@ h = "100%"
     anchor = "br"
     tint = [0.04, 0.04, 0.048, 0.7]
     sway = [10, 4, 220]
-    visible = "p2.has_art"
+    visible = "p2.cutout"
 
     [[node.children.children]]
     kind = "image"
@@ -164,7 +164,102 @@ h = "100%"
     fit_y = 1
     flip = true
     anchor = "br"
-    visible = "p2.has_art"
+    visible = "p2.cutout"
+
+  # ---- pictures with a background of their own: on the theme's slant
+  # (out of the sides, whose cut would shear them line by line)
+  [[node.children]]
+  kind = "panel"
+  w = "56%"
+  h = "100%"
+  enter = "left"
+  enter_time = 16
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 70
+    y = 58
+    w = 430
+    h = 560
+    skew = 123
+    radius = 0
+    color = [1.0, 0.31, 0.4, 0.95]
+    color_to = [1.0, 0.31, 0.4, 0.3]
+    visible = "p1.plate"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{p1.art}"
+    x = 96
+    y = 44
+    w = 430
+    h = 560
+    skew = 123
+    crop = "0 0 1 0.86"
+    fit = "cover"
+    fit_y = 0.06
+    visible = "p1.plate"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 96
+    y = 44
+    w = 430
+    h = 560
+    skew = 123
+    radius = 0
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 0.9]
+    visible = "p1.plate"
+
+  [[node.children]]
+  kind = "panel"
+  w = "56%"
+  h = "100%"
+  anchor = "tr"
+  enter = "right"
+  enter_time = 16
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 70
+    y = 152
+    w = 430
+    h = 540
+    skew = 123
+    radius = 0
+    anchor = "tr"
+    color = [0.38, 0.68, 1.0, 0.95]
+    color_to = [0.38, 0.68, 1.0, 0.3]
+    visible = "p2.plate"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{p2.art}"
+    x = 96
+    y = 138
+    w = 430
+    h = 540
+    skew = 123
+    crop = "0 0 1 0.86"
+    fit = "cover"
+    anchor = "tr"
+    fit_y = 0.06
+    flip = true
+    visible = "p2.plate"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 96
+    y = 138
+    w = 430
+    h = 540
+    skew = 123
+    radius = 0
+    anchor = "tr"
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 0.9]
+    visible = "p2.plate"
 
 # ---- the slash
 [[node]]

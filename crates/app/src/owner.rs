@@ -123,6 +123,13 @@ fn said(old: &Fighter, new: &Fighter) -> String {
     text("NOME", &old.name, &new.name);
     text("AUTOR", &old.author, &new.author);
     text("UNIVERSO", &old.world, &new.world);
+    let art = |f: &Fighter| f.art.as_ref().map(|a| a.sha256.clone());
+    if art(old) != art(new) {
+        out.push(match new.art {
+            Some(_) => "IMAGEM NOVA".into(),
+            None => "IMAGEM ORIGINAL".into(),
+        });
+    }
     let mut flag = |a: bool, b: bool, on: &str, off: &str| {
         if a != b {
             out.push(if b { on } else { off }.to_string());

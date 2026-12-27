@@ -1,7 +1,7 @@
 # Strike: RESULT. Coordinates are 1280x720.
 # The winner fills the right side past the slash (`hot` P1, `cold` P2), the name
 # and the numbers are on the left and what to do next runs along the foot.
-# Data: winner, winner_line (NAME WINS), winner_art, has_art, hot, cold, draw,
+# Data: winner, winner_line (NAME WINS), winner_art, has_art, plate, cutout, hot, cold, draw,
 # quote, stats[] {label value}, full[] {label won lost} (both sides' numbers),
 # loser {name art has_art}, menu[] {id label action}, rounds, rank.
 background = [0.04, 0.04, 0.048, 1.0]
@@ -71,21 +71,6 @@ speed = 0.0
 visible = "hot"
 
 [[node]]
-kind = "image"
-image = "{winner_art}"
-dock = "right bottom"
-x = 606
-y = 30
-w = 640
-h = 690
-fit = "contain"
-fit_y = 1
-flip = true
-tint = [0.04, 0.04, 0.048, 0.7]
-sway = [12, 5, 240]
-visible = "hot"
-
-[[node]]
 kind = "panel"
 dock = "right"
 x = 560
@@ -148,7 +133,7 @@ fit_y = 1
 flip = true
 tint = [0.04, 0.04, 0.048, 0.7]
 sway = [12, 5, 240]
-visible = "cold"
+visible = "cutout"
 
 # ---- the winner
 [[node]]
@@ -162,7 +147,55 @@ h = 690
 fit = "contain"
 fit_y = 1
 flip = true
-visible = "has_art"
+visible = "cutout"
+enter = "right"
+enter_time = 18
+
+# a picture with a background of its own: on the theme's slant
+[[node]]
+kind = "panel"
+x = 698
+y = 74
+w = 440
+h = 590
+skew = 160
+radius = 0
+color = [1.0, 1.0, 1.0, 0.95]
+color_to = [1.0, 1.0, 1.0, 0.3]
+visible = "plate"
+dock = "right bottom"
+enter = "right"
+enter_time = 18
+
+[[node]]
+kind = "image"
+image = "{winner_art}"
+x = 676
+y = 60
+w = 440
+h = 590
+skew = 160
+crop = "0 0 1 0.86"
+fit = "cover"
+fit_y = 0.06
+flip = true
+visible = "plate"
+dock = "right bottom"
+enter = "right"
+enter_time = 18
+
+[[node]]
+kind = "panel"
+x = 676
+y = 60
+w = 440
+h = 590
+skew = 160
+radius = 0
+border = 3
+border_color = [1.0, 1.0, 1.0, 0.9]
+visible = "plate"
+dock = "right bottom"
 enter = "right"
 enter_time = 18
 

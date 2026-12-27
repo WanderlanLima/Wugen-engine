@@ -266,6 +266,9 @@ impl ResultSource for Match {
 /// A catalogue fighter's portrait before its download: the face from the
 /// portrait pack, when that pack is unpacked (else `None`).
 fn catalog_face(id: &str) -> Option<crate::uiscreen::MemImage> {
+    if let Some(own) = crate::cardart::full(id) {
+        return crate::uiscreen::load_image(&own).ok();
+    }
     let c = crate::catalog::get()?;
     let face = c
         .list(crate::catalog::Kind::Char)
@@ -287,7 +290,7 @@ pub(crate) fn char_card(def: &std::path::Path) -> (String, Option<crate::uiscree
         return (id.replace('_', " "), catalog_face(&id));
     }
     let found = rugen_content::manifest_for(def);
-    let Some((dir, man)) = found else {
+    let Some((dir, mut man)) = found else {
         return (
             def.file_stem()
                 .map(|s| s.to_string_lossy().to_string())
@@ -295,11 +298,16 @@ pub(crate) fn char_card(def: &std::path::Path) -> (String, Option<crate::uiscree
             None,
         );
     };
+    crate::panel::dress(&mut man);
     let file = man
         .art
         .clone()
         .or_else(|| man.portrait_big.as_ref().map(|p| p.file.clone()));
-    let img = file.and_then(|f| crate::uiscreen::load_image(&dir.join(f)).ok());
+    let img = file.and_then(|f| {
+        let got = crate::uiscreen::load_image(&dir.join(&f));
+        got.inspect_err(|e| log::warn!("the picture of {}: {e:#}", man.id))
+            .ok()
+    });
     (man.display_name, img)
 }
 

@@ -61,6 +61,9 @@ pub struct Fighter {
     /// Stronger or weaker, outside the online ([`crate::tune`]).
     #[serde(skip_serializing_if = "crate::tune::Tune::is_normal")]
     pub tune: crate::tune::Tune,
+    /// Its picture in the menus.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub art: Option<crate::cardart::Art>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +126,7 @@ impl Panel {
             && self.control == o.control
     }
 
-    /// Name, author, maintenance.
+    /// Name, author, picture, maintenance.
     fn dress(&self, m: &mut Manifest) {
         let Some(f) = self.fighter(&m.id) else { return };
         if let Some(n) = &f.name {
@@ -131,6 +134,9 @@ impl Panel {
         }
         if let Some(a) = &f.author {
             m.author.clone_from(a);
+        }
+        if let Some(a) = &f.art {
+            crate::cardart::dress(a, m);
         }
         if f.paused {
             m.verify = Some(rugen_content::VerifyInfo {
@@ -209,6 +215,7 @@ fn kept(lib: &Library) -> PathBuf {
 
 /// Read the panel kept here (at launch, before the menus).
 pub fn read_kept(lib: &Library) {
+    crate::cardart::start(lib);
     if let Ok(text) = std::fs::read_to_string(kept(lib)) {
         match open(&text, crate::admin::own_key(lib).as_ref()) {
             Ok(p) => set(p),
@@ -246,6 +253,7 @@ pub fn refresh(lib: &Library) {
     if let Err(e) = got {
         log::info!("panel: {e:#}");
     }
+    crate::cardart::fetch(lib);
 }
 
 // ------------------------------------------------------------- the menus
