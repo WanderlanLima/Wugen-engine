@@ -1330,6 +1330,7 @@ impl World {
                 .update(b.u, b.d, back, fwd, b.a, b.b, b.c, b.x, b.y, b.z, b.s);
             let input = p.input.clone();
             p.cmds.step(&input);
+            self.pad_force(i);
             i += 1;
         }
 
@@ -1370,7 +1371,7 @@ impl World {
             if !self.players[i].removed && !self.players[i].broken {
                 self.players[i].acted = false;
                 self.running = Some(i);
-                let was = self.in_free().then(|| self.free_before());
+                let was = self.in_free().then(|| self.free_before(i));
                 if self.players[i].tag == crate::team::TagPhase::None {
                     if self.players[i].stun.phase != crate::stun::StunPhase::None {
                         self.stun_phase_step(i);
@@ -1771,7 +1772,7 @@ impl World {
         self.apply_pending(idx);
         if self.running.is_some_and(|r| idx < r) {
             // reused a slot the run loop already passed: take this tick's turn now
-            let was = self.in_free().then(|| self.free_before());
+            let was = self.in_free().then(|| self.free_before(idx));
             self.run(idx);
             if let Some(was) = was {
                 self.free_settle(idx, &was);
@@ -2237,7 +2238,12 @@ impl World {
         if keys && p.ctrl {
             let st = p.state_type;
             let no = p.state_no;
-            if p.guarding && p.inguarddist && !p.in_guard_state() && st != StateType::L && bb > 0 {
+            if p.guarding
+                && (p.inguarddist || self.pad_guards(i))
+                && !p.in_guard_state()
+                && st != StateType::L
+                && bb > 0
+            {
                 self.change_state(i, 120, None, None);
             } else if st == StateType::S && ub > 0 {
                 if no != 40 {
@@ -3492,7 +3498,8 @@ impl World {
             }
             Sctrl::PosSet { x, y } => {
                 if let Some(v) = self.evf(i, x) {
-                    let cx = self.cam_x;
+                    let cx = self.eye_x(i);
+                    self.free_scene(i);
                     let p = &mut self.players[i];
                     p.pos[0] = cx + v;
                     p.old_pos[0] = p.pos[0];
@@ -3691,8 +3698,8 @@ impl World {
         if p.mhv.cornerpush_veloff == 0.0 {
             return 0.0;
         }
-        let (bmin, bmax) = self.play_bounds();
         for (k, o) in self.players.iter().enumerate() {
+            let (bmin, bmax) = self.line_bounds(k);
             if o.move_type != MoveType::H || o.ghv.playerid != p.id {
                 continue;
             }

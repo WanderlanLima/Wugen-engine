@@ -37,7 +37,7 @@ const DRAIN: f32 = 1.2;
 /// An attack in flight closes on the enemy's height this fast.
 const HOME: f32 = 3.0;
 /// The highest anybody flies over the ground.
-const CEILING: f32 = 260.0;
+const CEILING: f32 = 170.0;
 /// So far off the floor a second press flies.
 const OFF: f32 = 8.0;
 /// A fall is a big hit from this share of the jump's speed: thrown so much
@@ -57,15 +57,19 @@ const BODY: f32 = 8.0;
 /// Without a 3D ground: left, right, far, near.
 const FLAT: [f32; 4] = [-700.0, 700.0, -500.0, 400.0];
 /// No further from the enemy than the camera can show.
-const LEASH: f32 = 760.0;
+const LEASH: f32 = 480.0;
+/// The fight stays this near the place it starts at: past it a stage has
+/// holes, edges and nothing to see.
+const ROUND: f32 = 420.0;
 /// The fighters start this much further apart.
 const APART: f32 = 1.7;
 
 /// What a fighter does in an Arena Brawl.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Bout {
-    /// Where it was last seen on the ground.
+    /// Where it was last seen, and the last place there with ground.
     last: Option<[f32; 2]>,
+    safe: Option<[f32; 2]>,
     pub fly: bool,
     /// The jump button: down now, pressed in the air, and what it does.
     held: bool,
@@ -112,10 +116,23 @@ impl World {
     }
 
     pub(crate) fn brawl_walls(&self) -> [f32; 4] {
-        match &self.free.ground {
+        let u = self.depth_unit();
+        let [l, r, far, near] = match &self.free.ground {
             Some(g) => g.walls,
-            None => FLAT.map(|v| v * self.depth_unit()),
-        }
+            None => FLAT.map(|v| v * u),
+        };
+        let ([x, z], by) = (self.brawl_home(), ROUND * u);
+        [
+            l.max(x - by),
+            r.min(x + by),
+            far.max(z - by),
+            near.min(z + by),
+        ]
+    }
+
+    /// The middle of the fight's ground.
+    fn brawl_home(&self) -> [f32; 2] {
+        self.free.ground.as_ref().map_or([0.0; 2], |g| g.home)
     }
 
     /// The ground's height at a place; `None` in a wall.
@@ -125,6 +142,11 @@ impl World {
         }
         let [l, r, far, near] = self.brawl_walls();
         if at[0] < l || at[0] > r || at[1] < far || at[1] > near {
+            return None;
+        }
+        let [x, z] = self.brawl_home();
+        let (x, z, by) = (at[0] - x, at[1] - z, ROUND * self.depth_unit());
+        if x * x + z * z > by * by {
             return None;
         }
         self.free.ground.as_ref().map_or(Some(0.0), |g| g.at(at))
@@ -213,7 +235,7 @@ impl World {
         }
         if !self.free.placed {
             self.free.placed = true;
-            let [hx, hz] = self.free.ground.as_ref().map_or([0.0; 2], |g| g.home);
+            let [hx, hz] = self.brawl_home();
             for i in 0..self.players.len() {
                 let at = self.free_spot(i);
                 let mut to = [hx + at.x * APART, hz + at.z];
@@ -381,6 +403,11 @@ impl World {
             }
             return;
         }
+        if self.free.scene > 0 {
+            // (a super's scene has a picture of its own, not the ground's)
+            self.walker_mut(i).bout.last = Some(now);
+            return;
+        }
         if let Some(b) = p.bind {
             self.brawl_held(i, b);
             self.walker_mut(i).bout.last = Some(now);
@@ -488,7 +515,12 @@ impl World {
                 self.free_put(i, to[0], to[1]);
             }
         }
-        w.bout.last = Some(to);
+        // left where nobody can be, by a hold or a scene: back
+        if self.ground_at(to).is_none() {
+            to = w.bout.safe.unwrap_or_else(|| self.brawl_home());
+            self.free_put(i, to[0], to[1]);
+        }
+        (w.bout.last, w.bout.safe) = (Some(to), Some(to));
         // (the push may have moved it along the line: keep what is known)
         w.z = self.walker(i).z;
         let ground = self.ground_at(to);
@@ -603,6 +635,7 @@ mod tests {
         w.add_player(d.clone(), 0, 1);
         w.add_player(d, 1, 2);
         w.free = Free::brawl(Some(Arc::new(hills())));
+        w.free.keys = false;
         for _ in 0..600 {
             w.step(&[]);
             if w.round.round_state() == 2 {

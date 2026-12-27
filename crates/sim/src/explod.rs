@@ -220,11 +220,12 @@ impl World {
                 e.pos = [0.0, 0.0];
                 let z = self.cam_zoom.max(0.05);
                 e.rel[0] /= z;
+                let by = self.eye_x(c) - self.cam_x;
                 [
                     if right {
-                        self.screen_right()
+                        self.screen_right() + by
                     } else {
-                        self.screen_left()
+                        self.screen_left() + by
                     },
                     0.0,
                 ]

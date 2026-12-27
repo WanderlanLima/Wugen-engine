@@ -444,6 +444,14 @@ impl CommandList {
         }
     }
 
+    /// Count `name` as done, for `ticks` more ticks.
+    pub(crate) fn force(&mut self, name: &str, ticks: i32) {
+        for &i in self.table.by_name.get(name).into_iter().flatten() {
+            let st = &mut self.state[i as usize];
+            st.buffered = st.buffered.max(ticks);
+        }
+    }
+
     pub fn active(&self, name: &str) -> bool {
         self.table
             .by_name

@@ -16,7 +16,11 @@ pub fn cards(input: &crate::config::Input) -> Value {
         "icon": "star",
         "title": t("special.free"),
         "desc": t("special.free_desc"),
-        "note": tf("special.free_note", &[("key", &jump)]),
+        "note": if crate::touch::enabled() {
+            t("special.free_note").to_string()
+        } else {
+            t("special.arena_keys").to_string()
+        },
         "action": "mode:free",
     })];
     out.push(json!({

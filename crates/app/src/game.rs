@@ -822,6 +822,18 @@ impl Shell {
         }
     }
 
+    /// The pad follows the fight on screen: an arena has buttons of its own.
+    fn sync_fight(&mut self) {
+        self.touch.depth = self.depth_fight();
+        self.touch.arena = match &mut self.screen {
+            Screen::Match(m) => {
+                let i = m.world.side_leader(0).unwrap_or(0);
+                m.world.pad_view(i)
+            }
+            _ => None,
+        };
+    }
+
     fn wants_pad(&self) -> bool {
         self.pause.is_none()
             && self.debug_ui.is_none()
@@ -844,7 +856,7 @@ impl Shell {
 
     /// A finger on a touch screen (window pixels).
     fn finger(&mut self, f: crate::touch::Finger) {
-        use crate::touch::{Layout, MenuAct};
+        use crate::touch::MenuAct;
         let Some((w, h)) = self.gpu.as_ref().map(|g| g.renderer.size()) else {
             return;
         };
@@ -859,8 +871,8 @@ impl Shell {
             if !self.config.touch.pad {
                 return;
             }
-            self.touch.depth = self.depth_fight();
-            let l = Layout::of(w, h, &self.config.touch).with_depth(self.touch.depth.is_some());
+            self.sync_fight();
+            let l = self.touch.layout(w, h, &self.config.touch);
             self.touch.pad.event(f, &l);
             self.touch.macros.hold(self.touch.pad.macros(&l));
             self.input.set_touch(self.touch.pad.mask(&l));
@@ -4446,7 +4458,7 @@ impl Shell {
             m.refresh_gpu(&mut g.renderer);
         }
         let menu = self.touch_menu();
-        self.touch.depth = self.depth_fight();
+        self.sync_fight();
         let sequences = self.macro_sequences();
         // a real gamepad in player 1's hands clears the glass until it is touched
         let show_pad = matches!(

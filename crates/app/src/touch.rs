@@ -23,6 +23,7 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use rugen_render::{Camera, Draw, Frame, Light, Renderer, Shape, TextureId};
 
 use crate::config::{TouchCfg, TouchMacro, TouchPlace};
+use crate::lang::t;
 
 /// The touch controls are part of this run.
 pub fn enabled() -> bool {
@@ -87,6 +88,28 @@ const MACRO_R: f32 = 0.07;
 pub const MAX_MACROS: usize = 12;
 /// Steps a macro holds.
 pub const MAX_STEPS: usize = 8;
+
+/// The buttons of a Free Arena and an Arena Brawl ([`rugen_sim::pad`]):
+/// what they press (bits as `Buttons`), their words, and where they sit from
+/// the bottom right corner (of the pad's unit). C with another is a special.
+const ARENA: [(u16, &str, [f32; 3]); 14] = [
+    (1 << 4, "special.hit", [0.17, 0.19, 0.115]),
+    (1 << 7, "special.dash", [0.41, 0.11, 0.075]),
+    (1 << 8, "special.guard", [0.585, 0.11, 0.07]),
+    (1 << 12, "special.jump", [0.075, 0.37, 0.065]),
+    (1 << 6 | 1 << 4, "1", [0.6, 0.27, 0.066]),
+    (1 << 6 | 1 << 5, "2", [0.44, 0.28, 0.066]),
+    (1 << 6 | 1 << 7, "3", [0.31, 0.385, 0.066]),
+    (1 << 6 | 1 << 8, "4", [0.19, 0.48, 0.066]),
+    (1 << 6 | 1 << 9, "S1", [0.605, 0.425, 0.066]),
+    (1 << 6 | 1 << 10, "S2", [0.455, 0.44, 0.066]),
+    (1 << 6 | 1 << 12, "ULT", [0.325, 0.56, 0.075]),
+    (1 << 10, "special.charge", [0.745, 0.13, 0.058]),
+    (1 << 5, "special.heavy", [0.75, 0.28, 0.058]),
+    (1 << 9, "special.grab", [0.755, 0.425, 0.058]),
+];
+/// Where its specials begin.
+const ARENA_SKILLS: usize = 4;
 
 /// The names of a macro's buttons, by slot. Directions are relative (slot 2
 /// is back, 3 forward); START only pauses, so no macro has it.
@@ -255,6 +278,8 @@ pub struct Layout {
     pub buttons: [Disc; BUTTONS.len()],
     pub hidden: [bool; BUTTONS.len()],
     pub macros: Vec<Disc>,
+    /// An arena's buttons in place of the fighter's own (START stays).
+    arena: Option<[Option<Disc>; ARENA.len()]>,
     /// The player moved the stick: it answers around itself, not in the
     /// whole lower left.
     stick_moved: bool,
@@ -303,6 +328,7 @@ impl Layout {
             ],
             hidden: [false; BUTTONS.len()],
             macros: Vec::new(),
+            arena: None,
             stick_moved: false,
             w,
             h,
@@ -351,6 +377,28 @@ impl Layout {
         self
     }
 
+    /// An arena's pad: a button for each of the fighter's moves.
+    pub fn with_arena(mut self, view: Option<&rugen_sim::pad::PadView>, scale: f32) -> Self {
+        let Some(view) = view else {
+            return self;
+        };
+        let u = self.h.min(self.w * 0.5625) * scale.clamp(0.6, 1.5);
+        self.macros.clear();
+        self.arena = Some(std::array::from_fn(|i| {
+            let [x, y, r] = ARENA[i].2.map(|v| v * u);
+            let has = i
+                .checked_sub(ARENA_SKILLS)
+                .and_then(|k| view.skills.get(k))
+                .is_none_or(|v| *v);
+            has.then_some(Disc {
+                x: self.w - x,
+                y: self.h - y,
+                r,
+            })
+        }));
+        self
+    }
+
     /// The macro under a finger. It is pressed alone: a button beside it
     /// does not join in, as two neighbouring buttons do.
     fn macro_at(&self, x: f32, y: f32) -> Option<usize> {
@@ -384,6 +432,20 @@ impl Layout {
     fn button_bits(&self, x: f32, y: f32) -> u16 {
         if self.macro_at(x, y).is_some() {
             return 0;
+        }
+        if let Some(arena) = &self.arena {
+            let start = BUTTONS.iter().position(|b| b.1 == "START");
+            let start = start.map(|i| (self.buttons[i], 1u16 << BUTTONS[i].0));
+            // one finger, one button: the nearest
+            return arena
+                .iter()
+                .zip(ARENA)
+                .filter_map(|(d, (bits, ..))| Some(((*d)?, bits)))
+                .chain(start)
+                .map(|(d, bits)| (d.dist(x, y) / d.r, bits))
+                .filter(|(k, _)| *k <= REACH)
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map_or(0, |(_, bits)| bits);
         }
         let mut b = 0;
         for (i, (d, (slot, _))) in self.buttons.iter().zip(BUTTONS).enumerate() {
@@ -731,6 +793,8 @@ pub struct Touch {
     /// What TAG is called in a fight that needs it (Depth Versus, Free
     /// Arena).
     pub depth: Option<&'static str>,
+    /// The buttons of a Free Arena or an Arena Brawl.
+    pub arena: Option<rugen_sim::pad::PadView>,
     art: Option<Art>,
     skin: Option<Skin>,
 }
@@ -762,11 +826,106 @@ impl Touch {
         }
     }
 
+    /// The pad as the fight on screen needs it.
+    pub fn layout(&self, w: f32, h: f32, cfg: &TouchCfg) -> Layout {
+        Layout::of(w, h, cfg)
+            .with_depth(self.depth.is_some())
+            .with_arena(self.arena.as_ref(), cfg.scale)
+    }
+
+    /// The pad of a Free Arena or an Arena Brawl: the dash shows how many
+    /// are left and how far the next one is.
+    fn draw_arena(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, l: &Layout) {
+        let view = self.arena.unwrap_or_default();
+        let mask = self.pad.mask(l);
+        let lit: Vec<u16> = self
+            .pad
+            .fingers
+            .iter()
+            .filter(|h| !h.stick)
+            .map(|h| l.button_bits(h.x, h.y))
+            .collect();
+        let (kx, ky) = self.pad.knob(l);
+        let knob = Disc {
+            x: kx,
+            y: ky,
+            r: l.stick.r * 0.45,
+        };
+        let skin = self.skin;
+        let art = self.art(r);
+        let mark = r.vertex_mark();
+        let glass = glass(r);
+        let at_rest = |a: f32| if skin.is_some() { solid(a) } else { a };
+        let rest = at_rest(cfg.opacity_of("stick").clamp(0.1, 1.0));
+        match &skin {
+            Some(skin) => stick(r, skin, l.stick, knob, mask, rest),
+            None => {
+                disc(r, &glass, art, l.stick, rest * 0.6, "");
+                disc(r, &glass, art, knob, rest, "");
+            }
+        }
+        let start = BUTTONS.iter().position(|b| b.1 == "START").unwrap_or(0);
+        let start = (
+            l.buttons[start],
+            1u16 << BUTTONS[start].0,
+            "START",
+            usize::MAX,
+        );
+        let arena = l.arena.iter().flatten().zip(ARENA).enumerate();
+        let arena = arena.filter_map(|(i, (d, (bits, word, _)))| Some(((*d)?, bits, word, i)));
+        for (d, bits, word, i) in arena.chain([start]) {
+            let on = lit.contains(&bits);
+            let name = if word.contains('.') { t(word) } else { word };
+            let empty = word == "special.dash" && view.charges == 0;
+            let own = if i == usize::MAX { "start" } else { "a" };
+            let a = at_rest(cfg.opacity_of(own).clamp(0.1, 1.0)) * if empty { 0.5 } else { 1.0 };
+            let a = if on { 1.0 } else { a };
+            match &skin {
+                Some(skin) => {
+                    let tone = match i {
+                        0..=3 => &skin.kicks,
+                        ARENA_SKILLS..11 => &skin.punches,
+                        _ => &skin.others,
+                    };
+                    toned(r, art, skin, tone, d, a, on, name);
+                }
+                None => disc(r, &glass, art, d, a, name),
+            }
+            if word == "special.dash" {
+                let most = usize::from(rugen_sim::pad::DASHES);
+                let (wide, thick) = (d.r * 0.36, d.r * 0.14);
+                for k in 0..most {
+                    let x = d.x + (k as f32 - (most as f32 - 1.0) / 2.0) * d.r * 0.44;
+                    let y = d.y + d.r * 0.56;
+                    let full = match k.cmp(&usize::from(view.charges)) {
+                        std::cmp::Ordering::Less => 1.0,
+                        std::cmp::Ordering::Equal => view.filling,
+                        std::cmp::Ordering::Greater => 0.0,
+                    };
+                    bar(r, (x, y), wide, thick, 0.0, [0.0, 0.0, 0.0, 0.6]);
+                    if full > 0.05 {
+                        let c = if full < 1.0 {
+                            [1.0, 1.0, 1.0, 0.45]
+                        } else {
+                            [1.0, 0.85, 0.2, 1.0]
+                        };
+                        let x = x - wide * (1.0 - full) / 2.0;
+                        bar(r, (x, y), wide * full, thick, 0.0, c);
+                    }
+                }
+            }
+        }
+        place(r, cam, mark);
+    }
+
     /// Draw the fight pad over the frame queued for `cam`. `sequences` as
     /// in [`Macros::tick`]: the macros that do not work are left out.
     pub fn draw_pad(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, sequences: bool) {
         let (w, h) = r.size();
-        let l = Layout::of(w as f32, h as f32, cfg).with_depth(self.depth.is_some());
+        let l = self.layout(w as f32, h as f32, cfg);
+        if self.arena.is_some() {
+            return self.draw_arena(r, cam, cfg, &l);
+        }
         // where up and down walk, the TAG button is the one that jumps
         let depth = self.depth;
         let says = |label: &'static str| depth.filter(|_| label == "TAG").unwrap_or(label);
@@ -1016,7 +1175,21 @@ fn dressed(
     held: bool,
     label: &str,
 ) {
-    let tone = skin.tone(label);
+    toned(r, art, skin, skin.tone(label), d, alpha, held, label);
+}
+
+/// The same in colours of its own.
+#[allow(clippy::too_many_arguments)]
+fn toned(
+    r: &mut Renderer,
+    art: &mut Art,
+    skin: &Skin,
+    tone: &Tone,
+    d: Disc,
+    alpha: f32,
+    held: bool,
+    label: &str,
+) {
     let fill = if held { tone.lit } else { skin.face };
     let look = Shape {
         radius: d.r,
@@ -1269,6 +1442,39 @@ mod tests {
             });
             clear(Menu::Matchup, row.unwrap());
         }
+    }
+
+    /// An arena's: on the glass, off the stick and each other, one a finger.
+    #[test]
+    fn an_arenas_buttons_press_themselves() {
+        let view = rugen_sim::pad::PadView {
+            skills: [true; rugen_sim::skills::SLOTS],
+            ..Default::default()
+        };
+        for (w, h) in [(W, H), (1280.0, 720.0), (2560.0, 1600.0), (2176.0, 1812.0)] {
+            for scale in [0.6, 1.0] {
+                let l = Layout::new(w, h, scale).with_arena(Some(&view), scale);
+                let mut all: Vec<Disc> = l.arena.unwrap().into_iter().flatten().collect();
+                assert_eq!(all.len(), ARENA.len());
+                for (d, (bits, word, _)) in all.iter().zip(ARENA) {
+                    assert!(d.x + d.r <= w && d.y + d.r <= h, "{word}");
+                    let mut p = Pad::default();
+                    p.event(f(1, Phase::Down, d.x, d.y), &l);
+                    assert_eq!(p.mask(&l), bits, "{word} {w}x{h}");
+                }
+                all.extend([l.stick, l.buttons[7]]);
+                for (i, a) in all.iter().enumerate() {
+                    for (k, b) in all.iter().enumerate().skip(i + 1) {
+                        assert!(a.dist(b.x, b.y) >= a.r + b.r, "{i} over {k} {w}x{h}");
+                    }
+                }
+            }
+        }
+        // a move the fighter lacks has no button
+        let mut view = view;
+        view.skills[1] = false;
+        let l = Layout::new(W, H, 1.0).with_arena(Some(&view), 1.0);
+        assert!(l.arena.unwrap()[ARENA_SKILLS + 1].is_none());
     }
 
     #[test]

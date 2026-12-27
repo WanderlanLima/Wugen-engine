@@ -114,13 +114,15 @@ impl Context for Ctx<'_> {
                     T::BackEdgeDist | T::BackEdgeBodyDist | T::FrontEdgeDist | T::FrontEdgeBodyDist
                 );
                 let (xmin, xmax) = if dist {
-                    self.w.play_bounds()
+                    self.w.line_bounds(self.cur)
                 } else {
-                    self.w.screen_bounds()
+                    let (l, r) = self.w.screen_bounds();
+                    let by = self.w.eye_x(self.cur) - self.w.cam_x;
+                    (l + by, r + by)
                 };
                 // screen values are stage units: in this fighter's own units
                 let s = self.w.local_scale(self.cur);
-                let (xmin, xmax, cam) = (xmin / s, xmax / s, self.w.cam_x / s);
+                let (xmin, xmax, cam) = (xmin / s, xmax / s, self.w.eye_x(self.cur) / s);
                 let x = p.pos[0];
                 let front = if p.facing > 0.0 { xmax } else { xmin };
                 let back = if p.facing > 0.0 { xmin } else { xmax };
@@ -138,7 +140,7 @@ impl Context for Ctx<'_> {
             }
             T::BottomEdge => Self::f(self.w.stage.height / self.w.local_scale(self.cur)),
             T::TopEdge => Self::f(0.0),
-            T::CameraPos(Axis::X) => Self::f(self.w.cam_x / self.w.local_scale(self.cur)),
+            T::CameraPos(Axis::X) => Self::f(self.w.eye_x(self.cur) / self.w.local_scale(self.cur)),
             T::CameraPos(Axis::Y) => Self::f(0.0),
             T::CameraZoom => Self::f(1.0),
             T::CanRecover => Self::b(
@@ -167,7 +169,7 @@ impl Context for Ctx<'_> {
             T::HitVel(Axis::X) => Self::f(p.ghv.xvel),
             T::HitVel(Axis::Y) => Self::f(p.ghv.yvel),
             T::Id => Self::i(p.id),
-            T::InGuardDist => Self::b(p.inguarddist),
+            T::InGuardDist => Self::b(p.inguarddist || self.w.pad_guards(self.cur)),
             T::IsHomeTeam => Self::b(p.team == 0),
             T::Life => Self::i(p.life),
             T::LifeMax => Self::i(p.life_max),
@@ -308,7 +310,9 @@ impl Context for Ctx<'_> {
                     _ => Value::Bottom,
                 }
             }
-            T::Pos(Axis::X) => Self::f(p.pos[0] - self.w.cam_x / self.w.local_scale(self.cur)),
+            T::Pos(Axis::X) => {
+                Self::f(p.pos[0] - self.w.eye_x(self.cur) / self.w.local_scale(self.cur))
+            }
             T::Pos(Axis::Y) => Self::f(p.pos[1] - p.ground),
             T::Power => Self::i(self.w.players[self.w.power_owner(self.cur)].power),
             T::PowerMax => Self::i(p.power_max),
@@ -320,7 +324,8 @@ impl Context for Ctx<'_> {
             T::RoundsExisted => Self::i(self.w.round.round_no - 1),
             T::RoundState => Self::i(self.w.round.round_state()),
             T::ScreenPos(Axis::X) => {
-                Self::f(p.pos[0] - self.w.screen_left() / self.w.local_scale(self.cur))
+                let left = self.w.screen_left() + (self.w.eye_x(self.cur) - self.w.cam_x);
+                Self::f(p.pos[0] - left / self.w.local_scale(self.cur))
             }
             T::ScreenPos(Axis::Y) => {
                 Self::f(p.pos[1] + self.w.stage.zoffset / self.w.local_scale(self.cur))
