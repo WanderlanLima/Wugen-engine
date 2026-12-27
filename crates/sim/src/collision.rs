@@ -796,9 +796,10 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
     if can_guard {
         let gst = w.players[g].state_type;
         if (hd.guardflag & hf::H != 0 && gst == StateType::S)
-            // (in a Free Arena down walks: standing guards low blows too)
+            // (where down walks, standing guards low blows too)
             || (hd.guardflag & hf::L != 0
-                && (gst == StateType::C || (w.in_free() && gst == StateType::S)))
+                && (gst == StateType::C
+                    || ((w.in_free() || w.in_depth()) && gst == StateType::S)))
             || (hd.guardflag & hf::A != 0 && gst == StateType::A)
         {
             w.players[g].ghv.kill = hd.guard_kill;

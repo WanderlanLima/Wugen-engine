@@ -3,8 +3,8 @@
 //!
 //! The fighters stay flat pictures and the fight stays the 2D one: the only
 //! new thing is each fighter's *lane*, how far into the screen it stands
-//! (negative) or out of it (positive). With the depth button held, up and
-//! down walk along it. A blow lands only on somebody close enough in depth;
+//! (negative) or out of it (positive). Up and down walk along it, so TAG's
+//! button jumps and, with down, crouches, as in a Free Arena. A blow lands only on somebody close enough in depth;
 //! one thrown at an enemy a little off slides the attacker onto its lane,
 //! and a super always finds it.
 //!
@@ -45,9 +45,6 @@ const DODGE_NEAR: f32 = 80.0;
 const DODGE_TICKS: i32 = 30;
 /// Off by less than this the computer stays where it is.
 const NEAR_ENOUGH: f32 = 2.0;
-/// The depth button let go of within this many ticks, with no step taken,
-/// was a tap: the TAG press the other mechanics read.
-const TAP: i32 = 12;
 
 /// Lanes of a match.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -64,11 +61,10 @@ pub struct Depth {
 struct Lane {
     id: i32,
     z: f32,
-    /// The way it walks (-1 in, 1 out), until up / down is let go of.
+    /// The way it walks (-1 in, 1 out).
     dir: i8,
-    /// Ticks the depth button has been down, and whether it did something.
-    held: i32,
-    used: bool,
+    /// TAG's button and down are held.
+    crouch: bool,
     /// The attack last looked at (`None`: not attacking) and its time then.
     attack: Option<(i32, i32)>,
     align: bool,
@@ -208,8 +204,8 @@ impl World {
         }
     }
 
-    /// Take the depth button (TAG) and what it makes of up / down out of a
-    /// player's buttons.
+    /// Up and down walk, TAG jumps; what is left in a player's buttons is
+    /// what the fighter's commands get.
     pub(crate) fn depth_input(&mut self, i: usize, mut b: Buttons) -> Buttons {
         if !self.in_depth() || self.players[i].ai_level > 0 {
             return b;
@@ -217,31 +213,26 @@ impl World {
         self.depth_lanes();
         let fighting = self.round.round_state() == 2;
         let l = &mut self.depth.lanes[i];
-        let dir = i8::from(b.d) - i8::from(b.u);
-        if !fighting || dir == 0 || dir != l.dir {
-            l.dir = 0;
-        }
-        if !fighting {
-            (l.held, l.used) = (0, false);
-            return b;
-        }
-        if b.t {
-            l.held += 1;
-            if dir != 0 {
-                l.dir = dir;
-                l.used = true;
-            }
-        }
-        if b.t || l.dir != 0 {
-            (b.u, b.d) = (false, false);
-        }
-        if b.t {
-            b.t = false;
+        l.crouch = fighting && b.t && b.d;
+        l.dir = if fighting && !l.crouch {
+            i8::from(b.d) - i8::from(b.u)
         } else {
-            b.t = (1..=TAP).contains(&l.held) && !l.used;
-            (l.held, l.used) = (0, false);
-        }
+            0
+        };
+        // (down stays in the commands: a fireball still needs it)
+        b.u = fighting && b.t && !b.d;
+        b.t = false;
         b
+    }
+
+    /// The down key as the hardcoded crouch reads it: only with the jump
+    /// button.
+    pub(crate) fn depth_down(&self, i: usize, db: i32) -> i32 {
+        let root = self.players[i].root;
+        let walks = self.in_depth()
+            && self.players[root].ai_level <= 0
+            && !self.depth.lanes.get(root).is_some_and(|l| l.crouch);
+        if walks { db.min(0) } else { db }
     }
 
     /// Is `i` walking in or out (its state is the walk's, with no forward or
@@ -491,26 +482,52 @@ mod tests {
     }
 
     #[test]
-    fn the_button_walks_in_and_out_and_never_jumps() {
+    fn up_and_down_walk_and_tag_jumps() {
         let Some(mut w) = world(true) else { return };
-        run(&mut w, 5, "tU");
+        run(&mut w, 5, "U");
         assert!((w.lane(0) + 5.0 * SPEED).abs() < 0.01, "{}", w.lane(0));
         let p = &w.players[0];
         assert_eq!((p.state_no, p.anim.action), (20, 20));
         assert!(p.state_time > 1, "one walk, not a new one every tick");
-        // the button may go: the walk lasts as long as the direction
         run(&mut w, 40, "U");
         assert_eq!(w.lane(0), -BACK);
         run(&mut w, 2, "");
         assert_eq!(w.players[0].state_no, 0);
-        run(&mut w, 60, "tD");
+        run(&mut w, 60, "D");
         assert_eq!(w.lane(0), FRONT);
         assert_eq!(w.players[0].pos[1], 0.0);
-        // without the button up is a jump, as ever
+        assert_eq!(w.players[0].state_type, StateType::S, "down walks");
+        // the button jumps, and with down it crouches on the spot
         run(&mut w, 2, "");
-        run(&mut w, 2, "U");
-        assert_eq!(w.players[0].state_no, 40);
+        run(&mut w, 15, "tD");
+        assert_eq!(w.players[0].state_type, StateType::C);
         assert_eq!(w.lane(0), FRONT);
+        run(&mut w, 15, "");
+        run(&mut w, 12, "t");
+        assert!(w.players[0].pos[1] < 0.0);
+        assert!(!w.players[0].tag_press);
+    }
+
+    /// Down is out of the screen, so a low blow is blocked standing.
+    #[test]
+    fn standing_guards_a_low_blow() {
+        let Some(mut w) = world(true) else { return };
+        close(&mut w, 0.0);
+        let life = w.players[0].life;
+        let mut guarded = false;
+        // KFM's crouching kick
+        w.players[1].ctrl = false;
+        w.change_state(1, 430, None, Some(false));
+        for _ in 0..30 {
+            let back = Buttons {
+                l: true,
+                ..Default::default()
+            };
+            w.step(&[back, Buttons::default()]);
+            guarded |= w.players[0].ghv.guarded;
+        }
+        assert!(guarded);
+        assert!(life - w.players[0].life <= 5);
     }
 
     #[test]
@@ -519,21 +536,6 @@ mod tests {
         run(&mut w, 3, "tU");
         assert_eq!(w.lane(0), 0.0);
         assert_eq!(w.players[0].state_no, 40, "up jumps");
-    }
-
-    #[test]
-    fn a_tap_is_the_tag_press_of_the_other_mechanics() {
-        let Some(mut w) = world(true) else { return };
-        run(&mut w, 4, "t");
-        assert!(!w.players[0].tag_press);
-        run(&mut w, 1, "");
-        assert!(w.players[0].tag_press);
-        run(&mut w, 1, "");
-        assert!(!w.players[0].tag_press);
-        // one that stepped was no tap
-        run(&mut w, 4, "tU");
-        run(&mut w, 1, "");
-        assert!(!w.players[0].tag_press);
     }
 
     #[test]

@@ -253,6 +253,42 @@ impl Reader<'_> {
 
 /// Pictures larger than this are halved until they fit (a phone's memory).
 const MAX_SIDE: u32 = 1024;
+/// No picture is made smaller than this to fit [`parse`]'s `room`.
+const MIN_SIDE: u32 = 64;
+/// Pictures read at the same time.
+const READERS: usize = 4;
+
+/// The largest side of each picture, so that all of them (`sizes`) with
+/// their halves take at most `room` bytes: the largest give way first.
+fn sides(sizes: &[[u32; 2]], room: u64) -> Vec<u32> {
+    let mut out: Vec<u32> = sizes.iter().map(|_| MAX_SIDE).collect();
+    let at = |[w, h]: [u32; 2], most: u32| {
+        let by = (0..32).find(|n| w.max(h) >> n <= most).unwrap_or_default();
+        [w >> by, h >> by].map(|v| u64::from(v.max(1)))
+    };
+    let bytes = |s: [u32; 2], most: u32| {
+        let [w, h] = at(s, most);
+        w * h * 16 / 3
+    };
+    let mut total: u64 = sizes.iter().map(|s| bytes(*s, MAX_SIDE)).sum();
+    while total > room {
+        let largest = (0..sizes.len())
+            .filter(|&i| at(sizes[i], out[i]).iter().max() > Some(&u64::from(MIN_SIDE)))
+            .max_by_key(|&i| (bytes(sizes[i], out[i]), std::cmp::Reverse(i)));
+        let Some(i) = largest else { break };
+        let was = bytes(sizes[i], out[i]);
+        out[i] = (at(sizes[i], out[i])[0].max(at(sizes[i], out[i])[1]) / 2) as u32;
+        total = total - was + bytes(sizes[i], out[i]);
+    }
+    out
+}
+
+/// A PNG's width and height, from its header.
+fn size(bytes: &[u8]) -> Option<[u32; 2]> {
+    let d = png::Decoder::new(std::io::Cursor::new(bytes));
+    let r = d.read_info().ok()?;
+    Some([r.info().width, r.info().height])
+}
 
 fn halve(im: &Image) -> Image {
     let (w, h) = ((im.width / 2).max(1), (im.height / 2).max(1));
@@ -311,7 +347,7 @@ impl Image {
     }
 }
 
-fn picture(bytes: &[u8]) -> Option<Image> {
+fn picture(bytes: &[u8], most: u32) -> Option<Image> {
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(
         png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
@@ -333,15 +369,16 @@ fn picture(bytes: &[u8]) -> Option<Image> {
         height: info.height,
         rgba,
     };
-    while im.width.max(im.height) > MAX_SIDE {
+    while im.width.max(im.height) > most {
         im = halve(&im);
     }
     Some(im)
 }
 
 /// Read a `.glb`. Parts that cannot be read are left out; an error means
-/// that the file is not one.
-pub fn parse(b: &[u8]) -> Result<Model> {
+/// that the file is not one. The pictures are made smaller until they take
+/// `room` bytes.
+pub fn parse(b: &[u8], room: u64) -> Result<Model> {
     let word = |at: usize| {
         b.get(at..at + 4)
             .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
@@ -394,28 +431,67 @@ pub fn parse(b: &[u8]) -> Result<Model> {
     if out.parts.is_empty() {
         return Err(bad("no triangles"));
     }
-    let used: Vec<bool> = (0..list(&r.json["images"]).len())
-        .map(|i| out.parts.iter().any(|p| p.image == Some(i)))
-        .collect();
-    out.images = list(&r.json["images"])
+    let files: Vec<Option<&[u8]>> = list(&r.json["images"])
         .iter()
-        .zip(used)
-        .map(|(i, used)| {
-            let bytes = index(&i["bufferView"]).filter(|_| used)?;
-            let im = picture(r.view(bytes)?.0);
-            if im.is_none() {
-                log::warn!("glb: a {} picture is not readable", i["mimeType"]);
-            }
-            im
+        .enumerate()
+        .map(|(i, im)| {
+            let view = index(&im["bufferView"])?;
+            let used = out.parts.iter().any(|p| p.image == Some(i));
+            used.then(|| Some(r.view(view)?.0))?
         })
-        .map(|im| im.map(Image::levels).unwrap_or_default())
         .collect();
+    let sizes: Vec<[u32; 2]> = files
+        .iter()
+        .map(|f| f.and_then(size).unwrap_or_default())
+        .collect();
+    let most = sides(&sizes, room);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let read = || {
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let Some(file) = files.get(i) else {
+                return done;
+            };
+            if let Some(f) = file {
+                match picture(f, most[i]) {
+                    Some(im) => done.push((i, im.levels())),
+                    None => log::warn!("glb: picture {i} is not readable"),
+                }
+            }
+        }
+    };
+    out.images = vec![Vec::new(); files.len()];
+    std::thread::scope(|s| {
+        let others: Vec<_> = (1..READERS.min(files.len()))
+            .map(|_| s.spawn(read))
+            .collect();
+        let mine = read();
+        let theirs = others.into_iter().filter_map(|t| t.join().ok()).flatten();
+        for (i, levels) in mine.into_iter().chain(theirs) {
+            out.images[i] = levels;
+        }
+    });
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read(b: &[u8]) -> Result<Model> {
+        parse(b, u64::MAX)
+    }
+
+    /// The largest pictures give way, the small ones stay as they are.
+    #[test]
+    fn pictures_fit_the_room() {
+        let sizes = [[2048, 2048], [1024, 512], [32, 32]];
+        assert_eq!(sides(&sizes, u64::MAX), [MAX_SIDE; 3]);
+        let most = sides(&sizes, 2 << 20);
+        assert_eq!(most, [256, 512, MAX_SIDE]);
+        assert_eq!(sides(&sizes, 0)[2], MAX_SIDE);
+    }
 
     fn file(json: &str, bin: &[u8]) -> Vec<u8> {
         let mut json = json.as_bytes().to_vec();
@@ -449,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_mesh_lands_where_its_nodes_put_it() {
-        let m = parse(&file(TRIANGLE, &triangle(2))).unwrap();
+        let m = read(&file(TRIANGLE, &triangle(2))).unwrap();
         assert_eq!(m.indices, [0, 1, 2]);
         assert_eq!(m.vertices[1].pos, [12.0, 0.0, 0.0]);
         assert_eq!(m.vertices[2].pos, [10.0, 2.0, 0.0]);
@@ -460,14 +536,14 @@ mod tests {
     /// A broken file is an error, never a panic.
     #[test]
     fn broken_files_are_refused() {
-        assert!(parse(b"glTF").is_err());
-        assert!(parse(&file(TRIANGLE, &triangle(9))).is_err());
+        assert!(read(b"glTF").is_err());
+        assert!(read(&file(TRIANGLE, &triangle(9))).is_err());
         let whole = file(TRIANGLE, &triangle(2));
         for cut in 0..whole.len() {
-            let _ = parse(&whole[..cut]);
+            let _ = read(&whole[..cut]);
         }
         let looped = TRIANGLE.replace(r#""mesh":0,"#, r#""mesh":0,"children":[0],"#);
-        assert!(parse(&file(&looped, &triangle(2))).is_ok());
+        assert!(read(&file(&looped, &triangle(2))).is_ok());
     }
 
     #[test]

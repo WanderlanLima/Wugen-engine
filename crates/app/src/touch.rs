@@ -342,7 +342,7 @@ impl Layout {
         l
     }
 
-    /// Depth Versus cannot be played without its button (TAG's), so one the
+    /// Depth Versus and Free Arena jump with TAG's button, so one the
     /// player hid comes back.
     pub fn with_depth(mut self, depth: bool) -> Self {
         if let (true, Some(i)) = (depth, BUTTONS.iter().position(|b| b.1 == "TAG")) {
@@ -767,7 +767,7 @@ impl Touch {
     pub fn draw_pad(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, sequences: bool) {
         let (w, h) = r.size();
         let l = Layout::of(w as f32, h as f32, cfg).with_depth(self.depth.is_some());
-        // in Depth Versus the TAG button is the one that walks in and out
+        // where up and down walk, the TAG button is the one that jumps
         let depth = self.depth;
         let says = |label: &'static str| depth.filter(|_| label == "TAG").unwrap_or(label);
         let mask = self.pad.mask(&l);

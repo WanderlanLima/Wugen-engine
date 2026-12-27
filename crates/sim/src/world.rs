@@ -2229,7 +2229,7 @@ impl World {
         let p = &self.players[i];
         let data = self.data[p.data].clone();
         let (ub, db, fb, bb) = (p.input.ub, p.input.db, p.input.fb, p.input.bb);
-        let db = self.free_down(i, db);
+        let db = self.depth_down(i, self.free_down(i, db));
         // Ikemen `actionPrepare`: the hardcoded basic actions read command input,
         // so helpers only take them with keyctrl
         let keys = p.helper_index == 0 || p.keyctrl;

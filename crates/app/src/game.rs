@@ -809,12 +809,11 @@ impl Shell {
     }
 
     /// Fingers drive the on-screen pad here; elsewhere they tap the menus.
-    /// What TAG's button is in the fight on screen, when that is played in
-    /// depth (it walks in and out) or on a free floor (it jumps).
+    /// What TAG's button is in the fight on screen, when up and down walk
+    /// there (in depth, on a free floor): it jumps.
     fn depth_fight(&self) -> Option<&'static str> {
         match &self.screen {
-            Screen::Match(m) if m.world.in_depth() => Some("3D"),
-            Screen::Match(m) if m.world.in_free() => Some(t("special.jump")),
+            Screen::Match(m) if m.world.in_depth() || m.world.in_free() => Some(t("special.jump")),
             _ => None,
         }
     }

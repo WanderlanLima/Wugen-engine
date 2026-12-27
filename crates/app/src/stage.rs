@@ -309,7 +309,10 @@ struct Scenery {
 
 /// The largest model file read: more does not fit a phone's memory next to
 /// two fighters.
-const MAX_MODEL: u64 = 48 << 20;
+const MAX_MODEL: u64 = 100 << 20;
+/// What a model's pictures may take, in a fight and in a still of it.
+const FIGHT_ROOM: u64 = 72 << 20;
+const STILL_ROOM: u64 = 16 << 20;
 
 impl Scenery {
     fn read(def: &Def, dir: &Path) -> Option<Self> {
@@ -1027,9 +1030,9 @@ impl StageVisual {
         out
     }
 
-    /// Read the 3D scenery's file: a fight does, before it starts; a
-    /// preview goes without.
-    pub fn load_model(&mut self) {
+    /// Read the 3D scenery's file: a fight does, before it starts, and with
+    /// smaller pictures a `still` of the stage ([`Self::still`]).
+    pub fn load_model(&mut self, still: bool) {
         let Some(s) = self.scenery.as_mut() else {
             return;
         };
@@ -1042,9 +1045,10 @@ impl StageVisual {
             );
             return;
         }
+        let room = if still { STILL_ROOM } else { FIGHT_ROOM };
         let t = std::time::Instant::now();
         let read = rugen_formats::vfs::read(&s.path);
-        match read.and_then(|b| rugen_formats::glb::parse(&b)) {
+        match read.and_then(|b| rugen_formats::glb::parse(&b, room)) {
             Ok(m) => {
                 log::info!(
                     "stage model {}: {} triangles, {} parts, read in {:?}",
@@ -1056,6 +1060,13 @@ impl StageVisual {
                 s.model = Some(m);
             }
             Err(e) => log::warn!("stage model {}: {e}", s.path.display()),
+        }
+    }
+
+    /// Forget the scenery's file once a still of it is drawn.
+    pub fn drop_model(&mut self) {
+        if let Some(s) = self.scenery.as_mut() {
+            s.model = None;
         }
     }
 
@@ -1370,6 +1381,46 @@ impl StageVisual {
             ]),
         };
         self.draw_bg(r, layer, &bg, Tint::default());
+    }
+
+    /// Has the stage a 3D scenery?
+    pub fn is_3d(&self) -> bool {
+        self.scenery.is_some()
+    }
+
+    /// Queue a still of the stage, its 3D scenery included, seen from where
+    /// a fight starts; `size` is the stage's. The camera to end the frame with.
+    pub fn still(
+        &mut self,
+        r: &mut Renderer,
+        size: [f32; 2],
+        start_x: f32,
+        aspect: f32,
+    ) -> rugen_render::Camera {
+        let screen = [size[1] * aspect, size[1]];
+        let ground_level = self.framing.ground_level(screen[1]);
+        let origin = [
+            start_x - screen[0] / 2.0,
+            self.framing.zoffset - ground_level,
+        ];
+        let bg = BgView {
+            pos: [start_x, 0.0],
+            zoom: 1.0,
+            screen,
+            stage: true,
+            ground_level,
+            shake_y: 0.0,
+            origin,
+            k: 1.0,
+            clip: None,
+        };
+        self.draw_bg(r, 0, &bg, Tint::default());
+        self.draw_bg(r, 1, &bg, Tint::default());
+        rugen_render::Camera {
+            screen,
+            center: [origin[0] + screen[0] / 2.0, origin[1] + screen[1] / 2.0],
+            zoom: 1.0,
+        }
     }
 
     /// Upload the sprites the elements show (still sprites and every frame

@@ -1294,7 +1294,7 @@ impl Match {
             .as_ref()
             .and_then(|p| match crate::stage::StageVisual::load(p) {
                 Ok(mut v) => {
-                    v.load_model();
+                    v.load_model(false);
                     Some(v)
                 }
                 Err(e) => {

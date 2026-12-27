@@ -39,9 +39,14 @@ const THUMB_QUEUE: usize = 12;
 /// Rendered strip thumbnail ("snapshot"): the stage at its starting camera,
 /// drawn once offscreen and kept in the stage's cache directory (which is
 /// keyed by its content, so a changed stage gets a new one).
-const SNAP_FILE: &str = "strip_preview.png";
+const SNAP_FILE: &str = "strip_preview2.png";
 const SNAP_W: u32 = 344;
 const SNAP_H: u32 = 152;
+/// The same for the big preview of a 3D stage: its model is too much to keep
+/// loaded behind a menu.
+const STILL_FILE: &str = "preview_3d.png";
+const STILL_W: u32 = 960;
+const STILL_H: u32 = 468;
 /// Ticks the cursor rests before the preview loads (fast scrolling loads nothing).
 const PREVIEW_SETTLE: u32 = 8;
 /// Held ←/→ on the strip: sooner than the menus' repeat, and faster once
@@ -106,7 +111,6 @@ impl StageItem {
         Some(self.dir.as_ref()?.join(SNAP_FILE))
     }
 
-    /// The stage def has an `[Arena]` section (blast zones, stocks, ring-out).
     /// Has it a 3D model (`[BGdef] model`)?
     pub fn is_3d(&self) -> bool {
         self.def().is_some_and(|d| {
@@ -121,6 +125,7 @@ impl StageItem {
         })
     }
 
+    /// The stage def has an `[Arena]` section (blast zones, stocks, ring-out).
     pub fn is_arena(&self) -> bool {
         self.def().is_some_and(|d| def_is_arena(&d))
     }
@@ -254,16 +259,33 @@ impl StagePlan {
 struct Preview {
     item: usize,
     visual: StageVisual,
+    /// A 3D stage's picture, shown instead of `visual`.
+    still: Option<TextureId>,
     /// Stage size, camera start and floor in stage units.
     size: [f32; 2],
     start_x: f32,
     info: Value,
 }
 
+impl Preview {
+    fn free(mut self, r: &mut Renderer) {
+        self.visual.free_gpu(r);
+        if let Some(t) = self.still {
+            r.free_texture(t);
+        }
+    }
+}
+
 type Loaded = (
     u64,
     usize,
-    anyhow::Result<(StageVisual, [f32; 2], f32, Value)>,
+    anyhow::Result<(
+        StageVisual,
+        [f32; 2],
+        f32,
+        Value,
+        Option<crate::uiscreen::MemImage>,
+    )>,
 );
 
 /// A rendered strip tile (virtualised: only these exist in the data).
@@ -790,21 +812,25 @@ impl StageSel {
                 continue;
             };
             match res {
-                Ok((mut visual, size, start_x, _)) => {
-                    r.begin();
-                    let dst = Rect {
-                        x: 0.0,
-                        y: 0.0,
-                        w: SNAP_W as f32,
-                        h: SNAP_H as f32,
+                Ok((mut visual, size, start_x, ..)) => {
+                    let rgba = if visual.is_3d() {
+                        still(r, &mut visual, size, start_x, [SNAP_W, SNAP_H])
+                    } else {
+                        r.begin();
+                        let dst = Rect {
+                            x: 0.0,
+                            y: 0.0,
+                            w: SNAP_W as f32,
+                            h: SNAP_H as f32,
+                        };
+                        draw_stage(r, &mut visual, size, start_x, dst);
+                        let cam = rugen_render::Camera {
+                            screen: [dst.w, dst.h],
+                            center: [dst.w / 2.0, dst.h / 2.0],
+                            zoom: 1.0,
+                        };
+                        r.end_to_image(&cam, [0.0, 0.0, 0.0, 1.0], SNAP_W, SNAP_H)
                     };
-                    draw_stage(r, &mut visual, size, start_x, dst);
-                    let cam = rugen_render::Camera {
-                        screen: [dst.w, dst.h],
-                        center: [dst.w / 2.0, dst.h / 2.0],
-                        zoom: 1.0,
-                    };
-                    let rgba = r.end_to_image(&cam, [0.0, 0.0, 0.0, 1.0], SNAP_W, SNAP_H);
                     visual.free_gpu(r);
                     match crate::play::write_png(&path, SNAP_W, SNAP_H, &rgba) {
                         Ok(()) => {
@@ -847,13 +873,15 @@ impl StageSel {
             .name("stage-snapshot".into())
             .spawn(move || {
                 let res = (|| {
-                    let visual = StageVisual::load(&def)?;
+                    let mut visual = StageVisual::load(&def)?;
+                    visual.load_model(true);
                     let stage = rugen_sim::Stage::from_def(&rugen_formats::def::Def::open(&def)?);
                     Ok((
                         visual,
                         [stage.width, stage.height],
                         stage.start_x,
                         Value::Null,
+                        None,
                     ))
                 })();
                 let _ = tx.send((0, i, res));
@@ -869,13 +897,31 @@ impl StageSel {
             }
             self.loading = None;
             match res {
-                Ok((visual, size, start_x, info)) => {
-                    if let Some(mut old) = self.preview.take() {
-                        old.visual.free_gpu(r);
+                Ok((mut visual, size, start_x, info, image)) => {
+                    if let Some(old) = self.preview.take() {
+                        old.free(r);
                     }
+                    let path = self.items[item].dir.as_ref().map(|d| d.join(STILL_FILE));
+                    let still = match image {
+                        Some((w, h, rgba)) => Some(r.add_smooth(w, h, &rgba)),
+                        None if visual.is_3d() => {
+                            let (w, h) = (STILL_W, STILL_H);
+                            let rgba = still(r, &mut visual, size, start_x, [w, h]);
+                            visual.free_gpu(r);
+                            visual.drop_model();
+                            if let Some(p) = path
+                                && let Err(e) = crate::play::write_png(&p, w, h, &rgba)
+                            {
+                                log::debug!("stage still {}: {e:#}", p.display());
+                            }
+                            Some(r.add_smooth(w, h, &rgba))
+                        }
+                        None => None,
+                    };
                     self.preview = Some(Preview {
                         item,
                         visual,
+                        still,
                         size,
                         start_x,
                         info,
@@ -891,9 +937,9 @@ impl StageSel {
         let shown = self.preview.as_ref().map(|p| p.item);
         if want.is_none() || want == shown || want == self.loading {
             if want.is_none()
-                && let Some(mut old) = self.preview.take()
+                && let Some(old) = self.preview.take()
             {
-                old.visual.free_gpu(r);
+                old.free(r);
             }
             return;
         }
@@ -906,6 +952,7 @@ impl StageSel {
             return;
         };
         let bundled = self.items[i].bundled;
+        let kept = self.items[i].dir.as_ref().map(|d| d.join(STILL_FILE));
         self.preview_gen += 1;
         self.loading = Some(i);
         let (generation, tx) = (self.preview_gen, self.preview_tx.clone());
@@ -913,10 +960,17 @@ impl StageSel {
             .name("stage-preview".into())
             .spawn(move || {
                 let res = (|| {
-                    let visual = StageVisual::load(&def)?;
+                    let mut visual = StageVisual::load(&def)?;
+                    let image = kept
+                        .filter(|p| visual.is_3d() && p.is_file())
+                        .and_then(|p| crate::uiscreen::load_image(&p).ok());
+                    if image.is_none() {
+                        visual.load_model(true);
+                    }
                     let stage = rugen_sim::Stage::from_def(&rugen_formats::def::Def::open(&def)?);
                     let info = stage_info(&def, &stage, def_is_arena(&def), bundled);
-                    Ok((visual, [stage.width, stage.height], stage.start_x, info))
+                    let size = [stage.width, stage.height];
+                    Ok((visual, size, stage.start_x, info, image))
                 })();
                 let _ = tx.send((generation, i, res));
             })
@@ -934,8 +988,8 @@ impl StageSel {
             r.free_texture(tex);
         }
         self.thumb_lru.clear();
-        if let Some(mut p) = self.preview.take() {
-            p.visual.free_gpu(r);
+        if let Some(p) = self.preview.take() {
+            p.free(r);
         }
         self.thumb_tx = None;
     }
@@ -943,6 +997,18 @@ impl StageSel {
     /// The live preview: the stage at its starting camera, fitted to `dst`'s height.
     pub fn draw_preview(&mut self, r: &mut Renderer, dst: Rect) {
         if let Some(p) = self.preview.as_mut() {
+            if let Some(tex) = p.still {
+                // over the whole box, what is too much cut off
+                let (w, h) = (STILL_W as f32, STILL_H as f32);
+                let k = (dst.w / w).max(dst.h / h);
+                let at = [dst.x + (dst.w - w * k) / 2.0, dst.y + (dst.h - h * k) / 2.0];
+                let (tw, th) = r.texture_size(tex);
+                let mut d = rugen_render::Draw::new(tex, None, at, [0.0, 0.0]);
+                d.scale = [w * k / tw as f32, h * k / th as f32];
+                d.clip = Some([dst.x, dst.y, dst.x + dst.w, dst.y + dst.h]);
+                r.draw(d);
+                return;
+            }
             draw_stage(r, &mut p.visual, p.size, p.start_x, dst);
         }
     }
@@ -1081,6 +1147,20 @@ impl StageSel {
             "track": { "x": libm::roundf(bar_x), "w": libm::roundf(bar_w), "scrolls": span > 0.0 },
         })
     }
+}
+
+/// A picture of a 3D stage from where a fight starts.
+fn still(
+    r: &mut Renderer,
+    visual: &mut StageVisual,
+    size: [f32; 2],
+    start_x: f32,
+    [w, h]: [u32; 2],
+) -> Vec<u8> {
+    r.begin();
+    let cam = visual.still(r, size, start_x, w as f32 / h as f32);
+    let [cr, cg, cb, _] = visual.clear_color;
+    r.end_to_image(&cam, [cr, cg, cb, 1.0], w, h)
 }
 
 /// A stage at its starting camera, fitted to `dst`'s height (the live

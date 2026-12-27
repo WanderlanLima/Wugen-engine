@@ -9,12 +9,7 @@ use crate::lang::{t, tf};
 
 /// The cards in order; an ARENA its owner took out of the menu is not here.
 pub fn cards(input: &crate::config::Input) -> Value {
-    let key = depth_key(input);
-    let jump = if crate::touch::enabled() {
-        t("special.jump").to_string()
-    } else {
-        key.clone()
-    };
+    let jump = jump_key(input);
     let mut out = vec![json!({
         "id": "free",
         "icon": "star",
@@ -28,7 +23,7 @@ pub fn cards(input: &crate::config::Input) -> Value {
         "icon": "versus",
         "title": t("special.depth"),
         "desc": t("special.depth_desc"),
-        "note": tf("special.depth_note", &[("key", &key)]),
+        "note": tf("special.depth_note", &[("key", &jump)]),
         "action": "mode:depth",
     }));
     if crate::panel::get().control.lock("arena") != Some(Lock::Gone) {
@@ -44,10 +39,10 @@ pub fn cards(input: &crate::config::Input) -> Value {
     Value::Array(out)
 }
 
-/// What a player holds to walk in and out: on glass the button says 3D.
-fn depth_key(input: &crate::config::Input) -> String {
+/// What jumps where up and down walk: TAG's button, which says so on glass.
+fn jump_key(input: &crate::config::Input) -> String {
     if crate::touch::enabled() {
-        return "3D".into();
+        return t("special.jump").into();
     }
     crate::keylabel::cap(
         input,
