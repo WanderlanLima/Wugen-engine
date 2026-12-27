@@ -1175,6 +1175,10 @@ pub fn resolve_sound<'w>(
     )
 }
 
+/// How far to the left an arena is drawn under a touch pad, whose buttons
+/// cover the right (shares of the screen's width).
+const ASIDE: f32 = 0.07;
+
 pub struct Match {
     pub world: World,
     /// Who owns which sounds (see [`SoundBanks`]).
@@ -1227,6 +1231,10 @@ pub struct Match {
     view_in: f32,
     /// `[video] fighter_zoom`.
     fighter_zoom: crate::config::FighterZoom,
+    /// Buttons are drawn over the right of the picture ([`ASIDE`]).
+    pub on_glass: bool,
+    /// How far the arena is moved to the left now (shares of the width).
+    aside: f32,
     stage_visual: Option<crate::stage::StageVisual>,
     lifebar: Option<crate::lifebar::Lifebar>,
     /// Ticks since the match ended.
@@ -1706,6 +1714,8 @@ impl Match {
             text_size: cfg.video.fight_text,
             view_in: cfg.camera.view_in.unwrap_or(cfg.camera.zoom_in),
             fighter_zoom: cfg.video.fighter_zoom,
+            on_glass: false,
+            aside: 0.0,
             stage_visual: visual,
             lifebar,
             over_ticks: 0,
@@ -4177,7 +4187,15 @@ impl Match {
             }
         }
         if free.is_some() {
-            (view.x, view.y, view.zoom) = (sim.x, 0.0, 1.0);
+            // (a super made for the screen's middle stays there)
+            let to = if self.on_glass && !self.world.free_scene_on() {
+                ASIDE
+            } else {
+                0.0
+            };
+            self.aside += (to - self.aside) * 0.1;
+            let aside = self.aside * self.world.stage.width;
+            (view.x, view.y, view.zoom) = (sim.x + aside, 0.0, 1.0);
         } else if !arena {
             let fighting = self.world.round.round_state() == 2;
             view = no_closer(view, cam, self.fighter_zoom.limit(fighting));
@@ -4286,7 +4304,7 @@ impl Match {
                 Some(v) => {
                     sv.free_floor(self.world.free_walls(), self.world.depth_unit());
                     let half = [screen_w * u / 2.0, screen_h * u / 2.0];
-                    let aim = [-shake[0], ground + v.lift - cam_y - center_y];
+                    let aim = [self.world.cam_x - cam_x, ground + v.lift - cam_y - center_y];
                     sv.draw_free(r, v, half, aim, bg_tint);
                 }
                 None => sv.draw_bg(r, 0, &bg_view, bg_tint),

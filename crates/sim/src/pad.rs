@@ -516,7 +516,7 @@ mod tests {
                 }
                 for i in 0..2 {
                     let [x, top, y] = seen(&w, i);
-                    assert!(x.abs() < 150.0, "{brawl} {t}: P{} at {x}", i + 1);
+                    assert!(x.abs() < 135.0, "{brawl} {t}: P{} at {x}", i + 1);
                     assert!(
                         top > -109.0 && y < 19.0,
                         "{brawl} {t}: P{} {top} {y}",

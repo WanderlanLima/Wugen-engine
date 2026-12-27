@@ -58,12 +58,13 @@ const ZOOM: (f32, f32) = (0.36, 1.0);
 /// An Arena Brawl's is steeper, more so to look over a hill, and further.
 const HIGH: [f32; 4] = [22.0, 30.0, 40.0, 55.0];
 const WIDE: (f32, f32) = (0.3, 0.56);
-/// Kept free under the feet there: a phone has its buttons at the bottom.
-const ROOM: f32 = 46.0;
+/// How far down the feet may show there: less than elsewhere, a phone has
+/// its buttons at the bottom.
+const ROOM: f32 = 22.0;
 /// Half of what it may show across, and the least a fighter keeps from the
 /// edge once the camera is late.
-const SIDE: f32 = 118.0;
-const LATE: f32 = 138.0;
+const SIDE: f32 = 106.0;
+const LATE: f32 = 124.0;
 /// Half a body's width.
 const HALF: f32 = 18.0;
 /// A super that places its fighters by the screen's middle is a picture made
@@ -1219,6 +1220,17 @@ impl World {
             cam.zoom += (SCENE_ZOOM - cam.zoom) * 0.2;
             cam.up += (SCENE_FLOOR * u - cam.up) * 0.2;
             cam.y += (floor - cam.y) * 0.2;
+            // (who is no part of it and goes about still shows)
+            let own = self.players[self.free.scene_by].data;
+            for (&i, one) in who.iter().zip(&seen) {
+                let p = &self.players[i];
+                let apart = i != self.free.scene_by && p.state_owner == p.data && p.data != own;
+                if apart && p.ctrl {
+                    let late = [LATE, ABOVE + SPARE, BELOW + SPARE];
+                    cam.chase(std::slice::from_ref(one), u, LATE);
+                    cam.slide(std::slice::from_ref(one), u, late);
+                }
+            }
         } else if !seen.is_empty() {
             let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
             let mut low = f32::MAX;
@@ -1259,7 +1271,7 @@ impl World {
             } else {
                 (cam, cam.placed) = (best, true);
             }
-            let late = [LATE, ABOVE + SPARE, BELOW + SPARE];
+            let late = [LATE, ABOVE + SPARE, below + SPARE];
             cam.fit(&seen, u, late, range.0, 0.985);
             cam.chase(&seen, u, LATE);
             // too much for one picture: the player first
@@ -1295,6 +1307,11 @@ impl World {
     /// the flat fighters and the scenery always agree.
     pub fn free_point(&self, [x, z, y]: [f32; 3]) -> [f32; 4] {
         self.free.cam.point([x, z, y], self.depth_unit())
+    }
+
+    /// A super made for the screen's middle is on (see [`SCENE`]).
+    pub fn free_scene_on(&self) -> bool {
+        self.free.scene > 0
     }
 
     /// The camera for a 3D scene: yaw, tilt, distance and zoom, and how far

@@ -4465,6 +4465,10 @@ impl Shell {
             self.input.devices()[0],
             Device::Keyboard | Device::Pad(PadKind::Touch)
         );
+        if let Screen::Match(m) = &mut self.screen {
+            let pad = self.config.touch.pad && show_pad;
+            m.on_glass = crate::touch::enabled() && pad;
+        }
         let Some(gpu) = self.gpu.as_mut() else { return };
         let r = &mut gpu.renderer;
         // the options' RENDER SCALE shows at once (SAVE / DISCARD settle it)
