@@ -28,7 +28,7 @@ pub const DASHES: u8 = 3;
 pub const REFILL: i32 = 100;
 /// How long a dash lasts, how fast (320x240 units a tick) and how long
 /// nothing hits it.
-const DASH: i32 = 11;
+pub(crate) const DASH: i32 = 11;
 pub(crate) const DASH_SPEED: f32 = 10.0;
 const SAFE: i32 = 6;
 /// Ticks a press waits for its turn.

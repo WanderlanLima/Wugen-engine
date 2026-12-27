@@ -21,6 +21,14 @@ const BOTTOM: f32 = -160.0;
 pub const STEP: f32 = 12.0;
 /// The room a body takes over the floor.
 const BODY: f32 = 50.0;
+/// The fight keeps to a circle about its start, this wide at least and at
+/// most: past the floor's end a stage has holes, edges and nothing to see.
+const ROUND: [f32; 2] = [240.0, 560.0];
+const UNEVEN: f32 = 420.0;
+/// Kept free along its edge.
+const LYING: f32 = 32.0;
+/// So far under the start it is a hole.
+const PIT: f32 = 60.0;
 /// A surface steeper than this (its normal's y) is a wall's side.
 const STEEP: f32 = 0.35;
 
@@ -36,6 +44,8 @@ pub struct Ground {
     pub walls: [f32; 4],
     /// Where the fight starts: open floor.
     pub home: [f32; 2],
+    /// How far from there the floor goes on all round (stage units).
+    pub round: f32,
 }
 
 impl std::fmt::Debug for Ground {
@@ -219,6 +229,24 @@ impl Ground {
                 from[1] + ((c / size[0]) as f32 + 0.5) * cell,
             ]
         };
+        // the widest ring about it that is nearly all ground (hills too)
+        let ring = |r: usize| {
+            let (x, z) = ((home % size[0]) as f32, (home / size[0]) as f32);
+            let on = (0..64).filter(|&k| {
+                let a = k as f32 * std::f32::consts::PI / 32.0;
+                let (x, z) = (x + r as f32 * libm::cosf(a), z + r as f32 * libm::sinf(a));
+                x >= 0.0
+                    && z >= 0.0
+                    && (x as usize) < size[0]
+                    && (z as usize) < size[1]
+                    && h[index(x as usize, z as usize)] >= h[home] - PIT
+            });
+            on.count() >= 54
+        };
+        let [least, most] = ROUND.map(|v| (v / CELL) as usize);
+        let round = (least..=most).take_while(|&r| ring(r)).last();
+        // (broken ground all over: its walls and holes do)
+        let round = round.unwrap_or((UNEVEN / CELL) as usize) as f32 * cell;
         for v in &mut h {
             *v *= u;
         }
@@ -229,6 +257,8 @@ impl Ground {
             h,
             walls,
             home: place(home),
+            // (a body lying down stays on it whole)
+            round: round - LYING * u,
         })
     }
 

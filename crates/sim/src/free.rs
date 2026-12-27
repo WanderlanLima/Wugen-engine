@@ -53,7 +53,7 @@ const EDGE: f32 = 60.0;
 /// looks from higher and further; on a phone's low screen that showed
 /// nothing but floor.)
 const PITCH: f32 = 14.0 * PI / 180.0;
-const FAR: f32 = 330.0;
+const FAR: f32 = 660.0;
 const ZOOM: (f32, f32) = (0.36, 1.0);
 /// An Arena Brawl's is steeper, more so to look over a hill, and further.
 const HIGH: [f32; 4] = [19.0, 28.0, 40.0, 55.0];
@@ -660,7 +660,8 @@ impl World {
                 {
                     // a super finds its enemy; the rest bend that way
                     let (to, now) = (self.toward(i, e), self.heading(i));
-                    let most = if (3000..4000).contains(&no) { PI } else { BEND };
+                    let turns = (3000..4000).contains(&no) || w.bout.fly || w.pad.dash > 0;
+                    let most = if turns { PI } else { BEND };
                     let d = wrap(to - now);
                     if d.abs() <= most {
                         self.face(i, to);
@@ -732,8 +733,19 @@ impl World {
             self.free_put(j, x, z);
         }
         // walking: straight where the stick points, at the walk's own speed
+        let walk = |w: &World, name: &str| {
+            let speed = w.data[w.players[i].data].konst(name).unwrap_or(0.0).abs() * k;
+            if speed > 0.0 {
+                speed
+            } else {
+                WALK * w.depth_unit()
+            }
+        };
+        let fast = walk(self, "velocity.walk.fwd.x");
+        let flew = self.brawl_glide(i, [line.x, line.z], fast);
         let p = &self.players[i];
-        if p.state_no == 20
+        if !flew
+            && p.state_no == 20
             && p.helper_index == 0
             && p.acted
             && p.bind.is_none()
@@ -743,38 +755,33 @@ impl World {
             let ahead =
                 libm::cosf(libm::atan2f(me.stick[1], me.stick[0]) - self.heading(i)) > -0.35;
             let data = self.data[p.data].clone();
-            let name = if ahead {
-                "velocity.walk.fwd.x"
+            let mut speed = if ahead {
+                fast
             } else {
-                "velocity.walk.back.x"
-            };
-            let speed = data.konst(name).unwrap_or(0.0).abs() * k;
-            let mut speed = if speed > 0.0 {
-                speed
-            } else {
-                WALK * self.depth_unit()
+                walk(self, "velocity.walk.back.x")
             };
             if me.step > 0 {
                 speed = speed.max(STEP_SPEED * self.depth_unit());
             }
-            let (speed, runs) = if me.pad.dash > 0 {
-                (crate::pad::DASH_SPEED * self.depth_unit(), true)
+            let runs = me.pad.dash > 0;
+            let speed = if runs {
+                crate::pad::DASH_SPEED * self.depth_unit()
             } else {
-                self.brawl_walk(i, speed)
+                self.brawl_walk(speed)
             };
             let (x, z) = (line.x + me.stick[0] * speed, line.z + me.stick[1] * speed);
             self.free_put(i, x, z);
-            let anim = match ahead {
-                true if runs && data.air.get(100).is_some() => 100,
-                true => 20,
-                false if runs && data.air.get(105).is_some() => 105,
-                false => 21,
-            };
-            if self.players[i].anim.action != anim && data.air.get(anim).is_some() {
+            let anim = if ahead || runs { 20 } else { 21 };
+            if runs {
+                // it looks where it goes
+                self.face(i, libm::atan2f(me.stick[1], me.stick[0]));
+            }
+            if runs && self.pose(i, 100, crate::pad::DASH - me.pad.dash) {
+            } else if self.players[i].anim.action != anim && data.air.get(anim).is_some() {
                 self.change_anim(i, anim, None);
             }
         }
-        self.brawl_steer(i);
+        self.brawl_steer(i, [line.x, line.z]);
         self.pad_carry(i);
         // what it made starts on its line, or on its enemy's place
         let enemy = self.nearest_enemy(i).map(|e| Spot {

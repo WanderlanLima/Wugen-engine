@@ -183,7 +183,7 @@ pub struct Art {
     time: i32,
     /// Hits taken when it hit the wall.
     wall_hits: i32,
-    walls: u8,
+    pub(crate) walls: u8,
     broke_wall: bool,
     /// The Heat Drive is on.
     pub heat: bool,
@@ -899,7 +899,11 @@ impl World {
         }
     }
 
-    fn wall_step(&mut self, i: usize) {
+    pub(crate) fn wall_step(&mut self, i: usize) {
+        // (a 3D floor has walls of its own, not the picture's two ends)
+        if self.in_free() {
+            return;
+        }
         let p = &self.players[i];
         if p.move_type != MoveType::H {
             let hold = self.arts.get(i).hold;

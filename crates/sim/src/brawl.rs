@@ -24,8 +24,16 @@ const RUN: f32 = 1.8;
 const DASH: f32 = 1.6;
 /// A jump is this much higher, and as much longer.
 const JUMP: f32 = 1.35;
-/// How fast a jump steers (320x240 units a tick).
-const STEER: f32 = 1.6;
+/// A jump goes along at this many times the fighter's own jump, or walk,
+/// and turns to the stick by this share a tick; a blow in the air slows it.
+const LEAP: f32 = 1.4;
+const STEER: f32 = 0.15;
+const BRAKE: f32 = 0.97;
+/// Flight takes up speed and loses it by these shares a tick: along, up.
+const GLIDE: f32 = 0.25;
+const CLIMBS: f32 = 0.3;
+/// No picture of a pose in the air stays longer than this.
+const BEAT: i32 = 6;
 /// Flight, times the walk: along, and faster yet when it is only along.
 const FLY: f32 = 2.6;
 const FLY_ALONG: f32 = 1.6;
@@ -57,9 +65,8 @@ const BODY: f32 = 8.0;
 /// Without a 3D ground: left, right, far, near.
 const FLAT: [f32; 4] = [-700.0, 700.0, -500.0, 400.0];
 /// No further from the enemy than the camera can show.
-const LEASH: f32 = 480.0;
-/// The fight stays this near the place it starts at: past it a stage has
-/// holes, edges and nothing to see.
+const LEASH: f32 = 600.0;
+/// Without a 3D ground the fight stays this near the place it starts at.
 const ROUND: f32 = 420.0;
 /// The fighters start this much further apart.
 const APART: f32 = 1.7;
@@ -71,6 +78,13 @@ pub(crate) struct Bout {
     last: Option<[f32; 2]>,
     safe: Option<[f32; 2]>,
     pub fly: bool,
+    /// Ticks flown, how fast it goes on the floor's plane, and up.
+    flown: i32,
+    glide: [f32; 2],
+    climb: f32,
+    /// A jump about to leave the ground, and how fast it then goes.
+    leap: bool,
+    air: Option<[f32; 2]>,
     /// The jump button: down now, pressed in the air, and what it does.
     held: bool,
     want: bool,
@@ -115,13 +129,26 @@ impl World {
         (at.y - ground).max(0.0)
     }
 
+    /// How far from there the fight goes (stage units).
+    fn brawl_round(&self) -> f32 {
+        let g = self.free.ground.as_ref();
+        g.map_or(ROUND * self.depth_unit(), |g| g.round)
+    }
+
+    /// Past the circle the fight keeps to? (No wall is there to see.)
+    fn outside(&self, at: [f32; 2]) -> bool {
+        let ([x, z], by) = (self.brawl_home(), self.brawl_round());
+        let (x, z) = (at[0] - x, at[1] - z);
+        x * x + z * z > by * by
+    }
+
     pub(crate) fn brawl_walls(&self) -> [f32; 4] {
         let u = self.depth_unit();
         let [l, r, far, near] = match &self.free.ground {
             Some(g) => g.walls,
             None => FLAT.map(|v| v * u),
         };
-        let ([x, z], by) = (self.brawl_home(), ROUND * u);
+        let ([x, z], by) = (self.brawl_home(), self.brawl_round());
         [
             l.max(x - by),
             r.min(x + by),
@@ -144,9 +171,7 @@ impl World {
         if at[0] < l || at[0] > r || at[1] < far || at[1] > near {
             return None;
         }
-        let [x, z] = self.brawl_home();
-        let (x, z, by) = (at[0] - x, at[1] - z, ROUND * self.depth_unit());
-        if x * x + z * z > by * by {
+        if self.outside(at) {
             return None;
         }
         self.free.ground.as_ref().map_or(Some(0.0), |g| g.at(at))
@@ -211,7 +236,10 @@ impl World {
             return false;
         }
         let power = self.players[self.power_owner(i)].power;
-        let far_up = higher > 50.0 || (wall && w.bout.over > CLIMB * u);
+        // (one thrown up there comes down by itself)
+        let foe = &self.players[e];
+        let up_there = self.walker(e).bout.fly || (higher > 90.0 && foe.move_type != MoveType::H);
+        let far_up = (up_there && higher > 50.0) || (wall && w.bout.over > CLIMB * u);
         if airborne {
             // near the top of the jump
             w.bout.want = far_up && power > 200 && p.vel[1] > -1.0;
@@ -225,7 +253,8 @@ impl World {
             w.keep = 40;
             return false;
         }
-        (wall || (higher > 50.0 && self.rng.below(40) == 0)) && p.state_type == StateType::S
+        (wall || (up_there && higher > 50.0 && self.rng.below(40) == 0))
+            && p.state_type == StateType::S
     }
 
     /// Before the states run.
@@ -290,6 +319,9 @@ impl World {
                 w.y += up;
                 w.bout.fly = true;
                 w.bout.spent = 0.0;
+                // (it goes on as the jump went)
+                (w.bout.flown, w.bout.climb) = (0, 0.0);
+                w.bout.glide = w.bout.air.take().unwrap_or_default();
             } else if jumping && (40..200).contains(&p.state_no) {
                 p.vel[1] -= pull * (1.0 - 1.0 / JUMP);
             }
@@ -312,14 +344,17 @@ impl World {
             down |= self.players[self.power_owner(i)].power <= 0;
         }
         let p = &self.players[i];
-        let mut landed = false;
-        if p.move_type == MoveType::I && p.ctrl {
-            w.y += match w.bout.lift {
-                1 => jump * RISE,
-                -1 => -jump * RISE * SINK,
-                _ => 0.0,
-            };
-            landed = w.bout.lift < 0;
+        w.bout.flown += 1;
+        let free = p.move_type == MoveType::I && p.ctrl;
+        let to = match w.bout.lift {
+            1 if free => jump * RISE,
+            -1 if free => -jump * RISE * SINK,
+            _ => 0.0,
+        };
+        w.bout.climb += (to - w.bout.climb) * CLIMBS;
+        w.y += w.bout.climb;
+        let landed = free && w.bout.lift < 0;
+        if free {
         } else if p.move_type == MoveType::A
             && let Some(e) = self.nearest_enemy(i)
             && self.free_dist(i, e) < 160.0 * u
@@ -351,37 +386,143 @@ impl World {
         }
     }
 
-    /// The walk's speed on the floor, or through the air: with it whether
-    /// to look like running.
-    pub(crate) fn brawl_walk(&self, i: usize, speed: f32) -> (f32, bool) {
-        if !self.in_brawl() {
-            return (speed, false);
-        }
-        let b = self.walker(i).bout;
-        if !b.fly {
-            return (speed * WALK, false);
-        }
-        let along = b.lift == 0;
-        (speed * FLY * if along { FLY_ALONG } else { 1.0 }, along)
+    /// The walk's speed on the floor.
+    pub(crate) fn brawl_walk(&self, speed: f32) -> f32 {
+        speed * if self.in_brawl() { WALK } else { 1.0 }
     }
 
-    /// A jump goes where the stick points, all the way.
-    pub(crate) fn brawl_steer(&mut self, i: usize) {
+    /// Show picture `t` ticks into `no`, by a clock of its own (the state
+    /// it is in would begin its own animation again every tick). False when
+    /// the fighter has nothing to show there: many leave a run they do not
+    /// use empty.
+    pub(crate) fn pose(&mut self, i: usize, no: i32, t: i32) -> bool {
+        let data = self.data[self.players[i].data].clone();
+        let Some(a) = data.air.get(no) else {
+            return false;
+        };
+        let long = |time: i32| {
+            if (0..=BEAT).contains(&time) {
+                time
+            } else {
+                BEAT
+            }
+        };
+        let all: i32 = a.frames.iter().map(|f| long(f.time)).sum();
+        let empty = a.frames.iter().filter(|f| f.group < 0).count();
+        if all <= 0 || empty * 2 >= a.frames.len() {
+            return false;
+        }
+        let mut t = t.max(0) % all;
+        for (k, f) in a.frames.iter().enumerate() {
+            if t < long(f.time) {
+                self.change_anim(i, no, Some((k as i32 + 1, 0)));
+                return true;
+            }
+            t -= long(f.time);
+        }
+        false
+    }
+
+    /// Flight on the floor's plane: from `from`, `walk` being the fighter's
+    /// own speed. It takes up speed and glides to a stop; going only along
+    /// it is a dash, and looks where it goes. True when that was the move.
+    pub(crate) fn brawl_glide(&mut self, i: usize, from: [f32; 2], walk: f32) -> bool {
+        if !self.flies(i) {
+            return false;
+        }
+        let mut w = self.walker(i);
         let p = &self.players[i];
-        if !self.in_brawl()
-            || !p.acted
-            || !p.ctrl
-            || p.state_type != StateType::A
-            || p.move_type != MoveType::I
-            || p.bind.is_some()
+        let free = p.move_type == MoveType::I
+            && p.state_type != StateType::A
+            && p.bind.is_none()
+            && p.helper_index == 0
+            && matches!(p.state_no, 0 | 20);
+        if !free || !p.acted || p.pause_bool {
+            if !free {
+                w.bout.glide = w.bout.glide.map(|v| v * (1.0 - GLIDE));
+                *self.walker_mut(i) = w;
+            }
+            return false;
+        }
+        let along = w.stick != [0.0; 2] && w.bout.lift == 0;
+        let speed = walk * FLY * if along { FLY_ALONG } else { 1.0 };
+        for (v, to) in w.bout.glide.iter_mut().zip(w.stick) {
+            *v += (to * speed - *v) * GLIDE;
+        }
+        *self.walker_mut(i) = w;
+        let [x, z] = w.bout.glide;
+        self.free_put(i, from[0] + x, from[1] + z);
+        if along {
+            self.face(i, libm::atan2f(w.stick[1], w.stick[0]));
+        } else if let Some(e) = self.nearest_enemy(i)
+            && self.free_dist(i, e) > 1.0
         {
+            self.face(i, self.toward(i, e));
+        }
+        let t = w.bout.flown;
+        let _ = (along && self.pose(i, 100, t)) || self.pose(i, 41, t);
+        true
+    }
+
+    /// A jump keeps the way it left the ground with, and bends to the stick.
+    /// `from` is where the fighter was before its states ran.
+    pub(crate) fn brawl_steer(&mut self, i: usize, from: [f32; 2]) {
+        let p = &self.players[i];
+        if !self.in_brawl() || !p.acted || p.pause_bool || p.helper_index > 0 {
             return;
         }
-        let (at, w) = (self.free_spot(i), self.walker(i));
-        let by = STEER * self.depth_unit();
-        if w.stick != [0.0; 2] {
-            self.free_put(i, at.x + w.stick[0] * by, at.z + w.stick[1] * by);
+        let mut w = self.walker(i);
+        let up = p.state_type == StateType::A && p.pos[1] < 0.0;
+        let own = p.bind.is_none() && p.state_owner == p.data && p.move_type != MoveType::H;
+        if !own || w.bout.fly || (!up && p.state_no != 40 && p.state_no != 50) {
+            (w.bout.leap, w.bout.air) = (false, None);
+            *self.walker_mut(i) = w;
+            return;
         }
+        if p.state_no == 40 {
+            (w.bout.leap, w.bout.air) = (true, None);
+            *self.walker_mut(i) = w;
+            return;
+        }
+        let at = self.free_spot(i);
+        let moved = [at.x - from[0], at.z - from[1]];
+        let s = self.local_scale(i);
+        let d = &self.data[p.data];
+        let of = |name: &str| d.konst(name).unwrap_or(0.0).abs() * s;
+        let speed = [of("velocity.jump.fwd.x"), of("velocity.walk.fwd.x")]
+            .into_iter()
+            .find(|v| *v >= 0.5 * s)
+            .unwrap_or(2.4 * self.depth_unit())
+            * LEAP;
+        let to = w.stick.map(|v| v * speed);
+        let steers = w.stick != [0.0; 2];
+        if w.bout.leap {
+            w.bout.leap = false;
+            w.bout.air = Some(if steers { to } else { moved });
+        }
+        let dashes = matches!(p.state_no, 60 | 110) || w.pad.dash > 0;
+        let blow = p.move_type == MoveType::A;
+        // (a blow that carries its fighter goes where it goes)
+        let carried = blow && p.vel[0].abs() > 0.1;
+        if let Some(v) = &mut w.bout.air {
+            if dashes || carried {
+                *v = moved;
+            } else {
+                for k in 0..2 {
+                    if blow {
+                        v[k] *= BRAKE;
+                    } else if steers {
+                        v[k] += (to[k] - v[k]) * STEER;
+                    }
+                }
+                let v = *v;
+                *self.walker_mut(i) = w;
+                self.players[i].vel[0] = 0.0;
+                self.free_put(i, from[0] + v[0], from[1] + v[1]);
+                return;
+            }
+        }
+        *self.walker_mut(i) = w;
     }
 
     /// Player `i` moved: walls stop it, a ledge lifts it, and the floor
@@ -483,11 +624,12 @@ impl World {
             self.free_put(i, to[0], to[1]);
             (w.bout.blocked, w.bout.over) = (12, over);
             let [jump, pull] = self.spring(i);
+            let edge = self.outside([to[0] + dx, to[1] + dz]);
             let p = &mut self.players[i];
             if airborne && !hurt && over <= CLIMB * u && p.move_type == MoveType::I {
                 let up = libm::sqrtf(2.0 * pull * (over + 6.0 * u) / s);
                 p.vel[1] = p.vel[1].min(-up);
-            } else if airborne && hurt && !w.bout.bounced && long >= WALL * u {
+            } else if airborne && hurt && !w.bout.bounced && long >= WALL * u && !edge {
                 w.bout.bounced = true;
                 // off the wall's face
                 let (sn, cs) = (libm::sinf(w.ang), libm::cosf(w.ang));
@@ -510,8 +652,16 @@ impl World {
                 let (x, z) = (p[0] - foe.x, p[1] - foe.z);
                 libm::sqrtf(x * x + z * z)
             };
-            if far(to) > LEASH * u && far(to) > far(from) && self.ground_at(from).is_some() {
-                to = from;
+            let long = far(to);
+            if long > LEASH * u && long > far(from) {
+                // (round the enemy, not stopped dead)
+                let k = far(from).max(LEASH * u) / long;
+                let back = [foe.x + (to[0] - foe.x) * k, foe.z + (to[1] - foe.z) * k];
+                to = if self.ground_at(back).is_some() {
+                    back
+                } else {
+                    from
+                };
                 self.free_put(i, to[0], to[1]);
             }
         }
@@ -724,6 +874,74 @@ mod tests {
         assert!(!w.flies(0));
     }
 
+    /// A fighter whose way back (105) and run have nothing to show must
+    /// still be seen, whichever way it flies or dashes.
+    #[test]
+    fn nobody_vanishes_flying_or_dashing() {
+        for (run_away, keys) in [("L", true), ("R", true), ("U", true), ("L", false)] {
+            let Some(mut w) = world() else { return };
+            let d = w.players[0].data;
+            let mut data = (*w.data[d]).clone();
+            for no in [100, 105] {
+                let mut a = data.air.get(20).expect("a walk").clone();
+                a.frames.iter_mut().for_each(|f| f.group = -1);
+                data.air.actions.insert(no, a);
+            }
+            w.data[d] = std::sync::Arc::new(data);
+            w.free.keys = keys;
+            w.players[0].power = 3000;
+            run(&mut w, 3, "t");
+            run(&mut w, 12, "");
+            run(&mut w, 2, "t");
+            assert!(w.flies(0));
+            let seen = |w: &mut World, s: &str| {
+                for _ in 0..30 {
+                    run(w, 1, s);
+                    let p = &w.players[0];
+                    let a = w.data[p.anim_owner].air.get(p.anim.action).expect("one");
+                    assert!(a.frames[p.anim.elem].group >= 0, "{s} {}", p.anim.action);
+                }
+            };
+            seen(&mut w, run_away);
+            seen(&mut w, "");
+        }
+    }
+
+    /// Nothing starts or stops at once in the air.
+    #[test]
+    fn the_air_has_weight() {
+        let Some(mut w) = world() else { return };
+        w.players[0].power = 3000;
+        stand(&mut w, 0, 0.0, 0.0);
+        stand(&mut w, 1, 200.0, 0.0);
+        // a jump keeps its way without the stick
+        run(&mut w, 8, "Ut");
+        let mut at = w.free_spot(0).z;
+        for _ in 0..12 {
+            run(&mut w, 1, "");
+            let z = w.free_spot(0).z;
+            assert!(
+                w.players[0].state_type != StateType::A || z < at - 1.0,
+                "{at} {z}"
+            );
+            at = z;
+        }
+        // flight takes up speed, and glides to a stop
+        run(&mut w, 2, "t");
+        assert!(w.flies(0));
+        run(&mut w, 40, "");
+        let mut steps = Vec::new();
+        for k in 0..40 {
+            let was = w.free_spot(0);
+            run(&mut w, 1, if k < 20 { "D" } else { "" });
+            let now = w.free_spot(0);
+            steps.push(libm::hypotf(now.x - was.x, now.z - was.z));
+        }
+        let most = steps.iter().copied().fold(0.0, f32::max);
+        assert!(steps[0] < most * 0.5 && steps[19] > most * 0.9, "{steps:?}");
+        assert!(steps[21] > most * 0.3 && steps[39] < 0.1, "{steps:?}");
+    }
+
     #[test]
     fn heights_count_in_a_blow() {
         let Some(mut w) = world() else { return };
@@ -756,6 +974,29 @@ mod tests {
         }
         assert!(far > 220.0 && far < 250.0, "{far}");
         assert!(w.free_spot(1).x < far - 15.0, "{:?}", w.free_spot(1));
+    }
+
+    /// The 2D fight's wall hit knows the ends of the picture only: on a 3D
+    /// floor there is nothing there to hit.
+    #[test]
+    fn no_wall_hit_where_no_wall_is() {
+        let hit = |on: bool| {
+            let mut w = world()?;
+            w.combat.wall_hit = true;
+            w.free.on = on;
+            let end = w.stage.right_bound / w.local_scale(1) + 50.0;
+            w.change_state(1, 5050, None, Some(false));
+            let p = &mut w.players[1];
+            p.move_type = MoveType::H;
+            p.state_type = StateType::A;
+            p.pos = [end, p.ground - 80.0];
+            p.vel = [30.0 * p.facing, -2.0];
+            p.ghv.hitshaketime = 0;
+            w.wall_step(1);
+            Some(w.arts.get(1).walls)
+        };
+        let Some(flat) = hit(false) else { return };
+        assert_eq!((flat, hit(true)), (1, Some(0)));
     }
 
     #[test]
