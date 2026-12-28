@@ -226,6 +226,15 @@ pub fn changes(old: &Panel, new: &Panel) -> Vec<Change> {
         let now = crate::control::build_name(b);
         told("build", format!("VERSÃO MÍNIMA: {now}"));
     }
+    if a.servers != b.servers {
+        let names: Vec<String> = b.servers.iter().map(|s| s.name.to_uppercase()).collect();
+        let now = if names.is_empty() {
+            "NENHUM".into()
+        } else {
+            names.join(", ")
+        };
+        told("servers", format!("SERVIDORES PARA TODOS: {now}"));
+    }
     out
 }
 
@@ -274,6 +283,7 @@ pub fn undo(live: &Panel, draft: &mut Panel, what: &str) {
             draft.control.build = live.control.build;
             draft.control.strict = live.control.strict;
         }
+        "$servers" => draft.control.servers.clone_from(&live.control.servers),
         m if m.starts_with('$') => draft.control.set(&m[1..], live.control.lock(&m[1..])),
         k => match live.fighters.get(k) {
             Some(f) => {
@@ -557,6 +567,10 @@ mod tests {
         let c = &mut d.panel.control;
         c.set("arena", Some(crate::control::Lock::Soon));
         (c.repairs, c.build) = (true, 104);
+        c.servers.push(crate::publiclist::Public {
+            key: "ab".repeat(32),
+            name: "Casa".into(),
+        });
         let c = changes(&live, &d.panel);
         let said: Vec<String> = c
             .iter()
@@ -568,10 +582,11 @@ mod tests {
             [
                 "MODO ARENA: EM BREVE",
                 "ONLINE: EM MANUTENÇÃO",
-                "VERSÃO MÍNIMA: BUILD 104, SÓ AVISA OS ANTIGOS"
+                "VERSÃO MÍNIMA: BUILD 104, SÓ AVISA OS ANTIGOS",
+                "SERVIDORES PARA TODOS: CASA"
             ]
         );
-        for w in ["$arena", "$online", "$build"] {
+        for w in ["$arena", "$online", "$build", "$servers"] {
             undo(&live, &mut d.panel, w);
         }
         assert_eq!(d.panel.control, live.control);

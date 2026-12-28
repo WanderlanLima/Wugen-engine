@@ -759,6 +759,9 @@ struct ServerRow {
     addr: String,
     /// The built-in official entry (pinned, cannot be removed).
     official: bool,
+    /// Its name in the list every player gets ([`crate::publiclist`]): it
+    /// cannot be removed, and its address is on no screen.
+    public: Option<String>,
     info: Option<ServerInfo>,
     ping: Option<u32>,
     error: bool,
@@ -1484,6 +1487,11 @@ impl OnlineScreen {
                 .unwrap_or_else(|| t("online.your_ip").into()),
         };
         official::init(&lib.cache_dir());
+        // the owner may have registered another since the game was opened
+        if let Some(c) = crate::catalog::get() {
+            c.renew(crate::catalog::STALE);
+        }
+        s.list_public(crate::publiclist::all());
         s.probe_servers();
         s.fetch_truth(None);
         s.poll_last_result();
@@ -1815,6 +1823,46 @@ impl OnlineScreen {
         Ok(s)
     }
 
+    /// Put the servers every player sees in the list, each where we last knew
+    /// it; true when there are new ones. They go last, so that no row changes
+    /// its place.
+    fn list_public(&mut self, list: Vec<crate::publiclist::Public>) -> bool {
+        let mut new = false;
+        for p in list {
+            if official::key().is_some_and(|k| k.hex() == p.key) {
+                continue;
+            }
+            let keys = &mut self.profile.online_keys;
+            let listed = |r: &&mut ServerRow| keys.get(&r.addr) == Some(&p.key);
+            if let Some(r) = self.servers.iter_mut().find(listed) {
+                r.public = Some(p.name);
+                continue;
+            }
+            let addr = keys
+                .iter()
+                .find(|(_, k)| **k == p.key)
+                .map_or_else(|| p.nowhere(), |(a, _)| a.clone());
+            // by it the address is searched for
+            keys.insert(addr.clone(), p.key);
+            self.servers.push(ServerRow {
+                proven: PROVEN.lock().ok().and_then(|p| p.get(&addr).cloned()),
+                addr,
+                public: Some(p.name),
+                ..Default::default()
+            });
+            new = true;
+        }
+        new
+    }
+
+    /// The server at `addr` as the screens call it: by its address, but for
+    /// one every player sees.
+    fn server_label(&self, addr: &str) -> String {
+        let row = self.servers.iter().find(|r| r.addr == addr);
+        row.and_then(|r| r.public.clone())
+            .unwrap_or_else(|| addr.to_string())
+    }
+
     /// The list row of `addr`, added (and saved) when it is new.
     fn list_server(&mut self, addr: &str) -> usize {
         if let Some(i) = self
@@ -1884,7 +1932,7 @@ impl OnlineScreen {
     fn identity_dialog(&self, addr: &str) -> Option<Dialog> {
         let i = self.servers.iter().position(|r| r.addr == addr)?;
         let name = fit(&self.row_name(i), 22);
-        let shown = addr.to_uppercase();
+        let shown = self.server_label(addr).to_uppercase();
         match self.identity(addr) {
             Identity::Fine => None,
             Identity::MovedFrom(old) => {
@@ -1943,7 +1991,12 @@ impl OnlineScreen {
         }
         self.keep_server_key(addr);
         self.profile.save(&self.root);
-        self.config.net.move_server(old, addr);
+        // one every player sees is not in the player's own list
+        let own = |s: &String| official::same_server(s, old);
+        let public = |r: &ServerRow| r.addr == addr && r.public.is_some();
+        if self.config.net.servers.iter().any(own) || !self.servers.iter().any(public) {
+            self.config.net.move_server(old, addr);
+        }
         self.save_config();
         self.accounts.remove(old);
         self.servers
@@ -2006,7 +2059,10 @@ impl OnlineScreen {
         let Some(i) = self.servers.iter().position(|r| r.addr == old) else {
             return;
         };
-        log::info!("online: {old} is at {new} now");
+        let public = self.servers[i].public.clone();
+        if public.is_none() {
+            log::info!("online: {old} is at {new} now");
+        }
         let selected = self.servers.get(self.sel).map(|r| r.addr.clone());
         let focus = self.pending_focus_key.clone();
         // the row keeps its place; a new address already listed keeps its row
@@ -2014,6 +2070,7 @@ impl OnlineScreen {
         let row = ServerRow {
             addr: new.to_string(),
             proven: Some(key),
+            public,
             ..Default::default()
         };
         match self.servers.iter_mut().find(same) {
@@ -2031,6 +2088,10 @@ impl OnlineScreen {
         {
             self.sel = i;
             self.pending_focus_key = focus;
+        }
+        // the first time there is nothing to say: it was never elsewhere
+        if old.starts_with("key:") {
+            return;
         }
         self.notice(
             &tf(
@@ -3733,7 +3794,7 @@ impl OnlineScreen {
         self.error.clear();
         self.status = tf(
             "online.connecting_to",
-            &[("server", &server.to_uppercase())],
+            &[("server", &self.server_label(&server).to_uppercase())],
         );
         // no official feed yet (official server unreachable): its mirror here
         if official::feed().is_none() && !official::is_official_addr(&server) {
@@ -3757,7 +3818,10 @@ impl OnlineScreen {
         self.status
             == tf(
                 "online.connecting_to",
-                &[("server", &self.client.server.to_uppercase())],
+                &[(
+                    "server",
+                    &self.server_label(&self.client.server).to_uppercase(),
+                )],
             )
             || self.status == t("watch.connecting_to_the_match")
     }
@@ -4021,7 +4085,7 @@ impl OnlineScreen {
             .find(|r| r.addr == self.client.server)
             .and_then(|r| r.info.as_ref())
             .map(|i| i.name.clone())
-            .unwrap_or_else(|| self.client.server.clone())
+            .unwrap_or_else(|| self.server_label(&self.client.server))
     }
 
     /// Entering a server whose host chose the mechanics: say which they are,
@@ -4185,12 +4249,10 @@ impl OnlineScreen {
     fn row_name(&self, i: usize) -> String {
         self.servers
             .get(i)
-            .map(|r| {
-                r.info
-                    .as_ref()
-                    .map_or(official::host_label(&r.addr).to_string(), |i| {
-                        i.name.clone()
-                    })
+            .map(|r| match (&r.info, &r.public) {
+                (Some(i), _) => i.name.clone(),
+                (None, Some(name)) => name.clone(),
+                (None, None) => official::host_label(&r.addr).to_string(),
             })
             .unwrap_or_default()
             .to_uppercase()
@@ -4559,8 +4621,8 @@ impl OnlineScreen {
             "tier": tier,
             "usable": usable,
             "unusable": !usable,
-            "removable": usable && !r.official && self.pending_action.is_none(),
-            "removable_off": !usable && !r.official && self.pending_action.is_none(),
+            "removable": usable && !r.official && r.public.is_none() && self.pending_action.is_none(),
+            "removable_off": !usable && !r.official && r.public.is_none() && self.pending_action.is_none(),
             "reason": reason,
             "has_reason": !reason.is_empty(),
             // the notice of an unusable server covers the usual place
@@ -6476,7 +6538,11 @@ impl OnlineScreen {
             }
             ("online", "servers") => self.open_hub(),
             ("online", "remove") => {
-                if let Some(r) = self.servers.get(self.sel).filter(|r| !r.official) {
+                if let Some(r) = self
+                    .servers
+                    .get(self.sel)
+                    .filter(|r| !r.official && r.public.is_none())
+                {
                     let _ = r;
                     let name = fit(&self.row_name(self.sel), 22);
                     self.dialog = Some(Dialog {
@@ -8149,7 +8215,10 @@ impl OnlineScreen {
                                     row.error = false;
                                 }
                                 Err(e) => {
-                                    log::info!("online: {}: {e}", row.addr);
+                                    match &row.public {
+                                        Some(name) => log::info!("online: {name}: no answer"),
+                                        None => log::info!("online: {}: {e}", row.addr),
+                                    }
                                     row.error = true;
                                 }
                             }
@@ -8424,6 +8493,11 @@ impl OnlineScreen {
         for i in probed {
             self.server_probed(i);
         }
+        // (the panel may arrive while the list is on show)
+        let look = self.tick.is_multiple_of(60) && self.state == State::Servers;
+        if look && self.list_public(crate::publiclist::all()) {
+            self.probe_servers();
+        }
         for (old, new, name) in found {
             self.server_found(&old, &new, &name);
         }
@@ -8444,10 +8518,12 @@ impl OnlineScreen {
             return;
         };
         let (addr, ok) = (row.addr.clone(), !row.error);
-        if !ok {
+        let public = row.public.is_some();
+        let identity = self.identity(&addr);
+        // (at an old address of a public server somebody else may answer)
+        if !ok || public && identity == Identity::Stranger {
             self.seek_server(&addr);
         }
-        let identity = self.identity(&addr);
         if ok && identity == Identity::Fine {
             self.keep_server_key(&addr);
         }

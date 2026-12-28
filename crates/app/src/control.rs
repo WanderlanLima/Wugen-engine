@@ -49,6 +49,9 @@ pub struct Control {
     pub build: u32,
     /// They do not play online until then.
     pub strict: bool,
+    /// The servers every player sees in ONLINE.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<crate::publiclist::Public>,
 }
 
 /// Why something does not open: a line of the menu, and the whole of it.

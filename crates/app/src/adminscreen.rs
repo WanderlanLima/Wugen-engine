@@ -21,6 +21,7 @@ use crate::events::{self, Event, When};
 use crate::outbox::{self, Job, LIMIT, Outbox, Step};
 use crate::owner::{self, Draft};
 use crate::panel::{Fighter, Panel, id_key};
+use crate::publiclist;
 use crate::shelves;
 use crate::showcase::{self, Media, TAGS};
 use crate::tune;
@@ -193,6 +194,9 @@ enum Field {
     Text,
     /// What the players read while the online is closed.
     Message,
+    /// Of a server every player sees: its code, then its name (`ids`: the key).
+    Server,
+    ServerName,
     /// Of the showcase: a YouTube address, a tag.
     Link,
     Label,
@@ -737,6 +741,21 @@ impl Page {
         f(&mut self.draft.panel);
         let live = s.live.clone().unwrap_or_default();
         owner::save_draft(&self.lib, &self.draft, &live);
+    }
+
+    /// Write the name of the registered server `key`.
+    fn name_server(&mut self, key: &str) {
+        let all = &self.draft.panel.control.servers;
+        let Some(s) = all.iter().find(|s| s.key == key) else {
+            return;
+        };
+        let text = s.name.clone();
+        self.fill = Some(("edit", text.clone()));
+        self.editing = Some(Edit {
+            field: Field::ServerName,
+            ids: vec![key.to_string()],
+            text,
+        });
     }
 
     /// The event on the page, as the draft has it.
@@ -1499,6 +1518,20 @@ impl Page {
                     text,
                 });
             }
+            "server" => {
+                if self.draft.panel.control.servers.len() >= publiclist::MOST {
+                    self.said = format!("CABEM {} SERVIDORES. TIRE UM ANTES.", publiclist::MOST);
+                } else {
+                    self.fill = Some(("edit", String::new()));
+                    self.editing = Some(Edit {
+                        field: Field::Server,
+                        ids: Vec::new(),
+                        text: String::new(),
+                    });
+                }
+            }
+            "server_name" => self.name_server(arg),
+            "unserver" => self.edit(&s, |p| p.control.servers.retain(|s| s.key != arg)),
             // (never more than this APK: there would be nothing to update to)
             "build" => {
                 let own = control::own_build().unwrap_or(0);
@@ -1557,6 +1590,31 @@ impl Page {
                     }
                 }
             }
+            "write"
+                if self
+                    .editing
+                    .as_ref()
+                    .is_some_and(|e| e.field == Field::Server) =>
+            {
+                let Some(e) = self.editing.take() else { return };
+                let Some(key) = publiclist::code(&e.text) else {
+                    self.said = "ISSO NÃO É UM CÓDIGO DE SERVIDOR. NO WUGEN SERVER, INICIE COM PARA TODOS E TOQUE EM COPIAR CÓDIGO DO SERVIDOR.".into();
+                    return;
+                };
+                let known = |p: &Panel| p.control.servers.iter().any(|s| s.key == key);
+                if !known(&self.draft.panel) {
+                    self.edit(&s, |p| {
+                        p.control.servers.push(publiclist::Public {
+                            key: key.clone(),
+                            name: "SERVIDOR".into(),
+                        });
+                    });
+                }
+                // (not kept while something else is on its way out)
+                if known(&self.draft.panel) {
+                    self.name_server(&key);
+                }
+            }
             "write" | "original" => {
                 if let Some(e) = self.editing.take() {
                     let text = e.text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1564,6 +1622,7 @@ impl Page {
                         Field::Title => LONG[0],
                         Field::Text | Field::Message => LONG[1],
                         Field::Label => LABEL,
+                        Field::ServerName => publiclist::NAME,
                         _ => LONG[2],
                     };
                     let text: String = text.chars().take(long).collect();
@@ -1571,6 +1630,13 @@ impl Page {
                     self.edit(&s, |p| {
                         if e.field == Field::Message {
                             p.control.message.clone_from(&text);
+                        }
+                        if e.field == Field::ServerName && !text.is_empty() {
+                            let mut all = p.control.servers.iter_mut();
+                            if let Some(s) = all.find(|s| e.ids.contains(&s.key)) {
+                                s.name = text;
+                            }
+                            return;
                         }
                         for id in &e.ids {
                             let event = p.events.get_mut(id);
@@ -2107,6 +2173,8 @@ impl Page {
                 Field::Title => format!("TÍTULO, ATÉ {} LETRAS", LONG[0]),
                 Field::Text => format!("TEXTO, ATÉ {} LETRAS", LONG[1]),
                 Field::Message => format!("RECADO DO ONLINE, ATÉ {} LETRAS", LONG[1]),
+                Field::Server => "COLE O CÓDIGO DO SERVIDOR".into(),
+                Field::ServerName => format!("NOME DO SERVIDOR, ATÉ {} LETRAS", publiclist::NAME),
                 Field::Link => "LINK DO VÍDEO NO YOUTUBE".into(),
                 Field::Label => format!("ETIQUETA, ATÉ {LABEL} LETRAS"),
             };
@@ -3951,6 +4019,29 @@ fn control_view(c: &control::Control) -> View {
         );
         old["c"] = btn("TIRAR", "build:none");
         lines.insert(2, old);
+    }
+    // right below ONLINE: they are its servers
+    let many = match c.servers.len() {
+        0 => "NENHUM REGISTRADO".to_string(),
+        n => plural(n, "APARECE PARA TODOS", "APARECEM PARA TODOS"),
+    };
+    let mut at = 1;
+    lines.insert(
+        at,
+        line("SERVIDORES", &many, btn("REGISTRAR SERVIDOR", "server")),
+    );
+    for s in &c.servers {
+        at += 1;
+        let mut l = line(
+            &s.name.to_uppercase(),
+            &format!(
+                "CÓDIGO {}...",
+                s.key.get(..8).unwrap_or(&s.key).to_uppercase()
+            ),
+            btn("NOME", &format!("server_name:{}", s.key)),
+        );
+        l["c"] = danger("TIRAR", &format!("unserver:{}", s.key));
+        lines.insert(at, l);
     }
     let shut = c.modes.len() + usize::from(c.repairs);
     View {

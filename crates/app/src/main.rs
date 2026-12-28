@@ -123,6 +123,7 @@ mod pixelize;
 mod play;
 mod practice;
 mod prepare;
+mod publiclist;
 mod reel;
 mod repeat;
 mod replay;
