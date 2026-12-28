@@ -94,25 +94,20 @@ pub const MAX_STEPS: usize = 8;
 
 /// The buttons of a Free Arena and an Arena Brawl ([`rugen_sim::pad`]):
 /// what they press (bits as `Buttons`), their words, and where they sit from
-/// the bottom right corner (of the pad's unit). C with another is a special.
-const ARENA: [(u16, &str, [f32; 3]); 14] = [
-    (1 << 4, "special.hit", [0.17, 0.19, 0.115]),
-    (1 << 7, "special.dash", [0.41, 0.11, 0.075]),
-    (1 << 8, "special.guard", [0.585, 0.11, 0.07]),
-    (1 << 12, "special.jump", [0.075, 0.37, 0.065]),
-    (1 << 6 | 1 << 4, "1", [0.6, 0.27, 0.066]),
-    (1 << 6 | 1 << 5, "2", [0.44, 0.28, 0.066]),
-    (1 << 6 | 1 << 7, "3", [0.31, 0.385, 0.066]),
-    (1 << 6 | 1 << 8, "4", [0.19, 0.48, 0.066]),
-    (1 << 6 | 1 << 9, "S1", [0.605, 0.425, 0.066]),
-    (1 << 6 | 1 << 10, "S2", [0.455, 0.44, 0.066]),
-    (1 << 6 | 1 << 12, "ULT", [0.325, 0.56, 0.075]),
-    (1 << 10, "special.charge", [0.745, 0.13, 0.058]),
-    (1 << 5, "special.heavy", [0.75, 0.28, 0.058]),
-    (1 << 9, "special.grab", [0.755, 0.425, 0.058]),
+/// the bottom right corner (of the pad's unit).
+const ARENA: [(u16, &str, [f32; 3]); 8] = [
+    (1 << 4, "special.hit", [0.17, 0.19, 0.125]),
+    (1 << 7, "special.dash", [0.44, 0.105, 0.08]),
+    (1 << 8, "special.guard", [0.63, 0.105, 0.075]),
+    (1 << 12, "special.jump", [0.095, 0.415, 0.085]),
+    (1 << 5, "1", [0.565, 0.29, 0.082]),
+    (1 << 6, "2", [0.385, 0.315, 0.082]),
+    (1 << 9, "3", [0.285, 0.485, 0.082]),
+    (1 << 10, "ULT", [0.485, 0.5, 0.095]),
 ];
-/// Where its specials begin.
+/// Where its moves begin; the ultimate is the last.
 const ARENA_SKILLS: usize = 4;
+const ARENA_ULT: usize = ARENA.len() - 1;
 
 /// The names of a macro's buttons, by slot. Directions are relative (slot 2
 /// is back, 3 forward); START only pauses, so no macro has it.
@@ -389,10 +384,7 @@ impl Layout {
         self.macros.clear();
         self.arena = Some(std::array::from_fn(|i| {
             let [x, y, r] = ARENA[i].2.map(|v| v * u);
-            let has = i
-                .checked_sub(ARENA_SKILLS)
-                .and_then(|k| view.skills.get(k))
-                .is_none_or(|v| *v);
+            let has = i < ARENA_SKILLS || ready(view, i).is_some();
             has.then_some(Disc {
                 x: self.w - x,
                 y: self.h - y,
@@ -842,7 +834,8 @@ impl Touch {
     }
 
     /// The pad of a Free Arena or an Arena Brawl: the dash shows how many
-    /// are left and how far the next one is.
+    /// are left and how far the next one is, a move how much of its wait is
+    /// over, the ultimate how full its bar is.
     fn draw_arena(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, l: &Layout) {
         let view = self.arena.unwrap_or_default();
         let mask = self.pad.mask(l);
@@ -884,7 +877,9 @@ impl Touch {
         for (d, bits, word, i) in arena.chain([start]) {
             let on = lit.contains(&bits);
             let name = if word.contains('.') { t(word) } else { word };
-            let empty = word == "special.dash" && view.charges == 0;
+            let part = ready(&view, i);
+            let waits = part.is_some_and(|p| p < 1.0);
+            let empty = waits || word == "special.dash" && view.charges == 0;
             let own = if i == usize::MAX { "start" } else { "a" };
             let a = at_rest(cfg.opacity_of(own).clamp(0.1, 1.0)) * if empty { 0.5 } else { 1.0 };
             let a = if on { 1.0 } else { a };
@@ -892,12 +887,15 @@ impl Touch {
                 Some(skin) => {
                     let tone = match i {
                         0..=3 => &skin.kicks,
-                        ARENA_SKILLS..11 => &skin.punches,
+                        ARENA_SKILLS..ARENA_ULT => &skin.punches,
                         _ => &skin.others,
                     };
                     toned(r, art, skin, tone, d, a, on, name);
                 }
                 None => disc(r, &glass, art, d, a, name),
+            }
+            if let Some(part) = part {
+                around(r, d, part);
             }
             if word == "special.dash" {
                 let most = usize::from(rugen_sim::pad::DASHES);
@@ -1164,6 +1162,37 @@ fn bar(r: &mut Renderer, at: (f32, f32), len: f32, thick: f32, angle: f32, color
         ..Default::default()
     };
     r.shape(&boxed(at, len, thick, angle), &look);
+}
+
+/// How ready button `i` of [`ARENA`] is, if it is a move the fighter has.
+fn ready(view: &rugen_sim::pad::PadView, i: usize) -> Option<f32> {
+    if i == ARENA_ULT {
+        return view.ultimate;
+    }
+    let k = i.checked_sub(ARENA_SKILLS)?;
+    view.skills.get(k).copied().flatten()
+}
+
+/// A ring round a button, closed clockwise from the top as `part` goes to 1.
+fn around(r: &mut Renderer, d: Disc, part: f32) {
+    const STEPS: usize = 28;
+    let (at, thick) = (d.r * 1.04, d.r * 0.12);
+    let long = std::f32::consts::TAU * at / STEPS as f32 * 0.8;
+    let full = part >= 1.0;
+    for k in 0..STEPS {
+        let on = (k as f32) < part * STEPS as f32;
+        if !on && full {
+            continue;
+        }
+        let a = std::f32::consts::TAU * (k as f32 + 0.5) / STEPS as f32;
+        let (x, y) = (d.x + libm::sinf(a) * at, d.y - libm::cosf(a) * at);
+        let color = match (on, full) {
+            (true, true) => [1.0, 0.85, 0.2, 1.0],
+            (true, false) => [1.0, 1.0, 1.0, 0.7],
+            _ => [0.0, 0.0, 0.0, 0.45],
+        };
+        bar(r, (x, y), long, thick, a.to_degrees(), color);
+    }
 }
 
 /// The alpha of a control in a theme's look: thin colours need more than
@@ -1456,7 +1485,8 @@ mod tests {
     #[test]
     fn an_arenas_buttons_press_themselves() {
         let view = rugen_sim::pad::PadView {
-            skills: [true; rugen_sim::skills::SLOTS],
+            skills: [Some(1.0); 3],
+            ultimate: Some(0.5),
             ..Default::default()
         };
         for (w, h) in [(W, H), (1280.0, 720.0), (2560.0, 1600.0), (2176.0, 1812.0)] {
@@ -1480,7 +1510,7 @@ mod tests {
         }
         // a move the fighter lacks has no button
         let mut view = view;
-        view.skills[1] = false;
+        view.skills[1] = None;
         let l = Layout::new(W, H, 1.0).with_arena(Some(&view), 1.0);
         assert!(l.arena.unwrap()[ARENA_SKILLS + 1].is_none());
     }

@@ -766,8 +766,32 @@ Na main do Wugen-Server desde 26/12 (`aed2382`, 0.1.17), com o ok do dono.
 - **A main foi juntada** (até `481be6b`). Nas arenas, `carry_grabbed` corre depois
   de `free_settle` e põe quem é segurado na linha de quem segura (`free_bound`).
 - BEYOND 1.0.9 lido em 28/12: modos 3D quase iguais (`COMO-FUNCIONA.md`).
-- Sugerido, sem resposta: o GOLPE emendar sozinho um golpe forte no fim da
-  sequência que acerta. Em 18 lutas simuladas o jogador ganhou 1.
+- Em 18 lutas simuladas (antes das builds) o jogador ganhou 1.
+
+### Builds nas arenas (Free Arena e Arena Brawl), 28/12/2026
+
+Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.
+
+1. **Feita.** Oito botões: GOLPE, três habilidades (B, C, Z), ULT (S), PULO,
+   DASH e DEFESA. DEFESA + GOLPE = agarrão. Build automática
+   (`skills::Build::auto`): dois especiais, um super, a ultimate e A+A+A.
+   - Habilidade não pede nem gasta ki: tem espera (`pad::COOL`, 5 s especial,
+     13 s super), que só corre depois que ela acaba. A ULT gasta a barra toda;
+     sem barra cheia, segurar ULT carrega o ki.
+   - A barra cheia vale pelo despertar do BEYOND (ajudante 30990, `fvar(8)`),
+     só enquanto a regra que começa o golpe é lida (`pad_door`/`pad_shut`).
+   - O computador obedece às mesmas esperas e só usa a build dele
+     (`pad_begins`, chamado em todo ChangeState dos estados -1 a -3).
+   - Quem larga a tela (`ScreenBound` 0) mede a borda pela imagem
+     (`free_edges`): sem isso a ultimate do Diego nunca acabava.
+   - A ultimate do Majin Vegeta é a explosão suicida: mata os dois, como na
+     luta comum.
+   - Corrigido junto: na Free Arena aberta pela luta normal os botões da arena
+     nunca eram ligados (`play.rs` só punha `free.on`).
+2. Tela de preparação, até 3 builds salvas por lutador e uma recomendada; só
+   um super por build.
+3. Editor do combo do GOLPE, até 5 golpes, com teste de quais se conectam.
+4. Prévia dos golpes e bônus por build.
 
 **Mudou do APK 117 ao 123** (tudo só nas arenas): voo e pulo com inércia,
 câmera mais longe, trombada no voo, limites pela borda real do cenário, luta 7%

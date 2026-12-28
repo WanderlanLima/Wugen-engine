@@ -139,6 +139,12 @@ pub struct Free {
     /// special ones do, by data slot.
     pub keys: bool,
     pub(crate) skills: Vec<(usize, Arc<crate::skills::Skills>)>,
+    /// The controllers that begin them, and whether one is being asked: power
+    /// is no question then.
+    pub(crate) doors: Vec<(usize, Arc<crate::skills::Doors>)>,
+    pub(crate) rich: bool,
+    /// The controller at work is one of them.
+    pub(crate) at_door: bool,
     /// A super's scene: ticks it still counts, and whose it is.
     pub(crate) scene: i32,
     scene_by: usize,
@@ -295,6 +301,7 @@ impl Free {
             keys: self.keys,
             ground: self.ground.take(),
             skills: std::mem::take(&mut self.skills),
+            doors: std::mem::take(&mut self.doors),
             ..Self::new(self.on)
         };
     }
@@ -1133,10 +1140,13 @@ impl World {
 
     /// How far it is to the edges, along `i`'s line. A fighter is held by
     /// the floor's walls; what it throws is over once out of the picture
-    /// (many a move waits for that, its fighter hidden meanwhile).
+    /// (many a move waits for that, its fighter hidden meanwhile), and so is
+    /// a fighter that lets go of the screen (`ScreenBound` off) to run out of
+    /// it.
     pub(crate) fn free_edges(&self, i: usize) -> (f32, f32) {
         let (l, r) = self.brawl_edges(i, self.line_bounds(i));
-        if !self.in_free() || self.players[i].helper_index == 0 {
+        let p = &self.players[i];
+        if !self.in_free() || (p.helper_index == 0 && p.screen_bound) {
             return (l, r);
         }
         let half = self.stage.width / 2.0 / self.free.cam.zoom.max(0.05);
@@ -1559,6 +1569,9 @@ mod tests {
         w.players[0].helper_index = 1;
         let (l, r) = w.free_edges(0);
         assert!(r - l <= w.stage.width / w.free.cam.zoom + 1.0, "{l} {r}");
+        w.players[0].helper_index = 0;
+        w.players[0].screen_bound = false;
+        assert_eq!(w.free_edges(0), (l, r));
     }
 
     #[test]

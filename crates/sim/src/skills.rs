@@ -25,6 +25,19 @@ pub struct Skill {
     /// The first state it leads to, and the power it asks for.
     pub state: i32,
     pub power: i32,
+    /// Every state it begins in (on the ground, in the air).
+    pub states: Vec<i32>,
+}
+
+impl Skill {
+    fn of(command: &str) -> Self {
+        Self {
+            command: command.into(),
+            state: 0,
+            power: 0,
+            states: Vec::new(),
+        }
+    }
 }
 
 /// What each button does; `None` when the fighter has no such move.
@@ -73,17 +86,118 @@ const NAMED: [&str; SLOTS] = [
     "skill_1", "skill_2", "skill_3", "skill_4", "super_1", "super_2", "ultimate",
 ];
 
+/// Where BEYOND JUMP's fighters begin theirs: one controller does them all,
+/// a group of triggers each, which writes the state into a variable
+/// (`var(54) := cond(pos y = 0, 1000, 1800)`).
+fn begins(data: &CharData, skills: &mut Skills) {
+    let is = |n: i32| (200..10000).contains(&n) && data.states.contains_key(&n);
+    let mut names = Vec::new();
+    for c in data.states.get(&-1).iter().flat_map(|s| &s.ctrls) {
+        let Sctrl::ChangeState { value, .. } = &c.op else {
+            continue;
+        };
+        for group in &c.triggers {
+            names.clear();
+            group.iter().for_each(|t| asks(t, &mut names));
+            let mut to: Vec<i32> = Vec::new();
+            for code in group {
+                if code.ops.iter().any(|o| matches!(o, Op::SetVar(_))) {
+                    let ints = code.ops.iter().filter_map(|o| match o {
+                        Op::Int(n) if is(*n) => Some(*n),
+                        _ => None,
+                    });
+                    to.extend(ints);
+                }
+            }
+            to.extend(value.as_const().map(|v| v.to_i()).filter(|n| is(*n)));
+            for s in skills.iter_mut().flatten() {
+                if names.contains(&s.command) {
+                    s.states.extend(&to);
+                }
+            }
+        }
+    }
+    for s in skills.iter_mut().flatten() {
+        s.states.sort_unstable();
+        s.states.dedup();
+        s.state = s.states.first().copied().unwrap_or(0);
+    }
+}
+
+/// Controllers: a state and the place in it.
+pub type Doors = Vec<(i32, usize)>;
+
+/// The controllers of the states -1 to -3 that begin one of `skills`.
+pub fn doors(data: &CharData, skills: &Skills) -> Doors {
+    let mut out = Vec::new();
+    let mut names = Vec::new();
+    for no in [-3, -2, -1] {
+        for (k, c) in data
+            .states
+            .get(&no)
+            .iter()
+            .flat_map(|s| s.ctrls.iter().enumerate())
+        {
+            if !matches!(c.op, Sctrl::ChangeState { .. }) {
+                continue;
+            }
+            names.clear();
+            let codes = c.triggerall.iter().chain(c.triggers.iter().flatten());
+            codes.for_each(|t| asks(t, &mut names));
+            if skills.iter().flatten().any(|s| names.contains(&s.command)) {
+                out.push((no, k));
+            }
+        }
+    }
+    out
+}
+
+/// What a fighter takes to an arena: three of its moves (places in
+/// [`Skills`]), its ultimate, and the blows of its chain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Build {
+    pub skills: [Option<u8>; PICKS],
+    pub ultimate: Option<u8>,
+    /// a, b or c (0 to 2); it ends with the first `None`.
+    pub chain: [Option<u8>; CHAIN],
+}
+
+pub const PICKS: usize = 3;
+pub const CHAIN: usize = 5;
+
+impl Build {
+    /// Its first two specials and its first super, and light blows.
+    pub fn auto(skills: &Skills) -> Self {
+        let has = |k: &usize| skills[*k].is_some();
+        // (a fighter with one super keeps it for the ultimate)
+        let ultimate = has(&ULTIMATE)
+            .then_some(ULTIMATE)
+            .or_else(|| (SPECIALS..ULTIMATE).rev().find(has));
+        let mut supers = (SPECIALS..ULTIMATE).filter(|k| has(k) && Some(*k) != ultimate);
+        let mut specials = (0..SPECIALS).filter(has);
+        let mut out = Self {
+            ultimate: ultimate.map(|k| k as u8),
+            chain: [Some(0), Some(0), Some(0), None, None],
+            ..Default::default()
+        };
+        let mut picks: Vec<usize> = specials.by_ref().take(PICKS - 1).collect();
+        picks.extend(supers.next());
+        picks.extend(specials);
+        for (to, k) in out.skills.iter_mut().zip(picks) {
+            *to = Some(k as u8);
+        }
+        out
+    }
+}
+
 /// Read the moves of `data`.
 pub fn read(data: &CharData) -> Skills {
-    let named = NAMED.map(|n| {
+    let mut named = NAMED.map(|n| {
         let has = data.cmd.commands.iter().any(|c| c.name == n);
-        has.then(|| Skill {
-            command: n.into(),
-            state: 0,
-            power: 0,
-        })
+        has.then(|| Skill::of(n))
     });
     if named.iter().flatten().count() >= 3 {
+        begins(data, &mut named);
         return named;
     }
     let defs: Vec<CommandDef> = data.cmd.commands.iter().map(CommandDef::compile).collect();
@@ -106,6 +220,9 @@ pub fn read(data: &CharData) -> Skills {
         for command in names.into_iter().filter(motion) {
             match found.iter_mut().find(|s| s.command == command) {
                 Some(s) => {
+                    if !s.states.contains(&state) {
+                        s.states.push(state);
+                    }
                     if state < s.state {
                         (s.state, s.power) = (state, power);
                     }
@@ -114,6 +231,7 @@ pub fn read(data: &CharData) -> Skills {
                     command,
                     state,
                     power,
+                    states: vec![state],
                 }),
             }
         }

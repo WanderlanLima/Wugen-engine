@@ -3,22 +3,22 @@
 //!
 //! | button | does |
 //! |--------|------|
-//! | A | a blow; pressed on (or held) the fighter's own chain a, b, c |
-//! | B | a heavy blow (its C) |
+//! | A | a blow; pressed on (or held) the chain of its build |
+//! | B C Z | the three moves of its build ([`crate::skills::Build`]) |
+//! | S | the ultimate, with a full power bar; else it charges while held |
 //! | X | a dash where the stick points: three charges that fill again |
-//! | Y | guards while held, from any side |
-//! | Z | its Y: a grab for BEYOND JUMP's fighters |
-//! | S | its S: charges power |
+//! | Y | guards while held, from any side; with A, a throw |
 //! | TAG | jumps (and flies); in a blow that touched, out of it into a jump |
-//! | C with another | a special move: A B X Y, supers Z S, ultimate TAG |
 //!
-//! A special asks for nothing but its button ([`crate::skills`]); power and
-//! whatever else the move needs stay the fighter's own rules.
+//! A move of the build asks for no power and takes none: it has a wait of its
+//! own ([`COOL`]). The ultimate takes the whole bar. The computer's fighters
+//! begin the same moves by the same controllers, and keep the same rules.
+//! Whatever else a move needs (the ground, the air) stays the fighter's own.
 
 use crate::free::Walker;
 use crate::hit::MoveContact;
 use crate::input::Buttons;
-use crate::skills::{SLOTS, Skills, ULTIMATE};
+use crate::skills::{Build, PICKS, SPECIALS, Skills};
 use crate::world::World;
 use rugen_cns::state::{MoveType, StateType};
 use std::sync::Arc;
@@ -31,11 +31,22 @@ pub const REFILL: i32 = 100;
 pub(crate) const DASH: i32 = 11;
 pub(crate) const DASH_SPEED: f32 = 10.0;
 const SAFE: i32 = 6;
+/// Ticks a move of the build takes to come back once it is over: a special, a
+/// super.
+pub const COOL: [i32; 2] = [300, 780];
+/// `want` and `on` of the ultimate; the others are the picks, from 0.
+const ULT: u8 = PICKS as u8;
+/// BEYOND JUMP's ultimates ask for its awakening, which this helper of each
+/// fighter keeps in this variable; a full bar stands for it here.
+const AWAKE: (i32, usize) = (30990, 8);
 /// Ticks a press waits for its turn.
 const KEEP: i32 = 12;
 /// A held blow comes again after this many ticks, and is held for so many.
 const AGAIN: i32 = 7;
 const TAP: i32 = 2;
+/// A blow that has not gone on to the next of its build by now belongs to a
+/// fighter whose chain goes another way: it gets the other buttons too.
+const LATE: i32 = 34;
 /// Two taps of the stick the same way this close together run for as long as
 /// it is held; it may pass its middle for so long on the way to another.
 const TWICE: i32 = 26;
@@ -78,15 +89,21 @@ pub(crate) struct Pad {
     pub guard: bool,
     /// The buttons last tick.
     held: u16,
-    /// The special asked for and how long that counts.
+    /// The move asked for and how long that counts; the one that is on, from
+    /// 1; and what is left of each one's wait.
     want: u8,
     want_time: i32,
+    on: u8,
+    cool: [i32; PICKS],
+    /// The ultimate's button is held to charge.
+    fill: bool,
     /// A jump asked for in the middle of a blow, and how long that counts.
     leap: i32,
     /// The blow to send next (a, b, c), the attack seen last, how often the
     /// next one was tried, and the press being made.
     chain: u8,
     seen: i32,
+    seen_time: i32,
     tries: u8,
     tap: i32,
     wait: i32,
@@ -122,9 +139,13 @@ impl Default for Pad {
             held: 0,
             want: 0,
             want_time: 0,
+            on: 0,
+            cool: [0; PICKS],
+            fill: false,
             leap: 0,
             chain: 0,
             seen: -1,
+            seen_time: 0,
             tries: 0,
             tap: 0,
             wait: 0,
@@ -176,14 +197,29 @@ impl Pad {
     }
 }
 
+/// The wait after move `k` of [`Skills`].
+fn cool_of(k: u8) -> i32 {
+    COOL[usize::from(usize::from(k) >= SPECIALS)]
+}
+
+/// A controller that begins moves, while it is asked.
+#[derive(Default)]
+pub(crate) struct Door {
+    pub open: bool,
+    /// The helper marked as awake and what it had there.
+    mark: Option<(usize, f32)>,
+}
+
 /// What the glass shows of a fighter's buttons.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PadView {
     pub charges: u8,
     /// How much of the next charge is there, 0 to 1.
     pub filling: f32,
-    /// The specials it has.
-    pub skills: [bool; SLOTS],
+    /// The moves of its build: how much of the wait is over (1: ready).
+    pub skills: [Option<f32>; PICKS],
+    /// How full the bar of its ultimate is (1: ready).
+    pub ultimate: Option<f32>,
 }
 
 impl World {
@@ -197,12 +233,145 @@ impl World {
             return None;
         }
         let w = self.walker(i).pad;
-        let skills = self.pad_skills(i);
+        let (_, build) = self.pad_build(i);
+        let p = &self.players[self.power_owner(i)];
+        let bar = p.power as f32 / p.power_max.max(1) as f32;
         Some(PadView {
             charges: w.charges,
             filling: w.refill as f32 / REFILL as f32,
-            skills: std::array::from_fn(|k| skills[k].is_some()),
+            skills: std::array::from_fn(|k| {
+                let most = cool_of(build.skills[k]?);
+                Some(1.0 - w.cool[k] as f32 / most as f32)
+            }),
+            ultimate: build.ultimate.map(|_| bar),
         })
+    }
+
+    fn pad_build(&mut self, i: usize) -> (Arc<Skills>, Build) {
+        let s = self.pad_skills(i);
+        let build = Build::auto(&s);
+        (s, build)
+    }
+
+    /// Is the power bar of `i` full?
+    fn pad_full(&self, i: usize) -> bool {
+        let p = &self.players[self.power_owner(i)];
+        p.power_max > 0 && p.power >= p.power_max
+    }
+
+    /// Do the moves of `i` keep an arena's rules? (Players and computers.)
+    fn pad_rules(&self, i: usize) -> bool {
+        self.arena_keys() && self.players[i].helper_index == 0
+    }
+
+    /// Controller `ci` of state `no` is about to be asked: when it begins one
+    /// of the moves, power is no question, and a full bar is an awakening.
+    /// What to put back afterwards.
+    pub(crate) fn pad_door(&mut self, i: usize, (data, no): (usize, i32), ci: usize) -> Door {
+        if !(-3..0).contains(&no) || !self.pad_rules(i) || self.players[i].data != data {
+            return Door::default();
+        }
+        self.pad_skills(i);
+        let known = self.free.doors.iter().find(|(k, _)| *k == data);
+        if !known.is_some_and(|(_, d)| d.contains(&(no, ci))) {
+            return Door::default();
+        }
+        self.free.rich = true;
+        let pad = self.walker(i).pad;
+        let ask = self.players[i].ai_level > 0 || (pad.want_time > 0 && pad.want == ULT);
+        let mark = (ask && self.pad_full(i))
+            .then(|| {
+                let is = |h: &crate::player::Player| {
+                    !h.removed && h.helper_index > 0 && h.root == i && h.helper_id == AWAKE.0
+                };
+                self.players.iter().position(is)
+            })
+            .flatten()
+            .map(|h| {
+                (
+                    h,
+                    std::mem::replace(&mut self.players[h].fvars[AWAKE.1], 1.0),
+                )
+            });
+        Door { open: true, mark }
+    }
+
+    pub(crate) fn pad_shut(&mut self, door: &Door) {
+        self.free.rich = false;
+        if let Some((h, was)) = door.mark {
+            self.players[h].fvars[AWAKE.1] = was;
+        }
+    }
+
+    /// `i` is about to begin state `no`: may it, if that is one of its moves?
+    /// It is on from here, and paid for.
+    pub(crate) fn pad_begins(&mut self, i: usize, no: i32, door: bool) -> bool {
+        if self.players[i].minus >= 0 || !self.pad_rules(i) {
+            return true;
+        }
+        let (skills, build) = self.pad_build(i);
+        let mut pad = self.walker(i).pad;
+        let ai = self.players[i].ai_level > 0;
+        let is = |k: u8| {
+            skills[usize::from(k)]
+                .as_ref()
+                .is_some_and(|s| s.states.contains(&no))
+        };
+        let picks = || (0..ULT).zip(build.skills).chain([(ULT, build.ultimate)]);
+        let asked = !ai && door && pad.want_time > 0;
+        let slot = if asked {
+            // (its button says which, whatever its files call the state)
+            Some(pad.want)
+        } else {
+            picks()
+                .find(|(_, k)| k.is_some_and(is))
+                .map(|(slot, _)| slot)
+        };
+        let Some(slot) = slot else {
+            // one it did not take along
+            return !(0..skills.len()).any(|k| is(k as u8));
+        };
+        if pad.on == slot + 1 {
+            return true;
+        }
+        if slot == ULT {
+            if !self.pad_full(i) {
+                return false;
+            }
+            self.walker_mut(i).pad.on = 0;
+            let owner = self.power_owner(i);
+            let left = self.players[owner].power;
+            self.power_add_pub(i, -left);
+        } else {
+            let k = usize::from(slot);
+            if pad.cool[k] > 0 {
+                return false;
+            }
+            pad.cool[k] = build.skills[k].map_or(0, cool_of);
+        }
+        (pad.on, pad.want_time) = (slot + 1, 0);
+        self.walker_mut(i).pad = pad;
+        true
+    }
+
+    /// Is `i` in one of its moves, whose price was its wait?
+    pub(crate) fn pad_paid(&self, i: usize) -> bool {
+        self.pad_rules(i) && self.walker(i).pad.on > 0
+    }
+
+    /// The move that is on ends; the waits of the others go by.
+    fn pad_cools(&mut self, i: usize) {
+        let mut pad = self.walker(i).pad;
+        let p = &self.players[i];
+        if pad.on > 0 && (p.ctrl || p.move_type == MoveType::H || p.state_no < 200) {
+            pad.on = 0;
+        }
+        for (k, c) in pad.cool.iter_mut().enumerate() {
+            if usize::from(pad.on) != k + 1 {
+                *c = (*c - 1).max(0);
+            }
+        }
+        self.walker_mut(i).pad = pad;
     }
 
     fn pad_skills(&mut self, i: usize) -> Arc<Skills> {
@@ -211,6 +380,8 @@ impl World {
             return s.clone();
         }
         let s = Arc::new(crate::skills::read(&self.data[d]));
+        let doors = crate::skills::doors(&self.data[d], &s);
+        self.free.doors.push((d, Arc::new(doors)));
         self.free.skills.push((d, s.clone()));
         s
     }
@@ -231,7 +402,9 @@ impl World {
 
     /// Read a player's buttons; what is left in `b` is for its commands
     /// (and TAG for the jump).
-    pub(crate) fn pad_read(&self, i: usize, w: &mut Walker, b: &mut Buttons) {
+    pub(crate) fn pad_read(&mut self, i: usize, w: &mut Walker, b: &mut Buttons) {
+        let chain = self.pad_build(i).1.chain;
+        let full = self.pad_full(i);
         let p = &self.players[i];
         let was = Buttons::from_bits(w.pad.held);
         let now = *b;
@@ -243,54 +416,60 @@ impl World {
         (b.x, b.y, b.z) = (false, false, false);
         if p.move_type != MoveType::A {
             pad.leap = 0;
-        } else if now.t && !was.t && !now.c && !now.y {
+        } else if now.t && !was.t && !now.y {
             pad.leap = KEEP;
         }
         // the chain goes on once the last blow came out
         let blow = p.move_type == MoveType::A && (200..1000).contains(&p.state_no);
         if !blow {
             (pad.chain, pad.seen, pad.tries) = (0, -1, if now.a { pad.tries } else { 0 });
-        } else if p.state_no != pad.seen {
-            (pad.chain, pad.seen, pad.tries) = ((pad.chain + 1).min(2), p.state_no, 0);
+        } else if p.state_no != pad.seen || p.state_time < pad.seen_time {
+            (pad.chain, pad.seen, pad.tries) = (pad.chain.saturating_add(1), p.state_no, 0);
         }
-        if now.c {
-            (b.s, b.t) = (false, false);
-            let of = |b: Buttons| [b.a, b.b, b.x, b.y, b.z, b.s, b.t];
-            let (on, before) = (of(now), of(was));
-            // the one just pressed; one held since before C came second
-            let new = (0..SLOTS).find(|&k| on[k] && !before[k]);
-            let old = || (0..SLOTS).find(|&k| on[k] && !was.c);
-            if let Some(k) = new.or_else(old) {
-                (pad.want, pad.want_time) = (k as u8, KEEP);
-            }
-            return;
-        }
-        // (letting go of the two one after the other presses nothing)
+        pad.seen_time = p.state_time;
+        (b.s, pad.fill) = (false, pad.fill && now.s);
         let new = |now: bool, before: bool| now && !before;
+        let of = |b: Buttons| [b.b, b.c, b.z, b.s];
+        let (on, before) = (of(now), of(was));
+        if let Some(k) = (0..on.len()).find(|&k| new(on[k], before[k])) {
+            if k as u8 == ULT && !full {
+                pad.fill = true;
+            } else {
+                (pad.want, pad.want_time) = (k as u8, KEEP);
+                (pad.tap, pad.guard) = (0, false);
+            }
+        }
+        b.s = pad.fill;
         if new(now.x, was.x) {
             pad.ask = KEEP;
         }
-        pad.guard = now.y;
+        // (a blow out of the guard is a throw)
+        b.y = now.y && now.a;
+        pad.guard = now.y && !now.a;
+        if b.y {
+            return;
+        }
         if pad.guard {
             (b.u, b.d, b.l, b.r, b.s) = (false, false, false, false, false);
             let right = p.facing < 0.0;
             (b.l, b.r) = (!right, right);
             return;
         }
-        b.c = now.b;
-        b.y = now.z;
         pad.wait = (pad.wait - 1).max(0);
-        if now.a && (!was.a || pad.wait == 0) && pad.tap == 0 {
+        let next = chain.get(usize::from(pad.chain)).copied().flatten();
+        // (after its last blow it starts again, once that is over)
+        let goes = next.is_some() && pad.want_time <= 0;
+        if goes && now.a && (!was.a || pad.wait == 0) && pad.tap == 0 {
             (pad.tap, pad.wait) = (TAP, AGAIN);
             pad.tries = pad.tries.saturating_add(1);
         }
         if pad.tap > 0 {
             pad.tap -= 1;
             // (a fighter whose chain goes another way gets the others too)
+            let own = next.unwrap_or(0);
             let k = match pad.tries {
-                0..=2 => pad.chain,
-                n if blow => (pad.chain + n) % 3,
-                _ => 0,
+                n if blow && p.state_time > LATE => (own + 1 + n % 2) % 3,
+                _ => own,
             };
             match k {
                 0 => b.a = true,
@@ -330,15 +509,16 @@ impl World {
         if pad.want_time <= 0 {
             return;
         }
-        let skills = self.pad_skills(i);
+        let (skills, build) = self.pad_build(i);
         let k = usize::from(pad.want);
-        // (a fighter with one super does it on the ultimate's button too)
-        let skill = skills[k]
-            .as_ref()
-            .or_else(|| (k == ULTIMATE).then(|| skills[..ULTIMATE].iter().flatten().last())?);
+        let (pick, ready) = match build.skills.get(k) {
+            Some(s) => (*s, pad.cool[k] == 0),
+            None => (build.ultimate, self.pad_full(i)),
+        };
+        let skill = pick.and_then(|k| skills[usize::from(k)].as_ref());
         let p = &mut self.players[i];
         let hold = p.hit_pause_time > 0 || p.pause_bool;
-        if let Some(s) = skill {
+        if let Some(s) = skill.filter(|_| ready) {
             p.cmds.force(&s.command, 1);
         }
         if !hold {
@@ -351,6 +531,7 @@ impl World {
         if !self.arena_keys() {
             return;
         }
+        self.pad_cools(i);
         self.pad_let_go(i);
         self.pad_peace(i);
         let mut w = self.walker(i);
@@ -697,33 +878,129 @@ mod tests {
         }
     }
 
-    #[test]
-    fn each_special_has_its_button() {
-        let Some(w) = world(false) else { return };
-        for (keys, states) in [
-            ("ca", 1000..1010),
-            ("cb", 1010..1020),
-            ("cx", 1020..1030),
-            ("cz", 3000..3050),
-            ("ct", 3050..3100),
-        ] {
-            for stick in ["", "U", "L"] {
-                let mut w = w.clone();
-                w.players[0].power = 3000;
-                run(&mut w, 8, stick);
-                let mut came = false;
-                for _ in 0..KEEP {
-                    run(&mut w, 1, &format!("{keys}{stick}"));
-                    came |= states.contains(&w.players[0].state_no);
-                }
-                assert!(came, "{keys} {stick:?}: {}", w.players[0].state_no);
+    /// The states `keys` begin within a press, from `power`.
+    fn begins(w: &World, keys: &str, power: i32) -> Vec<i32> {
+        let mut w = w.clone();
+        w.players[0].power = power;
+        let mut out = Vec::new();
+        for t in 0..KEEP + 2 {
+            run(&mut w, 1, if t < 2 { keys } else { "" });
+            let no = w.players[0].state_no;
+            if no >= 1000 && out.last() != Some(&no) {
+                out.push(no);
             }
         }
-        // the last one without the power for it
-        let mut w = w.clone();
-        w.players[0].power = 0;
-        run(&mut w, 10, "ct");
-        assert!(w.players[0].state_no < 1000);
+        out
+    }
+
+    #[test]
+    fn each_move_has_its_button_and_asks_for_no_power() {
+        let Some(w) = world(false) else { return };
+        let full = w.players[0].power_max;
+        for (keys, states) in [("b", 1000..1010), ("c", 1010..1020), ("z", 3000..3050)] {
+            for stick in ["", "U", "L"] {
+                let no = begins(&w, &format!("{keys}{stick}"), 0);
+                assert!(
+                    no.first().is_some_and(|n| states.contains(n)),
+                    "{keys} {no:?}"
+                );
+            }
+        }
+        // the ultimate: with a full bar only
+        let ult = begins(&w, "s", full);
+        assert!(
+            ult.first().is_some_and(|n| (3050..3100).contains(n)),
+            "{ult:?}"
+        );
+        assert!(begins(&w, "s", full - 1).is_empty());
+    }
+
+    #[test]
+    fn a_move_waits_and_an_ultimate_takes_the_bar() {
+        let Some(mut w) = world(false) else { return };
+        w.players[0].power = 1500;
+        run(&mut w, 2, "z");
+        run(&mut w, 2, "");
+        assert_eq!(w.players[0].state_no, 3000);
+        assert!(w.players[0].power >= 1500, "it is free");
+        assert_eq!(w.pad_view(0).unwrap().skills[2], Some(0.0));
+        assert_eq!(w.pad_view(0).unwrap().skills[0], Some(1.0));
+        for _ in 0..600 {
+            run(&mut w, 1, "");
+            if w.players[0].ctrl {
+                break;
+            }
+        }
+        // not yet, however often it is asked for
+        let mut waited = 0;
+        while w.players[0].state_no != 3000 && waited < 2000 {
+            run(&mut w, 1, if waited % 4 < 2 { "z" } else { "" });
+            waited += 1;
+        }
+        assert!((COOL[1] - 5..COOL[1] + 10).contains(&waited), "{waited}");
+        let Some(mut w) = world(false) else { return };
+        w.players[0].power = w.players[0].power_max;
+        assert_eq!(w.pad_view(0).unwrap().ultimate, Some(1.0));
+        run(&mut w, 3, "s");
+        assert!(w.players[0].state_no >= 3050 && w.players[0].power < 100);
+    }
+
+    #[test]
+    fn the_computer_keeps_the_same_waits() {
+        let Some(mut w) = world(false) else { return };
+        w.players[1].ai_level = 8;
+        // (as its own state -1 would)
+        let begin = |w: &mut World, no: i32| {
+            w.players[1].minus = -1;
+            let may = w.pad_begins(1, no, false);
+            w.players[1].minus = 0;
+            may
+        };
+        assert!(begin(&mut w, 1000));
+        w.walker_mut(1).pad.on = 0;
+        assert!(!begin(&mut w, 1000), "it waits");
+        assert!(begin(&mut w, 1010));
+        assert!(begin(&mut w, 200), "a blow is no move");
+        assert!(!begin(&mut w, 1020), "one it did not take along");
+        w.players[1].power = 0;
+        assert!(!begin(&mut w, 3050));
+        w.players[1].power = w.players[1].power_max;
+        assert!(begin(&mut w, 3050));
+        assert_eq!(w.players[1].power, 0);
+        // a fight with the usual buttons has none of this
+        w.free.keys = false;
+        assert!(begin(&mut w, 1000) && begin(&mut w, 1000));
+    }
+
+    #[test]
+    fn a_blow_out_of_the_guard_is_a_throw() {
+        let Some(mut w) = world(false) else { return };
+        let mut pad = w.walker(0);
+        let mut b = keys("y");
+        w.pad_read(0, &mut pad, &mut b);
+        assert!(pad.pad.guard && !b.y && (b.l || b.r));
+        let mut b = keys("ya");
+        w.pad_read(0, &mut pad, &mut b);
+        assert!(!pad.pad.guard && b.y && !b.a && !b.l && !b.r);
+    }
+
+    #[test]
+    fn a_chain_is_the_builds() {
+        let Some(mut w) = world(false) else { return };
+        let mut pad = w.walker(0);
+        let sent = |w: &mut World, pad: &mut Walker, chain: u8| {
+            w.players[0].move_type = MoveType::A;
+            (w.players[0].state_no, w.players[0].state_time) = (200, 5);
+            (pad.pad.chain, pad.pad.seen, pad.pad.seen_time) = (chain, 200, 4);
+            (pad.pad.tap, pad.pad.wait, pad.pad.held) = (0, 0, 0);
+            let mut b = keys("a");
+            w.pad_read(0, pad, &mut b);
+            (b.a, b.b, b.c)
+        };
+        for k in 0..3 {
+            assert_eq!(sent(&mut w, &mut pad, k), (true, false, false));
+        }
+        assert_eq!(sent(&mut w, &mut pad, 3), (false, false, false), "over");
     }
 
     #[test]
@@ -747,11 +1024,11 @@ mod tests {
             assert!(hit);
             assert_eq!(jumps(brawl, MoveContact::Guarded, "t"), Some(true));
             // not one that touched nothing, nor without the button, nor by
-            // the stick or a special's TAG
+            // the stick or a guard's TAG
             assert_eq!(jumps(brawl, MoveContact::None, "t"), Some(false));
             assert_eq!(jumps(brawl, MoveContact::Hit, ""), Some(false));
             assert_eq!(jumps(brawl, MoveContact::Hit, "U"), Some(false));
-            assert_eq!(jumps(brawl, MoveContact::Hit, "ct"), Some(false));
+            assert_eq!(jumps(brawl, MoveContact::Hit, "yt"), Some(false));
         }
     }
 

@@ -1582,7 +1582,7 @@ impl Match {
         };
         world.combat = combat.into();
         world.depth.on = setup.sim.depth && setup.net.is_none();
-        world.free.on = setup.sim.free && setup.net.is_none();
+        world.free = rugen_sim::free::Free::new(setup.sim.free && setup.net.is_none());
         if setup.sim.brawl && setup.net.is_none() {
             let ground = visual.as_ref().and_then(|v| v.ground(world.stage.width));
             world.free = rugen_sim::free::Free::brawl(ground.map(std::sync::Arc::new));

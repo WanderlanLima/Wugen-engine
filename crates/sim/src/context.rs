@@ -315,6 +315,7 @@ impl Context for Ctx<'_> {
                 Self::f(p.pos[0] - self.w.eye_x(self.cur) / self.w.local_scale(self.cur))
             }
             T::Pos(Axis::Y) => Self::f(p.pos[1] - p.ground),
+            T::Power if self.w.free.rich => Self::i(p.power_max),
             T::Power => Self::i(self.w.players[self.w.power_owner(self.cur)].power),
             T::PowerMax => Self::i(p.power_max),
             T::PrevStateNo => Self::i(p.prev_state_no),

@@ -1096,6 +1096,9 @@ impl World {
 
     fn power_add(&mut self, i: usize, v: i32) {
         let i = self.power_owner(i);
+        if v < 0 && self.pad_paid(i) {
+            return;
+        }
         let p = &mut self.players[i];
         p.power = p.power.saturating_add(v).clamp(0, p.power_max);
         let side = p.team as usize;
@@ -2644,6 +2647,7 @@ impl World {
                     continue;
                 }
             }
+            let door = self.pad_door(i, at, ci);
             let mut fired = true;
             let mut outcome = CtrlOutcome::NoGroup { line: 0 };
             for (k, t) in c.triggerall.iter().enumerate() {
@@ -2673,12 +2677,16 @@ impl World {
                     }
                 }
             }
+            if door.open {
+                self.pad_shut(&door);
+            }
             if tracing {
                 self.trace(i, at, ci, outcome);
             }
             if !fired {
                 continue;
             }
+            self.free.at_door = door.open;
             if let Some(ps) = persist.get_mut(ci) {
                 *ps = c.persistent;
             }
@@ -2701,7 +2709,9 @@ impl World {
                 let v = self.eval(i, value).to_i();
                 let a = anim.as_ref().map(|c| self.eval(i, c).to_i());
                 let c = ctrl.as_ref().map(|c| self.eval(i, c).to_b());
-                if !crate::arena_ai::allow_change(self, i, v) {
+                if !crate::arena_ai::allow_change(self, i, v)
+                    || !self.pad_begins(i, v, self.free.at_door)
+                {
                     return false;
                 }
                 self.change_state(i, v, a, c);
@@ -3732,7 +3742,9 @@ impl World {
             Sctrl::PowerSet { value } => {
                 let v = self.eval(i, value).to_i();
                 let owner = self.power_owner(i);
+                let paid = self.pad_paid(owner);
                 let p = &mut self.players[owner];
+                let v = if paid { v.max(p.power) } else { v };
                 p.power = v.clamp(0, p.power_max);
                 let side = p.team as usize;
                 self.share_power(side);
