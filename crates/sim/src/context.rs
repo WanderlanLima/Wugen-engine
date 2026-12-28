@@ -73,6 +73,7 @@ impl Context for Ctx<'_> {
         let data = &self.w.data[p.data];
         let arg = |n: usize| args.get(n).copied().unwrap_or(Value::Bottom);
         match t {
+            T::AILevel if self.w.cpu_waits(self.cur) => Self::i(0),
             T::AILevel => Self::i(p.ai_level),
             T::GroundY => Self::f(p.ground),
             T::OnPlatform => Self::b(p.ground < 0.0),

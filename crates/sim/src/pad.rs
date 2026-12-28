@@ -54,6 +54,9 @@ const GETTING_UP: i32 = 5120;
 const RISE: i32 = 40;
 const AGAIN_UP: i32 = 20;
 const CALM: i32 = 360;
+/// Who has been hit without a rest for so long is let go: thrown clear, and
+/// left alone until it stands. (Not out of a super.)
+const LONG: i32 = 210;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Pad {
@@ -85,6 +88,9 @@ pub(crate) struct Pad {
     peace: i32,
     falls: u8,
     calm: i32,
+    /// Ticks of being hit without a rest, and let go of.
+    stun: i32,
+    clear: bool,
 }
 
 impl Default for Pad {
@@ -110,6 +116,8 @@ impl Default for Pad {
             peace: 0,
             falls: 0,
             calm: 0,
+            stun: 0,
+            clear: false,
         }
     }
 }
@@ -253,6 +261,7 @@ impl World {
         if !self.arena_keys() {
             return;
         }
+        self.pad_let_go(i);
         self.pad_peace(i);
         let mut w = self.walker(i);
         let p = &self.players[i];
@@ -342,6 +351,55 @@ impl World {
         {
             // whoever comes round is still in front of it
             self.face(i, self.toward(i, e));
+        }
+    }
+
+    /// Does computer `i` wait for its enemy to get up again?
+    pub(crate) fn cpu_waits(&self, i: usize) -> bool {
+        self.arena_keys()
+            && self.players[i].ai_level > 0
+            && self.players[i].helper_index == 0
+            && self.round.round_state() == 2
+            && self.nearest_enemy(i).is_some_and(|e| {
+                let w = self.walker(e).pad;
+                w.rising || w.clear || w.peace > 0
+            })
+    }
+
+    /// Hit for too long: out of it.
+    fn pad_let_go(&mut self, i: usize) {
+        let mut w = self.walker(i).pad;
+        let p = &self.players[i];
+        if p.move_type != MoveType::H || !p.alive() {
+            w.stun = 0;
+            w.clear &= (5000..5300).contains(&p.state_no) && p.alive();
+            self.walker_mut(i).pad = w;
+            return;
+        }
+        w.stun += 1;
+        let foe = self.nearest_enemy(i);
+        let held = p.bind.is_some()
+            || self.free.scene > 0
+            || self.supertime > 0
+            || foe.is_some_and(|e| (3000..5000).contains(&self.players[e].state_no));
+        let go = w.stun >= LONG && !w.clear && !held;
+        let falling = (5050..5120).contains(&p.state_no);
+        w.clear |= go;
+        self.walker_mut(i).pad = w;
+        if go && !falling {
+            if let Some(e) = foe {
+                self.face(i, self.toward(i, e));
+            }
+            self.release(i, 5050, false);
+            let k = self.depth_unit() / self.local_scale(i);
+            let p = &mut self.players[i];
+            p.state_type = StateType::A;
+            p.ghv.fallflag = true;
+            p.vel = [-3.0 * k, -5.0 * k];
+        }
+        if w.clear {
+            let p = &mut self.players[i];
+            p.unhittable_time = p.unhittable_time.max(2);
         }
     }
 
@@ -716,6 +774,53 @@ mod tests {
         run(&mut w, CALM as usize + 100, "");
         let third = up(&mut w);
         assert!(third <= RISE, "{third}");
+    }
+
+    #[test]
+    fn hit_for_too_long_is_let_go() {
+        let Some(mut w) = facing_off(true, 40.0) else {
+            return;
+        };
+        let mut free = 0;
+        for t in 0..900 {
+            // hit again and again, whatever it does
+            if t % 10 == 0 && w.players[1].unhittable_time == 0 {
+                w.players[1].ghv.hittime = 20;
+                w.change_state(1, 5001, None, Some(false));
+                w.players[1].move_type = MoveType::H;
+            }
+            run(&mut w, 1, "");
+            if t > 20 && w.players[1].ctrl {
+                free = t;
+                break;
+            }
+        }
+        assert!(free > LONG && free < LONG + 200, "{free}");
+        run(&mut w, 1, "");
+        let p = &w.players[1];
+        assert!(p.unhittable_time > 0, "and left alone");
+        assert_eq!(w.walker(1).pad.stun, 0);
+    }
+
+    #[test]
+    fn the_computer_waits_for_who_is_down() {
+        let Some(mut w) = facing_off(true, 60.0) else {
+            return;
+        };
+        w.players[0].ai_level = 8;
+        w.change_state(1, LYING, None, Some(false));
+        run(&mut w, 3, "");
+        assert!(w.cpu_waits(0) && !w.cpu_waits(1));
+        let (near, mut blows) = (w.free_dist(0, 1), 0);
+        for _ in 0..200 {
+            if !w.cpu_waits(0) {
+                break;
+            }
+            blows += i32::from(w.players[0].move_type == MoveType::A);
+            run(&mut w, 1, "");
+        }
+        assert!(blows == 0 && w.free_dist(0, 1) > near, "{blows}");
+        assert!(!w.cpu_waits(0), "then it fights");
     }
 
     #[test]

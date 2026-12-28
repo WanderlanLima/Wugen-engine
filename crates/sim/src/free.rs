@@ -518,6 +518,9 @@ impl World {
         if !self.in_free() {
             return b;
         }
+        if self.cpu_waits(i) {
+            b = Buttons::default();
+        }
         let ai = self.players[i].ai_level > 0;
         let mut w = self.walker(i);
         w.stick = [0.0; 2];
@@ -1042,6 +1045,14 @@ impl World {
             w.keep -= 1;
             return Some(w.goal);
         }
+        if self.cpu_waits(i) {
+            let [x, z] = unit(d);
+            return Some(if far < STANCE * 1.2 {
+                [-x, -z]
+            } else {
+                [0.0; 2]
+            });
+        }
         if far <= STANCE {
             return None;
         }
@@ -1112,7 +1123,7 @@ impl World {
     /// the floor's walls; what it throws is over once out of the picture
     /// (many a move waits for that, its fighter hidden meanwhile).
     pub(crate) fn free_edges(&self, i: usize) -> (f32, f32) {
-        let (l, r) = self.line_bounds(i);
+        let (l, r) = self.brawl_edges(i, self.line_bounds(i));
         if !self.in_free() || self.players[i].helper_index == 0 {
             return (l, r);
         }

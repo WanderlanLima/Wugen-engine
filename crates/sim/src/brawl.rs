@@ -62,6 +62,8 @@ const POP: f32 = 0.5;
 const CLIMB: f32 = 45.0;
 /// Fighters keep this far from a wall.
 const BODY: f32 = 8.0;
+/// How far off a wall is seen along a fighter's line.
+const LOOK: f32 = 120.0;
 /// Without a 3D ground: left, right, far, near.
 const FLAT: [f32; 4] = [-700.0, 700.0, -500.0, 400.0];
 /// No further from the enemy than the camera can show.
@@ -194,6 +196,38 @@ impl World {
             return None;
         }
         self.free.ground.as_ref().map_or(Some(0.0), |g| g.at(at))
+    }
+
+    /// The ends of `i`'s line (as [`World::line_bounds`]) where it really
+    /// stops: at the ring the fight keeps to, and at a wall near by. States
+    /// that throw a fighter at a wall wait for it to come.
+    pub(crate) fn brawl_edges(&self, i: usize, (l, r): (f32, f32)) -> (f32, f32) {
+        if !self.in_brawl() {
+            return (l, r);
+        }
+        let u = self.depth_unit();
+        let (p, w) = (&self.players[i], self.walker(i));
+        let airborne = p.state_type == StateType::A || w.bout.fly;
+        let step = if airborne { STEP * u / 3.0 } else { STEP * u };
+        let most = w.y - p.pos[1] * self.local_scale(i) + step;
+        let at = self.free_spot(i);
+        let (sn, cs) = (libm::sinf(at.ang), libm::cosf(at.ang));
+        let (home, by) = (self.brawl_home(), self.brawl_round());
+        let (x, z) = (at.x - home[0], at.z - home[1]);
+        let long = |s: f32| {
+            // the ring, by the line that meets it
+            let along = (x * cs + z * sn) * s;
+            let ring = libm::sqrtf((along * along - x * x - z * z + by * by).max(0.0)) - along;
+            let wall = (1..=(LOOK / 4.0) as i32)
+                .map(|n| n as f32 * 4.0 * u)
+                .take_while(|d| *d < ring)
+                .find(|d| {
+                    let to = [at.x + cs * s * d, at.z + sn * s * d];
+                    self.ground_at(to).is_none_or(|y| y > most)
+                });
+            (wall.unwrap_or(ring) - BODY * u).max(0.0)
+        };
+        (l.max(at.x - long(-1.0)), r.min(at.x + long(1.0)))
     }
 
     /// `i`'s jump speed and gravity, in its own units.
@@ -1110,6 +1144,29 @@ mod tests {
         }
         assert!(far > 220.0 && far < 250.0, "{far}");
         assert!(w.free_spot(1).x < far - 15.0, "{:?}", w.free_spot(1));
+    }
+
+    /// States that throw somebody at a wall wait for `BackEdgeBodyDist` to
+    /// get small: where it stops, the end of its line is there.
+    #[test]
+    fn the_end_of_the_line_is_where_it_stops() {
+        for way in [0.0f32, 0.7, 2.0, 3.6, 5.1] {
+            let Some(mut w) = world() else { return };
+            let u = w.depth_unit();
+            stand(&mut w, 0, 0.0, 0.0);
+            stand(&mut w, 1, 60.0 * libm::cosf(way), 60.0 * libm::sinf(way));
+            w.free_struck(1, way);
+            w.change_state(1, 5050, None, Some(false));
+            for _ in 0..90 {
+                let p = &mut w.players[1];
+                (p.move_type, p.state_type) = (MoveType::H, StateType::S);
+                p.vel = [14.0 * p.facing, 0.0];
+                w.step(&[]);
+            }
+            let (l, r) = w.free_edges(1);
+            let x = w.free_spot(1).x;
+            assert!((x - l).min(r - x) < 5.0 * u, "{way}: {l} {x} {r}");
+        }
     }
 
     /// The 2D fight's wall hit knows the ends of the picture only: on a 3D
