@@ -8494,7 +8494,7 @@ impl OnlineScreen {
             self.server_probed(i);
         }
         // (the panel may arrive while the list is on show)
-        let look = self.tick.is_multiple_of(60) && self.state == State::Servers;
+        let look = self.tick % 60 == 0 && self.state == State::Servers;
         if look && self.list_public(crate::publiclist::all()) {
             self.probe_servers();
         }
