@@ -46,6 +46,8 @@ fn is_more(tag: &str, base: &str) -> bool {
 pub const FOREIGN: &str = "O QUE ESTÁ PUBLICADO FOI ASSINADO POR OUTRO APARELHO SEU. O JOGO PRECISA CONHECER O CÓDIGO DESTE: VEJA SEGURANÇA.";
 const PART: &str = ".part";
 const GONE: &str = ".lixo";
+/// What a file replaced outside the game is called: it is in the bin too.
+const OLD: &str = ".antigo";
 const LISTS: [&str; 2] = ["universos.txt", "universes.txt"];
 /// The files that wait for their launch ([`crate::schedule`]), one a line.
 const HOLDS: &str = "segurados.txt";
@@ -542,7 +544,7 @@ fn entries(assets: &[Asset], l: &Listing, holds: &[String]) -> Vec<Entry> {
         let name = a.name.to_lowercase();
         let own = [LISTS[0], LISTS[1], crate::panel::FILE].contains(&name.as_str());
         let own = own || crate::cardart::is_art(&name) || name == HOLDS;
-        if own || ["part", "lixo"].contains(&ext.as_str()) {
+        if own || ext == "part" || gone(&a.name) {
             continue;
         }
         let source = a.source();
@@ -1492,7 +1494,7 @@ impl Admin {
             None => None,
         };
         let foreign = panel.is_some() && live.is_none();
-        let gone = assets.iter().filter(|a| a.name.ends_with(GONE));
+        let gone = assets.iter().filter(|a| self::gone(&a.name));
         let gone: Vec<Asset> = gone.cloned().collect();
         // public and only for show: without them the files still list
         let list: Listing = net::fetch_text(&crate::catalog::url(), 32 << 20)
@@ -2161,9 +2163,16 @@ impl Admin {
     }
 }
 
+/// Is this a file of the bin?
+fn gone(name: &str) -> bool {
+    let name = name.to_lowercase();
+    name.ends_with(GONE) || name.ends_with(OLD)
+}
+
 /// What a file of the bin was called. (`Kaito.zip.2.lixo`: the second one)
 pub fn was(name: &str) -> String {
-    let s = name.strip_suffix(GONE).unwrap_or(name);
+    let end = if gone(name) { name.rfind('.') } else { None };
+    let s = end.map_or(name, |at| &name[..at]);
     match s.rsplit_once('.') {
         Some((s, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => s.to_string(),
         _ => s.to_string(),
@@ -2254,6 +2263,7 @@ mod tests {
             asset(4, "universos.txt"),
             asset(5, "x.zip.part"),
             asset(6, "velho.zip.lixo"),
+            asset(7, "Kaito.zip.antigo"),
             asset(7, "painel.json"),
         ];
         let l: Listing = serde_json::from_str(
@@ -2279,6 +2289,8 @@ mod tests {
             taken.push(n.to_lowercase());
         }
         assert_eq!(was("Kaito.v2.zip.lixo"), "Kaito.v2.zip");
+        assert_eq!(was("Kaito.zip.antigo"), "Kaito.zip");
+        assert_eq!(was("Kaito.zip"), "Kaito.zip");
     }
 
     #[test]
