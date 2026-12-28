@@ -39,6 +39,22 @@ const TAP: i32 = 2;
 /// The computer dashes to an enemy further than this (320x240 units).
 const AI_FAR: f32 = 170.0;
 
+/// A player's blow that would fall short by up to this much (320x240 units)
+/// steps in, at most this fast, this far into the enemy and over no more
+/// than so many ticks.
+const LUNGE: f32 = 45.0;
+const LUNGE_SPEED: f32 = 8.0;
+const LUNGE_INTO: f32 = 6.0;
+const LUNGE_TIME: i32 = 10;
+/// Who got up is not hit for so long (until it attacks); longer by `AGAIN_UP`
+/// each time, twice at most, when it was down within the last `CALM` ticks.
+const LYING: i32 = 5110;
+#[cfg(test)]
+const GETTING_UP: i32 = 5120;
+const RISE: i32 = 40;
+const AGAIN_UP: i32 = 20;
+const CALM: i32 = 360;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Pad {
     pub charges: u8,
@@ -60,6 +76,15 @@ pub(crate) struct Pad {
     tries: u8,
     tap: i32,
     wait: i32,
+    /// Stepping in: how near to come (stage units) and ticks left.
+    lunge: f32,
+    lunge_time: i32,
+    /// Not up again yet; what is left of the peace after it; how often of late,
+    /// and until when that counts.
+    rising: bool,
+    peace: i32,
+    falls: u8,
+    calm: i32,
 }
 
 impl Default for Pad {
@@ -79,6 +104,12 @@ impl Default for Pad {
             tries: 0,
             tap: 0,
             wait: 0,
+            lunge: 0.0,
+            lunge_time: 0,
+            rising: false,
+            peace: 0,
+            falls: 0,
+            calm: 0,
         }
     }
 }
@@ -222,6 +253,7 @@ impl World {
         if !self.arena_keys() {
             return;
         }
+        self.pad_peace(i);
         let mut w = self.walker(i);
         let p = &self.players[i];
         if w.pad.charges < DASHES {
@@ -313,9 +345,123 @@ impl World {
         }
     }
 
+    /// Who got up is left alone for a moment.
+    fn pad_peace(&mut self, i: usize) {
+        let mut w = self.walker(i).pad;
+        let p = &mut self.players[i];
+        w.calm = (w.calm - 1).max(0);
+        // (some get up with a roll of their own, 5200 and on)
+        if p.state_no == LYING {
+            w.rising = true;
+        } else if w.rising && (5120..5300).contains(&p.state_no) {
+            // (so that nothing comes in on its very last tick)
+            p.unhittable_time = p.unhittable_time.max(2);
+        } else if w.rising && !(5000..5300).contains(&p.state_no) {
+            w.rising = false;
+            w.falls = if w.calm > 0 { (w.falls + 1).min(2) } else { 0 };
+            w.calm = CALM;
+            w.peace = RISE + AGAIN_UP * i32::from(w.falls);
+            p.unhittable_time = p.unhittable_time.max(w.peace);
+            p.palfx = crate::fx::PalFx {
+                time: w.peace,
+                add: [30, 30, 40],
+                sinadd: [40, 40, 60],
+                cycletime: [10; 4],
+                ..Default::default()
+            };
+        } else if w.peace > 0 {
+            w.peace -= 1;
+            if p.move_type == MoveType::A && p.unhittable_time <= w.peace + 1 {
+                // whoever attacks can be hit
+                (w.peace, p.unhittable_time) = (0, 0);
+                p.palfx = Default::default();
+            }
+        }
+        self.walker_mut(i).pad = w;
+    }
+
+    /// Player `i` begins a blow at `e`: does it take a step to reach?
+    pub(crate) fn pad_lunge(&mut self, i: usize, e: usize) {
+        self.walker_mut(i).pad.lunge_time = 0;
+        let (p, u) = (&self.players[i], self.depth_unit());
+        let foe = &self.players[e];
+        if p.ai_level > 0
+            || !(200..3000).contains(&p.state_no)
+            || p.state_type == StateType::A
+            || !foe.alive()
+            || foe.unhittable_time > 0
+            || (self.walker(i).y - self.walker(e).y).abs() > 40.0 * u
+        {
+            return;
+        }
+        // where its first blow ends, and when that comes
+        let data = &self.data[p.anim_owner];
+        let Some(anim) = data.air.get(p.anim.action) else {
+            return;
+        };
+        let k = self.data_scale(p.anim_owner) * data.konst("size.xscale").unwrap_or(1.0);
+        let (mut wait, mut reach) = (0, None);
+        for f in &anim.frames {
+            if !f.clsn1.is_empty() {
+                let far = f.clsn1.iter().map(|b| b[0].max(b[2])).max();
+                reach = far.map(|x| x as f32 * k);
+                break;
+            }
+            wait += f.time.max(0);
+        }
+        // (a blow without one is a shot)
+        let Some(reach) = reach.filter(|r| *r > 0.0) else {
+            return;
+        };
+        let (mut back, mut front) = (0.0f32, 0.0f32);
+        for b in crate::collision::clsn_world(self, e, 2) {
+            (back, front) = (back.max(-b[0].min(b[2])), front.max(b[0].max(b[2])));
+        }
+        let near = reach + back.min(front) - LUNGE_INTO * u;
+        let [ahead, _] = self.free_rel(i, e);
+        let ahead = ahead * self.players[i].facing;
+        if ahead > near && ahead <= near + LUNGE * u {
+            let w = self.walker_mut(i);
+            (w.pad.lunge, w.pad.lunge_time) = (near, wait.clamp(4, LUNGE_TIME));
+        }
+    }
+
+    /// The step of such a blow; never over an edge or through a wall.
+    fn pad_step_in(&mut self, i: usize) {
+        let w = self.walker(i).pad;
+        let p = &self.players[i];
+        if w.lunge_time <= 0 || !p.acted {
+            return;
+        }
+        let u = self.depth_unit();
+        let enemy = self.nearest_enemy(i).filter(|_| {
+            p.move_type == MoveType::A
+                && p.state_type != StateType::A
+                && p.bind.is_none()
+                && p.mctype == MoveContact::None
+        });
+        let left = enemy.map_or(0.0, |e| self.free_dist(i, e) - w.lunge);
+        let Some(e) = enemy.filter(|_| left > 0.0) else {
+            self.walker_mut(i).pad.lunge_time = 0;
+            return;
+        };
+        let by = (left / w.lunge_time as f32).max(2.0 * u).min(left);
+        let by = by.min(LUNGE_SPEED * u);
+        let (at, a) = (self.free_spot(i), self.toward(i, e));
+        let to = [at.x + libm::cosf(a) * by, at.z + libm::sinf(a) * by];
+        let level = |y: f32| (y - self.walker(i).y).abs() <= crate::ground::STEP * u;
+        if self.ground_at(to).is_some_and(level) {
+            self.free_put(i, to[0], to[1]);
+            self.walker_mut(i).pad.lunge_time -= 1;
+        } else {
+            self.walker_mut(i).pad.lunge_time = 0;
+        }
+    }
+
     /// Player `i` moved: a dash in the air carries it (on the ground it is
     /// a fast walk).
     pub(crate) fn pad_carry(&mut self, i: usize) {
+        self.pad_step_in(i);
         let w = self.walker(i);
         if w.pad.dash <= 0 || !self.players[i].acted {
             return;
@@ -496,6 +642,80 @@ mod tests {
         let y = s.y - w.players[i].pos[1].min(0.0) * w.local_scale(i);
         let [x, y, k, _] = w.free_point([s.x, s.z, y]);
         [(x - w.free.cam.x) / u, y / u - 60.0 * k, y / u]
+    }
+
+    /// The first fighter `gap` before the second, out of the turn of either.
+    fn facing_off(brawl: bool, gap: f32) -> Option<World> {
+        let mut w = world(brawl)?;
+        let u = w.depth_unit();
+        let at = w.free_spot(1);
+        w.free_put(0, at.x - gap * u, at.z);
+        Some(w)
+    }
+
+    #[test]
+    fn a_blow_a_little_short_steps_in() {
+        for brawl in [false, true] {
+            // (his jab without it reaches this far)
+            let reach = |ai: i32, gap: f32| -> Option<(bool, f32)> {
+                let mut w = facing_off(brawl, gap)?;
+                w.players[0].ai_level = ai;
+                let (life, x) = (w.players[1].life, w.free_spot(0).x);
+                if ai > 0 {
+                    w.change_state(0, 200, None, Some(false));
+                }
+                for t in 0..12 {
+                    run(&mut w, 1, if t < 2 && ai == 0 { "a" } else { "" });
+                }
+                let went = (w.free_spot(0).x - x) / w.depth_unit();
+                Some((w.players[1].life < life, went))
+            };
+            let Some(near) = reach(0, 45.0) else { return };
+            assert!(near.0, "{near:?}");
+            let short = reach(0, 85.0).unwrap();
+            assert!(short.0 && short.1 > 5.0, "{short:?}");
+            assert!(short.1 <= LUNGE, "{short:?}");
+            // too far is too far, and the computer walks
+            let far = reach(0, 160.0).unwrap();
+            assert!(!far.0 && far.1.abs() < 5.0, "{far:?}");
+            let cpu = reach(8, 85.0).unwrap();
+            assert!(!cpu.0 && cpu.1.abs() < 5.0, "{cpu:?}");
+        }
+    }
+
+    #[test]
+    fn who_gets_up_has_a_moment() {
+        let up = |w: &mut World| {
+            w.change_state(1, LYING, None, Some(false));
+            run(w, 2, "");
+            w.change_state(1, GETTING_UP, None, Some(false));
+            for _ in 0..200 {
+                run(w, 1, "");
+                if w.players[1].state_no != GETTING_UP {
+                    break;
+                }
+            }
+            run(w, 1, "");
+            w.players[1].unhittable_time
+        };
+        let Some(mut w) = facing_off(true, 40.0) else {
+            return;
+        };
+        let first = up(&mut w);
+        assert!((RISE - 3..=RISE).contains(&first), "{first}");
+        let life = w.players[1].life;
+        run(&mut w, 2, "a");
+        run(&mut w, 20, "");
+        assert_eq!(w.players[1].life, life, "left alone");
+        // down again at once: longer; and it ends with a blow of its own
+        let second = up(&mut w);
+        assert!(second > first + AGAIN_UP - 4, "{second}");
+        w.change_state(1, 200, None, Some(false));
+        run(&mut w, 2, "");
+        assert_eq!(w.players[1].unhittable_time, 0);
+        run(&mut w, CALM as usize + 100, "");
+        let third = up(&mut w);
+        assert!(third <= RISE, "{third}");
     }
 
     #[test]

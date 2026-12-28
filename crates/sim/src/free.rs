@@ -673,6 +673,7 @@ impl World {
                     } else if d.abs() < PI / 2.0 {
                         self.face(i, now + d.signum() * most);
                     }
+                    self.pad_lunge(i, e);
                 }
                 continue;
             }
