@@ -28,21 +28,34 @@ use crate::tune;
 use crate::universe::Universes;
 use crate::variants::Variants;
 
-const TABS: [(&str, Option<Kind>); 12] = [
+mod hub;
+
+pub use hub::Go;
+
+/// The pages, by their place here; the rail sorts them into areas
+/// ([`hub::AREAS`]), but for PUBLICAR, which the bar at the bottom opens.
+const TABS: [(&str, Option<Kind>); 16] = [
     ("LUTADORES", Some(Kind::Char)),
     ("CENÁRIOS", Some(Kind::Stage)),
     ("MÚSICAS", Some(Kind::Music)),
     // what the converter refused or has not seen yet
     ("PENDENTES", None),
     ("ENVIAR", None),
-    ("EVENTOS", None),
-    ("CONTROLE", None),
+    ("TELA INICIAL", None),
+    ("MODOS E ONLINE", None),
     ("SAÚDE", None),
     ("LIXEIRA", None),
     ("PUBLICAR", None),
     ("REGISTRO", None),
     ("SEGURANÇA", None),
+    ("INÍCIO", None),
+    ("LANÇAMENTOS", None),
+    ("BALANCEAR", None),
+    ("NÚMEROS", None),
 ];
+const CHARS: usize = 0;
+const STAGES: usize = 1;
+const SONGS: usize = 2;
 const WAITING: usize = 3;
 const SEND: usize = 4;
 const EVENTS: usize = 5;
@@ -52,6 +65,10 @@ const BIN: usize = 8;
 const PUBLISH: usize = 9;
 const PAST: usize = 10;
 const SAFETY: usize = 11;
+const HOME: usize = 12;
+const LAUNCH: usize = 13;
+const BALANCE: usize = 14;
+const NUMBERS: usize = 15;
 /// Letters of an event's title and text, and of a fighter's name.
 const LONG: [usize; 3] = [40, 240, 60];
 /// And of a tag in the owner's words.
@@ -189,6 +206,8 @@ enum Clash {
 enum Field {
     Name,
     Author,
+    /// Of a stage or a song: its name (`true`) or its author.
+    Thing(Kind, bool),
     /// Of the event in `ids`.
     Title,
     Text,
@@ -276,6 +295,25 @@ pub struct Page {
     framing: Option<Framing>,
     /// The next file sent takes this one's place.
     over: Option<Asset>,
+    /// The next files wait for their launch.
+    hold: bool,
+    /// What was marked before its universe was asked.
+    kept: Vec<String>,
+    /// The part of the sheet on show.
+    sheet: Option<usize>,
+    /// The days of a mark are on show: whose, and which.
+    dating: Option<(Vec<String>, String)>,
+    /// The launch on show, by its file.
+    launching: Option<String>,
+    /// The launch the event being written belongs to: back to it after.
+    came_from: Option<String>,
+    checking: Option<hub::Check>,
+    /// The fighter a practice fight waits for.
+    trying: Option<String>,
+    /// Only these fighters, and what they have in common.
+    sieve: Option<(String, HashSet<String>)>,
+    /// Out of the page: the game takes it from here.
+    pub go: Option<Go>,
     /// The page asks what to do with these.
     clash: Option<Clash>,
     /// What was answered: both stay.
@@ -457,15 +495,36 @@ fn storage_name(path: &Path) -> Option<&'static str> {
 
 impl Page {
     pub fn open(lib: &Library) -> Self {
+        // (what it showed the players' way is over)
+        crate::panel::look(None);
         let a = admin::get(lib);
-        if !a.state().key.is_empty() {
+        let left = hub::left();
+        // (back from a look or a test: the list is still the one it was)
+        if !a.state().key.is_empty() && left.is_none() {
             a.ask(Cmd::Refresh);
         }
+        let back = left.is_some();
+        let left = left.unwrap_or(hub::Left {
+            tab: HOME,
+            picked: Vec::new(),
+            sheet: None,
+            launching: None,
+        });
         Self {
             lib: lib.clone(),
-            tab: 0,
+            tab: left.tab,
+            hold: false,
+            kept: Vec::new(),
+            sheet: left.sheet,
+            dating: None,
+            launching: left.launching,
+            came_from: None,
+            checking: None,
+            trying: None,
+            sieve: None,
+            go: None,
             query: String::new(),
-            picked: Vec::new(),
+            picked: left.picked,
             many: false,
             mark: 0,
             draft: Draft::default(),
@@ -477,7 +536,7 @@ impl Page {
             filming: false,
             trim: None,
             making: None,
-            pin: owner::has_pin(lib).then_some(Ask::Enter),
+            pin: (owner::has_pin(lib) && !back).then_some(Ask::Enter),
             digits: String::new(),
             pin_line: String::new(),
             steps: false,
@@ -561,7 +620,7 @@ impl Page {
                 self.cut(file);
             }
         }
-        let made = self.made();
+        let made = self.made() | self.arrived();
         if let Some(paths) = new.filter(|_| self.tab == SEND) {
             self.away = false;
             match paths.as_slice() {
@@ -783,6 +842,10 @@ impl Page {
         };
         self.event = None;
         self.tagging = false;
+        if let Some(file) = self.came_from.take() {
+            self.tab = LAUNCH;
+            self.launching = Some(file);
+        }
         let bare = e.show == Default::default();
         if e.title.is_empty() && e.text.is_empty() && e.fighters.is_empty() && bare {
             let s = admin::get(&self.lib).state();
@@ -841,13 +904,14 @@ impl Page {
             // (what lay over the page is gone)
         } else if self.choosing.take().is_some() {
             self.turn();
+            self.picked = std::mem::take(&mut self.kept);
         } else if self.framing.is_some() {
             self.unframe();
         } else if self.clash.take().is_some() {
             // (what was marked still is)
         } else if std::mem::take(&mut self.homes) {
             // (what was ticked to send still is)
-        } else if !std::mem::take(&mut self.tuning).is_empty() {
+        } else if !std::mem::take(&mut self.tuning).is_empty() || self.shallower() {
         } else if self.making.take().is_some() || std::mem::take(&mut self.tagging) {
             // (what was being made is not wanted any more)
         } else if let Some(t) = self.trim.take() {
@@ -862,12 +926,16 @@ impl Page {
         } else if std::mem::take(&mut self.adding) {
             // (to the list of what is being sent)
         } else if self.over.take().is_some() {
-            self.tab = 0;
+            self.tab = CHARS;
             self.turn();
         } else if !self.picked.is_empty() {
             self.picked.clear();
             self.many = false;
             self.art = None;
+        } else if self.sieve.take().is_some() {
+            // (all of them again)
+        } else if self.tab != HOME {
+            self.action(&format!("tab:{HOME}"));
         } else {
             return false;
         }
@@ -1117,6 +1185,7 @@ impl Page {
                 size: l.size,
                 universe,
                 over: old.filter(|_| !self.both).map(|e| e.asset.clone()),
+                hold: self.hold && old.is_none_or(|_| self.both),
             }
         };
         files.iter().map(&mut one).collect()
@@ -1131,6 +1200,11 @@ impl Page {
         self.adding = false;
         self.step = 0;
         self.browse(None);
+        if std::mem::take(&mut self.hold) {
+            self.tab = LAUNCH;
+            self.said =
+                "ELE SÓ ENTRA NO JOGO QUANDO VOCÊ LANÇAR. O AVISO DE PRONTO APARECE AQUI.".into();
+        }
         admin::get(&self.lib).post(all);
     }
 
@@ -1329,7 +1403,10 @@ impl Page {
         // how the last thing ended was read: the page explains itself again
         hub.hush();
         let s = hub.state();
-        let marked = self.marked(&s);
+        if self.hub_action(what, arg, &s) {
+            return;
+        }
+        let marked = self.subject(&s);
         let ids: Vec<String> = marked.iter().map(|e| e.id.clone()).collect();
         let files = files_of(&marked);
         match what {
@@ -1643,6 +1720,10 @@ impl Page {
                             match (e.field, event) {
                                 (Field::Name, _) => p.change(id, |f| f.name.clone_from(&said)),
                                 (Field::Author, _) => p.change(id, |f| f.author.clone_from(&said)),
+                                (Field::Thing(k, name), _) => p.change_thing(k, id, |t| {
+                                    let of = if name { &mut t.name } else { &mut t.author };
+                                    of.clone_from(&said);
+                                }),
                                 (Field::Title, Some(e)) => e.title.clone_from(&text),
                                 (Field::Text, Some(e)) => e.text.clone_from(&text),
                                 (Field::Label, Some(e)) => e.show.label.clone_from(&text),
@@ -1676,8 +1757,7 @@ impl Page {
             }
             "count" if !s.busy => hub.ask(Cmd::Count),
             "lost_ones" => {
-                self.tab = 0;
-                self.turn();
+                self.action(&format!("tab:{CHARS}"));
                 self.only = Some(OTHERS.into());
             }
             "first" => self.edit(&s, |p| {
@@ -1781,7 +1861,8 @@ impl Page {
             "empty" => self.sure = Some("empty"),
             // --- a fighter's picture
             "image" => {
-                if let Some(e) = self.entry(&s) {
+                if let [e] = marked.as_slice() {
+                    let e = e.clone();
                     let named = self.draft.panel.fighter(&e.id);
                     let name = named.and_then(|f| f.name.clone()).unwrap_or(e.name);
                     self.framing = Some(Framing {
@@ -1895,11 +1976,14 @@ impl Page {
                 }
                 self.editing = None;
                 self.steps = false;
+                self.came_from = None;
                 self.leave_event();
                 self.tuning.clear();
                 self.choosing = None;
                 self.over = None;
                 (self.clash, self.both) = (None, false);
+                self.surface();
+                (self.sieve, self.hold) = (None, false);
                 self.unframe();
                 self.turn();
                 (self.adding, self.homes) = (false, false);
@@ -2043,11 +2127,15 @@ impl Page {
             "universe" => {
                 if !ids.is_empty() {
                     self.choosing = Some(For::Fighters(ids));
+                    let kept = std::mem::take(&mut self.picked);
                     self.turn();
+                    self.kept = kept;
                 }
             }
             "swap" => {
-                if let Some(e) = self.entry(&s) {
+                if let [e] = marked.as_slice() {
+                    let e = e.clone();
+                    self.surface();
                     self.tab = SEND;
                     self.browse(None);
                     self.over = Some(e.asset);
@@ -2056,6 +2144,7 @@ impl Page {
             "delete" if sure => {
                 if !files.is_empty() {
                     hub.ask(Cmd::Delete(files));
+                    self.surface();
                     self.turn();
                 }
             }
@@ -2083,6 +2172,7 @@ impl Page {
                         });
                         self.choosing = None;
                         self.turn();
+                        self.picked = std::mem::take(&mut self.kept);
                     }
                     _ => {}
                 }
@@ -2121,29 +2211,48 @@ impl Page {
         let waiting = s.entries.iter().filter(|e| e.kind.is_none()).count();
         let outbox = admin::get(&self.lib).outbox();
         let sending = outbox.left();
-        let tabs: Vec<Value> = TABS
-            .iter()
-            .enumerate()
-            .map(|(i, (label, kind))| {
+        let held = s.entries.iter().filter(|e| e.held).count();
+        let page = |i: usize| {
+            {
+                let (label, kind) = TABS[i];
                 let n = match (kind, i) {
-                    (Some(k), _) => Some(count(*k)),
+                    (Some(k), _) => Some(count(k)),
+                    (None, LAUNCH) => Some(held).filter(|n| *n > 0),
                     (None, WAITING) => Some(waiting),
                     (None, BIN) => Some(s.gone.len()),
                     (None, EVENTS) => Some(self.draft.panel.events.len()),
-                    (None, PUBLISH) => Some(changes.len()),
                     (None, SEND) => Some(sending).filter(|n| *n > 0),
                     _ => None,
                 };
                 // what asks for a look
-                let hot = [WAITING, SEND, PUBLISH].contains(&i) && n.is_some_and(|n| n > 0);
+                let hot = [WAITING, SEND, LAUNCH].contains(&i) && n.is_some_and(|n| n > 0);
                 json!({
                     "label": label, "on": i == self.tab,
                     "count": n.map(|n| n.to_string()).unwrap_or_default(),
                     "counted": n.is_some() && !hot, "hot": hot,
                     "action": format!("adm:tab:{i}"),
+                    "child": true, "area": false,
                 })
-            })
-            .collect();
+            }
+        };
+        // the areas, and the pages of the one that is open under it
+        let mut tabs: Vec<Value> = Vec::new();
+        for (i, (label, pages)) in hub::AREAS.iter().enumerate() {
+            let open = pages.contains(&self.tab);
+            tabs.push(json!({
+                "label": label, "area": true, "child": false,
+                "on": open && pages.len() == 1, "open": open && pages.len() > 1,
+                "shut": !open,
+                "count": "", "counted": false,
+                "hot": false,
+                // (a page of a shut area asks for a look)
+                "dot": !open && pages.iter().any(|&p| page(p)["hot"] == json!(true)),
+                "action": format!("adm:area:{i}"),
+            }));
+            if open && pages.len() > 1 {
+                tabs.extend(pages.iter().map(|&p| page(p)));
+            }
+        }
         let line = if !s.line.is_empty() {
             s.line.clone()
         } else if !self.said.is_empty() {
@@ -2168,8 +2277,8 @@ impl Page {
                 many => format!("{} LUTADORES", many.len()),
             };
             let title = match e.field {
-                Field::Name => format!("NOME DE {of}"),
-                Field::Author => format!("AUTOR DE {of}"),
+                Field::Name | Field::Thing(_, true) => format!("NOME DE {of}"),
+                Field::Author | Field::Thing(_, false) => format!("AUTOR DE {of}"),
                 Field::Title => format!("TÍTULO, ATÉ {} LETRAS", LONG[0]),
                 Field::Text => format!("TEXTO, ATÉ {} LETRAS", LONG[1]),
                 Field::Message => format!("RECADO DO ONLINE, ATÉ {} LETRAS", LONG[1]),
@@ -2178,7 +2287,7 @@ impl Page {
                 Field::Link => "LINK DO VÍDEO NO YOUTUBE".into(),
                 Field::Label => format!("ETIQUETA, ATÉ {LABEL} LETRAS"),
             };
-            let fighter = matches!(e.field, Field::Name | Field::Author);
+            let fighter = matches!(e.field, Field::Name | Field::Author | Field::Thing(..));
             json!({
                 "on": true, "title": title,
                 "ok": main("GUARDAR", "write"),
@@ -2207,14 +2316,15 @@ impl Page {
                 None if self.trim.is_some() => "CORTAR O VÍDEO".into(),
                 None if self.clash.is_some() => "JÁ EXISTE NO JOGO".into(),
                 None if self.framing.is_some() => "IMAGEM DO CARTÃO".into(),
-                None => "MODO ADM".into(),
+                None => self.heading(&s),
             },
             "needs_key": false,
             "ready": true,
             "busy": s.busy,
             "line": line, "bad": s.bad, "good": !s.bad,
             "tabs": tabs,
-            "show_cards": !rows.is_empty(),
+            "show_cards": !rows.is_empty() && view.low != 2,
+            "show_tiles": !rows.is_empty() && view.low == 2,
             "show_shelves": !shelves.is_empty(),
             "shelves": shelves,
             "rows": rows,
@@ -2226,16 +2336,49 @@ impl Page {
             "searches": self.searches(!view.queue.is_empty()),
             "show_queue": !view.queue.is_empty(),
             "queue": view.queue,
-            "chips_on": !view.chips.is_empty(),
-            "chips": view.chips,
+            "chips_on": !view.chips.is_empty() && view.low == 0,
+            "parts_on": !view.chips.is_empty() && view.low == 1,
+            "parts": if view.low == 1 { view.chips.clone() } else { Vec::new() },
+            "chips": if view.low == 0 { view.chips } else { Vec::new() },
             "side": view.side,
             "acts": view.acts,
             "edit": edit.unwrap_or_else(|| json!({ "on": false })),
-            "draft": if changes.is_empty() || self.tab == PUBLISH { off() } else {
-                main(&format!("RASCUNHO: {}", plural(changes.len(), "MUDANÇA", "MUDANÇAS")), &format!("tab:{PUBLISH}"))
+            "low": view.low == 1, "lower": view.low == 2,
+            "headline": view.headline,
+            // always at hand: what waits, how it will look, and publishing it
+            "draft": match changes.len() {
+                0 => btn("TUDO PUBLICADO", &format!("tab:{PUBLISH}")),
+                n => main(&format!("PUBLICAR {}", plural(n, "MUDANÇA", "MUDANÇAS")), &format!("tab:{PUBLISH}")),
             },
+            "look": if changes.is_empty() { off() } else { btn("PRÉVIA", "preview") },
             "refresh": btn("ATUALIZAR", "refresh"),
         })
+    }
+
+    /// Where the page is, over it.
+    fn heading(&self, s: &State) -> String {
+        let one = |some: &[Entry]| match some {
+            [e] => self.name_of(e).to_uppercase(),
+            many => format!("{} MARCADOS", many.len()),
+        };
+        if self.checking.is_some() {
+            "CONFERIR GOLPES".into()
+        } else if self.trying.is_some() {
+            "TESTAR LUTA".into()
+        } else if !self.tuning.is_empty() {
+            "BALANCEAR".into()
+        } else if let Some((_, m)) = &self.dating {
+            let at = crate::schedule::MARKS.iter().position(|x| x == m);
+            format!("DATAS: {}", at.map_or("", |i| owner::MARKS[i]))
+        } else if self.sheet.is_some() {
+            one(&self.subject(s))
+        } else if self.launching.is_some() {
+            format!("LANÇAR {}", one(&self.subject(s)))
+        } else if self.tab == HOME {
+            "MODO ADM".into()
+        } else {
+            TABS[self.tab].0.into()
+        }
     }
 
     fn pin_data(&self, ask: &Ask) -> Value {
@@ -2293,6 +2436,7 @@ impl Page {
             && self.clash.is_none()
             && self.framing.is_none()
             && !self.homes
+            && (self.choosing.is_some() || !self.deep())
             && !(self.on_files() && self.asking() && !queue)
     }
 
@@ -2361,9 +2505,19 @@ impl Page {
             (None, EVENTS) if self.event.is_some() => {
                 "TUDO FICA NO RASCUNHO. OS DIAS COMEÇAM E TERMINAM À MEIA-NOITE DE BRASÍLIA."
             }
-            (None, 0) if !self.tuning.is_empty() => {
+            (None, _) if !self.tuning.is_empty() => {
                 "VALE FORA DO ONLINE. LÁ, O SERVIDOR REFAZ A LUTA COM OS VALORES ORIGINAIS."
             }
+            (None, _) if self.dating.is_some() => {
+                "OS DIAS COMEÇAM E TERMINAM À MEIA-NOITE DE BRASÍLIA. JOGOS ANTES DESTA VERSÃO IGNORAM AS DATAS."
+            }
+            (None, _) if self.sheet == Some(3) => {
+                "ATENÇÃO: AQUI NÃO HÁ RASCUNHO. TROCAR E APAGAR VALEM NA HORA PARA TODOS."
+            }
+            (None, HOME) => "TOQUE EM UM ITEM PARA RESOLVER.",
+            (None, LAUNCH) => "NINGUÉM VÊ O PERSONAGEM ANTES DO LANÇAMENTO.",
+            (None, BALANCE) => "VALE FORA DO ONLINE.",
+            (None, NUMBERS) => "CONTE DE VEZ EM QUANDO PARA VER QUEM CRESCE.",
             (None, HEALTH) => "O QUE PRECISA DA SUA ATENÇÃO.",
             (None, CONTROL) => {
                 "OPÇÕES E CATÁLOGO NUNCA FECHAM. NINGUÉM É TIRADO DE UMA LUTA EM ANDAMENTO."
@@ -2380,7 +2534,8 @@ impl Page {
             (None, PAST) => "O QUE FOI FEITO NESTE APARELHO, DO MAIS NOVO PARA O MAIS ANTIGO.",
             (None, SAFETY) => "QUEM PODE MEXER NO JOGO E AS CÓPIAS DO QUE VOCÊ DECIDIU.",
             _ if s.converting => "O GITHUB ESTÁ ATUALIZANDO O CATÁLOGO. PODE LEVAR ALGUNS MINUTOS.",
-            (None, 0) => "AS MUDANÇAS FICAM NO RASCUNHO ATÉ VOCÊ PUBLICAR.",
+            (None, CHARS) => "TOQUE EM UM LUTADOR. O QUE VOCÊ MUDA FICA NO RASCUNHO ATÉ PUBLICAR.",
+            (None, STAGES | SONGS) => "NOME E ESCONDER FICAM NO RASCUNHO. TROCAR E APAGAR VALEM NA HORA.",
             _ => "TOQUE EM UM ITEM. AQUI, TROCAR E APAGAR VALEM NA HORA PARA TODOS.",
         }
         .into()
@@ -2398,7 +2553,29 @@ impl Page {
         if let Some(f) = &self.framing {
             return self.framing_view(f);
         }
+        if let Some(c) = &self.checking {
+            return self.check_view(s, c);
+        }
+        if let Some(id) = &self.trying {
+            return self.trying_view(s, id);
+        }
+        if !self.tuning.is_empty() {
+            return self.tune_view(s);
+        }
+        if let Some((ids, m)) = &self.dating {
+            return self.dates_view(s, ids, m);
+        }
+        if let Some(part) = self.sheet.filter(|_| !self.subject(s).is_empty()) {
+            return self.sheet_view(s, part);
+        }
+        if self.launching.is_some() {
+            return self.launch_view(s);
+        }
         match self.tab {
+            HOME => self.home_view(s, changes.len()),
+            LAUNCH => self.launches_view(s),
+            BALANCE => self.balance_view(s),
+            NUMBERS => self.numbers_view(s),
             SEND if self.homes => self.homes_view(s),
             SEND => {
                 let b = admin::get(&self.lib).outbox();
@@ -2423,7 +2600,6 @@ impl Page {
             },
             CONTROL => control_view(&self.draft.panel.control),
             HEALTH => self.health_view(s),
-            0 if !self.tuning.is_empty() => self.tune_view(s),
             BIN => self.bin_view(s),
             PUBLISH => self.publish_view(s, changes),
             PAST => self.past_view(),
@@ -2664,6 +2840,14 @@ impl Page {
             let none = files.is_empty();
             acts.push(btn(if none { "MARCAR TODOS" } else { "DESMARCAR" }, "all"));
         }
+        if self.over.is_none() {
+            let label = if self.hold {
+                "SEGURADO: SIM"
+            } else {
+                "SEGURADO: NÃO"
+            };
+            acts.push(toggle(self.hold, label, "holding"));
+        }
         acts.push(btn("DESTINO", "homes"));
         if !self.asking() || self.over.is_some() || self.adding {
             acts.push(btn("VOLTAR", "back"));
@@ -2682,9 +2866,13 @@ impl Page {
                 "AGUARDE",
                 "O GITHUB ESTÁ PREPARANDO O QUE VOCÊ ENVIOU. LEVA ALGUNS MINUTOS, E O AVISO APARECE AQUI E NO REGISTRO.",
             ),
+            [] if self.hold => idle(
+                "NOVO",
+                "ESCOLHA O ARQUIVO. ELE É CONVERTIDO, MAS FICA FORA DO JOGO ATÉ VOCÊ LANÇAR.",
+            ),
             [] => idle(
                 "ENVIAR",
-                "LUTADOR, CENÁRIO OU MÚSICA. DEPOIS DE ENVIADO, O GITHUB CONVERTE E TODOS OS JOGADORES RECEBEM.",
+                "LUTADOR, CENÁRIO OU MÚSICA. DEPOIS DE CONVERTIDO, TODOS RECEBEM. SEGURADO: ESPERA VOCÊ LANÇAR.",
             ),
             [l] => about(&l.label, &size(l.size), ""),
             many => about(&format!("{} ITENS", many.len()), &size(total), ""),
@@ -2842,7 +3030,7 @@ impl Page {
             "FICAM EM OUTROS, NO FIM DA SELEÇÃO",
             see(lost > 0, "lost_ones"),
         );
-        let bare: Vec<&Entry> = fighters(s).filter(|e| e.face.is_none()).collect();
+        let bare: Vec<&Entry> = fighters(s).filter(|e| self.bare(e)).collect();
         line_of(
             format!("LUTADORES SEM IMAGEM: {}", bare.len()),
             &if bare.is_empty() {
@@ -2850,7 +3038,7 @@ impl Page {
             } else {
                 names(&bare)
             },
-            off(),
+            see(!bare.is_empty(), "sieve:bare"),
         );
         let twice = twins(s);
         line_of(
@@ -2860,7 +3048,7 @@ impl Page {
             } else {
                 twice.join(", ")
             },
-            off(),
+            see(!twice.is_empty(), "sieve:twins"),
         );
         let (sick, why): (Vec<&String>, Vec<&String>) =
             self.sick.iter().map(|x| (&x.0, &x.1)).unzip();
@@ -2913,42 +3101,6 @@ impl Page {
         );
         for (when, why) in &self.ends {
             line_of(format!("O JOGO FECHOU EM {when}"), why, off());
-        }
-        match &s.counts {
-            None => line_of(
-                "DOWNLOADS".into(),
-                "QUANTAS VEZES CADA UM FOI BAIXADO",
-                if s.busy {
-                    off()
-                } else {
-                    main("CONTAR", "count")
-                },
-            ),
-            Some(c) => {
-                line_of(
-                    format!("DOWNLOADS: {}", c.total),
-                    "O GITHUB RECOMEÇA A CONTA DE CADA UM QUE VOCÊ ATUALIZA",
-                    if s.busy {
-                        off()
-                    } else {
-                        btn("CONTAR DE NOVO", "count")
-                    },
-                );
-                if let Some((name, n)) = &c.apk {
-                    line_of(
-                        format!("APK ATUAL: {n} DOWNLOADS"),
-                        &format!("{}, DESDE QUE SAIU", name.to_uppercase()),
-                        off(),
-                    );
-                }
-                for (i, (name, n)) in c.items.iter().take(10).enumerate() {
-                    line_of(
-                        format!("{}. {}", i + 1, name.to_uppercase()),
-                        &plural(usize::try_from(*n).unwrap_or(0), "DOWNLOAD", "DOWNLOADS"),
-                        off(),
-                    );
-                }
-            }
         }
         let care = refused.len() + twice.len() + bare.len() + sick.len();
         View {
@@ -3165,8 +3317,11 @@ impl Page {
         let lines = changes
             .iter()
             .map(|c| {
-                let (title, text) = match c.what.starts_with(['#', '@', '$']) {
-                    true => (c.line.clone(), String::new()),
+                let (title, text) = match c.what.starts_with(owner::LISTS) {
+                    true => match c.line.split_once(": ") {
+                        Some((t, x)) => (t.to_string(), x.to_string()),
+                        None => (c.line.clone(), String::new()),
+                    },
                     false => {
                         let e = fighters(s).find(|e| id_key(&e.id) == c.what);
                         let name = e.map_or(c.what.clone(), |e| e.name.clone());
@@ -3180,6 +3335,7 @@ impl Page {
         if !changes.is_empty() && !self.leaving {
             let publish = self.twice("publish", "PUBLICAR", "PUBLICAR MESMO?");
             acts.push(main(publish, "publish"));
+            acts.push(btn("PRÉVIA NO JOGO", "preview"));
             let drop = self.twice("drop", "DESCARTAR TUDO", "DESCARTAR MESMO?");
             acts.push(danger(drop, "drop"));
         }
@@ -3404,10 +3560,17 @@ impl Page {
                     tuned,
                     f != was,
                 ];
-                if !marks[self.mark] {
+                let sieved = self.sieve.as_ref();
+                if !marks[self.mark] || sieved.is_some_and(|x| !x.1.contains(&entry_key(e))) {
                     continue;
                 }
                 name = f.name.as_ref();
+            } else if let Some(k) = kind {
+                name = self
+                    .draft
+                    .panel
+                    .thing(k, &e.id)
+                    .and_then(|t| t.name.as_ref());
             }
             let shown = name.is_some_and(|n| hit(n));
             if shown || hit(&e.name) || hit(&e.id) || !world_name.is_empty() && hit(&world_name) {
@@ -3530,7 +3693,7 @@ impl Page {
         let all = self.worlds(s);
         let none = Fighter::default();
         let live = s.live.clone().unwrap_or_default();
-        let fighter_tab = self.tab == 0;
+        let fighter_tab = self.tab == CHARS;
         let mut cards = Vec::new();
         let listed = self.listed(s, &all);
         for (e, world) in &listed {
@@ -3541,7 +3704,7 @@ impl Page {
             };
             let f = self.draft.panel.fighter(&e.id).unwrap_or(&none);
             let f = if fighter_tab { f } else { &none };
-            let name = f.name.as_ref().unwrap_or(&e.name);
+            let name = &self.name_of(e);
             let second = if fighter_tab { world } else { &state };
             let mut card = self.card(
                 &entry_key(e),
@@ -3553,16 +3716,23 @@ impl Page {
             );
             if fighter_tab {
                 let place = self.draft.panel.place(&e.id);
+                card["waits"] = json!(e.held);
                 card["hidden"] = json!(f.hidden);
                 card["paused"] = json!(f.paused);
                 card["boss"] = json!(f.boss);
                 card["new"] = json!(f.new);
                 card["star"] = json!(f.star);
                 card["tuned"] = json!(!f.tune.is_normal());
-                card["faded"] = json!(f.hidden || f.paused);
+                card["faded"] = json!(f.hidden || f.paused || e.held);
                 card["placed"] = json!(place != usize::MAX);
                 card["place"] = json!(place.wrapping_add(1).to_string());
                 card["changed"] = json!(f != live.fighter(&e.id).unwrap_or(&none));
+            } else if let Some(k) = e.kind {
+                let gone = self.draft.panel.thing(k, &e.id).is_some_and(|t| t.hidden);
+                card["hidden"] = json!(gone);
+                card["faded"] = json!(gone);
+                let was = live.thing(k, &e.id);
+                card["changed"] = json!(self.draft.panel.thing(k, &e.id) != was);
             }
             cards.push(card);
         }
@@ -3573,8 +3743,13 @@ impl Page {
                 &format!("UNIVERSO: {}", self.only.as_deref().unwrap_or("TODOS")),
                 "filter",
             ));
-            let label = format!("VER: {}", MARKS[self.mark]);
-            chips.push(toggle(self.mark > 0, &label, "mark"));
+            match &self.sieve {
+                Some((label, _)) => chips.push(toggle(true, &format!("SÓ {label}"), "unsieve")),
+                None => {
+                    let label = format!("VER: {}", MARKS[self.mark]);
+                    chips.push(toggle(self.mark > 0, &label, "mark"));
+                }
+            }
             chips.push(btn("ORDEM DOS UNIVERSOS", "order"));
         }
         let marked = self.marked(s);
@@ -3602,7 +3777,7 @@ impl Page {
             cards,
             chips,
             side,
-            acts: self.entry_acts(s, &marked),
+            acts: self.entry_acts(&marked),
             ..Default::default()
         }
     }
@@ -3660,7 +3835,7 @@ impl Page {
             facts.push(more.join(" · "));
         }
         let second = if char { world(all, e) } else { String::new() };
-        let mut v = about(f.name.as_ref().unwrap_or(&e.name), &second, "");
+        let mut v = about(&self.name_of(e), &second, "");
         let list = facts.iter().map(|f| json!({ "text": f.to_uppercase() }));
         v["list"] = list.collect();
         v["listed"] = json!(true);
@@ -3676,62 +3851,28 @@ impl Page {
         v
     }
 
-    fn entry_acts(&self, s: &State, marked: &[Entry]) -> Vec<Value> {
+    fn entry_acts(&self, marked: &[Entry]) -> Vec<Value> {
         if marked.is_empty() {
             return Vec::new();
         }
+        if self.tab != WAITING {
+            return self.quick_acts(marked);
+        }
+        // (nothing can be said of a file that is nothing yet)
         let one = marked.len() == 1;
-        let mut acts = Vec::new();
-        if self.tab == 0 {
-            let p = &self.draft.panel;
-            let all =
-                |of: fn(&Fighter) -> bool| marked.iter().all(|e| p.fighter(&e.id).is_some_and(of));
-            // (every button keeps its place, for one or for many)
-            acts.push(if one {
-                btn("NOME", "name")
-            } else {
-                btn("AGRUPAR", "join")
-            });
-            acts.push(btn("AUTOR", "author"));
-            acts.push(if one { btn("IMAGEM", "image") } else { off() });
-            acts.push(btn("UNIVERSO", "universe"));
-            let first = marked.iter().all(|e| p.place(&e.id) != usize::MAX);
-            acts.push(toggle(first, "PÔR NA FRENTE", "first"));
-            acts.push(toggle(all(|f| f.hidden), "ESCONDER", "hide"));
-            acts.push(toggle(all(|f| f.paused), "MANUTENÇÃO", "pause"));
-            acts.push(toggle(all(|f| f.boss), "CHEFE", "boss"));
-            acts.push(toggle(all(|f| f.new), "NOVIDADE", "new"));
-            acts.push(toggle(all(|f| f.star), "DESTAQUE", "star"));
-            let tuned = marked
-                .iter()
-                .any(|e| p.fighter(&e.id).is_some_and(|f| !f.tune.is_normal()));
-            acts.push(toggle(tuned, "BALANCEAR", "tune"));
-            let shares =
-                marked.len() < 9 && marked.iter().any(|e| self.card_of(s, &e.id).len() > 1);
-            acts.push(if shares {
-                btn("SEPARAR", "split")
+        let ask = if self.sure == Some("delete") {
+            "APAGAR MESMO?"
+        } else {
+            "APAGAR"
+        };
+        vec![
+            if one {
+                btn("TROCAR ARQUIVO", "swap")
             } else {
                 off()
-            });
-        }
-        acts.push(if one {
-            btn("TROCAR ARQUIVO", "swap")
-        } else {
-            off()
-        });
-        let files = files_of(marked);
-        let taken: usize = files
-            .iter()
-            .map(|a| s.entries.iter().filter(|e| e.asset.id == a.id).count())
-            .sum();
-        // a pack takes fighters along that were not marked
-        let label = match (self.sure == Some("delete"), taken > marked.len()) {
-            (true, true) => format!("APAGAR OS {taken}?"),
-            (true, false) => "APAGAR MESMO?".into(),
-            _ => "APAGAR".into(),
-        };
-        acts.push(danger(&label, "delete"));
-        acts
+            },
+            danger(ask, "delete"),
+        ]
     }
 
     fn universe_view(&self, s: &State, c: &For) -> View {
@@ -3812,6 +3953,11 @@ impl Page {
 /// What a tab shows: cards or lines, and what is beside them.
 #[derive(Default)]
 struct View {
+    /// How far down the lines begin: 0 at the top, 1 under the chips, 2
+    /// under the numbers of INÍCIO.
+    low: u8,
+    /// Over those numbers.
+    headline: String,
     cards: Vec<Value>,
     /// The cards on shelves, when they are fighters.
     shelves: Vec<Value>,
@@ -4127,6 +4273,7 @@ fn event_view(e: &Event, sure: bool) -> View {
     let mut acts = vec![main("PRONTO", "back")];
     let drop = if sure { "APAGAR MESMO?" } else { "APAGAR" };
     acts.push(danger(drop, "uncreate"));
+    acts.extend(hub::LASTS.map(|n| btn(&format!("DURA {n} DIAS"), &format!("for:{n}"))));
     if (show || e.kind == events::Kind::Notice) && e.until != 0 {
         acts.push(btn("SEM FIM", "forever"));
     }
@@ -4359,8 +4506,8 @@ fn files_of(all: &[Entry]) -> Vec<Asset> {
 
 /// Who the catalogue says made a fighter.
 fn author(id: &str) -> String {
-    let item = crate::catalog::get().and_then(|c| c.char_item(id));
-    item.map(|i| i.author.clone()).unwrap_or_default()
+    let by = crate::catalog::get().and_then(|c| c.author_of(id));
+    by.unwrap_or_default()
 }
 
 fn plural(n: usize, one: &str, many: &str) -> String {

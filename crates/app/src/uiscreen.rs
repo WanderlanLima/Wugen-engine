@@ -688,6 +688,14 @@ const FEATURE_TICKS: u64 = 300;
 /// Featured fighters between one round of the showcase and the next.
 const BETWEEN: usize = 3;
 
+/// Where the owner's page goes when it is left for a while.
+fn out(go: crate::adminscreen::Go) -> Transition {
+    match go {
+        crate::adminscreen::Go::Look => Transition::Title,
+        crate::adminscreen::Go::Try(id) => Transition::TryFighter(id),
+    }
+}
+
 /// What the title's facts were made of: the panel, the hour, the files here.
 fn title_facts() -> (u64, u64, u64) {
     let hour = rugen_fair::trust::now() / 3600;
@@ -2650,6 +2658,11 @@ impl UiScreen {
                 self.close_player();
                 None
             }
+            // (what the owner is looking at is the draft: back to it)
+            UiKind::Title if crate::panel::looking() => {
+                sfx(sys.title.cancel_snd);
+                Some(Transition::Admin)
+            }
             UiKind::Title if self.notice_open() => {
                 sfx(sys.title.cancel_snd);
                 self.close_notice();
@@ -2885,7 +2898,11 @@ impl UiScreen {
             if std::mem::take(&mut p.clear) {
                 self.ui.set_input("search", "");
             }
+            let go = p.go.take();
             self.refresh_data(sys);
+            if go.is_some() {
+                return go.map(out);
+            }
             if home {
                 self.ui.set_focus(Some("tabs[0].tab"));
             }
@@ -3156,6 +3173,7 @@ impl UiScreen {
             "challenge" => Some(Transition::Challenge),
             "practice" => Some(Transition::Practice),
             "catalog" => Some(Transition::Catalog),
+            "look" => Some(Transition::Admin),
             "back" | "title" if matches!(self.kind, UiKind::Options) => {
                 self.guard(Transition::Title, sys)
             }
@@ -3310,7 +3328,15 @@ impl UiScreen {
             && let Some(p) = self.admin.as_mut()
             && p.moved()
         {
+            let go = p.go.take();
             self.refresh_data(sys);
+            if go.is_some() {
+                return go.map(out);
+            }
+        }
+        // a day may begin with the game open: marks and launches follow
+        if self.ticks % 600 == 0 {
+            crate::panel::turn();
         }
         if let Some(p) = self.admin.as_mut()
             && p.fit(self.ui.glide_fits("shelf"), self.ui.glide_fits("rail"))

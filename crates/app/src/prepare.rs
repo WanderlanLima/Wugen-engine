@@ -553,6 +553,12 @@ fn ready_as_made(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
 
 /// [`ready_char`] for a stage.
 pub fn ready_stage(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
+    let mut ready = stage_as_made(lib, entry)?;
+    crate::panel::dress_stage(&entry.id, &mut ready.1);
+    Some(ready)
+}
+
+fn stage_as_made(lib: &Library, entry: &Entry) -> Option<(PathBuf, Manifest)> {
     match get().and_then(|p| p.state(true, &entry.id).map(|s| (p, s))) {
         Some((_, State::Ready(r))) => Some(*r),
         // listing the catalogue's never downloads them

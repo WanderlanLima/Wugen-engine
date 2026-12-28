@@ -555,7 +555,7 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
 - **Chave:** `Bracket::with_seeding` separa os mais fortes; no sorteio livre, SORTEAR DE NOVO (`CupRedraw`) aparece até a primeira luta.
 - **Telas:** `inkscreens/cup.toml` e `dojoscreens/cup.toml`; mudou uma, gere os cinco temas. `ROSTER_PAGE` precisa bater com a grade `roster` (há teste).
 - **Falta ver:** no celular; torneio salvo com lutadores ainda baixando do catálogo.
-- **Modo Adm** (busca do catálogo): sempre na tela do Strike (`strikescreens/admin.toml`, `OWNER_THEME` em `game.rs`), seja qual for o tema. Os `admin.toml` dos outros temas ficaram sem uso.
+- **Modo Adm** (busca do catálogo): sempre na tela do Strike (`strikescreens/admin.toml`, `OWNER_THEME` em `game.rs`), seja qual for o tema. Os `admin.toml` dos outros temas ficaram sem uso. As páginas foram reorganizadas em 28/12/2026: ver "Modo Adm em cinco áreas", no fim deste arquivo; onde esta lista diz "aba", leia a página de mesmo nome.
   - `panel.rs`: o painel publicado (`painel.json` no release `conteudo`, assinado Ed25519). Nome, autor, universo, escondido, manutenção, chefe, novidade, destaque, ordem e variantes. O jogo só aceita chaves de `owner.keys` (uma pública por linha) ou a do próprio aparelho, e recusa um `serial` menor. `owner.keys` tem o código do aparelho do dono, conferido por ele em 26/12/2026.
   - `owner.rs`: no aparelho do dono, chave que assina, rascunho, registro, cópias (`admin-copias/`) e PIN. Trocar de celular pede um código novo e um APK novo. O dono faz isso sozinho, sem depender de ninguém: os passos e os botões (arquivo `owner.keys` no GitHub, andamento, APK) estão em SEGURANÇA > OUTRO APARELHO; um aparelho fora de `owner.keys` não consegue publicar (`panel::refused`). A lista de personagens é buscada de novo ao abrir o catálogo ou a seleção (`Catalog::renew`, se passou de 60 s) e quando a conversão de um envio termina (`Admin::look`, a cada 20 s).
   - `admin.rs`: apagar ou trocar um arquivo renomeia o antigo para `.lixo` (LIXEIRA); o conversor ignora `.lixo` e `painel.json`.
@@ -752,3 +752,19 @@ ajudante amarelo; dois cursores juntos, faixa de vermelho a azul. Vem de
 - **Defeito do arquivo do lutador, não mexido:** Kaido super_2 (só a CPU sai do estado 1333), Mai skill_3 (`AnimElem = 9 > 0`, sem vírgula: ela sobe para sempre), Broly skill_3 colado no adversário (trava em 1202).
 - **`ONLINE_VERSION` subiu para `-w3`.** Os valores de `ONLINE_GOLDEN` ainda são os antigos: faltava o MUGEN 1.1b1 de `reference/`. Quem o tiver grava os novos sem subir a versão de novo.
 - **Não verificado:** no celular.
+
+## Modo Adm em cinco áreas (28/12/2026)
+
+- **Pedido do dono:** o Modo Adm era confuso e faltavam funções. Plano em quatro etapas, todas feitas.
+- **Áreas** (`AREAS` em `adminscreen/hub.rs`): INÍCIO; CONTEÚDO (lutadores, cenários, músicas, enviar, pendentes, lixeira); DIVULGAÇÃO (lançamentos, tela inicial); JOGO (modos e online, balancear); SISTEMA (saúde, números, registro, segurança). PUBLICAR e PRÉVIA ficam na barra de baixo, em qualquer página. Voltar passa por INÍCIO antes de sair. `adminscreen.rs` guarda as páginas antigas; `hub.rs`, as novas.
+- **INÍCIO:** números e o que espera o dono, cada linha com o botão que resolve.
+- **Ficha:** ABRIR FICHA (ou EDITAR TODOS) troca os 14 botões por quatro partes: IDENTIDADE, SELEÇÃO, LUTA, ARQUIVO. Só ARQUIVO vale na hora; o resto é rascunho, e cada página diz qual das duas regras vale. Cenários e músicas têm nome, autor e esconder (`Panel.stages`, `Panel.songs`).
+- **Dias** (`schedule.rs`): `Fighter.days` guarda início e fim de escondido, manutenção, novidade e destaque. O efeito sai de `schedule::at`; `panel::turn` relê a cada 600 ticks. Meia-noite de Brasília, relógio do jogador.
+- **Lançamento:** NOVO PERSONAGEM envia o arquivo com SEGURADO ligado. O nome vai para `segurados.txt` no release `conteudo` **antes** do arquivo; `scripts/catalog.py` converte e lista em `held` do `catalog.json`, que o jogo só oferece com `Panel.launch` vencido (`State::settle`). `let_go` tira o nome da lista ao publicar ou abrir o Modo Adm depois do dia. A vitrine e o selo andam junto com o dia.
+- **Segurado não é segredo:** o arquivo está no GitHub público; só não aparece no jogo.
+- **Prévia:** `panel::look` aplica o rascunho só neste aparelho; o título mostra PRÉVIA: VOLTAR AO MODO ADM. `LEFT` traz de volta à mesma página, sem pedir o PIN.
+- **Testar luta** (`Transition::TryFighter`): treino com o lutador, mesmo segurado, e sair volta à ficha. **Conferir golpes** (`movecheck.rs`): cada comando a três distâncias contra alguém parado, em outra thread. Um golpe que não toca quem está parado não é tratado como erro.
+- **Números:** cada contagem de downloads fica em `admin-contagens.json`, uma por dia; EM ALTA compara com a de uma semana antes. O mais jogado e os erros dos jogadores precisam de servidor: não há nada disso.
+- **Builds até a 125** ignoram dias, lançamentos e nomes de cenários: a marca vale desde a publicação até ser desligada, e o segurado só aparece depois de `let_go`. O Modo Adm delas apagaria esses campos ao publicar.
+- **Conferido** por toque simulado sobre um GitHub de mentira, em 1600x720 e 1280x720: todas as áreas, lançamento agendado e no dia, envio segurado, prévia, teste e golpes. `ONLINE_VERSION` não mudou.
+- **Não verificado:** no celular, e o conversor com `segurados.txt` no GitHub de verdade (só em modo `local`).

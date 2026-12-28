@@ -4,6 +4,7 @@
 //! All of it is in the app's private folder, but for the copies, which go to
 //! the Wugen folder to be taken elsewhere.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::Context;
@@ -12,7 +13,7 @@ use rugen_fair::trust::{SigningKey, now};
 use serde::{Deserialize, Serialize};
 
 use crate::admin::{private, write_private};
-use crate::panel::{Fighter, Panel};
+use crate::panel::{Fighter, Panel, Thing};
 
 const KEY: &str = "admin-assina.key";
 const DRAFT: &str = "admin-rascunho.json";
@@ -92,6 +93,9 @@ pub fn save_draft(lib: &Library, d: &Draft, live: &Panel) {
     }
 }
 
+/// How what is not a fighter begins, in [`Change::what`].
+pub const LISTS: [char; 6] = ['#', '@', '$', '!', '&', '~'];
+
 /// One thing a draft changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
@@ -103,12 +107,15 @@ pub struct Change {
 impl Change {
     /// With whom it is about.
     pub fn said(&self) -> String {
-        match self.what.starts_with(['#', '@', '$']) {
+        match self.what.starts_with(LISTS) {
             true => self.line.clone(),
             false => format!("{}: {}", self.what.to_uppercase(), self.line),
         }
     }
 }
+
+/// [`crate::schedule::MARKS`], in the owner's words.
+pub const MARKS: [&str; 4] = ["ESCONDIDO", "MANUTENÇÃO", "NOVIDADE", "DESTAQUE"];
 
 fn said(old: &Fighter, new: &Fighter) -> String {
     let mut out: Vec<String> = Vec::new();
@@ -130,21 +137,34 @@ fn said(old: &Fighter, new: &Fighter) -> String {
             None => "IMAGEM ORIGINAL".into(),
         });
     }
-    let mut flag = |a: bool, b: bool, on: &str, off: &str| {
-        if a != b {
-            out.push(if b { on } else { off }.to_string());
-        }
-    };
-    flag(old.hidden, new.hidden, "ESCONDIDO", "VOLTA A APARECER");
-    flag(
-        old.paused,
-        new.paused,
-        "EM MANUTENÇÃO",
+    let off = [
+        "VOLTA A APARECER",
         "FORA DA MANUTENÇÃO",
-    );
-    flag(old.boss, new.boss, "CHEFE", "NÃO É MAIS CHEFE");
-    flag(old.new, new.new, "NOVIDADE", "SEM NOVIDADE");
-    flag(old.star, new.star, "DESTAQUE", "SEM DESTAQUE");
+        "SEM NOVIDADE",
+        "SEM DESTAQUE",
+    ];
+    for ((m, name), off) in crate::schedule::MARKS.into_iter().zip(MARKS).zip(off) {
+        use crate::schedule::{has, span};
+        let (on, days) = (has(new, m), span(new, m));
+        let moved = on && span(old, m) != days;
+        match days.said() {
+            _ if !on && has(old, m) => out.push(off.to_string()),
+            s if moved && !s.is_empty() => out.push(format!("{name} {s}")),
+            _ if on && !has(old, m) => out.push(name.to_string()),
+            _ if moved => out.push(format!("{name} SEM DATA")),
+            _ => {}
+        }
+    }
+    if old.boss != new.boss {
+        out.push(
+            if new.boss {
+                "CHEFE"
+            } else {
+                "NÃO É MAIS CHEFE"
+            }
+            .into(),
+        );
+    }
     if old.tune != new.tune {
         out.push(match new.tune.is_normal() {
             true => "FORÇA NORMAL".into(),
@@ -235,6 +255,61 @@ pub fn changes(old: &Panel, new: &Panel) -> Vec<Change> {
         };
         told("servers", format!("SERVIDORES PARA TODOS: {now}"));
     }
+    let mut ids: Vec<&String> = old.launch.keys().chain(new.launch.keys()).collect();
+    ids.sort();
+    ids.dedup();
+    for id in ids {
+        let (a, b) = (old.launch.get(id), new.launch.get(id));
+        if a != b {
+            let name = crate::events::name(id);
+            let line = match b {
+                Some(at) => format!("LANÇAMENTO DE {name}: {}", crate::schedule::day_of(*at)),
+                None => format!("LANÇAMENTO DE {name}: CANCELADO"),
+            };
+            out.push(Change {
+                what: format!("!{id}"),
+                line,
+            });
+        }
+    }
+    for (mark, what, a, b) in [
+        ('&', "CENÁRIO", &old.stages, &new.stages),
+        ('~', "MÚSICA", &old.songs, &new.songs),
+    ] {
+        let mut ids: Vec<&String> = a.keys().chain(b.keys()).collect();
+        ids.sort();
+        ids.dedup();
+        let none = Thing::default();
+        for id in ids {
+            let (x, y) = (a.get(id).unwrap_or(&none), b.get(id).unwrap_or(&none));
+            if x == y {
+                continue;
+            }
+            let mut said = Vec::new();
+            for (label, x, y) in [("NOME", &x.name, &y.name), ("AUTOR", &x.author, &y.author)] {
+                if x != y {
+                    said.push(match y {
+                        Some(y) => format!("{label}: {y}"),
+                        None => format!("{label} ORIGINAL"),
+                    });
+                }
+            }
+            if x.hidden != y.hidden {
+                said.push(
+                    if y.hidden {
+                        "ESCONDIDO"
+                    } else {
+                        "VOLTA A APARECER"
+                    }
+                    .into(),
+                );
+            }
+            out.push(Change {
+                what: format!("{mark}{id}"),
+                line: format!("{what} {}: {}", id.to_uppercase(), said.join(" · ")),
+            });
+        }
+    }
     out
 }
 
@@ -285,14 +360,22 @@ pub fn undo(live: &Panel, draft: &mut Panel, what: &str) {
         }
         "$servers" => draft.control.servers.clone_from(&live.control.servers),
         m if m.starts_with('$') => draft.control.set(&m[1..], live.control.lock(&m[1..])),
-        k => match live.fighters.get(k) {
-            Some(f) => {
-                draft.fighters.insert(k.to_string(), f.clone());
-            }
-            None => {
-                draft.fighters.remove(k);
-            }
-        },
+        l if l.starts_with('!') => put_back(&live.launch, &mut draft.launch, &l[1..]),
+        s if s.starts_with('&') => put_back(&live.stages, &mut draft.stages, &s[1..]),
+        s if s.starts_with('~') => put_back(&live.songs, &mut draft.songs, &s[1..]),
+        k => put_back(&live.fighters, &mut draft.fighters, k),
+    }
+}
+
+/// `k` as it was in `live`.
+fn put_back<T: Clone>(live: &BTreeMap<String, T>, draft: &mut BTreeMap<String, T>, k: &str) {
+    match live.get(k) {
+        Some(was) => {
+            draft.insert(k.to_string(), was.clone());
+        }
+        None => {
+            draft.remove(k);
+        }
     }
 }
 
@@ -353,6 +436,74 @@ fn record(lib: &Library, p: Past) {
     if let Err(e) = done {
         log::warn!("{PAST}: {e}");
     }
+}
+
+// ------------------------------------------------------------ the numbers
+
+const COUNTS: &str = "admin-contagens.json";
+
+/// The downloads as they were counted on a day.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tally {
+    pub when: u64,
+    pub items: BTreeMap<String, u64>,
+}
+
+/// What was counted before, oldest first.
+pub fn tallies(lib: &Library) -> Vec<Tally> {
+    std::fs::read_to_string(private(lib, COUNTS))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// Keep a count: one a day, the last of it.
+pub fn keep_counts(lib: &Library, c: &crate::admin::Counts) {
+    let when = now();
+    let mut all = tallies(lib);
+    let day = crate::events::today(when);
+    all.retain(|t| crate::events::today(t.when) != day);
+    all.push(Tally {
+        when,
+        items: together(&c.items),
+    });
+    let old = all.len().saturating_sub(KEEP);
+    all.drain(..old);
+    let done = serde_json::to_string(&all)
+        .map_err(std::io::Error::other)
+        .and_then(|t| write_private(&private(lib, COUNTS), &t));
+    if let Err(e) = done {
+        log::warn!("{COUNTS}: {e}");
+    }
+}
+
+/// Two of the same name count as one.
+fn together(items: &[(String, u64)]) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (name, n) in items {
+        *out.entry(name.clone()).or_default() += n;
+    }
+    out
+}
+
+/// What each gained since a week ago, or since the first count when there is
+/// none that old: most first, and how many days that is.
+pub fn growth(all: &[Tally]) -> Option<(Vec<(String, u64)>, u64)> {
+    let last = all.last()?;
+    let before = &all[..all.len() - 1];
+    let week = last.when.saturating_sub(7 * crate::events::DAY);
+    let from = before.iter().rev().find(|t| t.when <= week);
+    let from = from.or(before.first())?;
+    let gained = |(name, n): (&String, &u64)| {
+        // (GitHub starts a replaced file over)
+        let was = from.items.get(name).copied().filter(|w| w <= n);
+        (name.clone(), n - was.unwrap_or(0))
+    };
+    let mut items: Vec<(String, u64)> = last.items.iter().map(gained).collect();
+    items.retain(|i| i.1 > 0);
+    items.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let days = ((last.when - from.when + crate::events::DAY / 2) / crate::events::DAY).max(1);
+    Some((items, days))
 }
 
 // --------------------------------------------------------------- copies
@@ -674,5 +825,77 @@ mod tests {
         let k = signing_or_new(&lib).unwrap().public();
         assert_eq!(signing_or_new(&lib).unwrap().public(), k);
         clear(&lib);
+    }
+
+    #[test]
+    fn days_launches_and_stages_are_changes_that_can_be_undone() {
+        use crate::schedule::{Span, set};
+        let live = Panel::default();
+        let mut p = live.clone();
+        p.launch.insert("aurora".into(), 1_798_513_200);
+        p.change("Kaito", |f| {
+            f.new = true;
+            let (from, until) = (1_798_513_200, 1_799_722_800);
+            set(f, "new", Span { from, until });
+        });
+        let night = Thing {
+            name: Some("Porto".into()),
+            hidden: true,
+            ..Default::default()
+        };
+        p.stages.insert("porto".into(), night.clone());
+        p.songs.insert("final".into(), night);
+        let all = changes(&live, &p);
+        let said: Vec<&str> = all.iter().map(|c| c.line.as_str()).collect();
+        assert_eq!(said[0], "NOVIDADE DE 29/12 ATÉ 11/01", "said once");
+        assert!(said[1].starts_with("LANÇAMENTO DE ") && said[1].ends_with(": 29/12"));
+        assert_eq!(all.len(), 4, "{said:?}");
+        for c in &all {
+            undo(&live, &mut p, &c.what);
+        }
+        assert_eq!(changes(&live, &p), []);
+        // a mark that stays on, without its days
+        let mut a = live.clone();
+        a.change("Kaito", |f| {
+            f.star = true;
+            set(
+                f,
+                "star",
+                Span {
+                    from: 1_798_513_200,
+                    until: 0,
+                },
+            );
+        });
+        let mut b = a.clone();
+        b.change("Kaito", |f| set(f, "star", Span::default()));
+        assert_eq!(changes(&a, &b)[0].line, "DESTAQUE SEM DATA");
+        b.change("Kaito", |f| f.star = false);
+        assert_eq!(changes(&a, &b)[0].line, "SEM DESTAQUE");
+    }
+
+    #[test]
+    fn what_grew_is_counted_from_a_week_ago() {
+        let day = crate::events::DAY;
+        let tally = |at: u64, items: &[(&str, u64)]| Tally {
+            when: at * day,
+            items: items.iter().map(|i| (i.0.to_string(), i.1)).collect(),
+        };
+        let one = tally(100, &[("Kaito", 10)]);
+        assert_eq!(growth(std::slice::from_ref(&one)), None);
+        let all = [
+            one,
+            tally(103, &[("Kaito", 20), ("Iara", 50)]),
+            // (Iara's file was replaced; Lia is new)
+            tally(110, &[("Kaito", 28), ("Iara", 4), ("Lia", 9)]),
+        ];
+        let (items, days) = growth(&all).unwrap();
+        let items: Vec<(&str, u64)> = items.iter().map(|i| (i.0.as_str(), i.1)).collect();
+        assert_eq!(
+            (items, days),
+            (vec![("Lia", 9), ("Kaito", 8), ("Iara", 4)], 7)
+        );
+        let twice = [("Akemi".to_string(), 3), ("Akemi".to_string(), 4)];
+        assert_eq!(together(&twice)["Akemi"], 7);
     }
 }

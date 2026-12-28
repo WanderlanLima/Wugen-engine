@@ -90,6 +90,10 @@ struct Pack {
 struct Listing {
     version: u32,
     items: Vec<Item>,
+    /// Held back until their owner launches them ([`crate::schedule`]). A game
+    /// that does not know of it does not offer them.
+    #[serde(default)]
+    held: Vec<Item>,
     #[serde(default)]
     packs: Vec<Pack>,
     /// `universos.txt`: the groups of the character select.
@@ -147,6 +151,15 @@ impl Item {
         .join(format!("{}.{ext}", self.id))
     }
 
+    /// Its name, as the project's owner wants it.
+    pub fn shown(&self) -> String {
+        let own = match self.kind {
+            Kind::Char => crate::panel::name(&self.id),
+            k => crate::panel::thing(k, &self.id).and_then(|t| t.name),
+        };
+        own.unwrap_or_else(|| self.name.clone())
+    }
+
     /// Its portrait as the manifests describe one.
     pub fn portrait(&self) -> Option<PortraitInfo> {
         self.face.as_ref().map(|f| PortraitInfo {
@@ -167,6 +180,7 @@ fn parse(text: &str) -> anyhow::Result<Listing> {
         l.version
     );
     l.items.retain(Item::sane);
+    l.held.retain(Item::sane);
     l.packs.retain(|p| plain(&p.file) && p.sha256.len() == 64);
     Ok(l)
 }
@@ -250,7 +264,9 @@ pub fn updates() -> usize {
 }
 
 struct State {
+    /// On offer; those of `held` that were launched among them.
     items: Vec<Arc<Item>>,
+    held: Vec<Arc<Item>>,
     universes: Vec<Group>,
     status: Status,
     jobs: HashMap<Key, Job>,
@@ -264,6 +280,25 @@ struct State {
     origins: HashMap<Key, crate::temp::Origin>,
     /// When the list was last asked for.
     asked: Option<std::time::Instant>,
+}
+
+impl State {
+    /// Offer what was launched of what was held back; `true`: that changed.
+    fn launch(&mut self) -> bool {
+        let (panel, now) = (crate::panel::get(), rugen_fair::trust::now());
+        let is_held = |i: &Arc<Item>, all: &[Arc<Item>]| all.iter().any(|h| Arc::ptr_eq(h, i));
+        let out = |i: &&Arc<Item>| crate::schedule::launched(&panel.launch, &i.id, now);
+        let new: Vec<Arc<Item>> = self.held.iter().filter(out).cloned().collect();
+        let had = self.items.iter().filter(|i| is_held(i, &self.held));
+        let same = had.clone().count() == new.len() && had.clone().all(|i| is_held(i, &new));
+        if !same {
+            let held = std::mem::take(&mut self.held);
+            self.items.retain(|i| !is_held(i, &held));
+            self.items.extend(new);
+            self.held = held;
+        }
+        !same
+    }
 }
 
 pub struct Catalog {
@@ -292,6 +327,7 @@ pub fn start(lib: &Library) {
     let c = Arc::new(Catalog {
         state: Mutex::new(State {
             items: Vec::new(),
+            held: Vec::new(),
             universes: Vec::new(),
             status: Status::Loading,
             jobs: HashMap::new(),
@@ -391,7 +427,7 @@ impl Catalog {
             .map_err(anyhow::Error::from)
             .and_then(|t| parse(&t))
         {
-            self.show(l.items, l.universes);
+            self.show(l.items, l.held, l.universes);
         }
         crate::panel::refresh(&self.lib);
         let status = match self.download_list(&kept) {
@@ -535,7 +571,7 @@ impl Catalog {
             std::fs::write(&tmp, &text)?;
             std::fs::rename(&tmp, kept)?;
             log::info!("catalogue: {} files", l.items.len());
-            self.show(l.items, l.universes);
+            self.show(l.items, l.held, l.universes);
         }
         // the portraits: packs already unpacked left their mark
         for p in &l.packs {
@@ -560,7 +596,8 @@ impl Catalog {
     /// Every portrait of a pack is here.
     fn has_pack(&self, pack: &str) -> bool {
         let s = self.lock();
-        let faces = s.items.iter().filter_map(|i| i.face.as_ref());
+        let all = s.items.iter().chain(&s.held);
+        let faces = all.filter_map(|i| i.face.as_ref());
         faces
             .filter(|f| f.pack == pack)
             .all(|f| s.faces.contains(&f.file))
@@ -577,11 +614,12 @@ impl Catalog {
         got
     }
 
-    fn show(&self, items: Vec<Item>, universes: Vec<Group>) {
-        let items: Vec<Arc<Item>> = items.into_iter().map(Arc::new).collect();
+    fn show(&self, items: Vec<Item>, held: Vec<Item>, universes: Vec<Group>) {
         let regrouped = {
             let mut s = self.lock();
-            s.items = items;
+            s.items = items.into_iter().map(Arc::new).collect();
+            s.held = held.into_iter().map(Arc::new).collect();
+            s.launch();
             std::mem::replace(&mut s.universes, universes.clone()) != universes
         };
         self.look_installed();
@@ -589,6 +627,32 @@ impl Catalog {
             crate::prepare::catalog_moved();
         }
         self.changed();
+    }
+
+    /// The panel changed: what it launches comes in, what it does not any
+    /// more goes.
+    pub fn settle(&self) {
+        if self.lock().launch() {
+            self.look_installed();
+            self.changed();
+        }
+    }
+
+    /// A file still held back, by its fighter: its owner tries it before
+    /// anybody has it, so it counts as on offer here until the list moves.
+    pub fn held_item(&self, id: &str) -> Option<Arc<Item>> {
+        let item = {
+            let mut s = self.lock();
+            let mut all = s.held.iter();
+            let is = |i: &&Arc<Item>| i.kind == Kind::Char && i.id.eq_ignore_ascii_case(id);
+            let item = all.find(is)?.clone();
+            if !s.items.iter().any(|i| Arc::ptr_eq(i, &item)) {
+                s.items.push(item.clone());
+            }
+            item
+        };
+        self.look_installed();
+        Some(item)
     }
 
     /// Compare the catalogue with the player's folders; what is missing
@@ -644,6 +708,14 @@ impl Catalog {
             .cloned()
     }
 
+    /// Who made a fighter, one still held back among them.
+    pub fn author_of(&self, id: &str) -> Option<String> {
+        let s = self.lock();
+        let mut all = s.items.iter().chain(&s.held);
+        let of = all.find(|i| i.kind == Kind::Char && i.id.eq_ignore_ascii_case(id));
+        of.map(|i| i.author.clone())
+    }
+
     /// The temporary fighters' ids, lowercase ([`crate::temp`]).
     pub fn temp_ids(&self) -> HashSet<String> {
         crate::temp::all(&self.lib.root)
@@ -672,7 +744,9 @@ impl Catalog {
     pub fn names_by_file(&self) -> HashMap<String, String> {
         let s = self.lock();
         let all = s.items.iter();
-        all.map(|i| (i.file.clone(), i.name.clone())).collect()
+        all.chain(&s.held)
+            .map(|i| (i.file.clone(), i.name.clone()))
+            .collect()
     }
 
     /// Every file of one kind: installed, and its download if any.
@@ -731,6 +805,15 @@ impl Catalog {
         crate::prepare::fetching(item, 0.0);
         self.wake.notify_one();
         self.changed();
+    }
+
+    /// The download of one, and how big it is.
+    pub fn job(&self, kind: Kind, id: &str) -> Option<(Job, u64)> {
+        let s = self.lock();
+        let mut all = s.items.iter().chain(&s.held);
+        let i = all.find(|i| i.kind == kind && i.id.eq_ignore_ascii_case(id))?;
+        let job = s.jobs.get(&(kind, i.id.clone()))?.clone();
+        Some((job, i.size))
     }
 
     /// Downloads waiting or running.
@@ -923,6 +1006,7 @@ mod tests {
         let c = Catalog {
             state: Mutex::new(State {
                 items: l.items.into_iter().map(Arc::new).collect(),
+                held: Vec::new(),
                 universes: Vec::new(),
                 status: Status::Ready,
                 jobs: HashMap::new(),

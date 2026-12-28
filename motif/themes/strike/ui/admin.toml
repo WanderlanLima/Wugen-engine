@@ -3,16 +3,21 @@
 # in the middle under a finger, the one marked and what can be done to it at the
 # right, near the thumb. The back button's place in the header stays free.
 # Data: title, line bad good, needs_key h1..h4 enter, pin {on title line bad
-# dots[] {on} keys[] {label on del action} lost}, ready, tabs[] {label count
-# counted hot on action}, searches, chips_on chips[], show_cards rows[] {cards[] {name
-# second state alert face has_face no_face initial on hidden paused boss new
-# star tuned faded placed place changed action}}, show_lines lines[] {title text wide b c barred bar full},
-# show_queue queue[] {title text home bar live done failed b} (files being sent),
-# show_shelves shelves[] {named world alone count press cards[]} (fighters),
-# preview {on clip banner art}, framing {on banner wide name initial image has tall card big (crops) moves zoom side high {name v pct}},
-# empty, side {barred bar told[] {text} idle marked name long second facts listed list[] {text} initial face whole portrait pictured formed forms[]}, acts[], edit
-# {on title ok original cancel}, draft, refresh. A button is {on label action
-# main lit danger}.
+# dots[] {on} keys[] {label on del action} lost}, ready, tabs[] {label action
+# area {on open shut dot} child {on count counted hot}}, searches, chips_on
+# chips[], parts_on parts[] (of a sheet), headline show_tiles (rows[0], the
+# numbers of INÍCIO), show_cards rows[] {cards[] {name second state alert face
+# has_face no_face initial on waits hidden paused boss new star tuned faded
+# placed place changed action}}, show_lines low lower (how far down) lines[]
+# {title text wide b c barred bar full alert}, show_queue queue[] {title text
+# home bar live done failed b} (files being sent), show_shelves shelves[]
+# {named world alone count press cards[]} (fighters), preview {on clip banner
+# art}, framing {on banner wide name initial image has tall card big (crops)
+# moves zoom side high {name v pct}}, empty, side {barred bar told[] {text}
+# idle marked name long second facts listed list[] {text} initial face whole
+# portrait pictured formed forms[]}, acts[], edit {on title ok original
+# cancel}, draft look (the bar at the bottom), refresh. A button is {on label
+# action main lit danger}.
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
 focus_time = 5
@@ -88,88 +93,6 @@ enter_time = 12
   font = 3
   scale = 1.35
   bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-[[node]]
-kind = "button"
-id = "draft"
-w = 300
-h = 44
-on_press = "{draft.action}"
-dock = "top"
-x = 590
-y = 16
-visible = "draft.on"
-
-  [[node.children]]
-  kind = "panel"
-  w = 300
-  h = 44
-  skew = 5
-  color = [0.098, 0.098, 0.112, 0.96]
-  color_to = [0.04, 0.04, 0.048, 0.96]
-  border = 1.5
-  border_color = [0.4, 0.4, 0.44, 0.8]
-  light = "top"
-
-  [[node.children]]
-  kind = "panel"
-  w = 300
-  h = 44
-  skew = 5
-  color = [0.15, 0.33, 1.0, 1.0]
-  color_to = [0.1, 0.2, 0.7, 1.0]
-  across = true
-  border = 1.5
-  border_color = [0.38, 0.68, 1.0, 1.0]
-  visible = "draft.lit"
-
-  [[node.children]]
-  kind = "panel"
-  w = 300
-  h = 44
-  skew = 5
-  color = [0.93, 0.09, 0.25, 1.0]
-  color_to = [0.68, 0.03, 0.17, 1.0]
-  across = true
-  glow = [0.93, 0.09, 0.25, 0.4]
-  glow_w = 14
-  visible = "draft.main"
-
-  [[node.children]]
-  kind = "panel"
-  w = 300
-  h = 44
-  skew = 5
-  border = 2
-  border_color = [0.8, 0.05, 0.2, 1.0]
-  color = [0.8, 0.05, 0.2, 0.25]
-  visible = "draft.danger"
-
-  [[node.children]]
-  kind = "panel"
-  x = -1
-  y = -1
-  w = 302
-  h = 46
-  skew = 5
-  border = 2.5
-  border_color = [1.0, 1.0, 1.0, 1.0]
-  when = "focus"
-
-  [[node.children]]
-  kind = "text"
-  text = "{draft.label}"
-  x = 8
-  y = 0
-  w = 284
-  h = 44
-  align = "center"
-  font = 1
-  scale = 1.0
-  bank = 11
   ellipsis = true
   wrap = true
   max_lines = 1
@@ -256,7 +179,7 @@ visible = "ready"
   wrap = true
   max_lines = 1
 
-# ---- tabs
+# ---- the areas, and under the open one its pages
 [[node]]
 kind = "list"
 dock = "left"
@@ -264,7 +187,7 @@ id = "tabs"
 x = 36
 y = 78
 w = 196
-h = 594
+h = 580
 gap = 7
 items = "tabs"
 enter = "left"
@@ -281,6 +204,8 @@ visible = "ready"
 
     [[node.children.children]]
     kind = "panel"
+    x = 0
+    y = 0
     w = 190
     h = 43
     skew = 6
@@ -288,17 +213,67 @@ visible = "ready"
     color_to = [0.04, 0.04, 0.048, 0.92]
     border = 1.4
     border_color = [0.4, 0.4, 0.44, 0.6]
-    visible = "!item.on"
+    visible = "item.shut"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 190
+    h = 43
+    skew = 6
+    color = [0.93, 0.09, 0.25, 0.22]
+    color_to = [0.04, 0.04, 0.048, 0.92]
+    across = true
+    border = 1.6
+    border_color = [0.93, 0.09, 0.25, 0.9]
+    visible = "item.open"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 18
+    y = 0
+    w = 172
+    h = 43
+    skew = 6
+    color = [0.07, 0.07, 0.082, 0.7]
+    visible = "item.child"
 
     [[node.children.children]]
     kind = "panel"
     w = 190
     h = 43
-    skew = 6
-    color = [0.93, 0.09, 0.25, 1.0]
-    color_to = [0.68, 0.03, 0.17, 1.0]
-    across = true
-    visible = "item.on"
+    visible = "item.area"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 190
+      h = 43
+      skew = 6
+      color = [0.93, 0.09, 0.25, 1.0]
+      color_to = [0.68, 0.03, 0.17, 1.0]
+      across = true
+      visible = "item.on"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 190
+    h = 43
+    visible = "item.child"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 18
+      y = 0
+      w = 172
+      h = 43
+      skew = 6
+      color = [0.93, 0.09, 0.25, 1.0]
+      color_to = [0.68, 0.03, 0.17, 1.0]
+      across = true
+      visible = "item.on"
 
     [[node.children.children]]
     kind = "panel"
@@ -316,42 +291,68 @@ visible = "ready"
     text = "{item.label}"
     x = 16
     y = 0
-    w = 118
+    w = 150
     h = 43
     font = 1
-    scale = 1.05
+    scale = 1.18
     bank = 11
     ellipsis = true
     wrap = true
     max_lines = 1
+    visible = "item.area"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 32
+    y = 0
+    w = 112
+    h = 43
+    font = 1
+    scale = 0.92
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+    visible = "item.child"
 
     [[node.children.children]]
     kind = "text"
     text = "{item.count}"
     x = 134
     y = 0
-    w = 44
+    w = 46
     h = 43
     align = "right"
     font = 1
-    scale = 0.95
+    scale = 0.9
     bank = 12
     visible = "item.counted"
 
     [[node.children.children]]
     kind = "text"
     text = "{item.count}"
-    x = 138
+    x = 144
     y = 10
-    w = 40
+    w = 36
     h = 24
     align = "center"
     skew = 4
     color = [1.0, 0.84, 0.16, 1.0]
     font = 1
-    scale = 0.95
+    scale = 0.9
     bank = 15
     visible = "item.hot"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 164
+    y = 16
+    w = 11
+    h = 11
+    radius = 6
+    color = [1.0, 0.84, 0.16, 1.0]
+    visible = "item.dot"
 
 # ---- what there is
 [[node]]
@@ -360,7 +361,7 @@ dock = "stretch-x"
 x = 244
 y = 78
 w = 664
-h = 594
+h = 580
 visible = "ready"
 
   [[node.children]]
@@ -407,12 +408,118 @@ visible = "ready"
     scale = 0.95
 
   [[node.children]]
+  kind = "text"
+  text = "{headline}"
+  x = 0
+  y = 0
+  w = "100%"
+  h = 40
+  font = 3
+  scale = 0.95
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  visible = "headline"
+
+  [[node.children]]
+  kind = "hbox"
+  id = "tiles"
+  x = 0
+  y = 50
+  w = "100%"
+  h = 140
+  gap = 8
+  cell_w = 158
+  items = "rows.0.cards"
+  visible = "show_tiles"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "tile"
+    w = 158
+    h = 140
+    on_press = "{item.action}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 158
+      h = 140
+      skew = 8
+      color = [0.15, 0.15, 0.17, 0.96]
+      color_to = [0.05, 0.05, 0.06, 0.96]
+      border = 1.5
+      border_color = [0.4, 0.4, 0.44, 0.8]
+      light = "top"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 132
+      w = 142
+      h = 4
+      color = [0.93, 0.09, 0.25, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = -1
+      y = -1
+      w = 160
+      h = 142
+      skew = 8
+      border = 2.5
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.initial}"
+      x = 0
+      y = 8
+      w = 158
+      h = 72
+      align = "center"
+      font = 3
+      scale = 2.0
+      bank = 19
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 8
+      y = 80
+      w = 142
+      h = 24
+      align = "center"
+      font = 1
+      scale = 1.0
+      bank = 11
+      ellipsis = true
+      wrap = true
+      max_lines = 1
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.second}"
+      x = 8
+      y = 104
+      w = 142
+      h = 20
+      align = "center"
+      font = 2
+      scale = 0.72
+      bank = 12
+      ellipsis = true
+      wrap = true
+      max_lines = 1
+
+  [[node.children]]
   kind = "list"
   id = "rows"
   x = 0
   y = 56
   w = "100%"
-  h = 530
+  h = 518
   glide = true
   cell_h = 150
   gap = 8
@@ -570,6 +677,18 @@ visible = "ready"
 
           [[node.children.children.children.children.children]]
           kind = "text"
+          text = "LANÇAMENTO"
+          h = 18
+          pad = 6
+          skew = 3
+          color = [1.0, 0.84, 0.16, 1.0]
+          font = 1
+          scale = 0.74
+          bank = 15
+          visible = "item.waits"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
           text = "ESCONDIDO"
           h = 18
           pad = 6
@@ -715,7 +834,7 @@ visible = "ready"
   x = 0
   y = 56
   w = "100%"
-  h = 530
+  h = 518
   glide = true
   cell_h = 122
   gap = 9
@@ -844,6 +963,18 @@ visible = "ready"
           w = 110
           h = 60
           gap = 1
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "LANÇAMENTO"
+            h = 18
+            pad = 6
+            skew = 3
+            color = [1.0, 0.84, 0.16, 1.0]
+            font = 1
+            scale = 0.74
+            bank = 15
+            visible = "item.waits"
 
             [[node.children.children.children.children.children.children]]
             kind = "text"
@@ -1182,388 +1313,416 @@ visible = "ready"
         visible = "item.alone"
 
   [[node.children]]
-  kind = "list"
-  id = "lines"
+  kind = "vbox"
   x = 0
   y = 0
   w = "100%"
-  h = 586
-  glide = true
-  cell_h = 74
-  gap = 8
-  bleed = 4
-  items = "lines"
+  h = 572
   visible = "show_lines"
-  enter = "fade"
-  enter_time = 10
 
     [[node.children.children]]
-    kind = "button"
-    id = "line"
+    kind = "panel"
     w = "100%"
-    h = 74
-    focus = false
+    h = 56
+    visible = "low"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = "100%"
+    h = 206
+    visible = "lower"
+
+    [[node.children.children]]
+    kind = "list"
+    id = "lines"
+    w = "100%"
+    grow = true
+    glide = true
+    cell_h = 74
+    gap = 8
+    bleed = 4
+    items = "lines"
+    enter = "fade"
+    enter_time = 10
 
       [[node.children.children.children]]
-      kind = "panel"
-      anchor = "tl"
-      x = 0
-      y = 0
+      kind = "button"
+      id = "line"
       w = "100%"
       h = 74
-      color = [0.098, 0.098, 0.112, 0.9]
-      color_to = [0.04, 0.04, 0.048, 0.9]
-      border = 1.2
-      border_color = [0.4, 0.4, 0.44, 0.5]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = 5
-      h = 74
-      radius = 0
-      color = [0.93, 0.09, 0.25, 1.0]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = 5
-      h = 74
-      radius = 0
-      color = [1.0, 0.84, 0.16, 1.0]
-      visible = "item.full"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 18
-      y = 11
-      w = "95%"
-      h = 52
-      visible = "item.wide"
+      focus = false
 
         [[node.children.children.children.children]]
         kind = "panel"
+        anchor = "tl"
+        x = 0
+        y = 0
         w = "100%"
-        h = 52
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.title}"
-          x = 0
-          y = 0
-          w = "100%"
-          h = 26
-          font = 1
-          scale = 1.02
-          bank = 11
-          ellipsis = true
-          wrap = true
-          max_lines = 1
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.text}"
-          x = 0
-          y = 27
-          w = "100%"
-          h = 24
-          font = 2
-          scale = 0.82
-          bank = 12
-          ellipsis = true
-          wrap = true
-          max_lines = 1
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 18
-      y = 11
-      w = "61%"
-      h = 52
-      visible = "!item.wide"
+        h = 74
+        color = [0.098, 0.098, 0.112, 0.9]
+        color_to = [0.04, 0.04, 0.048, 0.9]
+        border = 1.2
+        border_color = [0.4, 0.4, 0.44, 0.5]
 
         [[node.children.children.children.children]]
         kind = "panel"
+        x = 0
+        y = 0
         w = "100%"
-        h = 52
-        visible = "!item.c.on"
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.title}"
-          x = 0
-          y = 0
-          w = "100%"
-          h = 26
-          font = 1
-          scale = 1.02
-          bank = 11
-          ellipsis = true
-          wrap = true
-          max_lines = 1
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.text}"
-          x = 0
-          y = 27
-          w = "100%"
-          h = 24
-          font = 2
-          scale = 0.82
-          bank = 12
-          ellipsis = true
-          wrap = true
-          max_lines = 1
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 18
-      y = 11
-      w = "44%"
-      h = 52
-      visible = "item.c.on"
+        h = 74
+        color = [0.8, 0.05, 0.2, 0.28]
+        border = 1.5
+        border_color = [0.93, 0.09, 0.25, 1.0]
+        visible = "item.alert"
 
         [[node.children.children.children.children]]
         kind = "panel"
-        w = "100%"
-        h = 52
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.title}"
-          x = 0
-          y = 0
-          w = "100%"
-          h = 26
-          font = 1
-          scale = 1.02
-          bank = 11
-          ellipsis = true
-          wrap = true
-          max_lines = 1
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.text}"
-          x = 0
-          y = 27
-          w = "100%"
-          h = 24
-          font = 2
-          scale = 0.82
-          bank = 12
-          ellipsis = true
-          wrap = true
-          max_lines = 1
-
-      [[node.children.children.children]]
-      kind = "hbox"
-      anchor = "tr"
-      x = 14
-      y = 14
-      w = 350
-      h = 46
-      gap = 10
-      justify = "end"
+        x = 0
+        y = 0
+        w = 5
+        h = 74
+        radius = 0
+        color = [0.93, 0.09, 0.25, 1.0]
 
         [[node.children.children.children.children]]
-        kind = "button"
-        id = "c"
-        w = 132
-        h = 46
-        on_press = "{item.c.action}"
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 5
+        h = 74
+        radius = 0
+        color = [1.0, 0.84, 0.16, 1.0]
+        visible = "item.full"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 18
+        y = 11
+        w = "95%"
+        h = 52
+        visible = "item.wide"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          w = "100%"
+          h = 52
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.title}"
+            x = 0
+            y = 0
+            w = "100%"
+            h = 26
+            font = 1
+            scale = 1.02
+            bank = 11
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.text}"
+            x = 0
+            y = 27
+            w = "100%"
+            h = 24
+            font = 2
+            scale = 0.82
+            bank = 12
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 18
+        y = 11
+        w = "61%"
+        h = 52
+        visible = "!item.wide"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          w = "100%"
+          h = 52
+          visible = "!item.c.on"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.title}"
+            x = 0
+            y = 0
+            w = "100%"
+            h = 26
+            font = 1
+            scale = 1.02
+            bank = 11
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.text}"
+            x = 0
+            y = 27
+            w = "100%"
+            h = 24
+            font = 2
+            scale = 0.82
+            bank = 12
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 18
+        y = 11
+        w = "44%"
+        h = 52
         visible = "item.c.on"
 
           [[node.children.children.children.children.children]]
           kind = "panel"
-          w = 132
-          h = 46
-          skew = 5
-          color = [0.098, 0.098, 0.112, 0.96]
-          color_to = [0.04, 0.04, 0.048, 0.96]
-          border = 1.5
-          border_color = [0.4, 0.4, 0.44, 0.8]
-          light = "top"
+          w = "100%"
+          h = 52
 
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 132
-          h = 46
-          skew = 5
-          color = [0.15, 0.33, 1.0, 1.0]
-          color_to = [0.1, 0.2, 0.7, 1.0]
-          across = true
-          border = 1.5
-          border_color = [0.38, 0.68, 1.0, 1.0]
-          visible = "item.c.lit"
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.title}"
+            x = 0
+            y = 0
+            w = "100%"
+            h = 26
+            font = 1
+            scale = 1.02
+            bank = 11
+            ellipsis = true
+            wrap = true
+            max_lines = 1
 
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 132
-          h = 46
-          skew = 5
-          color = [0.93, 0.09, 0.25, 1.0]
-          color_to = [0.68, 0.03, 0.17, 1.0]
-          across = true
-          glow = [0.93, 0.09, 0.25, 0.4]
-          glow_w = 14
-          visible = "item.c.main"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 132
-          h = 46
-          skew = 5
-          border = 2
-          border_color = [0.8, 0.05, 0.2, 1.0]
-          color = [0.8, 0.05, 0.2, 0.25]
-          visible = "item.c.danger"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          x = -1
-          y = -1
-          w = 134
-          h = 48
-          skew = 5
-          border = 2.5
-          border_color = [1.0, 1.0, 1.0, 1.0]
-          when = "focus"
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.c.label}"
-          x = 8
-          y = 0
-          w = 116
-          h = 46
-          align = "center"
-          font = 1
-          scale = 0.88
-          bank = 11
-          ellipsis = true
-          wrap = true
-          max_lines = 1
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.text}"
+            x = 0
+            y = 27
+            w = "100%"
+            h = 24
+            font = 2
+            scale = 0.82
+            bank = 12
+            ellipsis = true
+            wrap = true
+            max_lines = 1
 
         [[node.children.children.children.children]]
-        kind = "button"
-        id = "b"
-        w = 196
+        kind = "hbox"
+        anchor = "tr"
+        x = 14
+        y = 14
+        w = 350
         h = 46
-        on_press = "{item.b.action}"
-        visible = "item.b.on"
+        gap = 10
+        justify = "end"
 
           [[node.children.children.children.children.children]]
-          kind = "panel"
+          kind = "button"
+          id = "c"
+          w = 132
+          h = 46
+          on_press = "{item.c.action}"
+          visible = "item.c.on"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 132
+            h = 46
+            skew = 5
+            color = [0.098, 0.098, 0.112, 0.96]
+            color_to = [0.04, 0.04, 0.048, 0.96]
+            border = 1.5
+            border_color = [0.4, 0.4, 0.44, 0.8]
+            light = "top"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 132
+            h = 46
+            skew = 5
+            color = [0.15, 0.33, 1.0, 1.0]
+            color_to = [0.1, 0.2, 0.7, 1.0]
+            across = true
+            border = 1.5
+            border_color = [0.38, 0.68, 1.0, 1.0]
+            visible = "item.c.lit"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 132
+            h = 46
+            skew = 5
+            color = [0.93, 0.09, 0.25, 1.0]
+            color_to = [0.68, 0.03, 0.17, 1.0]
+            across = true
+            glow = [0.93, 0.09, 0.25, 0.4]
+            glow_w = 14
+            visible = "item.c.main"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 132
+            h = 46
+            skew = 5
+            border = 2
+            border_color = [0.8, 0.05, 0.2, 1.0]
+            color = [0.8, 0.05, 0.2, 0.25]
+            visible = "item.c.danger"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -1
+            y = -1
+            w = 134
+            h = 48
+            skew = 5
+            border = 2.5
+            border_color = [1.0, 1.0, 1.0, 1.0]
+            when = "focus"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.c.label}"
+            x = 8
+            y = 0
+            w = 116
+            h = 46
+            align = "center"
+            font = 1
+            scale = 0.88
+            bank = 11
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+
+          [[node.children.children.children.children.children]]
+          kind = "button"
+          id = "b"
           w = 196
           h = 46
-          skew = 5
-          color = [0.098, 0.098, 0.112, 0.96]
-          color_to = [0.04, 0.04, 0.048, 0.96]
-          border = 1.5
-          border_color = [0.4, 0.4, 0.44, 0.8]
-          light = "top"
+          on_press = "{item.b.action}"
+          visible = "item.b.on"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 196
+            h = 46
+            skew = 5
+            color = [0.098, 0.098, 0.112, 0.96]
+            color_to = [0.04, 0.04, 0.048, 0.96]
+            border = 1.5
+            border_color = [0.4, 0.4, 0.44, 0.8]
+            light = "top"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 196
+            h = 46
+            skew = 5
+            color = [0.15, 0.33, 1.0, 1.0]
+            color_to = [0.1, 0.2, 0.7, 1.0]
+            across = true
+            border = 1.5
+            border_color = [0.38, 0.68, 1.0, 1.0]
+            visible = "item.b.lit"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 196
+            h = 46
+            skew = 5
+            color = [0.93, 0.09, 0.25, 1.0]
+            color_to = [0.68, 0.03, 0.17, 1.0]
+            across = true
+            glow = [0.93, 0.09, 0.25, 0.4]
+            glow_w = 14
+            visible = "item.b.main"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 196
+            h = 46
+            skew = 5
+            border = 2
+            border_color = [0.8, 0.05, 0.2, 1.0]
+            color = [0.8, 0.05, 0.2, 0.25]
+            visible = "item.b.danger"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = -1
+            y = -1
+            w = 198
+            h = 48
+            skew = 5
+            border = 2.5
+            border_color = [1.0, 1.0, 1.0, 1.0]
+            when = "focus"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{item.b.label}"
+            x = 8
+            y = 0
+            w = 180
+            h = 46
+            align = "center"
+            font = 1
+            scale = 0.88
+            bank = 11
+            ellipsis = true
+            wrap = true
+            max_lines = 1
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5
+        y = 69
+        w = "99%"
+        h = 5
+        radius = 0
+        visible = "item.barred"
 
           [[node.children.children.children.children.children]]
           kind = "panel"
-          w = 196
-          h = 46
-          skew = 5
-          color = [0.15, 0.33, 1.0, 1.0]
-          color_to = [0.1, 0.2, 0.7, 1.0]
-          across = true
-          border = 1.5
-          border_color = [0.38, 0.68, 1.0, 1.0]
-          visible = "item.b.lit"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 196
-          h = 46
-          skew = 5
-          color = [0.93, 0.09, 0.25, 1.0]
-          color_to = [0.68, 0.03, 0.17, 1.0]
-          across = true
-          glow = [0.93, 0.09, 0.25, 0.4]
-          glow_w = 14
-          visible = "item.b.main"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 196
-          h = 46
-          skew = 5
-          border = 2
-          border_color = [0.8, 0.05, 0.2, 1.0]
-          color = [0.8, 0.05, 0.2, 0.25]
-          visible = "item.b.danger"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          x = -1
-          y = -1
-          w = 198
-          h = 48
-          skew = 5
-          border = 2.5
-          border_color = [1.0, 1.0, 1.0, 1.0]
-          when = "focus"
-
-          [[node.children.children.children.children.children]]
-          kind = "text"
-          text = "{item.b.label}"
-          x = 8
+          x = 0
           y = 0
-          w = 180
-          h = 46
-          align = "center"
-          font = 1
-          scale = 0.88
-          bank = 11
-          ellipsis = true
-          wrap = true
-          max_lines = 1
+          w = "100%"
+          h = 5
+          radius = 0
+          color = [0.185, 0.185, 0.205, 1.0]
 
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 5
-      y = 69
-      w = "99%"
-      h = 5
-      radius = 0
-      visible = "item.barred"
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = "{item.bar}%"
+          h = 5
+          radius = 0
+          color = [0.93, 0.09, 0.25, 1.0]
+          color_to = [1.0, 0.31, 0.4, 1.0]
+          across = true
 
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "100%"
-        h = 5
-        radius = 0
-        color = [0.185, 0.185, 0.205, 1.0]
-
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{item.bar}%"
-        h = 5
-        radius = 0
-        color = [0.93, 0.09, 0.25, 1.0]
-        color_to = [1.0, 0.31, 0.4, 1.0]
-        across = true
-
-  # the files on their way
+    # the files on their way
   [[node.children]]
   kind = "list"
   id = "queue"
   x = 0
   y = 56
   w = "100%"
-  h = 530
+  h = 518
   glide = true
   cell_h = 62
   gap = 6
@@ -1840,12 +1999,177 @@ visible = "ready"
   bank = 8
   visible = "empty"
 
+# ---- the draft: always at hand
+[[node]]
+kind = "button"
+id = "draft"
+w = 324
+h = 44
+on_press = "{draft.action}"
+dock = "right"
+x = 920
+y = 668
+visible = "ready"
+
+  [[node.children]]
+  kind = "panel"
+  w = 324
+  h = 44
+  skew = 5
+  color = [0.098, 0.098, 0.112, 0.96]
+  color_to = [0.04, 0.04, 0.048, 0.96]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.8]
+  light = "top"
+
+  [[node.children]]
+  kind = "panel"
+  w = 324
+  h = 44
+  skew = 5
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.1, 0.2, 0.7, 1.0]
+  across = true
+  border = 1.5
+  border_color = [0.38, 0.68, 1.0, 1.0]
+  visible = "draft.lit"
+
+  [[node.children]]
+  kind = "panel"
+  w = 324
+  h = 44
+  skew = 5
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.68, 0.03, 0.17, 1.0]
+  across = true
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_w = 14
+  visible = "draft.main"
+
+  [[node.children]]
+  kind = "panel"
+  w = 324
+  h = 44
+  skew = 5
+  border = 2
+  border_color = [0.8, 0.05, 0.2, 1.0]
+  color = [0.8, 0.05, 0.2, 0.25]
+  visible = "draft.danger"
+
+  [[node.children]]
+  kind = "panel"
+  x = -1
+  y = -1
+  w = 326
+  h = 46
+  skew = 5
+  border = 2.5
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "{draft.label}"
+  x = 8
+  y = 0
+  w = 308
+  h = 44
+  align = "center"
+  font = 1
+  scale = 1.0
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+[[node]]
+kind = "button"
+id = "look"
+w = 148
+h = 44
+on_press = "{look.action}"
+dock = "right"
+x = 760
+y = 668
+visible = "look.on"
+
+  [[node.children]]
+  kind = "panel"
+  w = 148
+  h = 44
+  skew = 5
+  color = [0.098, 0.098, 0.112, 0.96]
+  color_to = [0.04, 0.04, 0.048, 0.96]
+  border = 1.5
+  border_color = [0.4, 0.4, 0.44, 0.8]
+  light = "top"
+
+  [[node.children]]
+  kind = "panel"
+  w = 148
+  h = 44
+  skew = 5
+  color = [0.15, 0.33, 1.0, 1.0]
+  color_to = [0.1, 0.2, 0.7, 1.0]
+  across = true
+  border = 1.5
+  border_color = [0.38, 0.68, 1.0, 1.0]
+  visible = "look.lit"
+
+  [[node.children]]
+  kind = "panel"
+  w = 148
+  h = 44
+  skew = 5
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.68, 0.03, 0.17, 1.0]
+  across = true
+  glow = [0.93, 0.09, 0.25, 0.4]
+  glow_w = 14
+  visible = "look.main"
+
+  [[node.children]]
+  kind = "panel"
+  w = 148
+  h = 44
+  skew = 5
+  border = 2
+  border_color = [0.8, 0.05, 0.2, 1.0]
+  color = [0.8, 0.05, 0.2, 0.25]
+  visible = "look.danger"
+
+  [[node.children]]
+  kind = "panel"
+  x = -1
+  y = -1
+  w = 150
+  h = 46
+  skew = 5
+  border = 2.5
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "{look.label}"
+  x = 8
+  y = 0
+  w = 132
+  h = 44
+  align = "center"
+  font = 1
+  scale = 1.0
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
 [[node]]
 kind = "panel"
 dock = "stretch-x"
 x = 36
-y = 678
-w = 1208
+y = 672
+w = 712
 h = 36
 visible = "ready"
 
@@ -1993,6 +2317,100 @@ visible = "chips_on"
     wrap = true
     max_lines = 1
 
+# ---- the parts of a sheet
+[[node]]
+kind = "hbox"
+dock = "stretch-x"
+id = "parts"
+x = 244
+y = 78
+w = 664
+h = 44
+glide = true
+cell_w = 154
+gap = 8
+bleed = 4
+items = "parts"
+visible = "parts_on"
+
+  [[node.children]]
+  kind = "button"
+  id = "chip"
+  w = 154
+  h = 44
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 154
+    h = 44
+    skew = 5
+    color = [0.098, 0.098, 0.112, 0.96]
+    color_to = [0.04, 0.04, 0.048, 0.96]
+    border = 1.5
+    border_color = [0.4, 0.4, 0.44, 0.8]
+    light = "top"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 154
+    h = 44
+    skew = 5
+    color = [0.15, 0.33, 1.0, 1.0]
+    color_to = [0.1, 0.2, 0.7, 1.0]
+    across = true
+    border = 1.5
+    border_color = [0.38, 0.68, 1.0, 1.0]
+    visible = "item.lit"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 154
+    h = 44
+    skew = 5
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [0.68, 0.03, 0.17, 1.0]
+    across = true
+    glow = [0.93, 0.09, 0.25, 0.4]
+    glow_w = 14
+    visible = "item.main"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 154
+    h = 44
+    skew = 5
+    border = 2
+    border_color = [0.8, 0.05, 0.2, 1.0]
+    color = [0.8, 0.05, 0.2, 0.25]
+    visible = "item.danger"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -1
+    y = -1
+    w = 156
+    h = 46
+    skew = 5
+    border = 2.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 8
+    y = 0
+    w = 138
+    h = 44
+    align = "center"
+    font = 1
+    scale = 0.82
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
 # ---- the marked one, and what can be done
 [[node]]
 kind = "panel"
@@ -2000,7 +2418,7 @@ dock = "right"
 x = 920
 y = 78
 w = 324
-h = 594
+h = 580
 visible = "ready"
 enter = "right"
 enter_time = 12
@@ -2008,7 +2426,7 @@ enter_time = 12
   [[node.children]]
   kind = "panel"
   w = 324
-  h = 594
+  h = 580
   color = [0.098, 0.098, 0.112, 0.9]
   color_to = [0.04, 0.04, 0.048, 0.95]
   border = 1.5
@@ -2018,7 +2436,7 @@ enter_time = 12
   [[node.children]]
   kind = "panel"
   w = 324
-  h = 594
+  h = 580
   visible = "side.idle"
 
     [[node.children.children]]
@@ -2378,7 +2796,7 @@ enter_time = 12
   x = 12
   y = 260
   w = 300
-  h = 330
+  h = 316
   columns = 2
   cell_w = 146
   cell_h = 42
