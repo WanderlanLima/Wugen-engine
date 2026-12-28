@@ -44,6 +44,7 @@ pub mod skills;
 pub mod stun;
 pub mod support;
 pub mod team;
+pub mod trial;
 pub mod view;
 pub mod world;
 

@@ -34,6 +34,8 @@ const SAFE: i32 = 6;
 /// Ticks a move of the build takes to come back once it is over: a special, a
 /// super.
 pub const COOL: [i32; 2] = [300, 780];
+/// Ticks an empty bar takes to fill, at most, while a player charges.
+const FILL: i32 = 270;
 /// `want` and `on` of the ultimate; the others are the picks, from 0.
 const ULT: u8 = PICKS as u8;
 /// BEYOND JUMP's ultimates ask for its awakening, which this helper of each
@@ -95,8 +97,11 @@ pub(crate) struct Pad {
     want_time: i32,
     on: u8,
     cool: [i32; PICKS],
-    /// The ultimate's button is held to charge.
+    /// The ultimate's button is held to charge; the power that began with,
+    /// and the ticks it was at it.
     fill: bool,
+    fill_from: i32,
+    fill_time: i32,
     /// A jump asked for in the middle of a blow, and how long that counts.
     leap: i32,
     /// The blow to send next (a, b, c), the attack seen last, how often the
@@ -142,6 +147,8 @@ impl Default for Pad {
             on: 0,
             cool: [0; PICKS],
             fill: false,
+            fill_from: 0,
+            fill_time: 0,
             leap: 0,
             chain: 0,
             seen: -1,
@@ -249,7 +256,10 @@ impl World {
 
     fn pad_build(&mut self, i: usize) -> (Arc<Skills>, Build) {
         let s = self.pad_skills(i);
-        let build = Build::auto(&s);
+        let own = self.free.builds.get(i).copied().flatten();
+        let build = own
+            .filter(|b| b.fits(&s))
+            .unwrap_or_else(|| Build::auto(&s));
         (s, build)
     }
 
@@ -359,6 +369,25 @@ impl World {
         self.pad_rules(i) && self.walker(i).pad.on > 0
     }
 
+    /// Whoever charges has a full bar in [`FILL`] ticks at the latest: a
+    /// fighter may be ten times as slow as the others.
+    fn pad_fills(&mut self, i: usize) {
+        let mut pad = self.walker(i).pad;
+        let p = &self.players[i];
+        let at_it = !p.ctrl && p.move_type == MoveType::I && p.state_no < 200;
+        if !pad.fill || !at_it || p.ai_level > 0 {
+            return;
+        }
+        pad.fill_time += 1;
+        self.walker_mut(i).pad = pad;
+        let p = &self.players[self.power_owner(i)];
+        let due = pad.fill_from + p.power_max * pad.fill_time / FILL;
+        let short = due.min(p.power_max) - p.power;
+        if short > 0 {
+            self.power_add_pub(i, short);
+        }
+    }
+
     /// The move that is on ends; the waits of the others go by.
     fn pad_cools(&mut self, i: usize) {
         let mut pad = self.walker(i).pad;
@@ -405,6 +434,7 @@ impl World {
     pub(crate) fn pad_read(&mut self, i: usize, w: &mut Walker, b: &mut Buttons) {
         let chain = self.pad_build(i).1.chain;
         let full = self.pad_full(i);
+        let power = self.players[self.power_owner(i)].power;
         let p = &self.players[i];
         let was = Buttons::from_bits(w.pad.held);
         let now = *b;
@@ -433,13 +463,14 @@ impl World {
         let (on, before) = (of(now), of(was));
         if let Some(k) = (0..on.len()).find(|&k| new(on[k], before[k])) {
             if k as u8 == ULT && !full {
-                pad.fill = true;
+                (pad.fill, pad.fill_from, pad.fill_time) = (true, power, 0);
             } else {
                 (pad.want, pad.want_time) = (k as u8, KEEP);
                 (pad.tap, pad.guard) = (0, false);
             }
         }
-        b.s = pad.fill;
+        // (some charge a while at each press: held, it is pressed again)
+        b.s = pad.fill && !(p.ctrl && p.state_time % 8 >= 4);
         if new(now.x, was.x) {
             pad.ask = KEEP;
         }
@@ -532,6 +563,7 @@ impl World {
             return;
         }
         self.pad_cools(i);
+        self.pad_fills(i);
         self.pad_let_go(i);
         self.pad_peace(i);
         let mut w = self.walker(i);
@@ -970,6 +1002,43 @@ mod tests {
         // a fight with the usual buttons has none of this
         w.free.keys = false;
         assert!(begin(&mut w, 1000) && begin(&mut w, 1000));
+    }
+
+    #[test]
+    fn a_players_build_is_on_the_buttons() {
+        let Some(mut w) = world(false) else { return };
+        let auto = w.pad_build(0).1;
+        let mut own = auto;
+        own.put(0, 2);
+        assert!(own != auto && own.fits(&w.pad_skills(0)));
+        w.free.builds[0] = Some(own);
+        let no = begins(&w, "b", 0);
+        assert!(
+            no.first().is_some_and(|n| (1020..1030).contains(n)),
+            "{no:?}"
+        );
+        assert_eq!(w.pad_build(1).1, auto, "the other keeps its own");
+        // one it cannot take is not taken
+        own.skills = [Some(0), Some(0), None];
+        w.free.builds[0] = Some(own);
+        assert_eq!(w.pad_build(0).1, auto);
+    }
+
+    #[test]
+    fn a_charge_is_never_slower_than_the_rest() {
+        let Some(mut w) = world(false) else { return };
+        w.players[0].power = 0;
+        let mut pad = w.walker(0);
+        let mut b = keys("s");
+        w.pad_read(0, &mut pad, &mut b);
+        *w.walker_mut(0) = pad;
+        for _ in 0..FILL + 2 {
+            // (as one that fills nothing by itself)
+            (w.players[0].ctrl, w.players[0].state_no) = (false, 115);
+            w.players[0].move_type = MoveType::I;
+            w.pad_fills(0);
+        }
+        assert_eq!(w.players[0].power, w.players[0].power_max);
     }
 
     #[test]

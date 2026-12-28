@@ -56,6 +56,8 @@ pub enum UiKind {
     Cup,
     /// Which temporary fighters stay (`ui/keep.toml`).
     Keep,
+    /// Which moves go on the buttons of an arena (`ui/build.toml`).
+    Build,
     /// The fighter debugger's panel around a running match (`ui/debug.toml`).
     Debug,
 }
@@ -509,6 +511,8 @@ pub struct UiScreen {
     cup: Option<crate::cupscreen::CupPage>,
     /// KEEP page (temporary fighters).
     keep: Option<crate::keepscreen::KeepPage>,
+    /// BUILD page (the moves for an arena).
+    build: Option<crate::buildscreen::BuildPage>,
     /// The CATALOGUE page.
     catalog: Option<crate::catalogscreen::Page>,
     admin: Option<crate::adminscreen::Page>,
@@ -874,6 +878,7 @@ impl UiScreen {
             UiKind::Teams(_) => "teams.toml",
             UiKind::Cup => "cup.toml",
             UiKind::Keep => "keep.toml",
+            UiKind::Build => "build.toml",
             UiKind::Debug => "debug.toml",
         }
     }
@@ -987,6 +992,31 @@ impl UiScreen {
         s.keep = Some(page);
         s.refresh_data(sys);
         Ok(s)
+    }
+
+    /// The BUILD page before a fight in an arena.
+    pub fn load_build(
+        motif: &Path,
+        root: &Path,
+        sys: &SystemData,
+        config: &Config,
+        lib: &rugen_content::Library,
+        page: crate::buildscreen::BuildPage,
+    ) -> anyhow::Result<Self> {
+        let mut s = Self::load(UiKind::Build, motif, root, sys, config, lib)?;
+        s.build = Some(page);
+        s.refresh_data(sys);
+        s.ui.set_focus(Some("go"));
+        Ok(s)
+    }
+
+    /// What `a` does on the BUILD page.
+    fn build_action(&mut self, a: &str, sys: &SystemData) -> Option<Transition> {
+        let out = self.build.as_mut().and_then(|p| p.action(a));
+        if out.is_none() {
+            self.refresh_data(sys);
+        }
+        out
     }
 
     /// The fighter grid after the TEAM MODE step: its teams and the sides
@@ -1723,6 +1753,7 @@ impl UiScreen {
             teamstep: None,
             cup: None,
             keep: None,
+            build: None,
             catalog: (kind == UiKind::Catalog).then(crate::catalogscreen::Page::open),
             admin: (kind == UiKind::Admin).then(|| crate::adminscreen::Page::open(lib)),
         };
@@ -2192,6 +2223,10 @@ impl UiScreen {
                 .keep
                 .as_ref()
                 .map_or(Value::Null, crate::keepscreen::KeepPage::data),
+            UiKind::Build => self
+                .build
+                .as_ref()
+                .map_or(Value::Null, crate::buildscreen::BuildPage::data),
             UiKind::Cup => {
                 let mut d = self
                     .cup
@@ -2594,6 +2629,7 @@ impl UiScreen {
             UiKind::Controls => self.guard(Transition::Options, sys),
             // the page waits for one of its answers
             UiKind::Keep => None,
+            UiKind::Build => self.build_action("back", sys),
             // the setup and the podium leave; a cup in progress waits for LEAVE
             UiKind::Cup => {
                 let out = self.cup.as_mut().and_then(|p| p.action("back"));
@@ -2712,6 +2748,10 @@ impl UiScreen {
             UiKind::Options | UiKind::Cup => self.escape(sys),
             // the page waits for an answer
             UiKind::Keep => None,
+            UiKind::Build => {
+                sfx(sys.title.cancel_snd);
+                self.build_action("back", sys)
+            }
             UiKind::Admin if self.admin.as_mut().is_some_and(|p| p.back()) => {
                 sfx(sys.title.cancel_snd);
                 self.ui.set_input("search", "");
@@ -2945,6 +2985,11 @@ impl UiScreen {
             }
             self.refresh_data(sys);
             return None;
+        }
+        if self.build.is_some()
+            && let Some(rest) = a.strip_prefix("build:")
+        {
+            return self.build_action(rest, sys);
         }
         // KEEP page: the ticks and the three answers
         if let (Some(p), Some(rest)) = (self.keep.as_mut(), a.strip_prefix("keep:")) {
@@ -3344,6 +3389,15 @@ impl UiScreen {
         }
         self.ticks += 1;
         self.watch_preparation(sys);
+        if self.ticks % 6 == 0
+            && let Some(p) = self.build.as_mut()
+        {
+            let (moved, pics) = p.poll();
+            self.mem.extend(pics);
+            if moved {
+                self.refresh_data(sys);
+            }
+        }
         if self.ticks % 6 == 0
             && let Some(p) = self.catalog.as_mut()
             && p.moved()

@@ -154,7 +154,7 @@ pub fn doors(data: &CharData, skills: &Skills) -> Doors {
 
 /// What a fighter takes to an arena: three of its moves (places in
 /// [`Skills`]), its ultimate, and the blows of its chain.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Build {
     pub skills: [Option<u8>; PICKS],
     pub ultimate: Option<u8>,
@@ -166,6 +166,39 @@ pub const PICKS: usize = 3;
 pub const CHAIN: usize = 5;
 
 impl Build {
+    /// Can a fighter with `skills` take it: moves it has, each once, one
+    /// super at most, and a chain to begin with?
+    pub fn fits(&self, skills: &Skills) -> bool {
+        let picks: Vec<usize> = self
+            .skills
+            .iter()
+            .flatten()
+            .map(|k| usize::from(*k))
+            .collect();
+        let has = |k: usize| skills.get(k).is_some_and(|s| s.is_some());
+        let supers = picks.iter().filter(|k| **k >= SPECIALS).count();
+        self.ultimate == Self::auto(skills).ultimate
+            && picks
+                .iter()
+                .all(|k| has(*k) && Some(*k as u8) != self.ultimate)
+            && (1..picks.len()).all(|k| !picks[..k].contains(&picks[k]))
+            && supers <= 1
+            && self.chain[0].is_some()
+            && self.chain.iter().flatten().all(|k| *k < 3)
+    }
+
+    /// Put move `k` on button `slot`: one that is on another button, and the
+    /// super when `k` is one too, changes places with it.
+    pub fn put(&mut self, slot: usize, k: u8) {
+        let sup = |k: u8| usize::from(k) >= SPECIALS;
+        let was = self.skills[slot];
+        let there = |s: &Option<u8>| s.is_some_and(|o| o == k || (sup(o) && sup(k)));
+        if let Some(from) = self.skills.iter().position(there) {
+            self.skills[from] = was;
+        }
+        self.skills[slot] = Some(k);
+    }
+
     /// Its first two specials and its first super, and light blows.
     pub fn auto(skills: &Skills) -> Self {
         let has = |k: &usize| skills[*k].is_some();
@@ -259,4 +292,43 @@ pub fn read(data: &CharData) -> Skills {
         out[SPECIALS + k] = Some(s);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn all() -> Skills {
+        NAMED.map(|n| Some(Skill::of(n)))
+    }
+
+    #[test]
+    fn a_build_keeps_one_super_and_no_move_twice() {
+        let s = all();
+        let auto = Build::auto(&s);
+        assert_eq!(auto.skills, [Some(0), Some(1), Some(4)]);
+        for first in 0..6u8 {
+            for slot in 0..PICKS {
+                for then in 0..6u8 {
+                    let mut b = auto;
+                    b.put(0, first);
+                    b.put(slot, then);
+                    assert_eq!(b.skills[slot], Some(then));
+                    assert!(b.fits(&s), "{b:?}");
+                }
+            }
+        }
+        // a super takes the other's place, wherever that was
+        let mut b = auto;
+        b.put(0, 5);
+        assert_eq!(b.skills, [Some(5), Some(1), Some(0)]);
+        // two supers, one twice, one it has not
+        for bad in [[4, 5, 0], [1, 1, 0], [6, 0, 1]] {
+            let skills = bad.map(Some);
+            assert!(!Build { skills, ..auto }.fits(&s), "{bad:?}");
+        }
+        let mut few = all();
+        few[1] = None;
+        assert!(!auto.fits(&few));
+    }
 }

@@ -1989,6 +1989,28 @@ impl Shell {
         }
     }
 
+    /// The BUILD page before a fight in an arena; it goes on with the fight.
+    fn open_build(&mut self, setup: FightSetup, sides: [Portrait; 2]) {
+        let Some(sys) = self.system.as_ref() else {
+            return;
+        };
+        let page = crate::buildscreen::BuildPage::new(&self.lib.root, &self.data_dir, setup, sides);
+        match UiScreen::load_build(
+            &self.motif_dir,
+            &self.lib.root,
+            sys,
+            &self.config,
+            &self.lib,
+            page,
+        ) {
+            Ok(u) => self.screen = Screen::Ui(Box::new(u)),
+            Err(e) => {
+                log::error!("ui/build.toml: {e:#}");
+                self.transition(Transition::Title);
+            }
+        }
+    }
+
     /// One fighter's name and portrait for the TOURNAMENT page (the
     /// catalogue's while it is not here yet).
     fn cup_card(&self, chars: &[rugen_content::Entry], id: &str) -> (String, String) {
@@ -3464,6 +3486,16 @@ impl Shell {
             // the debugger has no VS screen: straight into its match
             Transition::Versus(setup, _) if setup.mode == Some(Mode::Debugger) => {
                 self.transition(Transition::Fight(setup));
+            }
+            Transition::Versus(setup, sides)
+                if self.system.is_some()
+                    && UiScreen::available(&self.motif_dir, UiKind::Build)
+                    && crate::buildscreen::wanted(
+                        &setup,
+                        self.training_cfg.free || self.training_cfg.brawl,
+                    ) =>
+            {
+                self.open_build(setup, sides);
             }
             Transition::Versus(setup, sides) => {
                 self.play_system_music("vs");

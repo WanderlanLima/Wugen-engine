@@ -788,8 +788,21 @@ Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.
      luta comum.
    - Corrigido junto: na Free Arena aberta pela luta normal os botões da arena
      nunca eram ligados (`play.rs` só punha `free.on`).
-2. Tela de preparação, até 3 builds salvas por lutador e uma recomendada; só
-   um super por build.
+2. **Feita.** Tela MONTE SUA BUILD (`app/src/buildscreen.rs`,
+   `strikescreens/build.toml`), depois do cenário e antes da tela VS, nas duas
+   arenas e no Treino em arena; só no tema Strike (nos outros, build
+   automática).
+   - Uma recomendada e três do jogador por lutador, em `builds.json` na pasta
+     do jogo, pelos nomes dos comandos (uma atualização do lutador não
+     embaralha). Mudar a recomendada cria uma do jogador.
+   - Um super só: escolher outro troca os dois de lugar (`Build::put`).
+   - Os arquivos dos lutadores não dão nome aos golpes: a tela mostra a pose,
+     o dano e se acerta de longe, medidos na hora por `sim/src/trial.rs`
+     (cerca de 1 s por lutador, numa linha de execução à parte).
+   - A build vai em `SimRules::builds` e fica no replay. Dois jogadores: a
+     tela aparece uma vez para cada um.
+   - Carga de ki: no máximo 270 quadros para encher (`FILL`, `pad_fills`), por
+     causa do Android 17, que levava quase 50 s; só para o jogador.
 3. Editor do combo do GOLPE, até 5 golpes, com teste de quais se conectam.
 4. Prévia dos golpes e bônus por build.
 

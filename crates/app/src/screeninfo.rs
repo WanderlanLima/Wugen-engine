@@ -218,6 +218,36 @@ fn notation(cmd: &str) -> String {
     parts_text(&command_parts(cmd))
 }
 
+/// How command `name` of the fighter `def` is done: the first way there is
+/// with one button, else the first.
+pub fn motion(def: &Path, name: &str) -> String {
+    let text = cmd_path(def).and_then(|p| read_lossy(&p).ok());
+    let (mut named, mut first) = (false, String::new());
+    for line in text.unwrap_or_default().lines().map(strip) {
+        if line.starts_with('[') {
+            named = false;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        match k.trim().to_ascii_lowercase().as_str() {
+            "name" => named = unquote(v).eq_ignore_ascii_case(name),
+            "command" if named => {
+                let parts = command_parts(v.trim());
+                let buttons = parts.iter().filter(|p| matches!(p, Part::Button(_)));
+                if buttons.count() == 1 {
+                    return parts_text(&parts);
+                }
+                if first.is_empty() {
+                    first = parts_text(&parts);
+                }
+            }
+            _ => {}
+        }
+    }
+    first
+}
+
 /// `TripleKFPalm` / `QCF_x` → `TRIPLE K F PALM` / `QCF X` (fallback when a block has no title).
 fn pretty(name: &str) -> String {
     let mut out = String::new();

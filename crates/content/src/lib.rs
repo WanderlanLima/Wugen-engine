@@ -1616,6 +1616,21 @@ fn pal1_of(def_path: &Path, parsed: &rugen_formats::def::Def) -> Option<Vec<[u8;
         .and_then(|p| rugen_formats::act::open(p).ok())
 }
 
+/// Sprite `key` of the fighter `def`, in its first colours: width, height,
+/// RGBA.
+pub fn sprite_of(
+    def: &Path,
+    sff: &rugen_formats::sff::Sff,
+    key: (u16, u16),
+) -> Option<(u32, u32, Vec<u8>)> {
+    let act = rugen_formats::def::Def::open(def)
+        .ok()
+        .and_then(|d| pal1_of(def, &d));
+    let s = sff.get(key.0, key.1)?;
+    let px = sprite_rgba(sff, act.as_ref(), s)?;
+    Some((s.width.into(), s.height.into(), px))
+}
+
 /// A sprite as RGBA (index 0 transparent), or `None` for packed pixels.
 fn sprite_rgba(
     sff: &rugen_formats::sff::Sff,

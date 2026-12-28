@@ -139,6 +139,8 @@ pub struct Free {
     /// special ones do, by data slot.
     pub keys: bool,
     pub(crate) skills: Vec<(usize, Arc<crate::skills::Skills>)>,
+    /// What the players take along; `None`: [`crate::skills::Build::auto`].
+    pub builds: [Option<crate::skills::Build>; 2],
     /// The controllers that begin them, and whether one is being asked: power
     /// is no question then.
     pub(crate) doors: Vec<(usize, Arc<crate::skills::Doors>)>,
@@ -302,6 +304,7 @@ impl Free {
             ground: self.ground.take(),
             skills: std::mem::take(&mut self.skills),
             doors: std::mem::take(&mut self.doors),
+            builds: self.builds,
             ..Self::new(self.on)
         };
     }

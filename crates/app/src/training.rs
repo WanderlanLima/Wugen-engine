@@ -398,11 +398,13 @@ impl Edits {
             world.depth = rugen_sim::depth::Depth::new(self.depth);
         }
         if (self.free, self.brawl) != (was.free, was.brawl) {
+            let builds = world.free.builds;
             world.free = if self.brawl {
                 rugen_sim::free::Free::brawl(ground().map(std::sync::Arc::new))
             } else {
                 rugen_sim::free::Free::new(self.free)
             };
+            world.free.builds = builds;
         }
     }
 

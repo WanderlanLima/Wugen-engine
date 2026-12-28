@@ -351,6 +351,9 @@ pub struct SimRules {
     /// Arena Brawl, a Free Arena with hills ([`rugen_sim::brawl`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub brawl: bool,
+    /// What the players took to an arena ([`crate::buildscreen`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub builds: Option<[Option<rugen_sim::skills::Build>; 2]>,
     /// The colours chosen on the select, per side and member (0: none; see
     /// `World::set_colours`), with `colours`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -552,6 +555,7 @@ impl SimRules {
             depth: false,
             free: false,
             brawl: false,
+            builds: None,
             picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
@@ -1587,6 +1591,7 @@ impl Match {
             let ground = visual.as_ref().and_then(|v| v.ground(world.stage.width));
             world.free = rugen_sim::free::Free::brawl(ground.map(std::sync::Arc::new));
         }
+        world.free.builds = setup.sim.builds.unwrap_or_default();
         // stronger and weaker fighters: a recording's own, else the panel's;
         // never online, where the server simulates the fight again
         let tuned = if setup.sim.movement.is_some() {
@@ -1610,6 +1615,7 @@ impl Match {
             depth: world.depth.on,
             free: world.free.on,
             brawl: world.free.brawl,
+            builds: setup.sim.builds,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
             tuned,

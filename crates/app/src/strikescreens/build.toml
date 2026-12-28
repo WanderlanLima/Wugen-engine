@@ -1,0 +1,637 @@
+# Strike: BUILD, before a fight in a Free Arena or an Arena Brawl. 1280x720.
+# Tap a button (1, 2, 3) and then a move; changes make a build of one's own.
+# Data: name who ready loading failed pick tabs[] {label on off empty action}
+#   slots[] / ult / moves[] {has none pic name motion super wait damage reach far}
+#   slots[] {n on off action}, moves[] {taken on action}, hint.
+background = [0.04, 0.04, 0.048, 1.0]
+exit_time = 14
+focus_time = 5
+radius = 2
+blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
+
+[[node]]
+kind = "fx"
+fx = "strike"
+w = "100%"
+h = "100%"
+color = [0.93, 0.09, 0.25, 1.0]
+color2 = [0.15, 0.33, 1.0, 1.0]
+speed = 0.6
+n = [0.86, 0.5, 0.7, 0.9]
+
+[[node]]
+kind = "text"
+text = "@build.title"
+x = 48
+y = 12
+w = 700
+h = 46
+font = 3
+scale = 1.8
+bank = 19
+enter = "left"
+enter_time = 12
+
+[[node]]
+kind = "panel"
+x = 50
+y = 62
+w = 26
+h = 13
+radius = 0
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "panel"
+  x = 0.0
+  y = 0
+  w = 4.7
+  h = 13
+  color = [0.93, 0.09, 0.25, 1.0]
+  skew = 4.2
+  radius = 0
+
+  [[node.children]]
+  kind = "panel"
+  x = 8.06
+  y = 0
+  w = 4.7
+  h = 13
+  color = [1.0, 1.0, 1.0, 1.0]
+  skew = 4.2
+  radius = 0
+
+  [[node.children]]
+  kind = "panel"
+  x = 16.12
+  y = 0
+  w = 4.7
+  h = 13
+  color = [0.15, 0.33, 1.0, 1.0]
+  skew = 4.2
+  radius = 0
+
+[[node]]
+kind = "text"
+text = "{name}   {who}"
+x = 94
+y = 58
+w = 700
+h = 22
+font = 2
+scale = 0.9
+bank = 12
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "hbox"
+id = "tabs"
+x = 48
+y = 94
+w = 1184
+h = 46
+gap = 12
+items = "tabs"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "tab"
+  w = 228
+  h = 46
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 228
+    h = 46
+    color = [0.098, 0.098, 0.112, 0.97]
+    skew = 10
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+    visible = "item.off"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 228
+    h = 46
+    color = [0.93, 0.09, 0.25, 1.0]
+    skew = 10
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 228
+    h = 46
+    color = [1.0, 1.0, 1.0, 0.0]
+    skew = 10
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.label}"
+    x = 0
+    y = 0
+    w = 228
+    h = 46
+    font = 1
+    scale = 1.2
+    bank = 11
+    align = "center"
+
+[[node]]
+kind = "hbox"
+id = "slots"
+x = 48
+y = 154
+w = 890
+h = 176
+gap = 12
+items = "slots"
+visible = "ready"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "slot"
+  w = 287
+  h = 176
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 287
+    h = 176
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+    visible = "item.off"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 287
+    h = 176
+    color = [0.16, 0.2, 0.42, 1.0]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 2.5
+    border_color = [0.15, 0.33, 1.0, 1.0]
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 287
+    h = 176
+    color = [1.0, 1.0, 1.0, 0.0]
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.n}"
+    x = 14
+    y = 8
+    w = 40
+    h = 54
+    font = 3
+    scale = 1.9
+    bank = 19
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.pic}"
+    x = 54
+    y = 12
+    w = 118
+    h = 152
+    fit = "contain"
+    fit_y = 1
+    visible = "item.has"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    x = 180
+    y = 16
+    w = 97
+    h = 26
+    font = 1
+    scale = 1.15
+    bank = 11
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.damage}"
+    x = 180
+    y = 54
+    w = 97
+    h = 22
+    font = 2
+    scale = 0.94
+    bank = 9
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.reach}"
+    x = 180
+    y = 80
+    w = 97
+    h = 22
+    font = 2
+    scale = 0.84
+    bank = 12
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.wait}"
+    x = 180
+    y = 118
+    w = 97
+    h = 40
+    font = 2
+    scale = 0.86
+    bank = 14
+    wrap = true
+    line_h = 20
+    max_lines = 2
+
+[[node]]
+kind = "panel"
+x = 945
+y = 154
+w = 287
+h = 176
+color = [0.3, 0.24, 0.04, 1.0]
+color_to = [0.04, 0.04, 0.048, 0.94]
+border = 1.5
+border_color = [1.0, 0.85, 0.2, 1.0]
+visible = "ready"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "text"
+  text = "ULT"
+  x = 12
+  y = 14
+  w = 60
+  h = 30
+  font = 1
+  scale = 1.2
+  bank = 14
+
+  [[node.children]]
+  kind = "image"
+  image = "{ult.pic}"
+  x = 54
+  y = 12
+  w = 118
+  h = 152
+  fit = "contain"
+  fit_y = 1
+  visible = "ult.has"
+
+  [[node.children]]
+  kind = "text"
+  text = "{ult.name}"
+  x = 180
+  y = 16
+  w = 97
+  h = 26
+  font = 1
+  scale = 1.15
+  bank = 11
+
+  [[node.children]]
+  kind = "text"
+  text = "{ult.damage}"
+  x = 180
+  y = 54
+  w = 97
+  h = 22
+  font = 2
+  scale = 0.94
+  bank = 9
+
+  [[node.children]]
+  kind = "text"
+  text = "{ult.reach}"
+  x = 180
+  y = 80
+  w = 97
+  h = 22
+  font = 2
+  scale = 0.84
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "{ult.wait}"
+  x = 180
+  y = 118
+  w = 97
+  h = 40
+  font = 2
+  scale = 0.86
+  bank = 14
+  wrap = true
+  line_h = 20
+  max_lines = 2
+
+[[node]]
+kind = "text"
+text = "{pick}"
+x = 48
+y = 342
+w = 1184
+h = 26
+font = 2
+scale = 0.94
+bank = 14
+visible = "ready"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "hbox"
+id = "moves"
+x = 48
+y = 376
+w = 1184
+h = 226
+gap = 12.4
+items = "moves"
+visible = "ready"
+stagger = 2
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "move"
+  w = 187
+  h = 226
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 187
+    h = 226
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 187
+    h = 226
+    color = [0.16, 0.2, 0.42, 1.0]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 2
+    border_color = [0.15, 0.33, 1.0, 1.0]
+    visible = "item.taken"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 187
+    h = 226
+    color = [1.0, 1.0, 1.0, 0.0]
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.pic}"
+    x = 8
+    y = 10
+    w = 171
+    h = 112
+    fit = "contain"
+    fit_y = 1
+    visible = "item.has"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    x = 8
+    y = 128
+    w = 171
+    h = 24
+    font = 1
+    scale = 1.1
+    bank = 11
+    align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.motion}"
+    x = 8
+    y = 154
+    w = 171
+    h = 20
+    font = 2
+    scale = 0.8
+    bank = 12
+    align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.damage}"
+    x = 8
+    y = 176
+    w = 171
+    h = 20
+    font = 2
+    scale = 0.88
+    bank = 9
+    align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.reach}"
+    x = 8
+    y = 198
+    w = 171
+    h = 20
+    font = 2
+    scale = 0.8
+    bank = 12
+    align = "center"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 147
+    y = 8
+    w = 32
+    h = 32
+    color = [0.15, 0.33, 1.0, 1.0]
+    visible = "item.taken"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.on}"
+    x = 147
+    y = 8
+    w = 32
+    h = 32
+    font = 1
+    scale = 1.2
+    bank = 11
+    align = "center"
+    visible = "item.taken"
+
+[[node]]
+kind = "text"
+text = "@build.loading"
+x = 48
+y = 330
+w = 1184
+h = 40
+font = 1
+scale = 1.3
+bank = 11
+align = "center"
+visible = "loading"
+blink = 60
+
+[[node]]
+kind = "text"
+text = "@build.failed"
+x = 48
+y = 330
+w = 1184
+h = 40
+font = 1
+scale = 1.2
+bank = 11
+align = "center"
+visible = "failed"
+
+[[node]]
+kind = "button"
+id = "go"
+x = 972
+y = 632
+w = 260
+h = 56
+on_press = "build:go"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 260
+  h = 56
+  color = [0.93, 0.09, 0.25, 1.0]
+  skew = 13
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 260
+  h = 56
+  color = [1.0, 1.0, 1.0, 0.0]
+  skew = 13
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.fight"
+  x = 0
+  y = 0
+  w = 260
+  h = 56
+  font = 3
+  scale = 1.5
+  bank = 19
+  align = "center"
+
+[[node]]
+kind = "button"
+id = "leave"
+x = 48
+y = 632
+w = 180
+h = 56
+on_press = "build:back"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 180
+  h = 56
+  color = [0.098, 0.098, 0.112, 0.97]
+  skew = 13
+  border = 1.5
+  border_color = [1.0, 1.0, 1.0, 0.16]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 180
+  h = 56
+  color = [1.0, 1.0, 1.0, 0.0]
+  skew = 13
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "@common.back"
+  x = 0
+  y = 0
+  w = 180
+  h = 56
+  font = 1
+  scale = 1.2
+  bank = 11
+  align = "center"
+
+[[node]]
+kind = "text"
+text = "@build.one_super"
+x = 250
+y = 632
+w = 700
+h = 56
+font = 2
+scale = 0.86
+bank = 12
+align = "center"
+visible = "ready"
+wrap = true
+line_h = 22
+max_lines = 2
