@@ -761,9 +761,18 @@ descreve o APK 117; o mais novo é o 123.
   custa 1/4 do dano, só na Free Arena e no Arena Brawl (`CHIP`). Testes completos
   passaram em 28/12 (sim 254, app 379).
 
+- Só no aparelho, em commit: cancelar golpe em PULO (`pad_leap` em `pad.rs`), só
+  nas arenas e só para o jogador. O toque durante o golpe é guardado (`KEEP`) e
+  entregue como `holdup`/`up` quando o golpe toca; quem decide é a regra do
+  lutador (BEYOND: estados 200-499 e 600-699; no chão só com o inimigo no ar,
+  estado 41; no ar uma vez, estado 45). Golpe que acerta por projétil ou
+  ajudante não cancela, como no BEYOND. O estado 41 segue o direcional
+  (`free.rs`, `brawl.rs`). Medidores: `beyond-3d/terreno`, `cancela` e `segue`.
+
 **Primeiros passos ao voltar**
-1. Enviar e montar o APK 124 só com o ok do dono (perguntado, sem resposta).
-2. O dono vai baixar a versão mais nova do BEYOND, em .zip ou .rar: comparar com
+1. APK 124 (run 52270895930, `8cf3e54`) enviado com o ok do dono em 28/12; falta o
+   teste dele.
+2. O dono vai baixar a versão mais nova do BEYOND, em .7z: comparar com
    o que foi anotado da antiga antes de mudar algo no Wugen.
 3. Sugerido e não aprovado: o GOLPE emendar sozinho um golpe forte no fim da
    sequência que acerta. Em 18 lutas simuladas com a defesa nova, o jogador

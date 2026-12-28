@@ -615,12 +615,12 @@ impl World {
         let mut w = self.walker(i);
         let up = p.state_type == StateType::A && p.pos[1] < 0.0;
         let own = p.bind.is_none() && p.state_owner == p.data && p.move_type != MoveType::H;
-        if !own || w.bout.fly || (!up && p.state_no != 40 && p.state_no != 50) {
+        if !own || w.bout.fly || (!up && !matches!(p.state_no, 40 | 41 | 50)) {
             (w.bout.leap, w.bout.air) = (false, None);
             *self.walker_mut(i) = w;
             return;
         }
-        if p.state_no == 40 {
+        if matches!(p.state_no, 40 | 41) {
             (w.bout.leap, w.bout.air) = (true, None);
             *self.walker_mut(i) = w;
             return;

@@ -9,7 +9,7 @@
 //! | Y | guards while held, from any side |
 //! | Z | its Y: a grab for BEYOND JUMP's fighters |
 //! | S | its S: charges power |
-//! | TAG | jumps (and flies) |
+//! | TAG | jumps (and flies); in a blow that touched, out of it into a jump |
 //! | C with another | a special move: A B X Y, supers Z S, ultimate TAG |
 //!
 //! A special asks for nothing but its button ([`crate::skills`]); power and
@@ -81,6 +81,8 @@ pub(crate) struct Pad {
     /// The special asked for and how long that counts.
     want: u8,
     want_time: i32,
+    /// A jump asked for in the middle of a blow, and how long that counts.
+    leap: i32,
     /// The blow to send next (a, b, c), the attack seen last, how often the
     /// next one was tried, and the press being made.
     chain: u8,
@@ -120,6 +122,7 @@ impl Default for Pad {
             held: 0,
             want: 0,
             want_time: 0,
+            leap: 0,
             chain: 0,
             seen: -1,
             tries: 0,
@@ -238,6 +241,11 @@ impl World {
         pad.stick_taps(now, was, p.move_type == MoveType::H);
         (b.a, b.b, b.c) = (false, false, false);
         (b.x, b.y, b.z) = (false, false, false);
+        if p.move_type != MoveType::A {
+            pad.leap = 0;
+        } else if now.t && !was.t && !now.c && !now.y {
+            pad.leap = KEEP;
+        }
         // the chain goes on once the last blow came out
         let blow = p.move_type == MoveType::A && (200..1000).contains(&p.state_no);
         if !blow {
@@ -292,11 +300,32 @@ impl World {
         }
     }
 
+    /// The jump out of a blow that touched: the fighter's own rules say which
+    /// (BEYOND JUMP: on the ground with the enemy in the air, in the air
+    /// once). A press is over before the blow's pause is, so it is kept.
+    fn pad_leap(&mut self, i: usize) {
+        let leap = self.walker(i).pad.leap;
+        let p = &mut self.players[i];
+        if leap <= 0 || p.move_type != MoveType::A {
+            return;
+        }
+        if (200..1000).contains(&p.state_no)
+            && matches!(p.mctype, MoveContact::Hit | MoveContact::Guarded)
+        {
+            p.cmds.force("holdup", 1);
+            p.cmds.force("up", 1);
+        }
+        if p.hit_pause_time <= 0 && !p.pause_bool {
+            self.walker_mut(i).pad.leap -= 1;
+        }
+    }
+
     /// The special asked for counts as drawn on the stick.
     pub(crate) fn pad_force(&mut self, i: usize) {
         if !self.arena_keys() || self.players[i].ai_level > 0 {
             return;
         }
+        self.pad_leap(i);
         let pad = self.walker(i).pad;
         if pad.want_time <= 0 {
             return;
@@ -616,7 +645,13 @@ mod tests {
                 "test.cns",
                 "[Statedef 3900]\ntype = A\nmovetype = A\nphysics = N\nctrl = 0\nanim = 0\n\
                  [State 3900, p]\ntype = PosSet\ntrigger1 = 1\nx = -100\ny = -(time % 40)\n\
-                 [State 3900, e]\ntype = ChangeState\ntrigger1 = time = 300\nvalue = 0\nctrl = 1\n",
+                 [State 3900, e]\ntype = ChangeState\ntrigger1 = time = 300\nvalue = 0\nctrl = 1\n\
+                 [Statedef 250]\ntype = S\nmovetype = A\nphysics = N\nctrl = 0\nanim = 0\n\
+                 [State 250, j]\ntype = ChangeState\ntrigger1 = movecontact && command = \"holdup\"\n\
+                 value = 41\n\
+                 [State 250, e]\ntype = ChangeState\ntrigger1 = time = 60\nvalue = 0\nctrl = 1\n\
+                 [Statedef 41]\ntype = S\nmovetype = I\nphysics = N\nctrl = 0\nanim = 0\n\
+                 [State 41, e]\ntype = ChangeState\ntrigger1 = time = 200\nvalue = 0\nctrl = 1\n",
             )
             .expect("states");
         let mut w = World::new(Stage::default(), 1);
@@ -689,6 +724,35 @@ mod tests {
         w.players[0].power = 0;
         run(&mut w, 10, "ct");
         assert!(w.players[0].state_no < 1000);
+    }
+
+    #[test]
+    fn a_blow_that_touched_goes_into_a_jump() {
+        // the press falls into the blow's pause and is over before it is
+        let jumps = |brawl: bool, touch: MoveContact, press: &str| {
+            let mut w = world(brawl)?;
+            run(&mut w, 1, "");
+            w.change_state(0, 250, None, None);
+            run(&mut w, 2, "");
+            (w.players[0].mctype, w.players[0].mctime) = (touch, 1);
+            w.players[0].hit_pause_time = 10;
+            run(&mut w, 2, press);
+            run(&mut w, 14, "");
+            Some(w.players[0].state_no == 41)
+        };
+        for brawl in [false, true] {
+            let Some(hit) = jumps(brawl, MoveContact::Hit, "t") else {
+                return;
+            };
+            assert!(hit);
+            assert_eq!(jumps(brawl, MoveContact::Guarded, "t"), Some(true));
+            // not one that touched nothing, nor without the button, nor by
+            // the stick or a special's TAG
+            assert_eq!(jumps(brawl, MoveContact::None, "t"), Some(false));
+            assert_eq!(jumps(brawl, MoveContact::Hit, ""), Some(false));
+            assert_eq!(jumps(brawl, MoveContact::Hit, "U"), Some(false));
+            assert_eq!(jumps(brawl, MoveContact::Hit, "ct"), Some(false));
+        }
     }
 
     #[test]

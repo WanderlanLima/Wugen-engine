@@ -614,7 +614,9 @@ impl World {
         // a run or a jump goes where the stick points
         let p = &self.players[i];
         let runs = (100..=106).contains(&p.state_no) && p.move_type == MoveType::I;
-        let leaps = p.state_no == 40 || (jump && p.ctrl && p.state_type == StateType::S);
+        // (41 is BEYOND JUMP's jump out of a blow)
+        let leaps =
+            matches!(p.state_no, 40 | 41) || (jump && p.ctrl && p.state_type == StateType::S);
         if w.stick != [0.0; 2] && (runs || leaps) {
             let to = libm::atan2f(w.stick[1], w.stick[0]);
             let ahead = libm::cosf(to - yaw) * p.facing >= -1e-3;
