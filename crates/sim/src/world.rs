@@ -1099,6 +1099,7 @@ impl World {
         if v < 0 && self.pad_paid(i) {
             return;
         }
+        let v = self.arena_ki(i, v);
         let p = &mut self.players[i];
         p.power = p.power.saturating_add(v).clamp(0, p.power_max);
         let side = p.team as usize;

@@ -1138,6 +1138,20 @@ impl UiScreen {
         }
     }
 
+    /// Free the pictures of films that are over.
+    fn drop_films(&mut self, r: &mut Renderer) {
+        let mem = &self.mem;
+        self.textures.retain(|key, c| {
+            let name = key.strip_prefix("mem:");
+            let over = name
+                .is_some_and(|n| n.starts_with(crate::buildscreen::FILM) && !mem.contains_key(n));
+            if over && let Some((tex, ..)) = c {
+                r.free_texture(*tex);
+            }
+            !over
+        });
+    }
+
     /// Result screen after a match.
     pub fn load_result(
         motif: &Path,
@@ -3389,10 +3403,14 @@ impl UiScreen {
         }
         self.ticks += 1;
         self.watch_preparation(sys);
-        if self.ticks % 6 == 0
+        if self.ticks % crate::buildscreen::EVERY == 0
             && let Some(p) = self.build.as_mut()
         {
             let (moved, pics) = p.poll();
+            let film = |k: &str| k.starts_with(crate::buildscreen::FILM);
+            if pics.iter().any(|(k, _)| film(k)) {
+                self.mem.retain(|k, _| !film(k));
+            }
             self.mem.extend(pics);
             if moved {
                 self.refresh_data(sys);
@@ -3886,6 +3904,9 @@ impl UiScreen {
         self.window = r.size();
         let (vw, vh) = viewport(self.window);
         self.ui.set_size(vw, vh);
+        if self.build.is_some() {
+            self.drop_films(r);
+        }
         {
             let mut host = Host {
                 r,

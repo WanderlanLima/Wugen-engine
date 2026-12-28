@@ -986,7 +986,7 @@ fn fade(blend: Blend, opacity: f32) -> Blend {
 }
 
 /// PalFX multiply for a subtractive draw (Ikemen `toShader`, `useNeg`).
-fn sub_mul(m: [f32; 3]) -> [f32; 3] {
+pub(crate) fn sub_mul(m: [f32; 3]) -> [f32; 3] {
     [0, 1, 2].map(|i| (m[(i + 1) % 3] + m[(i + 2) % 3]) / 2.0)
 }
 

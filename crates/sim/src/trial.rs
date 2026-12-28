@@ -35,15 +35,22 @@ pub fn range(data: &Arc<CharData>) -> Option<World> {
 
 /// Do move `k` of [`crate::skills::Skills`] near and far in `range`.
 pub fn trial(range: &World, k: usize) -> Trial {
-    let mut out = tried(range, k, NEAR);
-    out.far = tried(range, k, AWAY).damage > 0;
+    let mut out = tried(range, k, NEAR, &mut |_| ());
+    out.far = tried(range, k, AWAY, &mut |_| ()).damage > 0;
     out
+}
+
+/// Do move `k` again (from further when it is `far`) for `see` to look at,
+/// tick by tick.
+pub fn watch(range: &World, k: usize, far: bool, see: &mut dyn FnMut(&World)) {
+    tried(range, k, if far { SHOWN } else { NEAR }, see);
 }
 
 /// How far apart they stand (in the floor's units), and the most ticks a move
 /// is given.
 const NEAR: f32 = 45.0;
 const AWAY: f32 = 150.0;
+const SHOWN: f32 = 100.0;
 const LONG: i32 = 1500;
 
 /// The two of them `apart`, the first with `build`.
@@ -59,7 +66,7 @@ fn near(range: &World, apart: f32, build: Build) -> World {
     w
 }
 
-fn tried(range: &World, k: usize, apart: f32) -> Trial {
+fn tried(range: &World, k: usize, apart: f32, see: &mut dyn FnMut(&World)) -> Trial {
     let ult = k == ULTIMATE;
     let mut build = Build::auto(&crate::skills::read(&range.data[range.players[0].data]));
     if !ult && build.ultimate != Some(k as u8) {
@@ -81,6 +88,7 @@ fn tried(range: &World, k: usize, apart: f32) -> Trial {
     let (mut boxed, mut hits, mut seen) = (None, None, Vec::new());
     for t in 0..LONG {
         w.step(&[if t < 2 { press } else { none }, none]);
+        see(&w);
         let p = &w.players[0];
         let busy = p.state_no >= 200 && !p.ctrl;
         began |= busy;
@@ -135,7 +143,7 @@ pub struct Link {
 
 /// Hold the button of the blows with `build` near somebody who only stands
 /// there: each place of its chain.
-pub fn chain(range: &World, build: &Build) -> [Link; CHAIN] {
+pub fn chain(range: &World, build: &Build, see: &mut dyn FnMut(&World)) -> [Link; CHAIN] {
     let mut w = near(range, NEAR, *build);
     let none = Buttons::default();
     let hold = Buttons { a: true, ..none };
@@ -152,6 +160,7 @@ pub fn chain(range: &World, build: &Build) -> [Link; CHAIN] {
     let (mut at, mut away, mut over) = (0usize, true, 0);
     for t in 0..LONG {
         w.step(&[if over == 0 { hold } else { none }, none]);
+        see(&w);
         let (done, on) = w.pad_at(0);
         let p = &w.players[0];
         let blow = (200..1000).contains(&p.state_no) && !p.ctrl;

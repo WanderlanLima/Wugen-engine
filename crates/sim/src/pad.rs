@@ -18,7 +18,7 @@
 use crate::free::Walker;
 use crate::hit::MoveContact;
 use crate::input::Buttons;
-use crate::skills::{BLOWS, Build, PICKS, PLAIN, SPECIALS, Skills};
+use crate::skills::{BLOWS, Bonus, Build, PICKS, PLAIN, SPECIALS, Skills};
 use crate::world::World;
 use rugen_cns::state::{MoveType, StateType};
 use std::sync::Arc;
@@ -36,6 +36,14 @@ const SAFE: i32 = 6;
 pub const COOL: [i32; 2] = [300, 780];
 /// What the fourth and the fifth blow of a chain still do, in hundredths.
 pub const WORN: [i32; 2] = [80, 65];
+/// The bonus of a build ([`Bonus`]), in hundredths: what the blows of its
+/// chain do, what a hit still does to it, how long dashes and moves take to
+/// come back, the ki it gets.
+pub const POWER: i32 = 112;
+pub const GUARD: i32 = 90;
+pub const SPEED: i32 = 70;
+pub const FOCUS: i32 = 85;
+pub const ENERGY: i32 = 120;
 /// Ticks an empty bar takes to fill, at most, while a player charges.
 const FILL: i32 = 270;
 /// `want` and `on` of the ultimate; the others are the picks, from 0.
@@ -206,9 +214,20 @@ impl Pad {
     }
 }
 
-/// The wait after move `k` of [`Skills`].
-fn cool_of(k: u8) -> i32 {
-    COOL[usize::from(usize::from(k) >= SPECIALS)]
+/// The wait after move `k` of [`Skills`] in a build with `bonus`.
+pub fn cool_of(k: u8, bonus: Bonus) -> i32 {
+    let c = COOL[usize::from(usize::from(k) >= SPECIALS)];
+    match bonus {
+        Bonus::Focus => c * FOCUS / 100,
+        _ => c,
+    }
+}
+
+fn refill_of(bonus: Bonus) -> i32 {
+    match bonus {
+        Bonus::Speed => REFILL * SPEED / 100,
+        _ => REFILL,
+    }
 }
 
 /// A controller that begins moves, while it is asked.
@@ -247,9 +266,9 @@ impl World {
         let bar = p.power as f32 / p.power_max.max(1) as f32;
         Some(PadView {
             charges: w.charges,
-            filling: w.refill as f32 / REFILL as f32,
+            filling: w.refill as f32 / refill_of(build.bonus) as f32,
             skills: std::array::from_fn(|k| {
-                let most = cool_of(build.skills[k]?);
+                let most = cool_of(build.skills[k]?, build.bonus);
                 Some(1.0 - w.cool[k] as f32 / most as f32)
             }),
             ultimate: build.ultimate.map(|_| bar),
@@ -263,6 +282,25 @@ impl World {
             .filter(|b| b.fits(&s))
             .unwrap_or_else(|| Build::auto(&s));
         (s, build)
+    }
+
+    /// The bonus of `i`, or of whose helper it is.
+    pub(crate) fn pad_bonus(&self, i: usize) -> Bonus {
+        let p = &self.players[i];
+        let i = if p.helper_index > 0 { p.root } else { i };
+        match self.free.builds.get(i) {
+            Some(Some(b)) if self.pad_rules(i) => b.bonus,
+            _ => Bonus::None,
+        }
+    }
+
+    /// What `v` more ki is to `i`.
+    pub(crate) fn arena_ki(&self, i: usize, v: i32) -> i32 {
+        if v > 0 && self.pad_bonus(i) == Bonus::Energy {
+            v.saturating_mul(ENERGY) / 100
+        } else {
+            v
+        }
     }
 
     /// Is the power bar of `i` full?
@@ -359,7 +397,7 @@ impl World {
             if pad.cool[k] > 0 {
                 return false;
             }
-            pad.cool[k] = build.skills[k].map_or(0, cool_of);
+            pad.cool[k] = build.skills[k].map_or(0, |k| cool_of(k, build.bonus));
         }
         (pad.on, pad.want_time) = (slot + 1, 0);
         self.walker_mut(i).pad = pad;
@@ -390,9 +428,27 @@ impl World {
         !names.is_empty()
     }
 
+    /// What a hit of `d` by `c` takes from `g`, with the bonus of each.
+    pub(crate) fn arena_hit(&self, c: usize, g: usize, d: i32) -> i32 {
+        if d <= 0 || !self.arena_keys() {
+            return d;
+        }
+        let mut d = self.arena_worn(c, d);
+        let p = &self.players[c];
+        let root = if p.helper_index > 0 { p.root } else { c };
+        let blow = (200..1000).contains(&self.players[root].state_no);
+        if blow && self.pad_bonus(c) == Bonus::Power {
+            d = d * POWER / 100;
+        }
+        if self.pad_bonus(g) == Bonus::Guard {
+            d = d * GUARD / 100;
+        }
+        d.max(1)
+    }
+
     /// Damage `d` of a blow by `c`: the ones a player added to the chain do
     /// less and less.
-    pub(crate) fn arena_worn(&self, c: usize, d: i32) -> i32 {
+    fn arena_worn(&self, c: usize, d: i32) -> i32 {
         let p = &self.players[c];
         let i = if p.helper_index > 0 { p.root } else { c };
         if d <= 0 || !self.pad_rules(i) || self.players[i].ai_level > 0 {
@@ -624,7 +680,7 @@ impl World {
         let p = &self.players[i];
         if w.pad.charges < DASHES {
             w.pad.refill += 1;
-            if w.pad.refill >= REFILL {
+            if w.pad.refill >= refill_of(self.pad_bonus(i)) {
                 (w.pad.charges, w.pad.refill) = (w.pad.charges + 1, 0);
             }
         }
@@ -1483,5 +1539,48 @@ mod tests {
             let s = w.free_spot(0);
             assert!(w.ground_at([s.x, s.z]).is_some(), "{s:?}");
         }
+    }
+
+    #[test]
+    fn a_build_does_one_thing_better() {
+        let Some(mut w) = world(false) else { return };
+        let auto = w.pad_build(0).1;
+        assert_eq!(auto.bonus, Bonus::None);
+        let with = |w: &mut World, bonus| w.free.builds[0] = Some(Build { bonus, ..auto });
+        w.players[0].state_no = 200;
+        // the numbers of each, next to those of none
+        let look = |w: &mut World, bonus| {
+            with(w, bonus);
+            w.walker_mut(0).pad.chain = 1;
+            let hit = w.arena_hit(0, 1, 100);
+            (hit, w.arena_hit(1, 0, 100), w.arena_ki(0, 100))
+        };
+        assert_eq!(look(&mut w, Bonus::None), (100, 100, 100));
+        assert_eq!(look(&mut w, Bonus::Power), (POWER, 100, 100));
+        assert_eq!(look(&mut w, Bonus::Guard), (100, GUARD, 100));
+        assert_eq!(look(&mut w, Bonus::Energy), (100, 100, ENERGY));
+        assert_eq!(w.arena_ki(0, -100), -100, "it pays the same");
+        assert_eq!(look(&mut w, Bonus::Focus), (100, 100, 100));
+        assert_eq!(cool_of(0, Bonus::Focus), COOL[0] * FOCUS / 100);
+        // a move does not do more
+        with(&mut w, Bonus::Power);
+        w.players[0].state_no = 1000;
+        assert_eq!(w.arena_hit(0, 1, 100), 100);
+        // a dash is back sooner
+        w.players[0].state_no = 0;
+        let back = |w: &mut World, bonus| {
+            with(w, bonus);
+            (w.walker_mut(0).pad.charges, w.walker_mut(0).pad.refill) = (0, 0);
+            (1..).find(|_| {
+                w.step(&[]);
+                w.walker(0).pad.charges > 0
+            })
+        };
+        assert_eq!(back(&mut w, Bonus::Speed), Some(REFILL * SPEED / 100));
+        assert_eq!(back(&mut w, Bonus::None), Some(REFILL));
+        // out of the arena nothing counts
+        with(&mut w, Bonus::Guard);
+        w.free.keys = false;
+        assert_eq!(w.arena_hit(1, 0, 100), 100);
     }
 }

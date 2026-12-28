@@ -152,6 +152,38 @@ pub fn doors(data: &CharData, skills: &Skills) -> Doors {
     out
 }
 
+/// The one thing a build does a little better ([`crate::pad`]).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum Bonus {
+    /// The computer's, and any fighter's whose player chose nothing.
+    #[default]
+    None,
+    /// The blows of the chain do more.
+    Power,
+    /// Hits do less to it.
+    Guard,
+    /// Its dashes are back sooner.
+    Speed,
+    /// Its moves are back sooner.
+    Focus,
+    /// It gets more ki.
+    Energy,
+}
+
+impl Bonus {
+    /// Those a player chooses from.
+    pub const ALL: [Self; 5] = [
+        Self::Power,
+        Self::Guard,
+        Self::Speed,
+        Self::Focus,
+        Self::Energy,
+    ];
+}
+
 /// What a fighter takes to an arena: three of its moves (places in
 /// [`Skills`]), its ultimate, and the blows of its chain.
 #[derive(
@@ -163,6 +195,9 @@ pub struct Build {
     /// a, b or c (0 to 2), or as the last one the move on a button (from
     /// [`BLOWS`]); it ends with the first `None`.
     pub chain: [Option<u8>; CHAIN],
+    /// What its player gets on top.
+    #[serde(default)]
+    pub bonus: Bonus,
 }
 
 pub const PICKS: usize = 3;

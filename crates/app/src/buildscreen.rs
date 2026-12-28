@@ -12,10 +12,13 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use rugen_sim::CharData;
-use rugen_sim::skills::{BLOWS, Build, CHAIN, PICKS, PLAIN, SLOTS, SPECIALS, Skills, ULTIMATE};
+use rugen_sim::skills::{
+    BLOWS, Bonus, Build, CHAIN, PICKS, PLAIN, SLOTS, SPECIALS, Skills, ULTIMATE,
+};
 use rugen_sim::trial::{Link, Tie, Trial};
 use serde_json::{Value, json};
 
+use crate::film::{Camera, Reel};
 use crate::game::Transition;
 use crate::lang::{t, tf};
 use crate::play::FightSetup;
@@ -25,6 +28,11 @@ use crate::versus::Portrait;
 /// Builds of one's own for each fighter.
 const OWN: usize = 3;
 const FILE: &str = "builds.json";
+/// What the names of the films begin with: each is big, and only the last is
+/// needed.
+pub const FILM: &str = "film";
+/// Ticks between two [`BuildPage::poll`].
+pub const EVERY: u64 = 4;
 
 /// A fighter's builds as `builds.json` has them: the moves by the names of
 /// their commands, so an update of the fighter does not mix them up.
@@ -37,7 +45,12 @@ struct Saved {
     /// The chain of each of them: `a`, `b`, `c`, and `1` to `3` for the move
     /// on a button; the usual one when missing.
     chains: [Option<String>; OWN],
+    /// The bonus of each; [`USUAL`] when missing.
+    bonuses: [Option<Bonus>; OWN],
 }
+
+/// The bonus of the recommended build and of one whose player chose none.
+const USUAL: Bonus = Bonus::Focus;
 
 const LETTERS: &str = "abc123";
 
@@ -97,6 +110,28 @@ fn names_of(b: &Build, skills: &Skills) -> [String; PICKS] {
     })
 }
 
+/// What the window of the page shows in motion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Show {
+    Move(usize),
+    Chain(Build),
+}
+
+/// What the page asks the thread for.
+enum Ask {
+    Chain(Build),
+    /// (Further away, for a move that reaches there.)
+    Film(Show, bool),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum View {
+    #[default]
+    Moves,
+    Chain,
+    Bonus,
+}
+
 /// What the thread found out.
 enum News {
     /// The moves, how each is done with the usual buttons, and the
@@ -107,6 +142,8 @@ enum News {
     Chain(Build, [Link; CHAIN]),
     /// A pose of a chain.
     Pose((u16, u16), MemImage),
+    /// `None`: there is nothing to see.
+    Film(Show, Option<(Reel, MemImage)>),
     Failed,
 }
 
@@ -118,12 +155,19 @@ struct Side {
     name: String,
     news: Option<Receiver<News>>,
     /// Builds whose chain the thread shall do, and the last one sent.
-    asks: Option<Sender<Build>>,
+    asks: Option<Sender<Ask>>,
     asked: Option<Build>,
     done: Option<(Build, [Link; CHAIN])>,
     poses: HashSet<(u16, u16)>,
-    /// The chain is on show, not the moves; the place the next blow goes to.
-    combo: bool,
+    /// The move in the window, the film asked for last, and the one there is
+    /// with the name of its picture and the tick it began.
+    show: Option<usize>,
+    filmed: Option<Show>,
+    film: Option<(Show, Option<Reel>, String)>,
+    films: usize,
+    since: usize,
+    view: View,
+    /// The place the next blow goes to.
     place: usize,
     skills: Option<Skills>,
     motions: [String; SLOTS],
@@ -150,6 +194,9 @@ impl Side {
                 b = new;
             }
         }
+        b.bonus = own
+            .and_then(|k| *self.saved.bonuses.get(k)?)
+            .unwrap_or(USUAL);
         Some(b)
     }
 
@@ -167,6 +214,7 @@ impl Side {
         let k = self.saved.using - 1;
         self.saved.own[k] = Some(names);
         self.saved.chains[k] = (b.chain != PLAIN).then(|| text_of(&b.chain));
+        self.saved.bonuses[k] = Some(b.bonus);
     }
 
     /// Put blow `c` in the chosen place of the chain, and go to the next.
@@ -189,15 +237,39 @@ impl Side {
         }
     }
 
-    /// Have the chain on show done, once for each change.
+    /// What belongs in the window now.
+    fn shown(&self) -> Option<Show> {
+        let b = self.build()?;
+        if self.view == View::Chain {
+            return Some(Show::Chain(b));
+        }
+        let first = || b.skills.iter().flatten().next().map(|k| usize::from(*k));
+        self.show.or_else(first).map(Show::Move)
+    }
+
+    /// Have the chain on show done, and what belongs in the window filmed:
+    /// once for each change.
     fn ask(&mut self) {
-        let b = self.build();
-        if self.combo
-            && b != self.asked
-            && let (Some(b), Some(tx)) = (b, &self.asks)
-            && tx.send(b).is_ok()
-        {
+        let (Some(b), Some(tx)) = (self.build(), &self.asks) else {
+            return;
+        };
+        if self.view == View::Chain && self.asked != Some(b) && tx.send(Ask::Chain(b)).is_ok() {
             self.asked = Some(b);
+        }
+        // (a move is tried first: that says how far it reaches)
+        let show = self.shown().filter(|s| match s {
+            Show::Move(k) => self.trials[*k].is_some(),
+            Show::Chain(_) => true,
+        });
+        let far = |k: usize| self.trials[k].is_some_and(|t| t.far);
+        if show.is_some()
+            && show != self.filmed
+            && let Some(s) = show
+            && tx
+                .send(Ask::Film(s, matches!(s, Show::Move(k) if far(k))))
+                .is_ok()
+        {
+            self.filmed = show;
         }
     }
 
@@ -236,6 +308,16 @@ impl Side {
                     self.poses.insert(key);
                     pics.push((self.pose(key), img));
                 }
+                Ok(News::Film(show, film)) => {
+                    self.films += 1;
+                    self.since = 0;
+                    let name = format!("{FILM}{}_{}", self.player, self.films);
+                    let reel = film.map(|(reel, img)| {
+                        pics.push((name.clone(), img));
+                        reel
+                    });
+                    self.film = Some((show, reel, name));
+                }
                 Ok(News::Failed) => self.failed = true,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -250,6 +332,19 @@ impl Side {
 
     fn pic(&self, k: usize) -> String {
         format!("build{}_{k}", self.player)
+    }
+
+    /// The window: a film, or a word while there is none.
+    fn window(&self) -> Value {
+        let film = self.film.as_ref().filter(|f| Some(f.0) == self.shown());
+        let reel = film.and_then(|f| f.1);
+        json!({
+            "has": reel.is_some(),
+            "pic": film.map(|f| format!("mem:{}", f.2)).unwrap_or_default(),
+            "crop": reel.map(|r| r.crop(self.since)).unwrap_or_default(),
+            "waiting": film.is_none(),
+            "none": film.is_some() && reel.is_none(),
+        })
     }
 
     fn pose(&self, key: (u16, u16)) -> String {
@@ -330,7 +425,9 @@ impl Side {
             tf("build.special", &[("n", &(k + 1))])
         };
         let trial = self.trials[k];
-        let wait = rugen_sim::pad::COOL[usize::from(sup)] / 60;
+        let bonus = self.build().unwrap_or_default().bonus;
+        let wait = rugen_sim::pad::cool_of(k as u8, bonus);
+        let wait = (wait + 30) / 60;
         json!({
             "has": self.pics[k],
             "none": false,
@@ -408,7 +505,12 @@ impl BuildPage {
                     asked: None,
                     done: None,
                     poses: HashSet::new(),
-                    combo: false,
+                    show: None,
+                    filmed: None,
+                    film: None,
+                    films: 0,
+                    since: 0,
+                    view: View::Moves,
                     place: 0,
                     skills: None,
                     motions: Default::default(),
@@ -474,14 +576,20 @@ impl BuildPage {
         side.failed = spawned.is_err();
     }
 
-    /// What came in since: whether anything did, and the new pictures.
+    /// What came in since: whether anything did, and the new pictures. A film
+    /// goes on by [`EVERY`] ticks.
     pub fn poll(&mut self) -> (bool, Vec<(String, MemImage)>) {
         self.begin();
         let Some(side) = self.sides.get_mut(self.at) else {
             return (false, Vec::new());
         };
         side.ask();
-        side.heard()
+        let was = side.since;
+        side.since += EVERY as usize;
+        let reel = side.film.as_ref().and_then(|f| f.1);
+        let moves = reel.is_some_and(|r| r.crop(was) != r.crop(side.since));
+        let (heard, pics) = side.heard();
+        (heard || moves, pics)
     }
 
     /// `build:<what>[:<n>]` without the prefix.
@@ -498,15 +606,39 @@ impl BuildPage {
                 {
                     side.saved.own[n - 1] = Some(names_of(&b, s));
                     side.saved.chains[n - 1] = (b.chain != PLAIN).then(|| text_of(&b.chain));
+                    side.saved.bonuses[n - 1] = Some(b.bonus);
                 }
                 side.saved.using = n;
                 side.place = 0;
             }
-            ("slot", Some(n)) if n < PICKS => side.slot = n,
-            ("move", Some(k)) => side.put(k),
+            ("slot", Some(n)) if n < PICKS => {
+                side.slot = n;
+                side.show = side.build().and_then(|b| b.skills[n]).map(usize::from);
+            }
+            ("ult", _) => side.show = Some(ULTIMATE),
+            ("move", Some(k)) if k < ULTIMATE => {
+                side.put(k);
+                side.show = Some(k);
+            }
             ("view", _) if side.skills.is_some() => {
-                side.combo = !side.combo;
+                side.view = match side.view {
+                    View::Moves => View::Chain,
+                    _ => View::Moves,
+                };
                 side.place = 0;
+            }
+            ("bonuses", _) if side.skills.is_some() => {
+                side.view = match side.view {
+                    View::Bonus => View::Moves,
+                    _ => View::Bonus,
+                };
+            }
+            ("bonus", Some(n)) => {
+                if let (Some(bonus), Some(b)) = (Bonus::ALL.get(n), side.build())
+                    && b.bonus != *bonus
+                {
+                    side.keep(&Build { bonus: *bonus, ..b });
+                }
             }
             // (one after the last is where the chain grows)
             ("place", Some(n)) if side.build().is_some_and(|b| n <= b.length()) => {
@@ -533,7 +665,7 @@ impl BuildPage {
                 setup.sim.builds = Some(builds);
                 return Some(Transition::Versus(setup, portraits));
             }
-            ("back", _) if side.combo => side.combo = false,
+            ("back", _) if side.view != View::Moves => side.view = View::Moves,
             ("back", _) => {
                 if self.at > 0 {
                     self.at -= 1;
@@ -600,9 +732,13 @@ impl BuildPage {
             } else {
                 String::new()
             },
-            "ready": skills.is_some() && !side.combo,
+            "ready": skills.is_some() && side.view == View::Moves,
             "known": skills.is_some(),
-            "combo": skills.is_some() && side.combo,
+            "combo": skills.is_some() && side.view == View::Chain,
+            "bonus_on": skills.is_some() && side.view == View::Bonus,
+            "bonuses": bonuses(build.bonus),
+            "bonus": tf("build.bonus", &[("n", &bonus_name(build.bonus).0)]),
+            "film": side.window(),
             "places": side.places(&build),
             "blows": side.blows(&build),
             "total": match side.done.filter(|d| d.0 == build) {
@@ -612,7 +748,10 @@ impl BuildPage {
                 }
                 None => t("build.trying").to_string(),
             },
-            "switch": if side.combo { t("build.skills") } else { t("build.combo") },
+            "switch": match side.view {
+                View::Moves => t("build.combo"),
+                _ => t("build.skills"),
+            },
             "loading": skills.is_none() && !side.failed,
             "failed": side.failed,
             "tabs": tabs,
@@ -624,9 +763,52 @@ impl BuildPage {
     }
 }
 
+/// A bonus' name and what it does.
+fn bonus_name(b: Bonus) -> (&'static str, String) {
+    use rugen_sim::pad;
+    let than = |v: i32| (v - 100).abs();
+    match b {
+        Bonus::None => ("", String::new()),
+        Bonus::Power => (
+            t("build.power"),
+            tf("build.power_does", &[("n", &than(pad::POWER))]),
+        ),
+        Bonus::Guard => (
+            t("build.guard"),
+            tf("build.guard_does", &[("n", &than(pad::GUARD))]),
+        ),
+        Bonus::Speed => (
+            t("build.speed"),
+            tf("build.speed_does", &[("n", &than(pad::SPEED))]),
+        ),
+        Bonus::Focus => (
+            t("build.focus"),
+            tf("build.focus_does", &[("n", &than(pad::FOCUS))]),
+        ),
+        Bonus::Energy => (
+            t("build.energy"),
+            tf("build.energy_does", &[("n", &than(pad::ENERGY))]),
+        ),
+    }
+}
+
+fn bonuses(on: Bonus) -> Vec<Value> {
+    let card = |(n, b): (usize, &Bonus)| {
+        let (name, does) = bonus_name(*b);
+        json!({
+            "name": name,
+            "does": does,
+            "on": *b == on,
+            "off": *b != on,
+            "action": format!("build:bonus:{n}"),
+        })
+    };
+    Bonus::ALL.iter().enumerate().map(card).collect()
+}
+
 /// Load the fighter of `def` and do each of its moves; `told` is `false` once
 /// nobody listens.
-fn look(def: &Path, data_dir: &Path, asked: &Receiver<Build>, told: &dyn Fn(News) -> bool) {
+fn look(def: &Path, data_dir: &Path, asked: &Receiver<Ask>, told: &dyn Fn(News) -> bool) {
     let data = match CharData::load_with_data(def, data_dir) {
         Ok(d) => d,
         Err(e) => {
@@ -651,12 +833,13 @@ fn look(def: &Path, data_dir: &Path, asked: &Receiver<Build>, told: &dyn Fn(News
     let Some(range) = rugen_sim::trial::range(&data) else {
         return;
     };
+    let paint = rugen_content::Sprites::of(def, &data.sff);
     let mut sent = HashSet::new();
     let mut chain = |b: Build| {
-        let links = rugen_sim::trial::chain(&range, &b);
+        let links = rugen_sim::trial::chain(&range, &b, &mut |_| ());
         for p in links.iter().filter_map(|l| l.pose) {
             if sent.insert(p)
-                && let Some(img) = rugen_content::sprite_of(def, &data.sff, p)
+                && let Some(img) = paint.get(p)
                 && !told(News::Pose(p, img))
             {
                 return false;
@@ -664,24 +847,41 @@ fn look(def: &Path, data_dir: &Path, asked: &Receiver<Build>, told: &dyn Fn(News
         }
         told(News::Chain(b, links))
     };
+    let film = |show: Show, far: bool| {
+        let mut cam = Camera::default();
+        let mut see = |w: &rugen_sim::World| cam.see(w);
+        match show {
+            Show::Move(k) => rugen_sim::trial::watch(&range, k, far, &mut see),
+            Show::Chain(b) => {
+                rugen_sim::trial::chain(&range, &b, &mut see);
+            }
+        }
+        told(News::Film(show, cam.film(&paint, &data.sff)))
+    };
+    // (only the last change of each kind counts)
+    let mut answer = |first: Option<Ask>| {
+        let (mut b, mut f) = (None, None);
+        for a in first.into_iter().chain(asked.try_iter()) {
+            match a {
+                Ask::Chain(x) => b = Some(x),
+                Ask::Film(show, far) => f = Some((show, far)),
+            }
+        }
+        b.is_none_or(&mut chain) && f.is_none_or(|(show, far)| film(show, far))
+    };
     for k in (0..SLOTS).filter(|&k| skills[k].is_some()) {
-        // (a chain somebody waits for goes first)
-        if let Some(b) = asked.try_iter().last()
-            && !chain(b)
-        {
+        // (what somebody waits for goes first)
+        if !answer(None) {
             return;
         }
         let trial = rugen_sim::trial::trial(&range, k);
-        let pic = trial
-            .pose
-            .and_then(|p| rugen_content::sprite_of(def, &data.sff, p));
+        let pic = trial.pose.and_then(|p| paint.get(p));
         if !told(News::Tried(k, trial, pic)) {
             return;
         }
     }
-    while let Ok(b) = asked.recv() {
-        // (only the last change counts)
-        if !chain(asked.try_iter().last().unwrap_or(b)) {
+    while let Ok(a) = asked.recv() {
+        if !answer(Some(a)) {
             return;
         }
     }
@@ -713,7 +913,12 @@ mod tests {
             asked: None,
             done: None,
             poses: HashSet::new(),
-            combo: false,
+            show: None,
+            filmed: None,
+            film: None,
+            films: 0,
+            since: 0,
+            view: View::Moves,
             place: 0,
             skills: Some(skills()),
             motions: Default::default(),
@@ -780,6 +985,38 @@ mod tests {
     }
 
     #[test]
+    fn a_bonus_is_kept_with_its_build() {
+        let mut s = side();
+        assert_eq!(s.build().unwrap().bonus, USUAL);
+        let b = s.build().unwrap();
+        s.keep(&Build {
+            bonus: Bonus::Guard,
+            ..b
+        });
+        assert_eq!((s.saved.using, s.build().unwrap().bonus), (1, Bonus::Guard));
+        s.put(3);
+        assert_eq!(s.build().unwrap().bonus, Bonus::Guard);
+        let text = serde_json::to_string(&s.saved).unwrap();
+        assert!(text.contains("\"guard\""), "{text}");
+        assert_eq!(serde_json::from_str::<Saved>(&text).unwrap(), s.saved);
+        s.saved.using = 0;
+        assert_eq!(s.build().unwrap().bonus, USUAL);
+    }
+
+    #[test]
+    fn the_window_shows_what_was_touched_last() {
+        let mut s = side();
+        assert_eq!(s.shown(), Some(Show::Move(0)));
+        s.show = Some(ULTIMATE);
+        assert_eq!(s.shown(), Some(Show::Move(ULTIMATE)));
+        s.view = View::Chain;
+        assert_eq!(s.shown(), s.build().map(Show::Chain));
+        // a film of something else is not it
+        s.film = Some((Show::Move(1), None, String::new()));
+        assert_eq!(s.window()["waiting"], true);
+    }
+
+    #[test]
     fn builds_are_kept_by_the_names_of_their_moves() {
         let root = std::env::temp_dir().join(format!("rugen-builds-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
@@ -791,7 +1028,10 @@ mod tests {
         assert_eq!(back.get("kfm"), Some(&s.saved));
         assert_eq!(back.len(), 2);
         let names = back["kfm"].own[0].clone().unwrap();
-        assert_eq!(build_of(&names, &skills()), s.build());
+        assert_eq!(
+            build_of(&names, &skills()).unwrap().skills,
+            s.build().unwrap().skills
+        );
         // an update took one of them away: the recommended one instead
         let mut less = skills();
         less[3] = None;

@@ -815,7 +815,20 @@ Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.
    - O quarto golpe tira 80% e o quinto 65% (`WORN`); habilidade tira tudo.
      Só o jogador.
    - A habilidade do fim espera o golpe anterior acertar (`LAST`) e a recarga.
-4. Prévia dos golpes e bônus por build.
+4. **Feita.** Prévia e bônus.
+   - Prévia (`app/src/film.rs`): o golpe tocado por último, ou o combo, em
+     movimento num quadro da tela. `trial::watch` repete o golpe, `Camera`
+     anota o que há em cada quadro e `film` desenha tudo pelo processador numa
+     imagem só (até 36 quadros, 6 s), com paletas e PalFX. 0,1 a 1 s por golpe
+     na versão otimizada. Fica só a última imagem na memória (`FILM`).
+     Efeitos presos à tela inteira ficam de fora.
+   - Bônus (`skills::Bonus`, números em `pad.rs`): força +12% nos golpes do
+     combo, defesa -10% de dano, agilidade dash 30% mais cedo, foco
+     habilidades 15% mais cedo, energia +20% de ki. A recomendada, e build
+     salva sem bônus, leva foco. O computador e os outros temas não têm bônus
+     (`Bonus::None`), e assim os replays antigos continuam valendo.
+   - Dano que não passa por HitDef (TargetLifeAdd, em agarrões e ultimates)
+     não conta para força e defesa.
 
 **Mudou do APK 117 ao 123** (tudo só nas arenas): voo e pulo com inércia,
 câmera mais longe, trombada no voo, limites pela borda real do cenário, luta 7%

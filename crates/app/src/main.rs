@@ -88,6 +88,7 @@ mod fieldfont;
 mod fightfx;
 mod fightmsg;
 mod fightrules;
+mod film;
 mod fitting;
 mod fontgen;
 mod framestats;

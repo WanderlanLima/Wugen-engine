@@ -4,7 +4,9 @@
 #   slots[] / ult / moves[] {has none pic name motion super wait damage reach far}
 #   slots[] {n on off action}, moves[] {taken on action}, hint;
 #   the chain (known, combo, switch, total): places[] {letter pic damage firm
-#   loose broken used next on off action}, blows[] {letter name pic cannot}.
+#   loose broken used next on off action}, blows[] {letter name pic cannot};
+#   film {has pic crop waiting none}; bonus, bonus_on, bonuses[] {name does on
+#   off action}.
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
 focus_time = 5
@@ -153,11 +155,155 @@ enter_time = 14
     align = "center"
 
 [[node]]
+kind = "button"
+id = "bonus"
+x = 1008
+y = 94
+w = 224
+h = 46
+on_press = "build:bonuses"
+visible = "known"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 224
+  h = 46
+  color = [0.3, 0.24, 0.04, 1.0]
+  skew = 10
+  border = 1.5
+  border_color = [1.0, 0.85, 0.2, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 224
+  h = 46
+  color = [1.0, 1.0, 1.0, 0.0]
+  skew = 10
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "{bonus}"
+  x = 12
+  y = 0
+  w = 200
+  h = 46
+  font = 1
+  scale = 1.05
+  bank = 14
+  align = "center"
+
+[[node]]
+kind = "hbox"
+id = "bonuses"
+x = 48
+y = 250
+w = 1184
+h = 226
+gap = 12.25
+items = "bonuses"
+visible = "bonus_on"
+stagger = 2
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "bonus_card"
+  w = 227
+  h = 226
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 227
+    h = 226
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+    visible = "item.off"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 227
+    h = 226
+    color = [0.3, 0.24, 0.04, 1.0]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 2.5
+    border_color = [1.0, 0.85, 0.2, 1.0]
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 227
+    h = 226
+    color = [1.0, 1.0, 1.0, 0.0]
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    x = 10
+    y = 34
+    w = 207
+    h = 40
+    font = 3
+    scale = 1.5
+    bank = 19
+    align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.does}"
+    x = 16
+    y = 100
+    w = 195
+    h = 100
+    font = 2
+    scale = 0.94
+    bank = 9
+    align = "center"
+    wrap = true
+    line_h = 26
+    max_lines = 4
+
+[[node]]
+kind = "text"
+text = "@build.pick_bonus"
+x = 48
+y = 192
+w = 1184
+h = 30
+font = 2
+scale = 0.94
+bank = 14
+visible = "bonus_on"
+enter = "left"
+enter_time = 16
+
+[[node]]
 kind = "hbox"
 id = "slots"
 x = 48
 y = 154
-w = 890
+w = 654
 h = 176
 gap = 12
 items = "slots"
@@ -168,7 +314,7 @@ enter_time = 14
   [[node.children]]
   kind = "button"
   id = "slot"
-  w = 287
+  w = 206
   h = 176
   on_press = "{item.action}"
 
@@ -176,7 +322,7 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 287
+    w = 206
     h = 176
     color = [0.098, 0.098, 0.112, 0.97]
     color_to = [0.04, 0.04, 0.048, 0.94]
@@ -188,7 +334,7 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 287
+    w = 206
     h = 176
     color = [0.16, 0.2, 0.42, 1.0]
     color_to = [0.04, 0.04, 0.048, 0.94]
@@ -200,7 +346,7 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 287
+    w = 206
     h = 176
     color = [1.0, 1.0, 1.0, 0.0]
     border = 3
@@ -221,10 +367,10 @@ enter_time = 14
     [[node.children.children]]
     kind = "image"
     image = "{item.pic}"
-    x = 54
-    y = 12
-    w = 118
-    h = 152
+    x = 10
+    y = 62
+    w = 92
+    h = 104
     fit = "contain"
     fit_y = 1
     visible = "item.has"
@@ -232,70 +378,80 @@ enter_time = 14
     [[node.children.children]]
     kind = "text"
     text = "{item.name}"
-    x = 180
-    y = 16
-    w = 97
+    x = 58
+    y = 18
+    w = 140
     h = 26
     font = 1
-    scale = 1.15
+    scale = 1.1
     bank = 11
+    align = "right"
 
     [[node.children.children]]
     kind = "text"
     text = "{item.damage}"
-    x = 180
-    y = 54
-    w = 97
+    x = 106
+    y = 74
+    w = 92
     h = 22
     font = 2
-    scale = 0.94
+    scale = 0.9
     bank = 9
 
     [[node.children.children]]
     kind = "text"
-    text = "{item.reach}"
-    x = 180
-    y = 80
-    w = 97
-    h = 22
+    text = "{item.wait}"
+    x = 106
+    y = 104
+    w = 92
+    h = 60
     font = 2
     scale = 0.84
-    bank = 12
-
-    [[node.children.children]]
-    kind = "text"
-    text = "{item.wait}"
-    x = 180
-    y = 118
-    w = 97
-    h = 40
-    font = 2
-    scale = 0.86
     bank = 14
     wrap = true
     line_h = 20
-    max_lines = 2
+    max_lines = 3
 
 [[node]]
-kind = "panel"
-x = 945
+kind = "button"
+id = "ult"
+x = 702
 y = 154
-w = 287
+w = 206
 h = 176
-color = [0.3, 0.24, 0.04, 1.0]
-color_to = [0.04, 0.04, 0.048, 0.94]
-border = 1.5
-border_color = [1.0, 0.85, 0.2, 1.0]
+on_press = "build:ult"
 visible = "ready"
 enter = "left"
 enter_time = 14
 
   [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 206
+  h = 176
+  color = [0.3, 0.24, 0.04, 1.0]
+  color_to = [0.04, 0.04, 0.048, 0.94]
+  border = 1.5
+  border_color = [1.0, 0.85, 0.2, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 206
+  h = 176
+  color = [1.0, 1.0, 1.0, 0.0]
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
   kind = "text"
   text = "ULT"
   x = 12
-  y = 14
-  w = 60
+  y = 16
+  w = 50
   h = 30
   font = 1
   scale = 1.2
@@ -304,10 +460,10 @@ enter_time = 14
   [[node.children]]
   kind = "image"
   image = "{ult.pic}"
-  x = 54
-  y = 12
-  w = 118
-  h = 152
+  x = 10
+  y = 62
+  w = 92
+  h = 104
   fit = "contain"
   fit_y = 1
   visible = "ult.has"
@@ -315,49 +471,100 @@ enter_time = 14
   [[node.children]]
   kind = "text"
   text = "{ult.name}"
-  x = 180
-  y = 16
-  w = 97
+  x = 58
+  y = 18
+  w = 140
   h = 26
   font = 1
-  scale = 1.15
+  scale = 1.1
   bank = 11
+  align = "right"
 
   [[node.children]]
   kind = "text"
   text = "{ult.damage}"
-  x = 180
-  y = 54
-  w = 97
+  x = 106
+  y = 74
+  w = 92
   h = 22
   font = 2
-  scale = 0.94
+  scale = 0.9
   bank = 9
 
   [[node.children]]
   kind = "text"
-  text = "{ult.reach}"
-  x = 180
-  y = 80
-  w = 97
-  h = 22
+  text = "{ult.wait}"
+  x = 106
+  y = 104
+  w = 92
+  h = 60
   font = 2
   scale = 0.84
+  bank = 14
+  wrap = true
+  line_h = 20
+  max_lines = 3
+
+[[node]]
+kind = "panel"
+x = 920
+y = 154
+w = 312
+h = 176
+color = [0.055, 0.055, 0.07, 1.0]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.3]
+visible = "ready"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "image"
+  image = "{film.pic}"
+  crop = "{film.crop}"
+  x = 2
+  y = 2
+  w = 308
+  h = 172
+  visible = "film.has"
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.film"
+  x = 10
+  y = 6
+  w = 200
+  h = 20
+  font = 2
+  scale = 0.76
   bank = 12
 
   [[node.children]]
   kind = "text"
-  text = "{ult.wait}"
-  x = 180
-  y = 118
-  w = 97
-  h = 40
+  text = "..."
+  x = 0
+  y = 0
+  w = 312
+  h = 176
+  font = 1
+  scale = 1.4
+  bank = 11
+  align = "center"
+  visible = "film.waiting"
+  blink = 60
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.no_film"
+  x = 10
+  y = 0
+  w = 292
+  h = 176
   font = 2
-  scale = 0.86
-  bank = 14
-  wrap = true
-  line_h = 20
-  max_lines = 2
+  scale = 0.9
+  bank = 12
+  align = "center"
+  visible = "film.none"
 
 [[node]]
 kind = "text"
@@ -736,12 +943,73 @@ enter = "left"
 enter_time = 16
 
 [[node]]
+kind = "panel"
+x = 920
+y = 376
+w = 312
+h = 176
+color = [0.055, 0.055, 0.07, 1.0]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.3]
+visible = "combo"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "image"
+  image = "{film.pic}"
+  crop = "{film.crop}"
+  x = 2
+  y = 2
+  w = 308
+  h = 172
+  visible = "film.has"
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.film"
+  x = 10
+  y = 6
+  w = 200
+  h = 20
+  font = 2
+  scale = 0.76
+  bank = 12
+
+  [[node.children]]
+  kind = "text"
+  text = "..."
+  x = 0
+  y = 0
+  w = 312
+  h = 176
+  font = 1
+  scale = 1.4
+  bank = 11
+  align = "center"
+  visible = "film.waiting"
+  blink = 60
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.no_film"
+  x = 10
+  y = 0
+  w = 292
+  h = 176
+  font = 2
+  scale = 0.9
+  bank = 12
+  align = "center"
+  visible = "film.none"
+
+[[node]]
 kind = "hbox"
 id = "blows"
 x = 48
 y = 376
-w = 1025.1
-h = 150
+w = 726.5999999999999
+h = 176
 gap = 12
 items = "blows"
 visible = "combo"
@@ -751,16 +1019,16 @@ enter_time = 14
   [[node.children]]
   kind = "button"
   id = "blow"
-  w = 158.85
-  h = 150
+  w = 109.1
+  h = 176
   on_press = "{item.action}"
 
     [[node.children.children]]
     kind = "panel"
     x = 0
     y = 0
-    w = 158.85
-    h = 150
+    w = 109.1
+    h = 176
     color = [0.098, 0.098, 0.112, 0.97]
     color_to = [0.04, 0.04, 0.048, 0.94]
     border = 1.5
@@ -770,8 +1038,8 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 158.85
-    h = 150
+    w = 109.1
+    h = 176
     color = [1.0, 1.0, 1.0, 0.0]
     border = 3
     border_color = [1.0, 1.0, 1.0, 1.0]
@@ -780,10 +1048,10 @@ enter_time = 14
     [[node.children.children]]
     kind = "image"
     image = "{item.pic}"
-    x = 46
-    y = 10
-    w = 104.85
-    h = 96
+    x = 8
+    y = 58
+    w = 93.1
+    h = 78
     fit = "contain"
     fit_y = 1
     visible = "item.has"
@@ -804,8 +1072,8 @@ enter_time = 14
     kind = "text"
     text = "{item.letter}"
     x = 0
-    y = 18
-    w = 158.85
+    y = 34
+    w = 109.1
     h = 90
     font = 3
     scale = 3.0
@@ -817,8 +1085,8 @@ enter_time = 14
     kind = "text"
     text = "{item.name}"
     x = 6
-    y = 114
-    w = 146.85
+    y = 142
+    w = 97.1
     h = 24
     font = 1
     scale = 1.0
@@ -829,18 +1097,18 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 158.85
-    h = 150
+    w = 109.1
+    h = 176
     color = [0.04, 0.04, 0.048, 0.72]
     visible = "item.cannot"
 
 [[node]]
 kind = "button"
 id = "cut"
-x = 1073.1
+x = 774.5999999999999
 y = 376
-w = 158.85
-h = 150
+w = 109.1
+h = 176
 on_press = "build:cut"
 visible = "combo"
 enter = "left"
@@ -850,8 +1118,8 @@ enter_time = 14
   kind = "panel"
   x = 0
   y = 0
-  w = 158.85
-  h = 150
+  w = 109.1
+  h = 176
   color = [0.098, 0.098, 0.112, 0.97]
   color_to = [0.04, 0.04, 0.048, 0.94]
   border = 1.5
@@ -861,8 +1129,8 @@ enter_time = 14
   kind = "panel"
   x = 0
   y = 0
-  w = 158.85
-  h = 150
+  w = 109.1
+  h = 176
   color = [1.0, 1.0, 1.0, 0.0]
   border = 3
   border_color = [1.0, 1.0, 1.0, 1.0]
@@ -873,8 +1141,8 @@ enter_time = 14
   text = "@build.cut"
   x = 8
   y = 0
-  w = 142.85
-  h = 150
+  w = 93.1
+  h = 176
   font = 1
   scale = 1.1
   bank = 11
@@ -887,7 +1155,7 @@ enter_time = 14
 kind = "text"
 text = "@build.ties"
 x = 48
-y = 540
+y = 562
 w = 1184
 h = 52
 font = 2
