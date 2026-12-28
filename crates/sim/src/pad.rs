@@ -42,6 +42,9 @@ const TWICE: i32 = 26;
 const SWING: i32 = 4;
 /// Held longer than this it was a walk, not a tap.
 const HELD: i32 = 14;
+/// An arena's guard lets through this much less: its enemies never stop
+/// coming, and a guard that costs half of every blow is worth little.
+const CHIP: i32 = 4;
 /// The computer dashes to an enemy further than this (320x240 units).
 const AI_FAR: f32 = 170.0;
 
@@ -207,6 +210,15 @@ impl World {
         let s = Arc::new(crate::skills::read(&self.data[d]));
         self.free.skills.push((d, s.clone()));
         s
+    }
+
+    /// What a guarded blow of `d` takes: less in an arena, else all of it.
+    pub(crate) fn arena_chip(&self, d: i32) -> i32 {
+        if d > 0 && self.in_free() {
+            (d / CHIP).max(1)
+        } else {
+            d
+        }
     }
 
     /// Is `i` guarding with the button?
@@ -677,6 +689,24 @@ mod tests {
         w.players[0].power = 0;
         run(&mut w, 10, "ct");
         assert!(w.players[0].state_no < 1000);
+    }
+
+    #[test]
+    fn a_guard_costs_less_in_an_arena_only() {
+        for brawl in [false, true] {
+            let Some(mut w) = world(brawl) else { return };
+            assert_eq!(
+                [40, 5, 1, 0, -8].map(|d| w.arena_chip(d)),
+                [10, 1, 1, 0, -8]
+            );
+            w.free.on = false;
+            assert_eq!(
+                [40, 5, 1, 0, -8].map(|d| w.arena_chip(d)),
+                [40, 5, 1, 0, -8]
+            );
+            w.depth.on = true;
+            assert_eq!(w.arena_chip(40), 40);
+        }
     }
 
     #[test]

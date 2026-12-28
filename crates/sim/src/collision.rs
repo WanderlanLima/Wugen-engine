@@ -809,7 +809,8 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
             let dmg = if jd {
                 0
             } else {
-                compute_damage(w, g, c, hd.guard_damage, hd.guard_kill, true)
+                let d = compute_damage(w, g, c, hd.guard_damage, hd.guard_kill, true);
+                w.arena_chip(d)
             };
             if w.players[g].life > dmg {
                 result = 2;
@@ -1132,7 +1133,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         } else if !(jd && result == 2) {
             let kill = w.players[g].ghv.kill;
             let d = compute_damage(w, g, c, hd.guard_damage, kill, true);
-            w.players[g].ghv.damage += d;
+            w.players[g].ghv.damage += w.arena_chip(d);
         }
         // dizzy / guard points (stun.rs): the hit's damage either way
         if w.combat.dizzy || w.combat.guard_break {

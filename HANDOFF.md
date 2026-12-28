@@ -729,3 +729,122 @@ Faixa do topo, CONFIRMAR, moldura da carta, luz de fundo e linha do nome usam
 a cor da etapa: P1 vermelho, P2 azul, equipe (Turns, Simul e Tag) violeta,
 ajudante amarelo; dois cursores juntos, faixa de vermelho a azul. Vem de
 `mark` (`Roster::mark_json`), uma por vez. Só o tema Strike desenha.
+
+## Wugen Server para Windows e Linux (26/12/2026)
+
+Na main do Wugen-Server desde 26/12 (`aed2382`, 0.1.17), com o ok do dono.
+
+- `desktop/` (Rust, egui, visual do Strike): Túnel, Direto (pede a porta ao
+  roteador por UPnP) e Mesma rede; regras, backup e textos iguais aos do app.
+- `patches/0011-direct.patch`: `RUGEN_DIRECT=1`. O jogo não mudou: já aceita
+  `http://ip:porta`.
+- `scripts/build-desktop.sh`, `.github/workflows/desktop.yml` e a página
+  `docs/index.html` (GitHub Pages: main, `/docs`).
+- Testado no Linux ARM: rede local, túnel real, backup e restauração, e o Direto
+  com o roteador do dono (abriu a 7777 e devolveu ao parar). Para Windows só
+  `cargo check`: nunca foi aberto lá.
+  Nenhuma luta foi jogada por esse programa.
+
+## Modos 3D (27/12/2026), ramo `modo-3d`
+
+### PAUSADO em 28/12/2026: retomar por aqui
+
+O dono foi para outro projeto e volta depois. O que está abaixo desta seção
+descreve o APK 117; o mais novo é o 123.
+
+**Estado do código**
+- No GitHub (`origin/modo-3d`): até `fcc1a99`, o APK 123 (run 52199541519).
+  Falta o teste do dono.
+- Só no aparelho, em commit: `8d8a5fd`, dois toques mais lentos também correm,
+  e o polegar não precisa sair da tela. Testes passaram.
+- Só no aparelho, em commit: `arena_chip` em `pad.rs` e `collision.rs`, defender
+  custa 1/4 do dano, só na Free Arena e no Arena Brawl (`CHIP`). Testes completos
+  passaram em 28/12 (sim 254, app 379).
+
+**Primeiros passos ao voltar**
+1. Enviar e montar o APK 124 só com o ok do dono (perguntado, sem resposta).
+2. O dono vai baixar a versão mais nova do BEYOND, em .zip ou .rar: comparar com
+   o que foi anotado da antiga antes de mudar algo no Wugen.
+3. Sugerido e não aprovado: o GOLPE emendar sozinho um golpe forte no fim da
+   sequência que acerta. Em 18 lutas simuladas com a defesa nova, o jogador
+   ganhou 1: os combos do computador são bem mais longos.
+
+**Mudou do APK 117 ao 123** (tudo só nas arenas): voo e pulo com inércia,
+câmera mais longe, trombada no voo, limites pela borda real do cenário, luta 7%
+à esquerda com botões na tela, avanço no golpe e respiro ao levantar, combo
+solta após 210 quadros, CPU espera quem está caído, defesa sem andar, corrida
+com dois toques em qualquer direção.
+
+**Falta:** puxar a luta para o centro; Roman Cancel apaga o cenário; chão que
+quebra, objetos de arremessar, fogo/gelo/eletricidade; cenários na escala do
+BEYOND; online (etapa 5).
+
+**Regras do dono:** mudança só nos modos 3D, perguntar antes de tocar em outro
+modo; o jeito como a câmera gira está perfeito, não mudar.
+
+**No celular:** em 28/12 o dono apagou a pasta do BEYOND (41 GB). Não se sabe se
+tem cópia; sem ela não dá para consultar os originais nem converter lutadores,
+e `beyond-3d/terreno/run.py`, `pcln.py` e `gotypes.py`, que apontam para ela, não
+rodam. A leitura do motor está em `/root/wugen/beyond-3d` (`COMO-FUNCIONA.md`,
+`pseudo`). A pasta `Wugen` do celular também foi zerada: 4 lutadores, nenhum
+cenário; baixar de novo pelo catálogo antes de testar. O APK 123 saiu do
+Download. Scripts da última sessão em `/root/wugen/beyond-3d/ferramentas`.
+
+Tudo no ramo `modo-3d`, nada na main: cada envio e cada APK precisam do ok do
+dono. Só offline; `ONLINE_VERSION` continua `-w2`, e a luta comum não mudou.
+
+- **Etapas:** 1 cenário `.glb`, 2 Depth Versus, 3 Free Arena, 4 Arena Brawl
+  (sem chão que quebra): prontas. **5, online: não começada.**
+- **Commits:** `6c58c2e` (↑↓ andam no Depth Versus, PULO salta; cenários até
+  100 MB; miniaturas 3D), `29e8946` (mapas 2D e 3D separados; chão dos mapas
+  640x480), `b621471` (Arena Brawl).
+- **APK:** o 116 (run 52111008721) sai do `b621471` e inclui tudo; disparado em
+  27/12, vai para Download como `Wugen-modo3d-116-teste.apk`.
+
+### Onde está
+
+- `sim/src/depth.rs`, `free.rs`, `brawl.rs`; `sim/src/ground.rs` lê as alturas
+  do próprio modelo do cenário quando a luta carrega. Com a escala do BEYOND,
+  quase todos os mapas comparados deram 92 a 100 % das alturas iguais; o Dream
+  fica uns 23 abaixo por igual, e o Time Chamber não foi remedido depois que
+  o jogo passou a ler também as partes transparentes.
+- `app/src/stage.rs` (`Scenery`, `ground`, `free_view`): a câmera livre desenha
+  as alturas 1:1, para lutador e cenário baterem (`World::free_point`).
+- `app/src/stage3d.rs`: listas por id. Free Arena 20, Arena Brawl 18, Depth
+  Versus 80; 7 não oferecidos. **Mapa 3D novo no catálogo entra aqui**, senão
+  conta como 2D até ser baixado.
+- Menu ESPECIAIS só no tema Strike; nos outros, Treino > PROFUNDIDADE.
+- Testar: `rugen play A B --stage x.def --depth | --free | --free --brawl`.
+
+### Arena Brawl
+
+PULO no ar voa (gasta poder), segurar sobe, PULO + ↓ desce. Velocidades, voo e
+arremesso são constantes no topo de `brawl.rs`, ajustadas por conta, sem teste
+na mão. Falta em relação ao BEYOND: chão que quebra, objetos de arremessar,
+gelo e fogo no terreno, derrubar ao voar contra o inimigo.
+
+### Botões e câmera das arenas (`5d57dae`, APK 117)
+
+`sim/src/pad.rs`: nas duas arenas não há comandos de direção; C + botão é um
+especial, X dash (3 cargas), Y defesa. `sim/src/skills.rs` acha o golpe de cada
+botão (`cargo run -p rugen-sim --example skills -- X.rgc/X.def` lista). As
+exigências do lutador continuam: a ULT do Yuta pede o despertar (segurar KI).
+A câmera (`free.rs`) abre o zoom para caber os dois e para nas cenas de super.
+Sim 240 e app 379 testes passaram. Os botões podem cobrir o inimigo à direita.
+
+### Testes
+
+Em `b621471`: sim 234, app 378 e render 4 passaram. O computador voando atrás
+do inimigo está programado, mas não foi visto numa foto nem tem teste próprio.
+
+### Falta
+
+- Teste do dono no celular (116): fluidez, tempo de carregar, voo, arremesso,
+  câmera, e se o controle novo do Depth Versus agradou.
+- Imagens JPEG nos modelos (Abandoned Subway, Cooling Room, Da Poolroom, Shady
+  Garage), `yshift` da câmera, MAAB Stage 4 (180 MB), figura dos mapas 3D ainda
+  não baixados (vem do catálogo, sai azul).
+
+Cenários copiados de jogos (BT3 e outros) nunca vão para o GitHub, que é
+público, nem a pasta local `/root/wugen/beyond-3d` (leitura do BEYOND e os
+medidores `medidor` e `terreno`).
