@@ -38,8 +38,10 @@ const AGAIN: i32 = 7;
 const TAP: i32 = 2;
 /// Two taps of the stick the same way this close together run for as long as
 /// it is held; it may pass its middle for so long on the way to another.
-const TWICE: i32 = 18;
+const TWICE: i32 = 26;
 const SWING: i32 = 4;
+/// Held longer than this it was a walk, not a tap.
+const HELD: i32 = 14;
 /// The computer dashes to an enemy further than this (320x240 units).
 const AI_FAR: f32 = 170.0;
 
@@ -158,6 +160,9 @@ impl Pad {
                 }
             }
             self.loose = 0;
+            if self.tapped_time <= TWICE - HELD {
+                self.tapped_time = 0;
+            }
         }
         if self.loose > SWING || now.y || hurt {
             self.run = 0;
