@@ -147,6 +147,8 @@ pub struct Free {
     pub(crate) rich: bool,
     /// The controller at work is one of them.
     pub(crate) at_door: bool,
+    /// It waits for a button.
+    pub(crate) at_link: bool,
     /// A super's scene: ticks it still counts, and whose it is.
     pub(crate) scene: i32,
     scene_by: usize,

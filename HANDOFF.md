@@ -803,7 +803,18 @@ Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.
      tela aparece uma vez para cada um.
    - Carga de ki: no máximo 270 quadros para encher (`FILL`, `pad_fills`), por
      causa do Android 17, que levava quase 50 s; só para o jogador.
-3. Editor do combo do GOLPE, até 5 golpes, com teste de quais se conectam.
+3. **Feita.** Editor do combo do GOLPE, na mesma tela (botão EDITAR COMBO):
+   até cinco lugares com A, B, C ou, só no fim, a habilidade do botão 1, 2 ou
+   3 (`Build::link`, `BLOWS`). Guardado em `builds.json`, campo `chains`
+   ("aaab2"); arquivo sem ele continua valendo.
+   - `sim/src/trial.rs::chain` segura o GOLPE com a build ao lado de alguém
+     parado e diz, lugar por lugar, se emenda (`Tie`), o dano e a pose. É o
+     mesmo caminho da luta.
+   - Um lugar anda quando o lutador começa um golpe por causa de um botão
+     (`pad_links`); o que ele emenda sozinho é do mesmo lugar.
+   - O quarto golpe tira 80% e o quinto 65% (`WORN`); habilidade tira tudo.
+     Só o jogador.
+   - A habilidade do fim espera o golpe anterior acertar (`LAST`) e a recarga.
 4. Prévia dos golpes e bônus por build.
 
 **Mudou do APK 117 ao 123** (tudo só nas arenas): voo e pulo com inércia,

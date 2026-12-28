@@ -2,7 +2,9 @@
 # Tap a button (1, 2, 3) and then a move; changes make a build of one's own.
 # Data: name who ready loading failed pick tabs[] {label on off empty action}
 #   slots[] / ult / moves[] {has none pic name motion super wait damage reach far}
-#   slots[] {n on off action}, moves[] {taken on action}, hint.
+#   slots[] {n on off action}, moves[] {taken on action}, hint;
+#   the chain (known, combo, switch, total): places[] {letter pic damage firm
+#   loose broken used next on off action}, blows[] {letter name pic cannot}.
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
 focus_time = 5
@@ -535,6 +537,415 @@ align = "center"
 visible = "failed"
 
 [[node]]
+kind = "hbox"
+id = "places"
+x = 48
+y = 154
+w = 1184
+h = 176
+gap = 12.25
+items = "places"
+visible = "combo"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "place"
+  w = 227
+  h = 176
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 227
+    h = 176
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+    visible = "item.off"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 227
+    h = 176
+    color = [0.16, 0.2, 0.42, 1.0]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 2.5
+    border_color = [0.15, 0.33, 1.0, 1.0]
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 227
+    h = 176
+    color = [1.0, 1.0, 1.0, 0.0]
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.pic}"
+    x = 52
+    y = 10
+    w = 165
+    h = 112
+    fit = "contain"
+    fit_y = 1
+    visible = "item.has"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.letter}"
+    x = 14
+    y = 8
+    w = 44
+    h = 54
+    font = 3
+    scale = 1.9
+    bank = 19
+    visible = "item.used"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "+"
+    x = 0
+    y = 0
+    w = 227
+    h = 166
+    font = 3
+    scale = 2.4
+    bank = 19
+    align = "center"
+    visible = "item.next"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.damage}"
+    x = 12
+    y = 126
+    w = 203
+    h = 20
+    font = 2
+    scale = 0.86
+    bank = 9
+    align = "center"
+    visible = "item.used"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 8
+    y = 147
+    w = 211
+    h = 22
+    color = [0.07, 0.46, 0.18, 1.0]
+    visible = "item.firm"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@build.firm"
+    x = 8
+    y = 148
+    w = 211
+    h = 20
+    font = 2
+    scale = 0.86
+    bank = 9
+    align = "center"
+    visible = "item.firm"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 8
+    y = 147
+    w = 211
+    h = 22
+    color = [0.62, 0.4, 0.02, 1.0]
+    visible = "item.loose"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@build.loose"
+    x = 8
+    y = 148
+    w = 211
+    h = 20
+    font = 2
+    scale = 0.86
+    bank = 9
+    align = "center"
+    visible = "item.loose"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 8
+    y = 147
+    w = 211
+    h = 22
+    color = [0.68, 0.08, 0.14, 1.0]
+    visible = "item.broken"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "@build.broken"
+    x = 8
+    y = 148
+    w = 211
+    h = 20
+    font = 2
+    scale = 0.86
+    bank = 9
+    align = "center"
+    visible = "item.broken"
+
+[[node]]
+kind = "text"
+text = "@build.pick_blow"
+x = 48
+y = 342
+w = 800
+h = 26
+font = 2
+scale = 0.94
+bank = 14
+visible = "combo"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "text"
+text = "{total}"
+x = 932
+y = 342
+w = 300
+h = 26
+font = 2
+scale = 0.94
+bank = 14
+align = "right"
+visible = "combo"
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "hbox"
+id = "blows"
+x = 48
+y = 376
+w = 1025.1
+h = 150
+gap = 12
+items = "blows"
+visible = "combo"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "button"
+  id = "blow"
+  w = 158.85
+  h = 150
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 158.85
+    h = 150
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 158.85
+    h = 150
+    color = [1.0, 1.0, 1.0, 0.0]
+    border = 3
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.pic}"
+    x = 46
+    y = 10
+    w = 104.85
+    h = 96
+    fit = "contain"
+    fit_y = 1
+    visible = "item.has"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.letter}"
+    x = 14
+    y = 8
+    w = 44
+    h = 54
+    font = 3
+    scale = 1.9
+    bank = 19
+    visible = "item.skill"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.letter}"
+    x = 0
+    y = 18
+    w = 158.85
+    h = 90
+    font = 3
+    scale = 3.0
+    bank = 19
+    align = "center"
+    visible = "item.plain"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.name}"
+    x = 6
+    y = 114
+    w = 146.85
+    h = 24
+    font = 1
+    scale = 1.0
+    bank = 11
+    align = "center"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 158.85
+    h = 150
+    color = [0.04, 0.04, 0.048, 0.72]
+    visible = "item.cannot"
+
+[[node]]
+kind = "button"
+id = "cut"
+x = 1073.1
+y = 376
+w = 158.85
+h = 150
+on_press = "build:cut"
+visible = "combo"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 158.85
+  h = 150
+  color = [0.098, 0.098, 0.112, 0.97]
+  color_to = [0.04, 0.04, 0.048, 0.94]
+  border = 1.5
+  border_color = [1.0, 1.0, 1.0, 0.16]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 158.85
+  h = 150
+  color = [1.0, 1.0, 1.0, 0.0]
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.cut"
+  x = 8
+  y = 0
+  w = 142.85
+  h = 150
+  font = 1
+  scale = 1.1
+  bank = 11
+  align = "center"
+  wrap = true
+  line_h = 24
+  max_lines = 2
+
+[[node]]
+kind = "text"
+text = "@build.ties"
+x = 48
+y = 540
+w = 1184
+h = 52
+font = 2
+scale = 0.86
+bank = 12
+visible = "combo"
+wrap = true
+line_h = 24
+max_lines = 2
+enter = "left"
+enter_time = 16
+
+[[node]]
+kind = "button"
+id = "switch"
+x = 248
+y = 632
+w = 280
+h = 56
+on_press = "build:view"
+visible = "known"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 280
+  h = 56
+  color = [0.16, 0.2, 0.42, 1.0]
+  skew = 13
+  border = 1.5
+  border_color = [0.15, 0.33, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 280
+  h = 56
+  color = [1.0, 1.0, 1.0, 0.0]
+  skew = 13
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "{switch}"
+  x = 0
+  y = 0
+  w = 280
+  h = 56
+  font = 1
+  scale = 1.2
+  bank = 11
+  align = "center"
+
+[[node]]
 kind = "button"
 id = "go"
 x = 972
@@ -623,9 +1034,9 @@ on_press = "build:back"
 [[node]]
 kind = "text"
 text = "@build.one_super"
-x = 250
+x = 550
 y = 632
-w = 700
+w = 400
 h = 56
 font = 2
 scale = 0.86

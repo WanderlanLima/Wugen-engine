@@ -1,19 +1,19 @@
 //! The BUILD page (`ui/build.toml`), before a fight in a Free Arena or an
 //! Arena Brawl: which three of the fighter's moves go on the buttons 1, 2
-//! and 3 ([`rugen_sim::skills::Build`]). A recommended build and three of the
+//! and 3 ([`rugen_sim::skills::Build`]), and which blows its chain has. A recommended build and three of the
 //! player's own for each fighter, kept in `builds.json`.
 //!
 //! A fighter's files rarely name its moves, so each is shown by the fighter
 //! doing it, with what it did to somebody standing there
 //! ([`rugen_sim::trial`]): found out by a thread while the page is open.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use rugen_sim::CharData;
-use rugen_sim::skills::{Build, PICKS, SLOTS, SPECIALS, Skills, ULTIMATE};
-use rugen_sim::trial::Trial;
+use rugen_sim::skills::{BLOWS, Build, CHAIN, PICKS, PLAIN, SLOTS, SPECIALS, Skills, ULTIMATE};
+use rugen_sim::trial::{Link, Tie, Trial};
 use serde_json::{Value, json};
 
 use crate::game::Transition;
@@ -34,6 +34,24 @@ struct Saved {
     /// 0: the recommended one, else one of `own` from 1.
     using: usize,
     own: [Option<[String; PICKS]>; OWN],
+    /// The chain of each of them: `a`, `b`, `c`, and `1` to `3` for the move
+    /// on a button; the usual one when missing.
+    chains: [Option<String>; OWN],
+}
+
+const LETTERS: &str = "abc123";
+
+fn chain_of(text: &str) -> Option<[Option<u8>; CHAIN]> {
+    let mut out = [None; CHAIN];
+    for (k, c) in text.chars().enumerate() {
+        *out.get_mut(k)? = Some(LETTERS.find(c)? as u8);
+    }
+    Some(out)
+}
+
+fn text_of(chain: &[Option<u8>; CHAIN]) -> String {
+    let letter = |k: &u8| LETTERS.chars().nth(usize::from(*k));
+    chain.iter().flatten().filter_map(letter).collect()
 }
 
 type File = BTreeMap<String, Saved>;
@@ -85,6 +103,10 @@ enum News {
     /// fighter's name.
     Moves(Box<(Skills, [String; SLOTS], String)>),
     Tried(usize, Trial, Option<MemImage>),
+    /// How the chain of a build went.
+    Chain(Build, [Link; CHAIN]),
+    /// A pose of a chain.
+    Pose((u16, u16), MemImage),
     Failed,
 }
 
@@ -95,6 +117,14 @@ struct Side {
     id: String,
     name: String,
     news: Option<Receiver<News>>,
+    /// Builds whose chain the thread shall do, and the last one sent.
+    asks: Option<Sender<Build>>,
+    asked: Option<Build>,
+    done: Option<(Build, [Link; CHAIN])>,
+    poses: HashSet<(u16, u16)>,
+    /// The chain is on show, not the moves; the place the next blow goes to.
+    combo: bool,
+    place: usize,
     skills: Option<Skills>,
     motions: [String; SLOTS],
     trials: [Option<Trial>; SLOTS],
@@ -109,16 +139,69 @@ impl Side {
     fn build(&self) -> Option<Build> {
         let s = self.skills.as_ref()?;
         let own = self.saved.using.checked_sub(1);
-        let own = own.and_then(|k| self.saved.own.get(k)?.as_ref());
-        Some(
-            own.and_then(|n| build_of(n, s))
-                .unwrap_or_else(|| Build::auto(s)),
-        )
+        let names = own.and_then(|k| self.saved.own.get(k)?.as_ref());
+        let mut b = names
+            .and_then(|n| build_of(n, s))
+            .unwrap_or_else(|| Build::auto(s));
+        let chain = own.and_then(|k| self.saved.chains.get(k)?.as_deref());
+        if let Some(chain) = chain.and_then(chain_of) {
+            let new = Build { chain, ..b };
+            if new.fits(s) {
+                b = new;
+            }
+        }
+        Some(b)
     }
 
-    /// Put move `k` on the chosen button. The recommended build stays as it
-    /// is: the change goes to the first of the player's own not used yet,
-    /// else to the last.
+    /// Keep `b`. The recommended build stays as it is: a change goes to the
+    /// first of the player's own not used yet, else to the last.
+    fn keep(&mut self, b: &Build) {
+        let Some(s) = self.skills.as_ref() else {
+            return;
+        };
+        let names = names_of(b, s);
+        if self.saved.using == 0 {
+            let free = self.saved.own.iter().position(Option::is_none);
+            self.saved.using = free.unwrap_or(OWN - 1) + 1;
+        }
+        let k = self.saved.using - 1;
+        self.saved.own[k] = Some(names);
+        self.saved.chains[k] = (b.chain != PLAIN).then(|| text_of(&b.chain));
+    }
+
+    /// Put blow `c` in the chosen place of the chain, and go to the next.
+    fn link(&mut self, c: u8) {
+        let Some(mut b) = self.build() else { return };
+        if b.link(self.place, c) {
+            self.keep(&b);
+            if c < BLOWS {
+                self.place = (self.place + 1).min(CHAIN - 1);
+            }
+        }
+    }
+
+    fn unlink(&mut self) {
+        let Some(mut b) = self.build() else { return };
+        if b.length() > 1 {
+            b.unlink();
+            self.keep(&b);
+            self.place = b.length();
+        }
+    }
+
+    /// Have the chain on show done, once for each change.
+    fn ask(&mut self) {
+        let b = self.build();
+        if self.combo
+            && b != self.asked
+            && let (Some(b), Some(tx)) = (b, &self.asks)
+            && tx.send(b).is_ok()
+        {
+            self.asked = Some(b);
+        }
+    }
+
+    /// Put move `k` on the chosen button.
     fn put(&mut self, k: usize) {
         let (Some(mut b), Some(s)) = (self.build(), self.skills.as_ref()) else {
             return;
@@ -127,12 +210,7 @@ impl Side {
             return;
         }
         b.put(self.slot, k as u8);
-        let names = names_of(&b, s);
-        if self.saved.using == 0 {
-            let free = self.saved.own.iter().position(Option::is_none);
-            self.saved.using = free.unwrap_or(OWN - 1) + 1;
-        }
-        self.saved.own[self.saved.using - 1] = Some(names);
+        self.keep(&b);
         self.slot = (self.slot + 1) % PICKS;
     }
 
@@ -153,6 +231,11 @@ impl Side {
                         pics.push((self.pic(k), img));
                     }
                 }
+                Ok(News::Chain(b, links)) => self.done = Some((b, links)),
+                Ok(News::Pose(key, img)) => {
+                    self.poses.insert(key);
+                    pics.push((self.pose(key), img));
+                }
                 Ok(News::Failed) => self.failed = true,
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
@@ -167,6 +250,70 @@ impl Side {
 
     fn pic(&self, k: usize) -> String {
         format!("build{}_{k}", self.player)
+    }
+
+    fn pose(&self, key: (u16, u16)) -> String {
+        format!("pose{}_{}_{}", self.player, key.0, key.1)
+    }
+
+    fn letter(c: u8) -> String {
+        let l = LETTERS.chars().nth(usize::from(c)).unwrap_or(' ');
+        l.to_ascii_uppercase().to_string()
+    }
+
+    /// The places of the chain.
+    fn places(&self, b: &Build) -> Vec<Value> {
+        let links = self.done.filter(|d| d.0 == *b).map(|d| d.1);
+        let n = b.length();
+        (0..CHAIN)
+            .map(|k| {
+                let link = links.map(|l| l[k]).filter(|_| k < n);
+                let pose = link.and_then(|l| l.pose).filter(|p| self.poses.contains(p));
+                let tie = link.map(|l| l.tie);
+                json!({
+                    "used": k < n,
+                    "next": k == n,
+                    "letter": b.chain[k].map(Self::letter).unwrap_or_default(),
+                    "has": pose.is_some(),
+                    "pic": pose.map(|p| format!("mem:{}", self.pose(p))).unwrap_or_default(),
+                    "damage": match link {
+                        Some(l) if l.damage > 0 => tf("build.damage", &[("n", &l.damage)]),
+                        None if k < n => "...".to_string(),
+                        _ => String::new(),
+                    },
+                    // (nothing comes before the first)
+                    "firm": k > 0 && tie == Some(Tie::Firm),
+                    "loose": tie == Some(Tie::Loose),
+                    "broken": tie == Some(Tie::Broken),
+                    "on": self.place == k,
+                    "off": self.place != k,
+                    "action": format!("build:place:{k}"),
+                })
+            })
+            .collect()
+    }
+
+    /// What can go in the chosen place.
+    fn blows(&self, b: &Build) -> Vec<Value> {
+        (0..BLOWS + PICKS as u8)
+            .map(|c| {
+                let mut test = *b;
+                let slot = c.checked_sub(BLOWS).map(usize::from);
+                let mut v = match slot {
+                    Some(s) => self.card(b.skills[s]),
+                    None => json!({
+                        "has": false,
+                        "name": tf("build.blow", &[("n", &Self::letter(c))]),
+                    }),
+                };
+                v["letter"] = json!(Self::letter(c));
+                v["skill"] = json!(slot.is_some());
+                v["plain"] = json!(slot.is_none());
+                v["cannot"] = json!(!test.link(self.place, c));
+                v["action"] = json!(format!("build:link:{c}"));
+                v
+            })
+            .collect()
     }
 
     /// A move as a card shows it.
@@ -257,6 +404,12 @@ impl BuildPage {
                         .unwrap_or_default(),
                     id,
                     news: None,
+                    asks: None,
+                    asked: None,
+                    done: None,
+                    poses: HashSet::new(),
+                    combo: false,
+                    place: 0,
                     skills: None,
                     motions: Default::default(),
                     trials: [None; SLOTS],
@@ -312,20 +465,23 @@ impl BuildPage {
             }
         };
         let (tx, rx) = channel();
-        side.news = Some(rx);
+        let (asks, asked) = channel();
+        (side.news, side.asks) = (Some(rx), Some(asks));
         let data_dir = self.data_dir.clone();
         let spawned = std::thread::Builder::new()
             .name("moves".into())
-            .spawn(move || look(&def, &data_dir, &|n| tx.send(n).is_ok()));
+            .spawn(move || look(&def, &data_dir, &asked, &|n| tx.send(n).is_ok()));
         side.failed = spawned.is_err();
     }
 
     /// What came in since: whether anything did, and the new pictures.
     pub fn poll(&mut self) -> (bool, Vec<(String, MemImage)>) {
         self.begin();
-        self.sides
-            .get_mut(self.at)
-            .map_or((false, Vec::new()), Side::heard)
+        let Some(side) = self.sides.get_mut(self.at) else {
+            return (false, Vec::new());
+        };
+        side.ask();
+        side.heard()
     }
 
     /// `build:<what>[:<n>]` without the prefix.
@@ -341,11 +497,23 @@ impl BuildPage {
                     && let (Some(b), Some(s)) = (side.build(), side.skills.as_ref())
                 {
                     side.saved.own[n - 1] = Some(names_of(&b, s));
+                    side.saved.chains[n - 1] = (b.chain != PLAIN).then(|| text_of(&b.chain));
                 }
                 side.saved.using = n;
+                side.place = 0;
             }
             ("slot", Some(n)) if n < PICKS => side.slot = n,
             ("move", Some(k)) => side.put(k),
+            ("view", _) if side.skills.is_some() => {
+                side.combo = !side.combo;
+                side.place = 0;
+            }
+            // (one after the last is where the chain grows)
+            ("place", Some(n)) if side.build().is_some_and(|b| n <= b.length()) => {
+                side.place = n.min(CHAIN - 1);
+            }
+            ("link", Some(c)) => side.link(c as u8),
+            ("cut", _) => side.unlink(),
             ("go", _) => {
                 if side.skills.is_some() {
                     store(&self.root, &side.id, &side.saved);
@@ -365,6 +533,7 @@ impl BuildPage {
                 setup.sim.builds = Some(builds);
                 return Some(Transition::Versus(setup, portraits));
             }
+            ("back", _) if side.combo => side.combo = false,
             ("back", _) => {
                 if self.at > 0 {
                     self.at -= 1;
@@ -431,7 +600,19 @@ impl BuildPage {
             } else {
                 String::new()
             },
-            "ready": skills.is_some(),
+            "ready": skills.is_some() && !side.combo,
+            "known": skills.is_some(),
+            "combo": skills.is_some() && side.combo,
+            "places": side.places(&build),
+            "blows": side.blows(&build),
+            "total": match side.done.filter(|d| d.0 == build) {
+                Some((_, l)) => {
+                    let sum: i32 = l.iter().map(|l| l.damage).sum();
+                    tf("build.total", &[("n", &sum)])
+                }
+                None => t("build.trying").to_string(),
+            },
+            "switch": if side.combo { t("build.skills") } else { t("build.combo") },
             "loading": skills.is_none() && !side.failed,
             "failed": side.failed,
             "tabs": tabs,
@@ -445,7 +626,7 @@ impl BuildPage {
 
 /// Load the fighter of `def` and do each of its moves; `told` is `false` once
 /// nobody listens.
-fn look(def: &Path, data_dir: &Path, told: &dyn Fn(News) -> bool) {
+fn look(def: &Path, data_dir: &Path, asked: &Receiver<Build>, told: &dyn Fn(News) -> bool) {
     let data = match CharData::load_with_data(def, data_dir) {
         Ok(d) => d,
         Err(e) => {
@@ -470,12 +651,37 @@ fn look(def: &Path, data_dir: &Path, told: &dyn Fn(News) -> bool) {
     let Some(range) = rugen_sim::trial::range(&data) else {
         return;
     };
+    let mut sent = HashSet::new();
+    let mut chain = |b: Build| {
+        let links = rugen_sim::trial::chain(&range, &b);
+        for p in links.iter().filter_map(|l| l.pose) {
+            if sent.insert(p)
+                && let Some(img) = rugen_content::sprite_of(def, &data.sff, p)
+                && !told(News::Pose(p, img))
+            {
+                return false;
+            }
+        }
+        told(News::Chain(b, links))
+    };
     for k in (0..SLOTS).filter(|&k| skills[k].is_some()) {
+        // (a chain somebody waits for goes first)
+        if let Some(b) = asked.try_iter().last()
+            && !chain(b)
+        {
+            return;
+        }
         let trial = rugen_sim::trial::trial(&range, k);
         let pic = trial
             .pose
             .and_then(|p| rugen_content::sprite_of(def, &data.sff, p));
         if !told(News::Tried(k, trial, pic)) {
+            return;
+        }
+    }
+    while let Ok(b) = asked.recv() {
+        // (only the last change counts)
+        if !chain(asked.try_iter().last().unwrap_or(b)) {
             return;
         }
     }
@@ -503,6 +709,12 @@ mod tests {
             id: "kfm".into(),
             name: "KFM".into(),
             news: None,
+            asks: None,
+            asked: None,
+            done: None,
+            poses: HashSet::new(),
+            combo: false,
+            place: 0,
             skills: Some(skills()),
             motions: Default::default(),
             trials: [None; SLOTS],
@@ -532,6 +744,39 @@ mod tests {
         let was = s.build();
         s.put(ULTIMATE);
         assert_eq!(s.build(), was);
+    }
+
+    #[test]
+    fn a_chain_is_kept_with_its_build() {
+        let mut s = side();
+        s.place = 3;
+        s.link(1);
+        assert_eq!((s.saved.using, s.place), (1, 4));
+        s.link(BLOWS + 2);
+        assert_eq!(s.saved.chains[0].as_deref(), Some("aaab3"));
+        assert_eq!(s.build().unwrap().chain, [0, 0, 0, 1, 5].map(Some));
+        // the moves change, the chain stays
+        s.put(3);
+        assert_eq!(s.saved.chains[0].as_deref(), Some("aaab3"));
+        // a move cannot begin it
+        s.place = 0;
+        s.link(BLOWS);
+        assert_eq!(s.saved.chains[0].as_deref(), Some("aaab3"));
+        s.unlink();
+        s.unlink();
+        assert_eq!(s.build().unwrap().chain, PLAIN);
+        assert_eq!((s.saved.chains[0].as_deref(), s.place), (None, 3));
+        // the recommended one keeps the usual chain; so does a wrong text
+        s.saved.chains[0] = Some("aaaaaa".into());
+        assert_eq!(s.build().unwrap().chain, PLAIN);
+        s.saved.chains[0] = Some("1a".into());
+        assert_eq!(s.build().unwrap().chain, PLAIN);
+        // a file from before the chains
+        let old = r#"{"using":1,"own":[["m3","m1","m4"],null,null]}"#;
+        let old: Saved = serde_json::from_str(old).unwrap();
+        s.saved = old;
+        assert_eq!(s.build().unwrap().skills[0], Some(3));
+        assert_eq!(s.build().unwrap().chain, PLAIN);
     }
 
     #[test]

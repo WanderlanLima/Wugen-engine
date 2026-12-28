@@ -2687,6 +2687,7 @@ impl World {
                 continue;
             }
             self.free.at_door = door.open;
+            self.free.at_link = matches!(c.op, Sctrl::ChangeState { .. }) && self.pad_asks(c);
             if let Some(ps) = persist.get_mut(ci) {
                 *ps = c.persistent;
             }
@@ -2713,6 +2714,9 @@ impl World {
                     || !self.pad_begins(i, v, self.free.at_door)
                 {
                     return false;
+                }
+                if self.free.at_link {
+                    self.pad_links(i, v);
                 }
                 self.change_state(i, v, a, c);
                 return true;

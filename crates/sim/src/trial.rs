@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use crate::skills::{Build, ULTIMATE};
+use crate::skills::{BLOWS, Build, CHAIN, ULTIMATE};
 use crate::{Buttons, CharData, Stage, World};
 
 /// What a move did to somebody who only stands there.
@@ -46,21 +46,27 @@ const NEAR: f32 = 45.0;
 const AWAY: f32 = 150.0;
 const LONG: i32 = 1500;
 
-fn tried(range: &World, k: usize, apart: f32) -> Trial {
+/// The two of them `apart`, the first with `build`.
+fn near(range: &World, apart: f32, build: Build) -> World {
     let mut w = range.clone();
     let u = w.depth_unit();
     w.free_put(0, -apart / 2.0 * u, 0.0);
     w.free_put(1, apart / 2.0 * u, 0.0);
+    w.free.builds[0] = Some(build);
+    for _ in 0..30 {
+        w.step(&[]);
+    }
+    w
+}
+
+fn tried(range: &World, k: usize, apart: f32) -> Trial {
     let ult = k == ULTIMATE;
-    let mut build = Build::auto(&crate::skills::read(&w.data[w.players[0].data]));
+    let mut build = Build::auto(&crate::skills::read(&range.data[range.players[0].data]));
     if !ult && build.ultimate != Some(k as u8) {
         build.skills = [Some(k as u8), None, None];
     }
-    w.free.builds[0] = Some(build);
+    let mut w = near(range, apart, build);
     let none = Buttons::default();
-    for _ in 0..30 {
-        w.step(&[none, none]);
-    }
     let full = w.players[1].life_max;
     w.players[1].life = full;
     w.players[0].power = if ult { w.players[0].power_max } else { 0 };
@@ -104,6 +110,87 @@ fn tried(range: &World, k: usize, apart: f32) -> Trial {
         }
     }
     out.pose = boxed.or(hits).or_else(|| seen.get(seen.len() / 2).copied());
+    out
+}
+
+/// How a blow of a chain went.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tie {
+    /// It did not come out, or touched nobody.
+    #[default]
+    Broken,
+    /// It hit somebody who was free again before it.
+    Loose,
+    /// It hit somebody still held by the last one.
+    Firm,
+}
+
+/// One blow of a chain, done after the ones before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Link {
+    pub tie: Tie,
+    pub damage: i32,
+    pub pose: Option<(u16, u16)>,
+}
+
+/// Hold the button of the blows with `build` near somebody who only stands
+/// there: each place of its chain.
+pub fn chain(range: &World, build: &Build) -> [Link; CHAIN] {
+    let mut w = near(range, NEAR, *build);
+    let none = Buttons::default();
+    let hold = Buttons { a: true, ..none };
+    w.players[0].power = 0;
+    let n = build.length();
+    let ends = build.chain[n.max(1) - 1].is_some_and(|k| k >= BLOWS);
+    let mut out = [Link::default(); CHAIN];
+    let mut boxed = [false; CHAIN];
+    let full = w.players[1].life_max;
+    let mut last = full;
+    w.players[1].life = full;
+    // the place it is at, from 1; whether the other got away since the last
+    // hit; ticks since it was over
+    let (mut at, mut away, mut over) = (0usize, true, 0);
+    for t in 0..LONG {
+        w.step(&[if over == 0 { hold } else { none }, none]);
+        let (done, on) = w.pad_at(0);
+        let p = &w.players[0];
+        let blow = (200..1000).contains(&p.state_no) && !p.ctrl;
+        if on.is_some() && ends && at + 1 == n {
+            at = n;
+        } else if blow && usize::from(done) > at {
+            at = usize::from(done).min(n);
+        } else if at > 0 && !blow && on.is_none() {
+            over += 1;
+        }
+        let hurt = (last - w.players[1].life).max(0);
+        last = w.players[1].life;
+        if last * 2 < full {
+            (w.players[1].life, last) = (full, full);
+        }
+        if let Some(k) = at.checked_sub(1) {
+            if hurt > 0 {
+                out[k].damage += hurt;
+                if out[k].tie == Tie::Broken {
+                    out[k].tie = if away && k > 0 { Tie::Loose } else { Tie::Firm };
+                }
+                away = false;
+            } else {
+                away |= w.players[1].ctrl;
+            }
+            if over == 0
+                && !boxed[k]
+                && let Some((key, hit)) = pose(&w)
+            {
+                if hit || out[k].pose.is_none() {
+                    out[k].pose = Some(key);
+                }
+                boxed[k] = hit;
+            }
+        }
+        if over > 60 || (at == 0 && t > 60) || w.round.round_state() != 2 {
+            break;
+        }
+    }
     out
 }
 

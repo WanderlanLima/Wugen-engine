@@ -18,7 +18,7 @@
 use crate::free::Walker;
 use crate::hit::MoveContact;
 use crate::input::Buttons;
-use crate::skills::{Build, PICKS, SPECIALS, Skills};
+use crate::skills::{BLOWS, Build, PICKS, PLAIN, SPECIALS, Skills};
 use crate::world::World;
 use rugen_cns::state::{MoveType, StateType};
 use std::sync::Arc;
@@ -34,6 +34,8 @@ const SAFE: i32 = 6;
 /// Ticks a move of the build takes to come back once it is over: a special, a
 /// super.
 pub const COOL: [i32; 2] = [300, 780];
+/// What the fourth and the fifth blow of a chain still do, in hundredths.
+pub const WORN: [i32; 2] = [80, 65];
 /// Ticks an empty bar takes to fill, at most, while a player charges.
 const FILL: i32 = 270;
 /// `want` and `on` of the ultimate; the others are the picks, from 0.
@@ -47,8 +49,12 @@ const KEEP: i32 = 12;
 const AGAIN: i32 = 7;
 const TAP: i32 = 2;
 /// A blow that has not gone on to the next of its build by now belongs to a
-/// fighter whose chain goes another way: it gets the other buttons too.
+/// fighter whose chain goes another way: it gets the other buttons too, when
+/// its player did not choose them.
 const LATE: i32 = 34;
+/// Ticks the last blow gets to land before the move that ends a chain (it
+/// comes at once when it did; the blows of a helper cannot tell).
+const LAST: i32 = 18;
 /// Two taps of the stick the same way this close together run for as long as
 /// it is held; it may pass its middle for so long on the way to another.
 const TWICE: i32 = 26;
@@ -107,8 +113,6 @@ pub(crate) struct Pad {
     /// The blow to send next (a, b, c), the attack seen last, how often the
     /// next one was tried, and the press being made.
     chain: u8,
-    seen: i32,
-    seen_time: i32,
     tries: u8,
     tap: i32,
     wait: i32,
@@ -151,8 +155,6 @@ impl Default for Pad {
             fill_time: 0,
             leap: 0,
             chain: 0,
-            seen: -1,
-            seen_time: 0,
             tries: 0,
             tap: 0,
             wait: 0,
@@ -364,6 +366,53 @@ impl World {
         true
     }
 
+    /// `i` begins blow `no` because its player pressed a button: one more of
+    /// its chain. (What a blow goes on to by itself is still that one.)
+    pub(crate) fn pad_links(&mut self, i: usize, no: i32) {
+        let p = &self.players[i];
+        let from = (200..1000).contains(&p.state_no) && !p.ctrl;
+        if !self.pad_rules(i) || p.ai_level > 0 || !(200..1000).contains(&no) {
+            return;
+        }
+        let pad = &mut self.walker_mut(i).pad;
+        pad.chain = if from { pad.chain.saturating_add(1) } else { 1 };
+        pad.tries = 0;
+    }
+
+    /// Does controller `c` wait for a button?
+    pub(crate) fn pad_asks(&self, c: &crate::chardata::Ctrl) -> bool {
+        if !self.arena_keys() {
+            return false;
+        }
+        let mut names = Vec::new();
+        let codes = c.triggerall.iter().chain(c.triggers.iter().flatten());
+        codes.for_each(|t| crate::skills::asks(t, &mut names));
+        !names.is_empty()
+    }
+
+    /// Damage `d` of a blow by `c`: the ones a player added to the chain do
+    /// less and less.
+    pub(crate) fn arena_worn(&self, c: usize, d: i32) -> i32 {
+        let p = &self.players[c];
+        let i = if p.helper_index > 0 { p.root } else { c };
+        if d <= 0 || !self.pad_rules(i) || self.players[i].ai_level > 0 {
+            return d;
+        }
+        let pad = self.walker(i).pad;
+        let more = usize::from(pad.chain).saturating_sub(PLAIN.iter().flatten().count());
+        let blow = (200..1000).contains(&self.players[i].state_no);
+        match more.checked_sub(1).filter(|_| blow) {
+            Some(k) => (d * WORN[k.min(WORN.len() - 1)] / 100).max(1),
+            None => d,
+        }
+    }
+
+    /// The blows done of the chain of `i`, and the button whose move is on.
+    pub(crate) fn pad_at(&self, i: usize) -> (u8, Option<u8>) {
+        let pad = self.walker(i).pad;
+        (pad.chain, pad.on.checked_sub(1))
+    }
+
     /// Is `i` in one of its moves, whose price was its wait?
     pub(crate) fn pad_paid(&self, i: usize) -> bool {
         self.pad_rules(i) && self.walker(i).pad.on > 0
@@ -449,14 +498,11 @@ impl World {
         } else if now.t && !was.t && !now.y {
             pad.leap = KEEP;
         }
-        // the chain goes on once the last blow came out
-        let blow = p.move_type == MoveType::A && (200..1000).contains(&p.state_no);
+        // the chain goes on once the last blow came out ([`World::pad_links`])
+        let blow = (200..1000).contains(&p.state_no) && !p.ctrl;
         if !blow {
-            (pad.chain, pad.seen, pad.tries) = (0, -1, if now.a { pad.tries } else { 0 });
-        } else if p.state_no != pad.seen || p.state_time < pad.seen_time {
-            (pad.chain, pad.seen, pad.tries) = (pad.chain.saturating_add(1), p.state_no, 0);
+            pad.chain = 0;
         }
-        pad.seen_time = p.state_time;
         (b.s, pad.fill) = (false, pad.fill && now.s);
         let new = |now: bool, before: bool| now && !before;
         let of = |b: Buttons| [b.b, b.c, b.z, b.s];
@@ -493,13 +539,21 @@ impl World {
         if goes && now.a && (!was.a || pad.wait == 0) && pad.tap == 0 {
             (pad.tap, pad.wait) = (TAP, AGAIN);
             pad.tries = pad.tries.saturating_add(1);
+            // (its last may be a move on a button, when that is ready)
+            if let Some(slot) = next.and_then(|k| k.checked_sub(BLOWS)) {
+                pad.tap = 0;
+                let hit = p.mctype != MoveContact::None || p.state_time > LAST;
+                if pad.cool[usize::from(slot)] == 0 && hit {
+                    (pad.want, pad.want_time) = (slot, KEEP);
+                }
+            }
         }
         if pad.tap > 0 {
             pad.tap -= 1;
             // (a fighter whose chain goes another way gets the others too)
             let own = next.unwrap_or(0);
             let k = match pad.tries {
-                n if blow && p.state_time > LATE => (own + 1 + n % 2) % 3,
+                n if blow && chain == PLAIN && p.state_time > LATE => (own + 1 + n % 2) % 3,
                 _ => own,
             };
             match k {
@@ -1060,7 +1114,8 @@ mod tests {
         let sent = |w: &mut World, pad: &mut Walker, chain: u8| {
             w.players[0].move_type = MoveType::A;
             (w.players[0].state_no, w.players[0].state_time) = (200, 5);
-            (pad.pad.chain, pad.pad.seen, pad.pad.seen_time) = (chain, 200, 4);
+            w.players[0].ctrl = false;
+            pad.pad.chain = chain;
             (pad.pad.tap, pad.pad.wait, pad.pad.held) = (0, 0, 0);
             let mut b = keys("a");
             w.pad_read(0, pad, &mut b);
@@ -1070,6 +1125,36 @@ mod tests {
             assert_eq!(sent(&mut w, &mut pad, k), (true, false, false));
         }
         assert_eq!(sent(&mut w, &mut pad, 3), (false, false, false), "over");
+        // one's own, and a move on a button at its end
+        let mut own = w.pad_build(0).1;
+        assert!(own.link(1, 1) && own.link(2, 2) && own.link(3, BLOWS + 1));
+        w.free.builds[0] = Some(own);
+        assert_eq!(sent(&mut w, &mut pad, 1), (false, true, false));
+        assert_eq!(sent(&mut w, &mut pad, 2), (false, false, true));
+        assert_eq!(sent(&mut w, &mut pad, 3), (false, false, false));
+        assert_eq!(pad.pad.want_time, 0, "the last blow lands first");
+        w.players[0].mctype = MoveContact::Hit;
+        sent(&mut w, &mut pad, 3);
+        assert_eq!((pad.pad.want, pad.pad.want_time), (1, KEEP));
+        (pad.pad.want_time, pad.pad.cool[1]) = (0, 60);
+        sent(&mut w, &mut pad, 3);
+        assert_eq!(pad.pad.want_time, 0, "it waits still");
+    }
+
+    #[test]
+    fn blows_added_to_a_chain_do_less() {
+        let Some(mut w) = world(false) else { return };
+        let done = |w: &mut World, chain: u8, no: i32| {
+            w.walker_mut(0).pad.chain = chain;
+            w.players[0].state_no = no;
+            w.arena_worn(0, 50)
+        };
+        assert_eq!(done(&mut w, 3, 200), 50);
+        assert_eq!(done(&mut w, 4, 200), 40);
+        assert_eq!(done(&mut w, 5, 200), 32);
+        assert_eq!(done(&mut w, 5, 1000), 50, "a move does all of it");
+        w.players[0].ai_level = 4;
+        assert_eq!(done(&mut w, 5, 200), 50);
     }
 
     #[test]

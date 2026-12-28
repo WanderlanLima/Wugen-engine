@@ -44,7 +44,7 @@ impl Skill {
 pub type Skills = [Option<Skill>; SLOTS];
 
 /// Commands `code` wants done (not `command != "x"`).
-fn asks(code: &Code, out: &mut Vec<String>) {
+pub(crate) fn asks(code: &Code, out: &mut Vec<String>) {
     for (k, op) in code.ops.iter().enumerate() {
         if let Op::Trigger(T::Command(name)) = op
             && !matches!(code.ops.get(k + 1), Some(Op::LNot))
@@ -154,16 +154,23 @@ pub fn doors(data: &CharData, skills: &Skills) -> Doors {
 
 /// What a fighter takes to an arena: three of its moves (places in
 /// [`Skills`]), its ultimate, and the blows of its chain.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct Build {
     pub skills: [Option<u8>; PICKS],
     pub ultimate: Option<u8>,
-    /// a, b or c (0 to 2); it ends with the first `None`.
+    /// a, b or c (0 to 2), or as the last one the move on a button (from
+    /// [`BLOWS`]); it ends with the first `None`.
     pub chain: [Option<u8>; CHAIN],
 }
 
 pub const PICKS: usize = 3;
 pub const CHAIN: usize = 5;
+/// Blows there are: a, b and c.
+pub const BLOWS: u8 = 3;
+/// The chain of [`Build::auto`].
+pub const PLAIN: [Option<u8>; CHAIN] = [Some(0), Some(0), Some(0), None, None];
 
 impl Build {
     /// Can a fighter with `skills` take it: moves it has, each once, one
@@ -183,8 +190,56 @@ impl Build {
                 .all(|k| has(*k) && Some(*k as u8) != self.ultimate)
             && (1..picks.len()).all(|k| !picks[..k].contains(&picks[k]))
             && supers <= 1
-            && self.chain[0].is_some()
-            && self.chain.iter().flatten().all(|k| *k < 3)
+            && self.links()
+    }
+
+    /// Blows without a gap, and a move on a button only after them.
+    fn links(&self) -> bool {
+        let n = self.length();
+        let last = |k: usize, c: u8| match c.checked_sub(BLOWS) {
+            None => true,
+            Some(slot) => {
+                k > 0
+                    && k + 1 == n
+                    && self
+                        .skills
+                        .get(usize::from(slot))
+                        .is_some_and(Option::is_some)
+            }
+        };
+        let mut all = self.chain.iter().enumerate();
+        n > 0 && all.all(|(k, c)| c.map_or(k >= n, |c| k < n && last(k, c)))
+    }
+
+    /// How many blows its chain has.
+    pub fn length(&self) -> usize {
+        self.chain.iter().take_while(|c| c.is_some()).count()
+    }
+
+    /// Put `c` in place `at` of the chain; `false` when it cannot go there.
+    /// A move ends the chain.
+    pub fn link(&mut self, at: usize, c: u8) -> bool {
+        let mut new = *self;
+        let n = self.length();
+        if at >= CHAIN || at > n || (at == n && n > 0 && self.chain[n - 1] >= Some(BLOWS)) {
+            return false;
+        }
+        new.chain[at] = Some(c);
+        if c >= BLOWS {
+            new.chain[at + 1..].fill(None);
+        }
+        let ok = new.links();
+        if ok {
+            *self = new;
+        }
+        ok
+    }
+
+    /// Take the last blow away; one always stays.
+    pub fn unlink(&mut self) {
+        if let Some(k) = self.length().checked_sub(1).filter(|k| *k > 0) {
+            self.chain[k] = None;
+        }
     }
 
     /// Put move `k` on button `slot`: one that is on another button, and the
@@ -210,7 +265,7 @@ impl Build {
         let mut specials = (0..SPECIALS).filter(has);
         let mut out = Self {
             ultimate: ultimate.map(|k| k as u8),
-            chain: [Some(0), Some(0), Some(0), None, None],
+            chain: PLAIN,
             ..Default::default()
         };
         let mut picks: Vec<usize> = specials.by_ref().take(PICKS - 1).collect();
@@ -330,5 +385,33 @@ mod tests {
         let mut few = all();
         few[1] = None;
         assert!(!auto.fits(&few));
+    }
+
+    #[test]
+    fn a_chain_ends_with_a_move() {
+        let s = all();
+        let mut b = Build::auto(&s);
+        assert!(b.link(3, 1) && b.link(4, 2));
+        assert_eq!(b.chain, [0, 0, 0, 1, 2].map(Some));
+        assert!(b.fits(&s) && !b.link(5, 0), "five at most");
+        // a move on a button cuts what came after it, and nothing follows it
+        assert!(b.link(2, BLOWS + 1));
+        assert_eq!(b.chain, [Some(0), Some(0), Some(4), None, None]);
+        assert!(b.fits(&s) && !b.link(3, 0) && !b.link(0, BLOWS));
+        assert!(b.link(2, 2) && b.link(3, 0));
+        // no gap, no button that is empty
+        assert!(
+            !Build {
+                chain: [Some(0), None, Some(0), None, None],
+                ..b
+            }
+            .fits(&s)
+        );
+        b.skills[2] = None;
+        assert!(!b.link(2, BLOWS + 2));
+        for _ in 0..9 {
+            b.unlink();
+        }
+        assert_eq!(b.length(), 1);
     }
 }
