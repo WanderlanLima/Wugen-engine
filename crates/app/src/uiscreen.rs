@@ -471,6 +471,16 @@ pub struct UiScreen {
     /// ([`crate::cardart::fills`]).
     plates: [bool; 2],
     feature_at: usize,
+    /// Title: the owner's banners and clips ([`crate::showcase`]), each with
+    /// the first of its fighters; the one whose turn it is (`None`: a
+    /// featured fighter's), since when, and how many fighters went by.
+    shows: Vec<(crate::events::Event, Option<Featured>)>,
+    turn: Option<usize>,
+    turned: u64,
+    passed: usize,
+    /// The clip on show, there or on the owner's page.
+    reel: Option<crate::reel::Reel>,
+    stream: crate::reel::Stream,
     /// Title: the owner's notices ([`crate::events`]): the one on show, and
     /// whether it is open.
     event_at: usize,
@@ -481,7 +491,7 @@ pub struct UiScreen {
     /// Title: why something just asked for does not open ([`crate::control`]).
     stop: Option<crate::control::Stop>,
     /// Title: the panel and the hour its facts are of.
-    told: (u64, u64),
+    told: (u64, u64, u64),
     /// Title: arena facts, computed once.
     arenas: Value,
     /// Title: stage for the featured fighter's training run.
@@ -678,6 +688,49 @@ fn layout_moves(
 }
 /// Ticks each featured fighter stays on the title.
 const FEATURE_TICKS: u64 = 300;
+/// Featured fighters between one round of the showcase and the next.
+const BETWEEN: usize = 3;
+
+/// Where the owner's page goes when it is left for a while.
+fn out(go: crate::adminscreen::Go) -> Transition {
+    match go {
+        crate::adminscreen::Go::Look => Transition::Title,
+        crate::adminscreen::Go::Try(id) => Transition::TryFighter(id),
+    }
+}
+
+/// What the title's facts were made of: the panel, the hour, the files here.
+fn title_facts() -> (u64, u64, u64) {
+    let hour = rugen_fair::trust::now() / 3600;
+    (
+        crate::panel::get().when,
+        hour,
+        crate::showcase::generation(),
+    )
+}
+
+/// Whose turn comes after `now`, among `shows` and the featured `fighters`
+/// (0: they take none).
+fn next_turn(
+    now: Option<usize>,
+    shows: usize,
+    fighters: usize,
+    passed: &mut usize,
+) -> Option<usize> {
+    match now {
+        Some(i) if i + 1 < shows => Some(i + 1),
+        Some(_) if fighters == 0 => Some(0),
+        Some(_) => {
+            *passed = 1;
+            None
+        }
+        None if shows > 0 && *passed >= BETWEEN.min(fighters) => Some(0),
+        None => {
+            *passed += 1;
+            None
+        }
+    }
+}
 
 /// Menu confirm / back key names for a device: Enter / Esc, or the pad's
 /// South / East buttons by its family's names.
@@ -1155,7 +1208,8 @@ impl UiScreen {
         feats.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
         self.featured = feats.into_iter().map(|(_, f)| f).collect();
         let (panel, now) = (crate::panel::get(), rugen_fair::trust::now());
-        self.told = (panel.when, now / 3600);
+        self.told = title_facts();
+        self.set_shows(&panel, now);
         // an APK too old says so, once each time the game opens
         static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let Some(stop) = crate::control::outdated()
@@ -1339,23 +1393,157 @@ impl UiScreen {
 
     /// Fighter on the title's feature panel.
     fn featured_json(&self) -> Value {
-        let plate = |f: &Featured| crate::cardart::is_plate(Path::new(&f.art));
-        match self.featured.get(self.feature_at) {
+        let plate = |f: &&Featured| crate::cardart::is_plate(Path::new(&f.art));
+        let show = self.presented().is_some();
+        match self.feature() {
+            // (the showcase is what is seen: of its fighter, the button)
+            Some(f) if show => json!({
+                "name": "", "art": "", "source": f.source,
+                "present": true, "named": false, "empty": false, "week": false,
+                "away": f.def.is_none(),
+                "here": f.def.is_some() && crate::control::training(),
+            }),
             Some(f) => json!({
                 "name": f.name,
                 "art": f.art,
-                "plate": plate(f),
-                "cutout": !plate(f),
+                "plate": plate(&f),
+                "cutout": !plate(&f),
                 "source": f.source,
                 "present": true,
+                "named": true,
+                "empty": false,
                 "week": f.week,
                 "away": f.def.is_none(),
                 "here": f.def.is_some() && crate::control::training(),
             }),
             None => {
-                json!({ "name": "", "art": "", "source": "", "present": false, "week": false, "away": false })
+                json!({ "name": "", "art": "", "source": "", "present": false, "named": false, "empty": !show, "week": false, "away": false })
             }
         }
+    }
+
+    /// The owner's banner or clip whose turn it is.
+    fn presented(&self) -> Option<&crate::events::Event> {
+        Some(&self.shows.get(self.turn?)?.0)
+    }
+
+    /// The fighter the title's button is about.
+    fn feature(&self) -> Option<&Featured> {
+        match self.turn.and_then(|i| self.shows.get(i)) {
+            Some((_, f)) => f.as_ref(),
+            None => self.featured.get(self.feature_at),
+        }
+    }
+
+    fn show_json(&self) -> Value {
+        match (self.presented(), self.turn) {
+            (Some(e), Some(at)) => {
+                let mut v = crate::showcase::json(e, at, self.shows.len());
+                // (a notice stands to the right of its title)
+                let tight = !crate::events::on_show(&crate::panel::get(), rugen_fair::trust::now())
+                    .is_empty();
+                (v["tight"], v["roomy"]) = (tight.into(), (!tight).into());
+                v
+            }
+            _ => json!({ "on": false }),
+        }
+    }
+
+    /// The showcase as the panel has it now; the one on show keeps its turn.
+    fn set_shows(&mut self, panel: &crate::panel::Panel, now: u64) {
+        // (another theme has no place for it)
+        let all = if self.ui.has("showcase") {
+            crate::showcase::on_show(panel, now)
+        } else {
+            Vec::new()
+        };
+        let all: Vec<_> = all
+            .into_iter()
+            .map(|(_, e)| {
+                let who = e.fighters.iter().find_map(|k| self.of_the_week(k));
+                (e.clone(), who.map(|f| Featured { week: false, ..f }))
+            })
+            .collect();
+        let was = self.presented().map(|e| e.show.media.clone());
+        let same = was.and_then(|m| all.iter().position(|x| x.0.show.media == m));
+        if same.is_none() {
+            self.turned = self.ticks;
+        }
+        self.turn = same.or((!all.is_empty()).then_some(0));
+        self.shows = all;
+    }
+
+    /// Whoever had its time gives way: the showcase first, then a few of the
+    /// featured fighters, unless one is pinned. `true`: another is on.
+    fn take_turns(&mut self) -> bool {
+        let gone = self.ticks.saturating_sub(self.turned);
+        let done = match self.presented() {
+            Some(e) if e.show.clip() => self
+                .reel
+                .as_ref()
+                .is_some_and(|r| (r.over() && gone >= FEATURE_TICKS) || r.broken()),
+            Some(e) if cfg!(target_os = "android") && e.show.online().is_some() => {
+                self.stream.done(gone)
+            }
+            _ => gone >= FEATURE_TICKS,
+        };
+        if !done {
+            return false;
+        }
+        self.turned = self.ticks;
+        let pinned = self.shows.iter().any(|x| x.0.show.pinned);
+        let next = next_turn(
+            self.turn,
+            self.shows.len(),
+            if pinned { 0 } else { self.featured.len() },
+            &mut self.passed,
+        );
+        if next == self.turn && self.turn.is_some() {
+            return false;
+        }
+        if next.is_none() {
+            self.feature_at = (self.feature_at + 1) % self.featured.len().max(1);
+        }
+        self.turn = next;
+        true
+    }
+
+    /// The clip on show goes on, and YouTube's player is where it belongs.
+    fn tick_reel(&mut self, r: &mut Renderer) {
+        let want = match self.kind {
+            UiKind::Title => self
+                .presented()
+                .filter(|e| e.show.clip())
+                .and_then(|e| e.show.media.as_ref()?.local()),
+            UiKind::Admin => self.admin.as_ref().and_then(|p| p.preview()),
+            _ => return,
+        };
+        if want.as_deref() != self.reel.as_ref().map(|r| r.file.as_path()) {
+            crate::reel::free(r, &mut self.textures);
+            self.reel = want.map(|f| crate::reel::Reel::open(&f));
+        }
+        if let Some(reel) = &mut self.reel {
+            reel.tick(r, &mut self.textures);
+        }
+        let settled = self.ticks.saturating_sub(self.turned) > 24;
+        let free = settled && !self.covered() && !self.ui.leaving();
+        let online = self.presented().and_then(|e| e.show.online());
+        let at = online.filter(|_| free).and_then(|id| {
+            let at = self.ui.rect_of("showcase")?;
+            let (vw, vh) = viewport(self.window);
+            let k = [self.window.0 as f32 / vw, self.window.1 as f32 / vh];
+            let px = |v: f32, k: f32| libm::roundf(v * k) as i32;
+            Some((
+                id.to_string(),
+                [
+                    px(at.x, k[0]),
+                    px(at.y, k[1]),
+                    px(at.w, k[0]),
+                    px(at.h, k[1]),
+                ],
+            ))
+        });
+        self.stream.want(at);
     }
 
     /// The players' last input devices (keyboard or a pad family): hints
@@ -1511,12 +1699,18 @@ impl UiScreen {
             featured: Vec::new(),
             plates: [false; 2],
             feature_at: 0,
+            shows: Vec::new(),
+            turn: None,
+            turned: 0,
+            passed: 0,
+            reel: None,
+            stream: Default::default(),
             event_at: 0,
             player_open: false,
             player: crate::jukebox::Look::default(),
             event_open: false,
             stop: None,
-            told: (0, 0),
+            told: (0, 0, 0),
             arenas: Value::Null,
             try_stage: None,
             prep_seen: None,
@@ -1950,7 +2144,7 @@ impl UiScreen {
                         );
                     }
                 }
-                let can_try = !self.featured.is_empty();
+                let can_try = self.feature().is_some();
                 for m in &mut menu {
                     let id = m["id"].as_str().unwrap_or("").to_string();
                     m["desc"] = Value::from(menu_desc(&id));
@@ -1978,6 +2172,7 @@ impl UiScreen {
                     "version": env!("CARGO_PKG_VERSION"),
                     "update": crate::update::title_json(),
                     "event": self.event_json(),
+                    "show": self.show_json(),
                     "player": crate::jukebox::json(self.player_open, self.player),
                 })
             }
@@ -2485,6 +2680,11 @@ impl UiScreen {
                 self.close_player();
                 None
             }
+            // (what the owner is looking at is the draft: back to it)
+            UiKind::Title if crate::panel::looking() => {
+                sfx(sys.title.cancel_snd);
+                Some(Transition::Admin)
+            }
             UiKind::Title if self.notice_open() => {
                 sfx(sys.title.cancel_snd);
                 self.close_notice();
@@ -2720,7 +2920,11 @@ impl UiScreen {
             if std::mem::take(&mut p.clear) {
                 self.ui.set_input("search", "");
             }
+            let go = p.go.take();
             self.refresh_data(sys);
+            if go.is_some() {
+                return go.map(out);
+            }
             if home {
                 self.ui.set_focus(Some("tabs[0].tab"));
             }
@@ -2973,6 +3177,12 @@ impl UiScreen {
         if self.kind == UiKind::Title && a == "try" {
             return self.try_featured();
         }
+        if self.kind == UiKind::Title && a == "watch" {
+            if let Some(e) = self.presented() {
+                crate::update::browser(&crate::showcase::page(&e.show.youtube));
+            }
+            return None;
+        }
         let mut parts = a.splitn(3, ':');
         let head = parts.next().unwrap_or("");
         let arg = parts.next().unwrap_or("");
@@ -2986,6 +3196,7 @@ impl UiScreen {
             "special" => Some(Transition::Special),
             "practice" => Some(Transition::Practice),
             "catalog" => Some(Transition::Catalog),
+            "look" => Some(Transition::Admin),
             "back" | "title" if matches!(self.kind, UiKind::Options) => {
                 self.guard(Transition::Title, sys)
             }
@@ -3091,7 +3302,7 @@ impl UiScreen {
 
     /// Title: jump into training with the featured fighter.
     fn try_featured(&self) -> Option<Transition> {
-        let f = self.featured.get(self.feature_at)?;
+        let f = self.feature()?;
         // not on this device yet
         let Some(def) = &f.def else {
             return Some(Transition::Catalog);
@@ -3143,7 +3354,15 @@ impl UiScreen {
             && let Some(p) = self.admin.as_mut()
             && p.moved()
         {
+            let go = p.go.take();
             self.refresh_data(sys);
+            if go.is_some() {
+                return go.map(out);
+            }
+        }
+        // a day may begin with the game open: marks and launches follow
+        if self.ticks % 600 == 0 {
+            crate::panel::turn();
         }
         if let Some(p) = self.admin.as_mut()
             && p.fit(self.ui.glide_fits("shelf"), self.ui.glide_fits("rail"))
@@ -3168,19 +3387,21 @@ impl UiScreen {
             self.tick_player();
         }
         if self.kind == UiKind::Title && self.ticks % FEATURE_TICKS == 0 && !self.covered() {
-            self.feature_at = (self.feature_at + 1) % self.featured.len().max(1);
             self.event_at += 1;
             self.refresh_data(sys);
         }
+        if self.kind == UiKind::Title && !self.covered() && self.take_turns() {
+            self.refresh_data(sys);
+        }
+        self.tick_reel(r);
         // the owner published, or a day began: what the title tells changes
-        if self.kind == UiKind::Title && self.ticks % 30 == 0 {
-            let now = (crate::panel::get().when, rugen_fair::trust::now() / 3600);
-            if now != self.told
-                && let Some(lib) = self.lib.clone()
-            {
-                self.load_title_facts(&lib);
-                self.refresh_data(sys);
-            }
+        if self.kind == UiKind::Title
+            && self.ticks % 30 == 0
+            && title_facts() != self.told
+            && let Some(lib) = self.lib.clone()
+        {
+            self.load_title_facts(&lib);
+            self.refresh_data(sys);
         }
         self.window = r.size();
         let (vw, vh) = viewport(self.window);
@@ -4211,6 +4432,28 @@ mod tests {
     /// Leaving a fighter select: Training and the Debugger go back to
     /// PRACTICE, VS MODE and WATCH to their TEAM MODE step, the rest to the
     /// title.
+    /// The showcase, a few of the featured fighters, the showcase again; a
+    /// pinned one leaves them no turn.
+    #[test]
+    fn the_title_takes_turns() {
+        let run = |shows, fighters| -> Vec<Option<usize>> {
+            let (mut now, mut passed) = (Some(0), 0);
+            (0..7)
+                .map(|_| {
+                    now = next_turn(now, shows, fighters, &mut passed);
+                    now
+                })
+                .collect()
+        };
+        let (a, b) = (Some(0), Some(1));
+        assert_eq!(run(2, 9), [b, None, None, None, a, b, None]);
+        assert_eq!(run(2, 1), [b, None, a, b, None, a, b]);
+        assert_eq!(run(2, 0), [b, a, b, a, b, a, b]);
+        assert_eq!(run(1, 0), [a; 7]);
+        let mut passed = 0;
+        assert_eq!(next_turn(None, 0, 9, &mut passed), None);
+    }
+
     #[test]
     fn practice_modes_go_back_to_practice() {
         let ink = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif/themes/ink");

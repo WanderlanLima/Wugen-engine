@@ -45,6 +45,9 @@ pub struct Job {
     /// Its universe is on the list.
     #[serde(default)]
     pub grouped: bool,
+    /// It waits for its launch.
+    #[serde(default)]
+    pub hold: bool,
 }
 
 impl Job {
@@ -232,6 +235,7 @@ mod tests {
             release: 7,
             step,
             grouped: false,
+            hold: false,
         }
     }
 

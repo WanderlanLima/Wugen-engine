@@ -46,7 +46,12 @@ fn read(key: &[u8; 32], packet: &[u8]) -> Option<(u64, String)> {
     // TTL (4), length of the data (2), length of the text (1)
     let text = v.strip_prefix(&head[..])?.get(7..)?;
     let url = std::str::from_utf8(text).ok()?.strip_prefix("u=")?;
-    url.starts_with("https://").then(|| (seq, url.to_string()))
+    // a server without a tunnel says its own address: `http://ip:port`
+    let fine = match url.strip_prefix("http://") {
+        Some(at) => at.parse::<std::net::SocketAddrV4>().is_ok(),
+        None => url.starts_with("https://"),
+    };
+    fine.then(|| (seq, url.to_string()))
 }
 
 fn parse_key(hex: &str) -> Option<[u8; 32]> {
@@ -102,6 +107,35 @@ mod tests {
         let said = read(&key, &packet);
         let url = "https://blue-cat.trycloudflare.com".to_string();
         assert_eq!(said, Some((1_700_000, url)));
+    }
+
+    #[test]
+    fn a_server_without_a_tunnel_says_its_own_address() {
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+        let pair = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+        let key: [u8; 32] = pair.public_key().as_ref().try_into().unwrap();
+        let said = |url: &str| {
+            let mut v = vec![0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0];
+            for label in ["_wugen", &z32(&key)] {
+                v.push(label.len() as u8);
+                v.extend(label.as_bytes());
+            }
+            let n = url.len() as u8 + 2;
+            v.extend([0, 0, 16, 0, 1, 0, 0, 0, 30, 0, n + 1, n]);
+            v.extend(format!("u={url}").as_bytes());
+            let mut m = format!("3:seqi5e1:v{}:", v.len()).into_bytes();
+            m.extend(&v);
+            let mut p = pair.sign(&m).as_ref().to_vec();
+            p.extend(5u64.to_be_bytes());
+            p.extend(v);
+            read(&key, &p).map(|(_, url)| url)
+        };
+        for fine in ["http://203.0.113.7:7777", "https://a.example"] {
+            assert_eq!(said(fine).as_deref(), Some(fine));
+        }
+        for bad in ["http://a.example", "http://203.0.113.7:7777/x", "ftp://a"] {
+            assert_eq!(said(bad), None, "{bad}");
+        }
     }
 
     #[test]

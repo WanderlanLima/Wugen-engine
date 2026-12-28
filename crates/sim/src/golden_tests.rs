@@ -154,13 +154,14 @@ fn kfm_matches_are_bit_identical() {
 // Projectile gained `palmap` (RemapPal, colours only), checked the same way.
 // Again when Player gained `power_shared` and Teams `power` (one bar a Tag
 // side), checked the same way.
+// (`-w3`: Player gained `anim_set` and its Bind `grab`; only the deep ones moved)
 const GOLDEN_KFM: [(u64, u32, [u8; 2], u64); 4] = [
-    (0xeaf07d0ce97df321, 12000, [1, 0], 0x7f266a39d266ef30),
-    (0x24a46a57967e1c02, 20000, [2, 1], 0xdbac768f27471d50),
-    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x02512552d442e5a2),
+    (0xeaf07d0ce97df321, 12000, [1, 0], 0xe19be5bd645ca624),
+    (0x24a46a57967e1c02, 20000, [2, 1], 0x1480d54384f740bc),
+    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x4983c9050f05e28a),
     // examples/arena has items and hazards (moving / dropping platforms,
     // wind) since those features, on purpose
-    (0xc540f0b530e524f5, 4000, [0, 0], 0x5abe95698d3cc574),
+    (0xc540f0b530e524f5, 4000, [0, 0], 0xc09a3e070c84f824),
 ];
 
 /// The same with real community fighters (Naruto, Sasuke and Goku have
@@ -428,7 +429,9 @@ fn def_in(rgc: &Path) -> PathBuf {
         .map_or_else(|| rgc.to_path_buf(), |(n, _)| rgc.join(n))
 }
 
-/// Fighter, size of its file, checksum after 2700 ticks (`-w1`).
+/// Fighter, size of its file, checksum after 2700 ticks (`-w1`). `-w3` was
+/// raised without MUGEN's own `reference/` at hand: these values are still the
+/// old ones, record the new ones without raising it again.
 const ONLINE_GOLDEN: &[(&str, u64, u64)] = &[
     ("kfm", 1384, 0x5463ba398820b2a0),
     ("Arale", 40414977, 0x27d4d0c843a2ff73),

@@ -835,7 +835,7 @@ impl World {
     }
 
     /// Held by another: at its place on the other's line.
-    fn free_bound(&mut self, j: usize, b: Bind) {
+    pub(crate) fn free_bound(&mut self, j: usize, b: Bind) {
         let Some(o) = self.player_by_id(b.to) else {
             return;
         };
@@ -1412,6 +1412,37 @@ mod tests {
         let u = w.depth_unit();
         w.free_put(0, 0.0, 0.0);
         w.free_put(1, ahead * u, side * u);
+    }
+
+    /// Minato's super 1 with the camera turned: whoever is held in the air goes
+    /// along on the holder's line, not on the screen's.
+    #[test]
+    fn a_held_opponent_goes_along_on_the_holders_line() {
+        let Some(mut w) = world(true) else { return };
+        place(&mut w, 60.0, 60.0);
+        run(&mut w, 30, "");
+        w.self_state(1, 5050, None, Some(false));
+        w.players[1].pos[1] = -60.0;
+        run(&mut w, 1, "");
+        let id = w.players[1].id;
+        w.players[0].targets = vec![id];
+        let mine = w.players[0].id;
+        w.players[1].ghv.targeted_by.push((mine, 15));
+        let text = "[Statedef 7600]\ntype = A\nmovetype = I\nphysics = N\nanim = 0\nctrl = 0\n\n\
+            [State 7600, go]\ntype = VelSet\ntrigger1 = 1\nx = 3\ny = -4\n\n\
+            [State 7600, hold]\ntype = TargetBind\ntrigger1 = time = 0\ntime = 6\npos = 90, -30\n";
+        w.data[0] = w.data[0].with_states("free", text).unwrap();
+        w.change_state(0, 7600, None, None);
+        for _ in 0..4 {
+            run(&mut w, 1, "");
+            assert!(w.players[1].bind.is_some(), "held");
+            let (a, b) = (w.free_spot(0), w.free_spot(1));
+            assert!(a.ang.sin().abs() > 0.3, "the line is turned: {}", a.ang);
+            let to = a.at(a.x + 90.0 * w.local_scale(1) * w.players[0].facing);
+            let off = (b.x - to[0]).hypot(b.z - to[1]);
+            assert!(off < 8.0, "{off} off the line");
+        }
+        assert!(w.players[1].vel[1] < -3.0, "it rises too");
     }
 
     #[test]

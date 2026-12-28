@@ -23,6 +23,8 @@ pub enum Kind {
     Event,
     /// The fighter of the week.
     Week,
+    /// A banner or a clip ([`crate::showcase`]).
+    Show,
     /// Of a newer game than this one.
     #[serde(other)]
     Unknown,
@@ -40,6 +42,12 @@ pub struct Event {
     /// Unix seconds; the end is the first moment it is over, 0: it stays.
     pub from: u64,
     pub until: u64,
+    #[serde(skip_serializing_if = "plain")]
+    pub show: crate::showcase::Show,
+}
+
+fn plain(s: &crate::showcase::Show) -> bool {
+    *s == crate::showcase::Show::default()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,7 +73,7 @@ impl Event {
         Self {
             kind,
             from,
-            until: if kind == Kind::Notice {
+            until: if matches!(kind, Kind::Notice | Kind::Show) {
                 0
             } else {
                 from + 7 * DAY
@@ -88,6 +96,7 @@ impl Event {
     pub fn whole(&self) -> bool {
         match self.kind {
             Kind::Week => !self.fighters.is_empty(),
+            Kind::Show => self.show.media.is_some(),
             Kind::Unknown => false,
             _ => !self.title.is_empty(),
         }
@@ -133,7 +142,7 @@ pub fn on_show(p: &Panel, now: u64) -> Vec<&Event> {
     let shows = |e: &&Event| {
         e.whole()
             && match (e.kind, e.when(now)) {
-                (Kind::Week, _) | (_, When::Over) => false,
+                (Kind::Week | Kind::Show, _) | (_, When::Over) => false,
                 (_, When::On) => true,
                 (kind, When::Ahead) => kind == Kind::Event && e.from - now <= AHEAD,
             }

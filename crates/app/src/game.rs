@@ -202,6 +202,9 @@ pub enum Transition {
     Practice,
     /// The content catalogue ([`crate::catalog`]).
     Catalog,
+    /// A practice fight with this fighter, asked for on the owner's page: it
+    /// ends there again.
+    TryFighter(String),
     /// The owner's page ([`crate::adminscreen`]).
     Admin,
     /// Play a storyboard (cutscene), then go on with the transition.
@@ -550,6 +553,8 @@ pub struct Shell {
     /// A fight whose fighter or stage is still being prepared in the
     /// background: the versus screen stays up (with a ring) until it is ready.
     waiting_fight: Option<FightSetup>,
+    /// The fight on is the owner's test of a fighter.
+    trying: bool,
     /// Harness: a mid-run screenshot due this frame (RUGEN_HARNESS_SHOTS).
     extra_shot: Option<PathBuf>,
     /// Harness: fights still to play again once this one ends (RUGEN_HARNESS_REMATCH).
@@ -716,6 +721,7 @@ impl Shell {
             booted: false,
             last_teams: Vec::new(),
             waiting_fight: None,
+            trying: false,
             extra_shot: None,
             rematches_left: std::env::var("RUGEN_HARNESS_REMATCH")
                 .ok()
@@ -2565,6 +2571,19 @@ impl Shell {
                 self.bot_fight = None;
                 t
             }
+            // (the owner's test of a fighter ends where it began)
+            Transition::Title
+            | Transition::Select(_)
+            | Transition::SelectAgain(..)
+            | Transition::Practice
+            | Transition::Result(_)
+            | Transition::Continue
+                if std::mem::take(&mut self.trying) =>
+            {
+                self.save_replay();
+                self.drop_pause();
+                Transition::Admin
+            }
             t => t,
         };
         let owner_page = matches!(t, Transition::Admin);
@@ -2727,6 +2746,41 @@ impl Shell {
                     tutorial: false,
                     ids: [String::new(), String::new()],
                     mode: None,
+                    fighter_size: None,
+                    arena_ai: None,
+                    round_time: None,
+                    teams: None,
+                    run: None,
+                    seed: None,
+                }));
+            }
+            Transition::TryFighter(id) => {
+                let k = crate::panel::id_key(&id);
+                let ready = |e: &rugen_content::Entry| {
+                    let (d, m) = crate::prepare::ready_char(&self.lib, e)?;
+                    Some((m.def_path(&d), m.id))
+                };
+                let all = self.lib.chars();
+                let is = |e: &&rugen_content::Entry| crate::panel::id_key(&e.id) == k;
+                let Some((p1, id1)) = all.iter().find(is).and_then(ready) else {
+                    self.transition(Transition::Admin);
+                    return;
+                };
+                // (somebody else to hit, when there is one)
+                let other = all.iter().filter(|e| !is(e)).find_map(ready);
+                let (p2, id2) = other.unwrap_or_else(|| (p1.clone(), id1.clone()));
+                self.trying = true;
+                self.transition(Transition::Fight(FightSetup {
+                    sim: Default::default(),
+                    life: None,
+                    p1,
+                    p2,
+                    stage: self.lib.default_stage(),
+                    ai: [0, 0],
+                    net: None,
+                    tutorial: false,
+                    ids: [id1, id2],
+                    mode: Some(Mode::Training),
                     fighter_size: None,
                     arena_ai: None,
                     round_time: None,

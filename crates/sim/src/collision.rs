@@ -889,6 +889,10 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         w.players[g].move_type = MoveType::H;
         p2s = true;
     }
+    // whoever is hit lets go of the ones it holds
+    if result == 1 || p2s {
+        w.release_grabbed(g, None);
+    }
     let gid = w.players[g].id;
     if !is_proj {
         w.players[c].hitdef_targets.push(gid);
@@ -1114,6 +1118,20 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
             }
             w.players[g].ghv.priority = hd.priority;
         }
+        // a new hit ends its own attacker's grab: the blow after a TargetBind
+        // of 999 throws the opponent, who hung in the air for good
+        let attacker = w.players[c].id;
+        w.players[g].end_grab(attacker);
+        // a hit lets a frozen fighter move for its shake (Ikemen), in this
+        // pause only: what was left freed Cloud's target in the next one
+        let shake = w.players[g].ghv.hitshaketime;
+        if w.supertime > 0 {
+            let t = &mut w.players[g].super_move_time;
+            *t = shake.min(w.supertime).max(*t);
+        } else if w.pausetime > 0 {
+            let t = &mut w.players[g].pause_move_time;
+            *t = shake.min(w.pausetime).max(*t);
+        }
         if !p2s && !w.players[g].gethit {
             w.players[g].pending_state = None;
         }
@@ -1225,6 +1243,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
         }
     }
     if !is_proj && hd.hitonce > 0 {
+        w.release_grabbed(c, Some(g));
         let keep = w.players[g].id;
         w.players[c].targets.retain(|&t| t == keep);
     }

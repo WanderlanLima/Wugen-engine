@@ -49,9 +49,13 @@ impl Universes {
         u
     }
 
-    /// What the owner's panel says: the fighters' groups and the groups that
-    /// come first.
+    /// What the owner's panel says: the fighters' groups, the groups made and
+    /// taken out, and the ones that come first.
     pub fn settle(&mut self, p: &crate::panel::Panel) {
+        self.add_groups(p.made.iter().map(|n| Group {
+            name: n.clone(),
+            chars: Vec::new(),
+        }));
         for (id, f) in &p.fighters {
             if let Some(w) = &f.world {
                 self.add_groups(vec![Group {
@@ -60,6 +64,7 @@ impl Universes {
                 }]);
             }
         }
+        self.drop_groups(&p.erased);
         let place = |n: &String| {
             let at = p.worlds.iter().position(|w| w == n);
             at.unwrap_or(usize::MAX)
@@ -84,7 +89,29 @@ impl Universes {
         true
     }
 
-    fn add_groups(&mut self, groups: Vec<Group>) {
+    /// Their fighters are left in none.
+    fn drop_groups(&mut self, gone: &[String]) {
+        if gone.is_empty() {
+            return;
+        }
+        let was = std::mem::take(&mut self.names);
+        let mut now = vec![None; was.len()];
+        for (at, name) in was.into_iter().enumerate() {
+            if !gone.contains(&name) {
+                now[at] = Some(self.names.len());
+                self.names.push(name);
+            }
+        }
+        self.of.retain(|_, at| match now[*at] {
+            Some(to) => {
+                *at = to;
+                true
+            }
+            None => false,
+        });
+    }
+
+    fn add_groups(&mut self, groups: impl IntoIterator<Item = Group>) {
         for g in groups {
             let name = g.name.trim().to_uppercase();
             if name.is_empty() {
@@ -164,5 +191,42 @@ mod tests {
         );
         assert_eq!(u.names[..2], ["NOVO MUNDO", "ARENA"]);
         assert_eq!(u.of("ninguem"), u.others());
+    }
+
+    /// One made is there while empty; one taken out leaves its fighters in
+    /// none, whoever put them there, and gets them back when it is made again.
+    #[test]
+    fn universes_are_made_and_taken_out() {
+        let liga = Group {
+            name: "LIGA".into(),
+            chars: vec!["Ryo".into(), "Mia".into()],
+        };
+        let mut p = crate::panel::Panel::default();
+        p.found("NOVO");
+        p.change("Zed", |f| f.world = Some("LIGA".into()));
+        p.worlds = vec!["LIGA".into(), "NOVO".into()];
+        let with = |p: &crate::panel::Panel| {
+            let mut u = Universes::known(vec![liga.clone()]);
+            u.settle(p);
+            u
+        };
+        assert_eq!(with(&p).names[..2], ["LIGA", "NOVO"]);
+        p.erase("LIGA");
+        p.erase("NARUTO");
+        let u = with(&p);
+        assert_eq!(u.names[0], "NOVO");
+        assert!(!u.names.iter().any(|n| n == "LIGA" || n == "NARUTO"));
+        for id in ["Ryo", "Mia", "Zed", "SasukePTS"] {
+            assert_eq!(u.of(id), u.others(), "{id}");
+        }
+        // the others keep theirs
+        assert_eq!(u.names[u.of("gokussb")], "DRAGON BALL");
+        p.found("LIGA");
+        let u = with(&p);
+        assert!(
+            ["Ryo", "Mia", "Zed"]
+                .iter()
+                .all(|i| u.names[u.of(i)] == "LIGA")
+        );
     }
 }

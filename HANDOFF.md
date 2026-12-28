@@ -555,7 +555,7 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
 - **Chave:** `Bracket::with_seeding` separa os mais fortes; no sorteio livre, SORTEAR DE NOVO (`CupRedraw`) aparece até a primeira luta.
 - **Telas:** `inkscreens/cup.toml` e `dojoscreens/cup.toml`; mudou uma, gere os cinco temas. `ROSTER_PAGE` precisa bater com a grade `roster` (há teste).
 - **Falta ver:** no celular; torneio salvo com lutadores ainda baixando do catálogo.
-- **Modo Adm** (busca do catálogo): sempre na tela do Strike (`strikescreens/admin.toml`, `OWNER_THEME` em `game.rs`), seja qual for o tema. Os `admin.toml` dos outros temas ficaram sem uso.
+- **Modo Adm** (busca do catálogo): sempre na tela do Strike (`strikescreens/admin.toml`, `OWNER_THEME` em `game.rs`), seja qual for o tema. Os `admin.toml` dos outros temas ficaram sem uso. As páginas foram reorganizadas em 28/12/2026: ver "Modo Adm em cinco áreas", no fim deste arquivo; onde esta lista diz "aba", leia a página de mesmo nome.
   - `panel.rs`: o painel publicado (`painel.json` no release `conteudo`, assinado Ed25519). Nome, autor, universo, escondido, manutenção, chefe, novidade, destaque, ordem e variantes. O jogo só aceita chaves de `owner.keys` (uma pública por linha) ou a do próprio aparelho, e recusa um `serial` menor. `owner.keys` tem o código do aparelho do dono, conferido por ele em 26/12/2026.
   - `owner.rs`: no aparelho do dono, chave que assina, rascunho, registro, cópias (`admin-copias/`) e PIN. Trocar de celular pede um código novo e um APK novo. O dono faz isso sozinho, sem depender de ninguém: os passos e os botões (arquivo `owner.keys` no GitHub, andamento, APK) estão em SEGURANÇA > OUTRO APARELHO; um aparelho fora de `owner.keys` não consegue publicar (`panel::refused`). A lista de personagens é buscada de novo ao abrir o catálogo ou a seleção (`Catalog::renew`, se passou de 60 s) e quando a conversão de um envio termina (`Admin::look`, a cada 20 s).
   - `admin.rs`: apagar ou trocar um arquivo renomeia o antigo para `.lixo` (LIXEIRA); o conversor ignora `.lixo` e `painel.json`.
@@ -575,6 +575,12 @@ Pedido: o Rift ficou quase igual ao Clash (só o título era outro; a seleção 
   - **Nome repetido (27/12/2026):** enviar um arquivo cujo nome (ou id) já está no jogo, usar TROCAR ou trazer da lixeira algo que tem outro no lugar pergunta antes: NOVA VARIANTE (nos que não são lutadores, MANTER OS DOIS) ou TROCAR O ANTIGO (`Clash`, `Page::old`, `Page::parcels`). Até o build 108 a troca era direta. A variante sobe como `<nome>-<n>` (`admin::beside`) e entra no universo do antigo; da lixeira ela só muda de nome, sem reenviar (`Cmd::Beside`). No conversor, `form_id` dá a ela o id do outro com o número, seja qual for a pasta de dentro, e é isso que a põe no mesmo cartão. O mesmo arquivo com outro nome não sobe de novo.
   - **Imagem do cartão (`cardart.rs`, botão IMAGEM em LUTADORES):** o dono escolhe uma foto, enquadra (APROXIMAR, LADO, ALTURA) e ela vira `cartao-<sha16>.webp` (540x720), enviado ao catálogo na hora de PUBLICAR, antes da assinatura; o painel guarda sha256 e tag em `Fighter.art`. O jogo baixa, confere o sha256 e guarda três tamanhos em `cache/cartoes/`; `panel::dress` troca o retrato no manifesto. Vale na seleção, no VS, no resultado, na tela inicial, no catálogo e no online. As fotos da barra de vida continuam vindo dos sprites. O conversor ignora `.webp`. Teste sem celular: `WUGEN_ADMIN_PICTURE`. No Android: `RugenActivity.pickPicture`.
   - **Retrato com fundo próprio (`cardart::fills`):** dado `plate` (tem fundo, o Strike desenha inclinado com moldura) ou `cutout` (recortado, como sempre foi). Só as telas do Strike usam. `crop = "x y w h"` em um nó de imagem recorta antes do `fit`. Um nó com `skew` não pode ficar dentro de um painel com `cut`: o corte desenha em tiras e cada uma inclina sozinha.
+  - **Vitrine da tela inicial (`showcase.rs`, `reel.rs`, `crates/video`):** `Event` do tipo `Show` no painel, com `show {media, tags, label, pinned, youtube}`. Os arquivos ficam só no release `vitrine` (criado na primeira publicação ou em ENVIAR > DESTINO), que o conversor e o envio de personagens ignoram.
+    - Vídeo em arquivo: MP4 em H.264 cortado e reduzido no aparelho do dono (`rugen_video::shrink`, OpenH264, até 960x540, 30 fps, 180 s, sem som) para o formato próprio `.wgv`; toca dentro do jogo em `mem:reel`. HEVC e 10 bits são recusados com aviso.
+    - Link do YouTube: a capa vira o banner e, no Android, `RugenActivity.playVideo` põe o player oficial por cima do nó `showcase`. A página avisa pelo título (`on`, `over`, `no`) e `nativeFilm` repassa: o vídeo fica até o fim, e sozinho recomeça. Sem controle sobre anúncio. Fora do Android fica o banner com ASSISTIR.
+    - Turnos em `UiScreen::take_turns`: vitrine, três lutadores em destaque, vitrine. Com uma fixada, só ela, outras fixadas e as de etiqueta NOVO PERSONAGEM.
+    - Só o Strike tem o nó `showcase`. Builds até a 111 ignoram a vitrine, e o Modo Adm delas a apagaria ao publicar.
+    - Teste sem celular: `WUGEN_ADMIN_VIDEO`, `WUGEN_ADMIN_PICTURE`, `WUGEN_YTIMG`.
   - As seis partes combinadas do Modo Adm estão feitas. Em aberto: balanceamento no online (precisa do Wugen Server) e trava por digital.
 
 ## Tema Rift (25/12/2026)
@@ -747,36 +753,21 @@ Na main do Wugen-Server desde 26/12 (`aed2382`, 0.1.17), com o ok do dono.
 
 ## Modos 3D (27/12/2026), ramo `modo-3d`
 
-### PAUSADO em 28/12/2026: retomar por aqui
+### Estado em 28/12/2026 (retomado)
 
-O dono foi para outro projeto e volta depois. O que está abaixo desta seção
-descreve o APK 117; o mais novo é o 123.
-
-**Estado do código**
-- No GitHub (`origin/modo-3d`): até `fcc1a99`, o APK 123 (run 52199541519).
-  Falta o teste do dono.
-- Só no aparelho, em commit: `8d8a5fd`, dois toques mais lentos também correm,
-  e o polegar não precisa sair da tela. Testes passaram.
-- Só no aparelho, em commit: `arena_chip` em `pad.rs` e `collision.rs`, defender
-  custa 1/4 do dano, só na Free Arena e no Arena Brawl (`CHIP`). Testes completos
-  passaram em 28/12 (sim 254, app 379).
-
-- Só no aparelho, em commit: cancelar golpe em PULO (`pad_leap` em `pad.rs`), só
-  nas arenas e só para o jogador. O toque durante o golpe é guardado (`KEEP`) e
-  entregue como `holdup`/`up` quando o golpe toca; quem decide é a regra do
-  lutador (BEYOND: estados 200-499 e 600-699; no chão só com o inimigo no ar,
-  estado 41; no ar uma vez, estado 45). Golpe que acerta por projétil ou
-  ajudante não cancela, como no BEYOND. O estado 41 segue o direcional
-  (`free.rs`, `brawl.rs`). Medidores: `beyond-3d/terreno`, `cancela` e `segue`.
-
-**Primeiros passos ao voltar**
-1. APK 124 (run 52270895930, `8cf3e54`) enviado com o ok do dono em 28/12; falta o
-   teste dele.
-2. O dono vai baixar a versão mais nova do BEYOND, em .7z: comparar com
-   o que foi anotado da antiga antes de mudar algo no Wugen.
-3. Sugerido e não aprovado: o GOLPE emendar sozinho um golpe forte no fim da
-   sequência que acerta. Em 18 lutas simuladas com a defesa nova, o jogador
-   ganhou 1: os combos do computador são bem mais longos.
+- Tudo o que está pronto está em `origin/modo-3d`: corrida com dois toques mais
+  lentos (`8d8a5fd`), defesa a 1/4 do dano nas arenas (`arena_chip`, `CHIP`) e
+  cancelar golpe em PULO (`9725089`, APK 127). Falta o teste do dono.
+- **Cancelar em PULO** (`pad_leap` em `pad.rs`): só nas arenas e só o jogador. O
+  toque durante o golpe é guardado (`KEEP`) e entregue como `holdup`/`up` quando
+  o golpe toca; quem decide é a regra do lutador (BEYOND: estados 200-499 e
+  600-699; no chão só com o inimigo no ar, estado 41; no ar uma vez, estado 45).
+  Golpe que acerta por projétil ou ajudante não cancela, como no BEYOND.
+- **A main foi juntada** (até `481be6b`). Nas arenas, `carry_grabbed` corre depois
+  de `free_settle` e põe quem é segurado na linha de quem segura (`free_bound`).
+- BEYOND 1.0.9 lido em 28/12: modos 3D quase iguais (`COMO-FUNCIONA.md`).
+- Sugerido, sem resposta: o GOLPE emendar sozinho um golpe forte no fim da
+  sequência que acerta. Em 18 lutas simuladas o jogador ganhou 1.
 
 **Mudou do APK 117 ao 123** (tudo só nas arenas): voo e pulo com inércia,
 câmera mais longe, trombada no voo, limites pela borda real do cenário, luta 7%
@@ -800,7 +791,7 @@ cenário; baixar de novo pelo catálogo antes de testar. O APK 123 saiu do
 Download. Scripts da última sessão em `/root/wugen/beyond-3d/ferramentas`.
 
 Tudo no ramo `modo-3d`, nada na main: cada envio e cada APK precisam do ok do
-dono. Só offline; `ONLINE_VERSION` continua `-w2`, e a luta comum não mudou.
+dono. Só offline; `ONLINE_VERSION` é a da main (`-w3`), e a luta comum é a dela.
 
 - **Etapas:** 1 cenário `.glb`, 2 Depth Versus, 3 Free Arena, 4 Arena Brawl
   (sem chão que quebra): prontas. **5, online: não começada.**
@@ -857,3 +848,38 @@ do inimigo está programado, mas não foi visto numa foto nem tem teste próprio
 Cenários copiados de jogos (BT3 e outros) nunca vão para o GitHub, que é
 público, nem a pasta local `/root/wugen/beyond-3d` (leitura do BEYOND e os
 medidores `medidor` e `terreno`).
+
+## Golpes de todos os lutadores conferidos (28/12/2026) e versão online `0.8.0-w3`
+
+- **Pedido do dono:** conferir se as habilidades saem em todos os lutadores; suspeita na ultimate do Akainu.
+- **Como:** os 495 `.rgc` do catálogo, cada comando a 45, 110 e 200 de distância, contra o Zoro parado (e outra passada com ele atacando), no motor publicado e no corrigido. Sem gravação no repositório: a ferramenta foi temporária.
+- **Correções em `crates/sim`:**
+  1. `update_camera` ignorava `ScreenBound` sem `movecamera`: a câmera seguia quem sai da tela (Akainu, Homem-Aranha, BrookPTS).
+  2. `tick` pulava o adversário congelado por `Pause`/`SuperPause`: o golpe acertava e era esquecido, sem dano (Kuwabara, Neferpitou, Sanemi, Mitsuri, Estarossa, Light). O golpe também o solta pelo tempo do impacto, só naquela pausa.
+  3. `ChangeAnim` para ação que falta no AIR fazia o lutador sumir sem caixas (All Might, Gohan Beast). Continua na animação que tinha; só o ajudante que nunca teve uma fica sem desenho (Goku).
+  4. `TargetBind` (`Bind::grab`) acaba com novo golpe de quem segura, com `TargetDrop`, quando o alvo sai do estado de dano ou quando quem segura apanha (Ushiwakamaru, Takizawa).
+  5. Quem é segurado no ar leva a velocidade de quem segura (`carry_grabbed`; não no chão, nem no tremor do golpe, nem por ajudante, senão Lily, Rohan, Guts e outros erram): no super 1 do Minato o adversário voava para trás e o Rasengan passava longe (1 golpe, 10 de dano; agora 30 golpes, 188).
+  6. `SelfState` para estado 5000 a 5999 que ninguém define cai em 5050 (Shao Kahn, 5090).
+- **Resultado nos 495:** 12 golpes que davam 0 de dano passaram a acertar (os citados até o item 3, mais Killer B skill_3 e Madotsuki skill_4); 12 lutadores deixaram de travar alguém; nenhum golpe deixou de acertar. A ultimate da Sakuya perdeu uns 250 de dano que só vinham do defeito 2, em parte das vezes.
+- **De propósito diferente do Ikemen:** ajudante destruído solta o alvo no estado em que ele está. Mandá-lo para 5050 cortava o agarrão do Andy.
+- **Defeito do arquivo do lutador, não mexido:** Kaido super_2 (só a CPU sai do estado 1333), Mai skill_3 (`AnimElem = 9 > 0`, sem vírgula: ela sobe para sempre), Broly skill_3 colado no adversário (trava em 1202).
+- **`ONLINE_VERSION` subiu para `-w3`.** Os valores de `ONLINE_GOLDEN` ainda são os antigos: faltava o MUGEN 1.1b1 de `reference/`. Quem o tiver grava os novos sem subir a versão de novo.
+- **Não verificado:** no celular.
+
+## Modo Adm em cinco áreas (28/12/2026)
+
+- **Pedido do dono:** o Modo Adm era confuso e faltavam funções. Plano em quatro etapas, todas feitas.
+- **Áreas** (`AREAS` em `adminscreen/hub.rs`): INÍCIO; CONTEÚDO (lutadores, cenários, músicas, enviar, pendentes, lixeira); DIVULGAÇÃO (lançamentos, tela inicial); JOGO (modos e online, balancear); SISTEMA (saúde, números, registro, segurança). PUBLICAR e PRÉVIA ficam na barra de baixo, em qualquer página. Voltar passa por INÍCIO antes de sair. `adminscreen.rs` guarda as páginas antigas; `hub.rs`, as novas.
+- **INÍCIO:** números e o que espera o dono, cada linha com o botão que resolve.
+- **Ficha:** ABRIR FICHA (ou EDITAR TODOS) troca os 14 botões por quatro partes: IDENTIDADE, SELEÇÃO, LUTA, ARQUIVO. Só ARQUIVO vale na hora; o resto é rascunho, e cada página diz qual das duas regras vale. Cenários e músicas têm nome, autor e esconder (`Panel.stages`, `Panel.songs`).
+- **Dias** (`schedule.rs`): `Fighter.days` guarda início e fim de escondido, manutenção, novidade e destaque. O efeito sai de `schedule::at`; `panel::turn` relê a cada 600 ticks. Meia-noite de Brasília, relógio do jogador.
+- **Lançamento:** NOVO PERSONAGEM envia o arquivo com SEGURADO ligado. O nome vai para `segurados.txt` no release `conteudo` **antes** do arquivo; `scripts/catalog.py` converte e lista em `held` do `catalog.json`, que o jogo só oferece com `Panel.launch` vencido (`State::settle`). `let_go` tira o nome da lista ao publicar ou abrir o Modo Adm depois do dia. A vitrine e o selo andam junto com o dia.
+- **`.antigo`** no fim do nome (cópia feita fora do jogo ao trocar um arquivo) conta como LIXEIRA, igual a `.lixo`; antes aparecia em PENDENTES.
+- **Segurado não é segredo:** o arquivo está no GitHub público; só não aparece no jogo.
+- **Prévia:** `panel::look` aplica o rascunho só neste aparelho; o título mostra PRÉVIA: VOLTAR AO MODO ADM. `LEFT` traz de volta à mesma página, sem pedir o PIN.
+- **Testar luta** (`Transition::TryFighter`): treino com o lutador, mesmo segurado, e sair volta à ficha. **Conferir golpes** (`movecheck.rs`): cada comando a três distâncias contra alguém parado, em outra thread. Um golpe que não toca quem está parado não é tratado como erro.
+- **Números:** cada contagem de downloads fica em `admin-contagens.json`, uma por dia; EM ALTA compara com a de uma semana antes. O mais jogado e os erros dos jogadores precisam de servidor: não há nada disso.
+- **Universos** (`adminscreen/worlds.rs`, CONTEÚDO > UNIVERSOS): criar e apagar ficam no rascunho, em `Panel.made` e `Panel.erased`; `Universes::settle` põe os criados e solta os lutadores dos apagados em OUTROS, venha o universo da lista do jogo, de `universos.txt` ou da ficha. Criar de novo um apagado devolve os lutadores dele. Apagar um que tem lutadores pergunta MANTER ou APAGAR TUDO e pede ADM digitado (`SURE`); APAGAR TUDO manda os arquivos para a lixeira na hora, menos os que trazem lutadores de outro universo. Builds até a 129 ignoram os dois campos.
+- **Builds até a 128** ignoram dias, lançamentos e nomes de cenários: a marca vale desde a publicação até ser desligada, e o segurado só aparece depois de `let_go`. O Modo Adm delas apagaria esses campos ao publicar.
+- **Conferido** por toque simulado sobre um GitHub de mentira, em 1600x720 e 1280x720: todas as áreas, lançamento agendado e no dia, envio segurado, prévia, teste e golpes. `ONLINE_VERSION` não mudou.
+- **Não verificado:** no celular, e o conversor com `segurados.txt` no GitHub de verdade (só em modo `local`).

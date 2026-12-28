@@ -26,6 +26,9 @@ pub struct Bind {
     pub pos: [f32; 2],
     /// Facing to force while bound (0 = keep).
     pub facing: f32,
+    /// The other one holds this player (`TargetBind`), rather than this
+    /// player following it (`BindToRoot`...).
+    pub grab: bool,
 }
 
 /// One `HitOverride` slot.
@@ -286,11 +289,11 @@ pub struct Player {
     /// the animation still steps at the end of the tick in which a hit
     /// started a hitpause.
     pub acted: bool,
-    /// The last ChangeAnim asked for an action its AIR lacks: MUGEN leaves
-    /// the player without a valid animation, drawing nothing and without
-    /// boxes, until a valid change. The previous anim state stays for
-    /// triggers.
+    /// A helper that asked for an action its AIR lacks before having any:
+    /// it draws nothing and has no boxes until a valid change.
     pub anim_none: bool,
+    /// It has had a valid animation (a root starts with one).
+    pub anim_set: bool,
     pub afterimage: Option<Box<AfterImage>>,
     /// `[Size]` in effect: the cns constants for a root, the Helper's
     /// `size.*` parameters (else the root's constants) for a helper.
@@ -373,6 +376,15 @@ impl Size {
 }
 
 impl Player {
+    /// `holder` lets go of this player; true if it was holding it.
+    pub(crate) fn end_grab(&mut self, holder: i32) -> bool {
+        let held = self.bind.is_some_and(|b| b.grab && b.to == holder);
+        if held {
+            self.bind = None;
+        }
+        held
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         data: usize,
@@ -513,6 +525,7 @@ impl Player {
             ownpal: true,
             acted: false,
             anim_none: false,
+            anim_set: true,
             afterimage: None,
             size: Size::default(),
         }

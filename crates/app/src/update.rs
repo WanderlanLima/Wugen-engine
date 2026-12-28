@@ -116,6 +116,14 @@ pub fn notice_generation() -> u64 {
 
 /// The title pill: `{on, line, action}`.
 pub fn title_json() -> Value {
+    // (only its owner reads it: the draft of the Modo Adm is on show)
+    if crate::panel::looking() {
+        return json!({
+            "on": true,
+            "line": "PRÉVIA: VOLTAR AO MODO ADM",
+            "action": "look",
+        });
+    }
     #[cfg(target_os = "android")]
     let version = newer();
     #[cfg(not(target_os = "android"))]

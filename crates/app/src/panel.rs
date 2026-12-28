@@ -20,6 +20,7 @@ use rugen_fair::trust::{self, PublicKey};
 use rugen_proto::SignedBlob;
 use serde::{Deserialize, Serialize};
 
+use crate::catalog::Kind;
 use crate::universe::key;
 
 pub const FILE: &str = "painel.json";
@@ -64,6 +65,22 @@ pub struct Fighter {
     /// Its picture in the menus.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art: Option<crate::cardart::Art>,
+    /// The days its marks hold on ([`crate::schedule`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub days: BTreeMap<String, crate::schedule::Span>,
+}
+
+/// What the owner says about a stage or a song.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Thing {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// Not on offer; who has it keeps it.
+    #[serde(skip_serializing_if = "no")]
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,6 +97,12 @@ pub struct Panel {
     pub first: Vec<String>,
     /// The same for the universes.
     pub worlds: Vec<String>,
+    /// Universes the owner made: they are there without a fighter too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<String>,
+    /// Universes taken out: whoever is still said to be in one is in none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub erased: Vec<String>,
     /// Forms that share a card, and fighters with a card of their own
     /// ([`crate::variants`]).
     pub together: Vec<Vec<String>>,
@@ -88,6 +111,14 @@ pub struct Panel {
     pub events: BTreeMap<String, crate::events::Event>,
     /// What is closed.
     pub control: crate::control::Control,
+    /// When each file held back joins the game, by [`id_key`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub launch: BTreeMap<String, u64>,
+    /// By [`id_key`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub stages: BTreeMap<String, Thing>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub songs: BTreeMap<String, Thing>,
 }
 
 /// The id a panel knows a fighter by: the copy for online play goes with the
@@ -111,6 +142,50 @@ impl Panel {
         }
     }
 
+    /// The stages, or the songs.
+    pub fn things(&self, kind: Kind) -> &BTreeMap<String, Thing> {
+        match kind {
+            Kind::Music => &self.songs,
+            _ => &self.stages,
+        }
+    }
+
+    pub fn thing(&self, kind: Kind, id: &str) -> Option<&Thing> {
+        self.things(kind).get(&id_key(id))
+    }
+
+    pub fn change_thing(&mut self, kind: Kind, id: &str, f: impl FnOnce(&mut Thing)) {
+        let all = match kind {
+            Kind::Music => &mut self.songs,
+            _ => &mut self.stages,
+        };
+        let k = id_key(id);
+        let mut it = all.remove(&k).unwrap_or_default();
+        f(&mut it);
+        if it != Thing::default() {
+            all.insert(k, it);
+        }
+    }
+
+    /// Make a universe, or bring back one that was taken out.
+    pub fn found(&mut self, name: &str) {
+        self.erased.retain(|n| n != name);
+        if !self.made.iter().any(|n| n == name) {
+            self.made.push(name.to_string());
+        }
+    }
+
+    pub fn founded(&self, name: &str) -> bool {
+        self.made.iter().any(|n| n == name)
+    }
+
+    pub fn erase(&mut self, name: &str) {
+        self.made.retain(|n| n != name);
+        if !self.erased.iter().any(|n| n == name) {
+            self.erased.push(name.to_string());
+        }
+    }
+
     pub fn place(&self, id: &str) -> usize {
         let k = id_key(id);
         let at = self.first.iter().position(|f| *f == k);
@@ -121,9 +196,12 @@ impl Panel {
     pub fn same(&self, o: &Panel) -> bool {
         self.fighters == o.fighters
             && (&self.first, &self.worlds) == (&o.first, &o.worlds)
+            && (&self.made, &self.erased) == (&o.made, &o.erased)
             && (&self.together, &self.apart) == (&o.together, &o.apart)
             && self.events == o.events
             && self.control == o.control
+            && self.launch == o.launch
+            && (&self.stages, &self.songs) == (&o.stages, &o.songs)
     }
 
     /// Name, author, picture, maintenance.
@@ -188,25 +266,85 @@ pub fn open(text: &str, own: Option<&PublicKey>) -> anyhow::Result<Panel> {
     Ok(p)
 }
 
-static NOW: RwLock<Option<Arc<Panel>>> = RwLock::new(None);
+/// What holds now, and what that was made of: the panel as it was published
+/// and the moment something of it begins or ends.
+#[derive(Default)]
+struct Force {
+    now: Option<Arc<Panel>>,
+    whole: Panel,
+    turns: Option<u64>,
+    /// The owner looks at a draft as the players would see it.
+    look: Option<Arc<Panel>>,
+}
+
+static NOW: RwLock<Option<Force>> = RwLock::new(None);
+
+fn with<T>(f: impl FnOnce(&mut Force) -> T) -> T {
+    let mut now = NOW.write().unwrap_or_else(|e| e.into_inner());
+    f(now.get_or_insert_default())
+}
 
 /// The panel in force (an empty one before any).
 pub fn get() -> Arc<Panel> {
-    let now = NOW.read().unwrap_or_else(|e| e.into_inner());
-    now.clone().unwrap_or_default()
+    let f = NOW.read().unwrap_or_else(|e| e.into_inner());
+    let on = f.as_ref().and_then(|f| f.look.clone().or(f.now.clone()));
+    on.unwrap_or_default()
+}
+
+/// Of the panel published last, as far as this game knows.
+pub fn serial() -> u64 {
+    with(|f| f.whole.serial)
 }
 
 /// Put `p` in force; the menus look again when it says something else.
 pub fn set(p: Panel) {
-    let new = {
-        let mut now = NOW.write().unwrap_or_else(|e| e.into_inner());
-        let new = now.as_ref().is_none_or(|n| !n.same(&p));
-        *now = Some(Arc::new(p));
-        new
-    };
+    let time = trust::now();
+    let new = with(|f| {
+        let on = crate::schedule::at(&p, time);
+        let new = f.now.as_ref().is_none_or(|n| !n.same(&on));
+        f.turns = crate::schedule::next(&p, time);
+        (f.now, f.whole) = (Some(Arc::new(on)), p);
+        new && f.look.is_none()
+    });
     if new {
-        crate::prepare::catalog_moved();
+        moved();
     }
+}
+
+/// A day that began may turn marks on or off.
+pub fn turn() {
+    let due = {
+        let f = NOW.read().unwrap_or_else(|e| e.into_inner());
+        let at = f.as_ref().and_then(|f| f.turns);
+        at.is_some_and(|t| t <= trust::now())
+    };
+    if due {
+        let whole = with(|f| std::mem::take(&mut f.whole));
+        set(whole);
+    }
+}
+
+/// The menus show `p` (the owner's draft), or again what is in force. It is
+/// kept nowhere: the game that opens next knows nothing of it.
+pub fn look(p: Option<Panel>) {
+    let time = trust::now();
+    let on = p.map(|p| Arc::new(crate::schedule::at(&p, time)));
+    let some = on.is_some();
+    if with(|f| std::mem::replace(&mut f.look, on).is_some()) || some {
+        moved();
+    }
+}
+
+pub fn looking() -> bool {
+    let f = NOW.read().unwrap_or_else(|e| e.into_inner());
+    f.as_ref().is_some_and(|f| f.look.is_some())
+}
+
+fn moved() {
+    if let Some(c) = crate::catalog::get() {
+        c.settle();
+    }
+    crate::prepare::catalog_moved();
 }
 
 fn kept(lib: &Library) -> PathBuf {
@@ -216,6 +354,7 @@ fn kept(lib: &Library) -> PathBuf {
 /// Read the panel kept here (at launch, before the menus).
 pub fn read_kept(lib: &Library) {
     crate::cardart::start(lib);
+    crate::showcase::start(lib);
     if let Ok(text) = std::fs::read_to_string(kept(lib)) {
         match open(&text, crate::admin::own_key(lib).as_ref()) {
             Ok(p) => set(p),
@@ -228,7 +367,7 @@ pub fn read_kept(lib: &Library) {
 /// force, and kept.
 pub fn take(lib: &Library, text: &str) -> anyhow::Result<()> {
     let p = open(text, crate::admin::own_key(lib).as_ref())?;
-    let have = get().serial;
+    let have = serial();
     anyhow::ensure!(p.serial >= have, "serial {} after {have}", p.serial);
     let file = kept(lib);
     if let Some(d) = file.parent() {
@@ -254,6 +393,7 @@ pub fn refresh(lib: &Library) {
         log::info!("panel: {e:#}");
     }
     crate::cardart::fetch(lib);
+    crate::showcase::fetch(lib);
 }
 
 // ------------------------------------------------------------- the menus
@@ -265,6 +405,32 @@ pub fn dress(m: &mut Manifest) {
 
 pub fn hidden(id: &str) -> bool {
     get().fighter(id).is_some_and(|f| f.hidden)
+}
+
+/// A stage or a song, as the owner has it.
+pub fn thing(kind: Kind, id: &str) -> Option<Thing> {
+    get().thing(kind, id).cloned()
+}
+
+/// Not on offer, whatever it is.
+pub fn put_away(kind: Kind, id: &str) -> bool {
+    match kind {
+        Kind::Char => hidden(id),
+        _ => thing(kind, id).is_some_and(|t| t.hidden),
+    }
+}
+
+/// A stage in the menus.
+pub fn dress_stage(id: &str, m: &mut Manifest) {
+    let Some(t) = thing(Kind::Stage, id) else {
+        return;
+    };
+    if let Some(n) = t.name {
+        m.display_name = n;
+    }
+    if let Some(a) = t.author {
+        m.author = a;
+    }
 }
 
 /// Its owner closed it for now (not a fighter that does not run).

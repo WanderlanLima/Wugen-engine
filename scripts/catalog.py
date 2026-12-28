@@ -11,6 +11,10 @@ and `catalog.json` go up, and what was taken off `conteudo` disappears.
 character select, one a line: `SMASH LEAGUE: Kaito, Ryo`. A fighter goes by its
 file's name, its id or its shown name; a line starting with # is a note.
 
+`segurados.txt` names files, one a line, that wait for their launch: they are
+converted like the others and listed under `held`, which a game offers only
+once its owner's panel says so (an older game does not know of them).
+
     catalog.py check                    exit 0: something to do, 3: nothing
     catalog.py sync  --rugen BIN --data DIR
     catalog.py local --rugen BIN --data DIR --files DIR --out DIR --base URL
@@ -40,6 +44,7 @@ ROOM = 990
 VERSION = 1
 ARCHIVES = {".zip", ".rar", ".7z", ".rgc", ".rgs"}
 GROUPS = {"universos.txt", "universes.txt"}
+HOLDS = "segurados.txt"
 MUSIC = {".mp3", ".ogg", ".wav", ".flac"}
 # a run ends by itself before the job's limit; the next one goes on
 BUDGET = 4.5 * 3600
@@ -120,8 +125,37 @@ def group_lists(assets):
     return [a for a in assets if a["name"].lower() in GROUPS]
 
 
+def hold_lists(assets):
+    return [a for a in assets if a["name"].lower() == HOLDS]
+
+
+def list_keys(assets):
+    return sorted(map(key, group_lists(assets) + hold_lists(assets)))
+
+
 def lists_moved(catalog, assets):
-    return sorted(map(key, group_lists(assets))) != catalog.get("lists", [])
+    return list_keys(assets) != catalog.get("lists", [])
+
+
+def read_holds(texts):
+    """The files that wait for their launch, by name without the ending."""
+    lines = [l.strip() for t in texts for l in t.lstrip("\ufeff").splitlines()]
+    return sorted({plain(l) for l in lines if l and not l.startswith("#")} - {""})
+
+
+def whole(catalog):
+    """As it was published, with what waits back among the others."""
+    catalog["items"] += catalog.pop("held", [])
+    return catalog
+
+
+def set_apart(catalog):
+    """What waits, out of the items every game offers."""
+    names, out = set(catalog.get("holds", [])), dict(catalog)
+    waits = lambda i: plain(pathlib.Path(catalog["sources"].get(i["source"], "")).stem) in names
+    out["held"] = [i for i in catalog["items"] if waits(i)]
+    out["items"] = [i for i in catalog["items"] if not waits(i)]
+    return out
 
 
 def plain(name):
@@ -317,7 +351,7 @@ def finish(catalog):
     name_old(catalog)
     catalog["updated"] = int(time.time())
     catalog["items"].sort(key=lambda i: (i["kind"], i["name"].lower(), i["id"]))
-    return json.dumps(catalog, ensure_ascii=False, indent=1)
+    return json.dumps(set_apart(catalog), ensure_ascii=False, indent=1)
 
 
 # ------------------------------------------------------------------- GitHub
@@ -409,6 +443,7 @@ def published():
         c = json.loads(pathlib.Path(d, "catalog.json").read_text())
     if c.get("version") != VERSION:
         return empty()
+    whole(c)
     if c.get("converter", 1) < CONVERTER:
         forget_failures(c)
         c["converter"] = CONVERTER
@@ -451,11 +486,14 @@ def sync(a):
         forget_failures(catalog)
     assets = source_assets()
     new, gone = todo(catalog, assets)
-    lists, texts = group_lists(assets), []
-    for asset in lists:
+
+    def read(asset):
         with tempfile.TemporaryDirectory() as d:
             gh("release", "download", asset["tag"], "-p", asset["name"], "-D", d)
-            texts.append(pathlib.Path(d, asset["name"]).read_text(errors="replace"))
+            return pathlib.Path(d, asset["name"]).read_text(errors="replace")
+
+    texts = [read(a) for a in group_lists(assets)]
+    catalog["holds"] = read_holds([read(a) for a in hold_lists(assets)])
     held = outputs()
     start, tmp = time.time(), pathlib.Path(tempfile.mkdtemp())
     stale = drop(catalog, gone)
@@ -489,7 +527,7 @@ def sync(a):
         for i in catalog["items"] + catalog["packs"]:
             if i["file"] in urls and i.get("kind") != "music":
                 i["url"] = urls[i["file"]]
-        apply_groups(catalog, texts, map(key, lists))
+        apply_groups(catalog, texts, list_keys(assets))
         # after its files: it must never name one that is not there yet
         (tmp / "catalog.json").write_text(finish(catalog))
         gh("release", "upload", OUTPUT, "--clobber", str(tmp / "catalog.json"))
@@ -511,7 +549,7 @@ def local(a):
     files, out = pathlib.Path(a.files), pathlib.Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     was = out / "catalog.json"
-    catalog = json.loads(was.read_text()) if was.is_file() else empty()
+    catalog = whole(json.loads(was.read_text())) if was.is_file() else empty()
     assets = [
         {"id": p.name, "name": p.name, "size": p.stat().st_size, "url": a.base + p.name}
         for p in sorted(files.iterdir())
@@ -541,9 +579,9 @@ def local(a):
     keep = {i["file"] for i in catalog["items"]} | {p["file"] for p in catalog["packs"]}
     for name in set(stale) - keep:
         (out / name).unlink(missing_ok=True)
-    lists = group_lists(assets)
-    texts = [(files / a["name"]).read_text(errors="replace") for a in lists]
-    apply_groups(catalog, texts, map(key, lists))
+    read = lambda a: (files / a["name"]).read_text(errors="replace")
+    catalog["holds"] = read_holds([read(a) for a in hold_lists(assets)])
+    apply_groups(catalog, [read(a) for a in group_lists(assets)], list_keys(assets))
     was.write_text(finish(catalog))
     summary(catalog)
 

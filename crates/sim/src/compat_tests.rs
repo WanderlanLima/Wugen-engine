@@ -1003,3 +1003,155 @@ fn a_new_round_starts_centred_and_gives_its_name_time() {
     assert!(old.0 > 1.0, "{}", old.0);
     assert!((25..=35).contains(&old.1), "{}", old.1);
 }
+
+/// Owner report (Akainu's ultimate passes the opponent by): it flies off
+/// the screen with `ScreenBound`, waits for `BackEdgeBodyDist` to say it is
+/// out, and comes back hitting. A camera that follows it takes the edge
+/// along: without `movecamera` it must stay with the opponent.
+#[test]
+fn a_fighter_off_the_screen_does_not_take_the_camera() {
+    let away = |movecamera: &str| {
+        let mut w = kfm_world(FighterSize::None)?;
+        (w.stage.bound_left, w.stage.bound_right) = (-400.0, 400.0);
+        w.stage.zoom_out = 0.6;
+        run(&mut w, 60);
+        let still = w.cam_zoom;
+        let body = format!(
+            "[State 7200, out]\ntype = ScreenBound\ntrigger1 = 1\nvalue = 0\n{movecamera}\n\n\
+             [State 7200, go]\ntype = PosAdd\ntrigger1 = 1\nx = -6\n"
+        );
+        with_state(&mut w, 7200, &body);
+        run(&mut w, 40);
+        Some((still - w.cam_zoom, w.players[0].pos[0] - w.screen_left()))
+    };
+    let Some((pulled, inside)) = away("") else {
+        return;
+    };
+    assert!(pulled < 0.02, "it pulled the camera back: {pulled}");
+    assert!(inside < -20.0, "still on screen: {inside}");
+    let (pulled, inside) = away("movecamera = 1,1").unwrap_or_default();
+    assert!(
+        pulled > 0.02 && inside > -20.0,
+        "not followed: {pulled} {inside}"
+    );
+}
+
+/// Neferpitou, Kuwabara, Sanemi and Mitsuri: the move freezes the opponent
+/// with a Pause and hits it in there. The hit landed (`movehit`), and was
+/// forgotten: no damage and no reaction.
+#[test]
+fn a_hit_on_an_opponent_frozen_by_a_pause_counts() {
+    for freeze in ["Pause", "SuperPause"] {
+        let Some(mut w) = kfm_world(FighterSize::None) else {
+            return;
+        };
+        w.players[1].pos[0] = w.players[0].pos[0] + 40.0;
+        let life = w.players[1].life;
+        let body = format!(
+            "[State 7300, a]\ntype = ChangeAnim\ntrigger1 = time = 0\nvalue = 200\n\n\
+             [State 7300, freeze]\ntype = {freeze}\ntrigger1 = time = 0\ntime = 30\nmovetime = 30\n\n\
+             [State 7300, mt]\ntype = StateTypeSet\ntrigger1 = 1\nmovetype = A\n\n\
+             [State 7300, hit]\ntype = HitDef\ntrigger1 = !movecontact\nattr = S, HA\n\
+             damage = 100\nhitflag = MAF\npausetime = 2, 8\nground.velocity = -4\nground.hittime = 12\n"
+        );
+        with_state(&mut w, 7300, &body);
+        run(&mut w, 60);
+        assert_eq!(life - w.players[1].life, 100, "{freeze}");
+    }
+}
+
+/// All Might, Gohan Beast: a ChangeAnim to an action the AIR lacks made the
+/// fighter vanish, without boxes, until the end of the move. It keeps the
+/// animation it had.
+#[test]
+fn a_missing_action_keeps_the_fighter_in_its_animation() {
+    let Some(mut w) = kfm_world(FighterSize::None) else {
+        return;
+    };
+    with_state(
+        &mut w,
+        7400,
+        "[State 7400, a]\ntype = ChangeAnim\ntrigger1 = time = 0\nvalue = 31160\n",
+    );
+    run(&mut w, 3);
+    assert!(!w.players[0].anim_none);
+    assert_eq!(w.players[0].anim.action, 0);
+    assert!(!crate::collision::clsn_world(&w, 0, 2).is_empty());
+}
+
+/// Ushiwakamaru, Takizawa: the last blow of the move throws an opponent held
+/// by a TargetBind of 999. It hung in the air until the time ran out.
+#[test]
+fn a_new_hit_ends_the_grab() {
+    let Some(mut w) = kfm_world(FighterSize::None) else {
+        return;
+    };
+    w.players[1].pos[0] = w.players[0].pos[0] + 40.0;
+    let hit = |n: i32, t: i32, vel: &str| {
+        format!(
+            "[State 7500, hit]\ntype = HitDef\ntrigger1 = time = {t}\nattr = S, HA\nid = {n}\n\
+             damage = 10\nhitflag = MAFD\npausetime = 0, 6\nground.velocity = {vel}\n\
+             ground.hittime = 12\nair.velocity = {vel}\nfall = {}\n\n",
+            (n > 1) as i32
+        )
+    };
+    let body = format!(
+        "[State 7500, a]\ntype = ChangeAnim\ntrigger1 = 1\nvalue = 200\nelem = 3\n\n\
+         [State 7500, mt]\ntype = StateTypeSet\ntrigger1 = 1\nmovetype = A\n\n\
+         [State 7500, hold]\ntype = TargetBind\ntrigger1 = time = 5\ntime = 999\npos = 40, -20\n\n{}{}",
+        hit(1, 1, "-1"),
+        hit(2, 12, "-5,-3"),
+    );
+    with_state(&mut w, 7500, &body);
+    run(&mut w, 10);
+    assert!(w.players[1].bind.is_some_and(|b| b.grab), "held");
+    let held = w.players[1].pos;
+    run(&mut w, 30);
+    assert!(w.players[1].bind.is_none(), "let go");
+    assert_ne!(w.players[1].pos, held, "and thrown");
+}
+
+/// Shao Kahn's throw gives the opponent back in state 5090, which nobody
+/// defines: it stood frozen until another hit.
+#[test]
+fn a_throw_into_a_missing_state_still_lets_go() {
+    let Some(mut w) = kfm_world(FighterSize::None) else {
+        return;
+    };
+    w.players[1].move_type = rugen_cns::state::MoveType::H;
+    w.self_state(1, 5999, None, Some(false));
+    run(&mut w, 1);
+    let no = w.players[1].state_no;
+    assert!((5050..=5120).contains(&no), "it falls: {no}");
+}
+
+/// Minato's super 1: he grabs for one tick as he jumps. The opponent takes
+/// his speed and rises with him; it kept its own and flew the other way,
+/// out of reach of the blow.
+#[test]
+fn the_held_opponent_takes_the_speed_of_the_holder() {
+    let Some(mut w) = kfm_world(FighterSize::None) else {
+        return;
+    };
+    w.self_state(1, 5050, None, Some(false));
+    w.players[1].pos[1] = -60.0;
+    run(&mut w, 1);
+    let id = w.players[1].id;
+    w.players[0].targets = vec![id];
+    w.players[1].vel = [4.0, 0.0];
+    let mine = w.players[0].id;
+    w.players[1].ghv.targeted_by.push((mine, 15));
+    with_state(
+        &mut w,
+        7600,
+        "[State 7600, go]\ntype = VelSet\ntrigger1 = 1\nx = 3\ny = -10\n\n\
+         [State 7600, hold]\ntype = TargetBind\ntrigger1 = time = 0\npos = 90, -30\n",
+    );
+    w.step(&[Buttons::default(), Buttons::default()]);
+    let (a, b) = (&w.players[0], &w.players[1]);
+    assert_eq!(a.facing, -b.facing);
+    // (the get-hit states slow it a little in the same tick)
+    assert!((-3.0..-2.0).contains(&b.vel[0]), "{:?}", b.vel);
+    assert!(b.vel[1] < -9.0, "{:?}", b.vel);
+    assert!((b.pos[0] - a.pos[0] - 90.0).abs() < 0.01);
+}

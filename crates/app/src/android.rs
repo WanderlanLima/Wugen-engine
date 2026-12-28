@@ -9,7 +9,7 @@
 // the only FFI of the game: exported entry points and raw JNI handles
 #![allow(unsafe_code)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{JClass, JFloatArray, JObject, JString, JValue};
@@ -298,6 +298,41 @@ pub fn pick_picture() {
     call_void("pickPicture", "()V", &[]);
 }
 
+/// The same for a video: its file as it is.
+pub fn pick_video() {
+    call_void("pickVideo", "()V", &[]);
+}
+
+/// What `nativeFilm` said last: 1 it plays, 2 it is over.
+static FILM: AtomicU8 = AtomicU8::new(0);
+
+/// How the video of [`play_video`] does. One that ended says so once: alone
+/// on the title, it plays again.
+pub fn film() -> crate::reel::Film {
+    use crate::reel::Film;
+    let over = FILM.compare_exchange(2, 1, Ordering::SeqCst, Ordering::SeqCst);
+    match over {
+        Ok(_) => Film::Over,
+        Err(1) => Film::Playing,
+        Err(_) => Film::Waiting,
+    }
+}
+
+/// YouTube's own player over the game, silent, on `x y w h` of the window.
+pub fn play_video(id: &str, [x, y, w, h]: [i32; 4]) {
+    let at = format!("{x} {y} {w} {h}");
+    FILM.store(0, Ordering::SeqCst);
+    call_void(
+        "playVideo",
+        "(Ljava/lang/String;Ljava/lang/String;)V",
+        &[Arg::Text(id), Arg::Text(&at)],
+    );
+}
+
+pub fn stop_video() {
+    call_void("stopVideo", "()V", &[]);
+}
+
 /// The phone's storage and its cards, when the game may read them.
 pub fn storage_roots() -> Vec<std::path::PathBuf> {
     let all = call_string("storageRoots").unwrap_or_default();
@@ -445,6 +480,15 @@ extern "system" fn Java_dev_rugen_android_RugenActivity_nativeImported(
     _class: JClass,
 ) {
     push(HostEvent::Imported);
+}
+
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_rugen_android_RugenActivity_nativeFilm(
+    _env: JNIEnv,
+    _class: JClass,
+    how: jint,
+) {
+    FILM.store(if how == 1 { 1 } else { 2 }, Ordering::SeqCst);
 }
 
 /// Paths, one per line.

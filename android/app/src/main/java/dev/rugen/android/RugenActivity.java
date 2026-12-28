@@ -25,12 +25,20 @@ import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.text.InputType;
 import android.view.InputDevice;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.EditText;
+import android.widget.PopupWindow;
 import android.widget.Toast;
 
 import java.io.File;
@@ -61,9 +69,12 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     private static final int SEND_FILES = 11;
     private static final int SEND_FOLDER = 12;
     private static final int SEND_PICTURE = 13;
+    private static final int SEND_VIDEO = 14;
     /** The longest side of a picture handed to the game. */
     private static final int PICTURE = 1440;
     private static final int NOTIFY = 40;
+    /** YouTube's player over the title, while it is on. */
+    private PopupWindow film;
     /** The notification was asked for once. */
     private boolean asked;
 
@@ -81,6 +92,9 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     private static native void nativeText(String text);
 
     private static native void nativeImported();
+
+    /** 1: the video of {@link #playVideo} plays; 2: it is over. */
+    private static native void nativeFilm(int how);
 
     private static native void nativePicked(String paths);
 
@@ -110,6 +124,7 @@ public final class RugenActivity extends NativeActivity implements InputManager.
     @Override
     protected void onDestroy() {
         ((InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(this);
+        closeVideo();
         InviteService.hold(this, false);
         InviteService.send(this, null);
         // super.onDestroy waits for the game's thread to end: tell it first
@@ -452,7 +467,7 @@ public final class RugenActivity extends NativeActivity implements InputManager.
             updater.installAllowed();
             return;
         }
-        if (request == SEND_FILES || request == SEND_FOLDER) {
+        if (request == SEND_FILES || request == SEND_FOLDER || request == SEND_VIDEO) {
             List<Uri> chosen = result == RESULT_OK && data != null ? uris(data) : new ArrayList<>();
             boolean folder = request == SEND_FOLDER;
             new Thread(() -> nativePicked(toSend(chosen, folder)), "send").start();
@@ -524,6 +539,162 @@ public final class RugenActivity extends NativeActivity implements InputManager.
                 nativePicked("");
             }
         });
+    }
+
+    /** Open the phone's videos: one for the title. */
+    public void pickVideo() {
+        runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("video/*");
+            try {
+                startActivityForResult(i, SEND_VIDEO);
+            } catch (ActivityNotFoundException e) {
+                toast(getString(R.string.no_picker));
+                nativePicked("");
+            }
+        });
+    }
+
+    // -------------------------------------------------- a video of YouTube's
+
+    /**
+     * YouTube's own player, silent, over "x y w h" of the window. The game
+     * draws on the window itself, so the player gets one of its own.
+     */
+    public void playVideo(String id, String at) {
+        String[] n = at.split(" ");
+        runOnUiThread(() -> {
+            closeVideo();
+            if (isFinishing() || !id.matches("[A-Za-z0-9_-]{11}")) {
+                return;
+            }
+            try {
+                WebView web = new WebView(this);
+                WebSettings s = web.getSettings();
+                s.setJavaScriptEnabled(true);
+                s.setMediaPlaybackRequiresUserGesture(false);
+                s.setAllowFileAccess(false);
+                s.setAllowContentAccess(false);
+                web.setBackgroundColor(0xff000000);
+                web.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                        // (the player's own frame stays; what is tapped in it
+                        // opens outside)
+                        if (r.isForMainFrame() && r.hasGesture()) {
+                            openUrl(r.getUrl().toString());
+                        }
+                        return r.isForMainFrame();
+                    }
+
+                    @Override
+                    public void onReceivedError(WebView v, WebResourceRequest r,
+                            WebResourceError e) {
+                        if (r.getUrl().getPath() != null
+                                && r.getUrl().getPath().startsWith("/embed/")) {
+                            failed(v);
+                        }
+                    }
+                });
+                // the page tells how the video does by its title: "on 1",
+                // "over 2", "no 3" (nothing of the game is within its reach)
+                web.setWebChromeClient(new WebChromeClient() {
+                    @Override
+                    public void onReceivedTitle(WebView v, String title) {
+                        if (v != playing() || title == null) {
+                            return;
+                        }
+                        if (title.startsWith("on ")) {
+                            nativeFilm(1);
+                        } else if (title.startsWith("over ")) {
+                            nativeFilm(2);
+                        } else if (title.startsWith("no ")) {
+                            failed(v);
+                        }
+                    }
+                });
+                // (YouTube asks who shows it: the page is this app's)
+                web.loadDataWithBaseURL("https://" + getPackageName(),
+                        "<!doctype html><meta name=viewport content='width=device-width'>"
+                                + "<meta name=referrer content='strict-origin-when-cross-origin'>"
+                                + "<style>*{margin:0;border:0;background:#000}"
+                                + "iframe{position:fixed;width:100%;height:100%}</style>"
+                                + "<iframe id=f allow='autoplay; encrypted-media' src='"
+                                + "https://www.youtube.com/embed/" + id
+                                + "?autoplay=1&mute=1&playsinline=1&rel=0&enablejsapi=1&origin="
+                                + "https://" + getPackageName() + "'></iframe>"
+                                + "<script>var n=0,p;function say(w){document.title=w+' '+(++n)}"
+                                + "function onYouTubeIframeAPIReady(){p=new YT.Player('f',{events:{"
+                                + "onStateChange:function(e){if(e.data==1)say('on');"
+                                + "if(e.data==0){say('over');p.seekTo(0);p.playVideo()}},"
+                                + "onError:function(){say('no')}}})}</script>"
+                                + "<script src='https://www.youtube.com/iframe_api'></script>",
+                        "text/html", "utf-8", null);
+                PopupWindow p = new PopupWindow(web,
+                        Integer.parseInt(n[2]), Integer.parseInt(n[3]), false);
+                p.setClippingEnabled(false);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    p.setIsLaidOutInScreen(true);
+                }
+                p.showAtLocation(getWindow().getDecorView(), Gravity.TOP | Gravity.LEFT,
+                        Integer.parseInt(n[0]), Integer.parseInt(n[1]));
+                film = p;
+            } catch (RuntimeException e) {
+                // a phone with no WebView, or a window on its way out
+                android.util.Log.w("wugen", "youtube", e);
+                film = null;
+            }
+        });
+    }
+
+    /** It does not play here: the banner under it is enough. */
+    private void failed(WebView v) {
+        v.post(() -> {
+            if (v == playing()) {
+                closeVideo();
+                nativeFilm(2);
+            }
+        });
+    }
+
+    public void stopVideo() {
+        runOnUiThread(this::closeVideo);
+    }
+
+    private void closeVideo() {
+        PopupWindow p = film;
+        film = null;
+        if (p == null) {
+            return;
+        }
+        WebView web = (WebView) p.getContentView();
+        try {
+            p.dismiss();
+        } catch (IllegalArgumentException e) {
+            // its window went first
+        }
+        web.destroy();
+    }
+
+    private WebView playing() {
+        return film == null ? null : (WebView) film.getContentView();
+    }
+
+    @Override
+    protected void onPause() {
+        if (playing() != null) {
+            playing().onPause();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (playing() != null) {
+            playing().onResume();
+        }
     }
 
     /** The picture as a PNG the game reads, whatever it was; empty: it is none. */

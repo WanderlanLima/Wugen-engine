@@ -22,6 +22,7 @@ rugen-content = { path = "crates/content" }
 rugen-ui = { path = "crates/ui" }
 rugen-update = { path = "crates/update" }
 rugen-opus = { path = "crates/opus" }
+rugen-video = { path = "crates/video" }
 
 thiserror = "2"
 anyhow = "1"
@@ -50,4 +51,7 @@ all = "warn"
 lto = "thin"
 codegen-units = 1
 [profile.dev.package."*"]
+opt-level = 2
+# (it goes over every pixel of a film)
+[profile.dev.package.rugen-video]
 opt-level = 2

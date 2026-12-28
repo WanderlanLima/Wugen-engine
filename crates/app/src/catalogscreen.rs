@@ -140,10 +140,8 @@ impl Page {
     fn rows(&self, c: &Catalog) -> Vec<Row> {
         let q = self.query.trim().to_lowercase();
         let mut rows = c.list(KINDS[self.tab].0);
-        if KINDS[self.tab].0 == Kind::Char {
-            // (hidden by the project's owner: not on offer)
-            rows.retain(|r| !crate::panel::hidden(&r.0.id));
-        }
+        // (hidden by the project's owner: not on offer)
+        rows.retain(|r| !crate::panel::put_away(r.0.kind, &r.0.id));
         rows.retain(|r| {
             let name = shown(&r.0);
             matches(&r.0, &q) || name.to_lowercase().contains(&q)
@@ -468,14 +466,13 @@ impl Page {
 
 /// How many of a kind are on offer.
 fn offered(c: &crate::catalog::Catalog, kind: Kind) -> usize {
-    let hidden = |i: &Item| kind == Kind::Char && crate::panel::hidden(&i.id);
+    let hidden = |i: &Item| crate::panel::put_away(i.kind, &i.id);
     c.list(kind).iter().filter(|r| !hidden(&r.0)).count()
 }
 
 /// Its name, as the project's owner wants it.
 fn shown(i: &Item) -> String {
-    let own = (i.kind == Kind::Char).then(|| crate::panel::name(&i.id));
-    own.flatten().unwrap_or_else(|| i.name.clone())
+    i.shown()
 }
 
 /// More than the twelve cards of one page.

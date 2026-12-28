@@ -78,7 +78,7 @@ impl StageItem {
         self.manifest
             .as_ref()
             .map(|m| m.display_name.clone())
-            .or_else(|| self.remote.as_ref().map(|r| r.name.clone()))
+            .or_else(|| self.remote.as_ref().map(|r| r.shown()))
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| self.entry.id.clone())
             .to_uppercase()
@@ -162,7 +162,10 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
     if let Some(p) = crate::prepare::get() {
         p.forgive_downloads();
         for (entry, _, away) in p.entries(true) {
-            if let Some(item) = away {
+            // (put away by the project's owner: who has it keeps it)
+            let on =
+                |i: &std::sync::Arc<crate::catalog::Item>| !crate::panel::put_away(i.kind, &i.id);
+            if let Some(item) = away.filter(on) {
                 stages.push(StageItem {
                     entry,
                     dir: None,
