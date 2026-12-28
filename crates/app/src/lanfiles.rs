@@ -442,6 +442,13 @@ mod tests {
         let (fake, moved) = get("a");
         assert!(matches!(fake, Err(Failure::Broken(n)) if n == "fighter-a"));
         assert_eq!(moved, Some(("FIGHTER-A".into(), 100)));
+        // (the host counts a block once it is written: we may have it first)
+        for _ in 0..200 {
+            if sent.now() == moved {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
         assert_eq!(sent.now(), moved);
         assert!(server.visited());
         assert!(lib.def_for_fingerprint(&"a".repeat(64)).is_none());
