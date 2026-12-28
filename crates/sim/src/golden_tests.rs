@@ -428,7 +428,9 @@ fn def_in(rgc: &Path) -> PathBuf {
         .map_or_else(|| rgc.to_path_buf(), |(n, _)| rgc.join(n))
 }
 
-/// Fighter, size of its file, checksum after 2700 ticks (`-w1`).
+/// Fighter, size of its file, checksum after 2700 ticks (`-w1`). `-w3` was
+/// raised without MUGEN's own `reference/` at hand: these values are still the
+/// old ones, record the new ones without raising it again.
 const ONLINE_GOLDEN: &[(&str, u64, u64)] = &[
     ("kfm", 1384, 0x5463ba398820b2a0),
     ("Arale", 40414977, 0x27d4d0c843a2ff73),

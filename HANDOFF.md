@@ -735,3 +735,20 @@ Faixa do topo, CONFIRMAR, moldura da carta, luz de fundo e linha do nome usam
 a cor da etapa: P1 vermelho, P2 azul, equipe (Turns, Simul e Tag) violeta,
 ajudante amarelo; dois cursores juntos, faixa de vermelho a azul. Vem de
 `mark` (`Roster::mark_json`), uma por vez. Só o tema Strike desenha.
+
+## Golpes de todos os lutadores conferidos (28/12/2026) e versão online `0.8.0-w3`
+
+- **Pedido do dono:** conferir se as habilidades saem em todos os lutadores; suspeita na ultimate do Akainu.
+- **Como:** os 495 `.rgc` do catálogo, cada comando a 45, 110 e 200 de distância, contra o Zoro parado (e outra passada com ele atacando), no motor publicado e no corrigido. Sem gravação no repositório: a ferramenta foi temporária.
+- **Correções em `crates/sim`:**
+  1. `update_camera` ignorava `ScreenBound` sem `movecamera`: a câmera seguia quem sai da tela (Akainu, Homem-Aranha, BrookPTS).
+  2. `tick` pulava o adversário congelado por `Pause`/`SuperPause`: o golpe acertava e era esquecido, sem dano (Kuwabara, Neferpitou, Sanemi, Mitsuri, Estarossa, Light). O golpe também o solta pelo tempo do impacto, só naquela pausa.
+  3. `ChangeAnim` para ação que falta no AIR fazia o lutador sumir sem caixas (All Might, Gohan Beast). Continua na animação que tinha; só o ajudante que nunca teve uma fica sem desenho (Goku).
+  4. `TargetBind` (`Bind::grab`) acaba com novo golpe de quem segura, com `TargetDrop`, quando o alvo sai do estado de dano ou quando quem segura apanha (Ushiwakamaru, Takizawa).
+  5. Quem é segurado no ar leva a velocidade de quem segura (`carry_grabbed`; não no chão, nem no tremor do golpe, nem por ajudante, senão Lily, Rohan, Guts e outros erram): no super 1 do Minato o adversário voava para trás e o Rasengan passava longe (1 golpe, 10 de dano; agora 30 golpes, 188).
+  6. `SelfState` para estado 5000 a 5999 que ninguém define cai em 5050 (Shao Kahn, 5090).
+- **Resultado nos 495:** 12 golpes que davam 0 de dano passaram a acertar (os citados até o item 3, mais Killer B skill_3 e Madotsuki skill_4); 12 lutadores deixaram de travar alguém; nenhum golpe deixou de acertar. A ultimate da Sakuya perdeu uns 250 de dano que só vinham do defeito 2, em parte das vezes.
+- **De propósito diferente do Ikemen:** ajudante destruído solta o alvo no estado em que ele está. Mandá-lo para 5050 cortava o agarrão do Andy.
+- **Defeito do arquivo do lutador, não mexido:** Kaido super_2 (só a CPU sai do estado 1333), Mai skill_3 (`AnimElem = 9 > 0`, sem vírgula: ela sobe para sempre), Broly skill_3 colado no adversário (trava em 1202).
+- **`ONLINE_VERSION` subiu para `-w3`.** Os valores de `ONLINE_GOLDEN` ainda são os antigos: faltava o MUGEN 1.1b1 de `reference/`. Quem o tiver grava os novos sem subir a versão de novo.
+- **Não verificado:** no celular.

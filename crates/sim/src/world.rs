@@ -905,6 +905,16 @@ impl World {
     /// `SelfState`: back to the player's own states.
     pub fn self_state(&mut self, i: usize, no: i32, anim: Option<i32>, ctrl: Option<bool>) {
         let own = self.players[i].data;
+        // a throw that gives the opponent back in a get-hit state nobody
+        // defines (5090) left it frozen until another hit: it falls and gets
+        // up. Any other number stays: Mista parks his target in 999000
+        let p = &self.players[i];
+        let lost = (5000..6000).contains(&no)
+            && p.helper_index == 0
+            && p.move_type == MoveType::H
+            && !self.data[own].states.contains_key(&no)
+            && self.data[own].states.contains_key(&5050);
+        let no = if lost { 5050 } else { no };
         self.players[i].state_owner = own;
         self.change_state(i, no, anim, ctrl);
     }
@@ -1030,16 +1040,19 @@ impl World {
                 "P{} attempted to change to invalid action {no}",
                 i + 1
             ));
-            // MUGEN: the player is left without a valid animation and draws
-            // nothing until a valid one (Goku's FX helpers change to actions
-            // his AIR lacks and were drawn as copies of his stance)
-            self.players[i].anim_none = true;
+            // the animation it had goes on (Ikemen `changeAnimEx`): a fighter
+            // does not vanish, without boxes, in the middle of a move. Only a
+            // helper that never had one is left with none and draws nothing
+            // (Goku's FX helpers were drawn as copies of his stance)
+            let p = &mut self.players[i];
+            p.anim_none = !p.anim_set;
             return;
         };
         let p = &mut self.players[i];
         p.prev_anim_no = p.anim.action;
         p.anim = AnimState::start(no);
         p.anim_none = false;
+        p.anim_set = true;
         p.anim_owner = owner;
         if let Some((e, t)) = elem {
             p.anim.set_elem(action, e, t);
@@ -1349,6 +1362,7 @@ impl World {
                 } else {
                     self.tag_phase_step(i);
                 }
+                self.carry_grabbed(i);
                 self.sanitize(i);
             }
             i += 1;
@@ -1733,6 +1747,9 @@ impl World {
         // at the helper's turn in this tick's run loop. Running it here as well made
         // `time = 0` controllers (Turn, VarAdd...) fire twice on the first tick.
         self.apply_pending(idx);
+        // (the animation 0 it starts in is not one it asked for)
+        let states = &self.data[self.players[idx].data].states;
+        self.players[idx].anim_set = states.get(&stateno).is_some_and(|s| s.def.anim.is_some());
         if self.running.is_some_and(|r| idx < r) {
             // reused a slot the run loop already passed: take this tick's turn now
             self.run(idx);
@@ -1741,11 +1758,53 @@ impl World {
         Some(idx)
     }
 
+    /// An opponent `i` holds in the air takes its speed, and keeps it when
+    /// let go (Ikemen `followBinder`): Minato grabs for one tick as he jumps,
+    /// and the opponent rises with him to meet the blow.
+    ///
+    /// Ikemen does it to everyone held. Here not on the ground, not in the
+    /// shake of a blow, and not by a helper: Lily, Guts, Rohan, Patrick and
+    /// Sung Jin-Woo grab for one tick and count on the opponent staying there.
+    fn carry_grabbed(&mut self, i: usize) {
+        let p = &self.players[i];
+        if p.pause_bool || p.removed || p.helper_index != 0 {
+            return;
+        }
+        let (id, vel, facing) = (p.id, p.vel, p.facing);
+        for t in 0..self.players.len() {
+            let held = self.players[t].bind.is_some_and(|b| b.grab && b.to == id);
+            if !held || self.players[t].removed {
+                continue;
+            }
+            let k = self.local_scale(i) / self.local_scale(t);
+            let p = &mut self.players[t];
+            if p.state_type == StateType::A && p.ghv.hitshaketime <= 0 {
+                p.vel = [vel[0] * facing * p.facing * k, vel[1] * k];
+                self.apply_bind(t);
+            }
+        }
+    }
+
+    /// Let go of the players `i` holds, all but `keep`: they fall (state 5050).
+    pub(crate) fn release_grabbed(&mut self, i: usize, keep: Option<usize>) {
+        let id = self.players[i].id;
+        for t in 0..self.players.len() {
+            if Some(t) == keep || self.players[t].removed {
+                continue;
+            }
+            if self.players[t].end_grab(id) && self.players[t].helper_index == 0 {
+                self.self_state(t, 5050, None, None);
+            }
+        }
+    }
+
     /// Remove helper `i` (and optionally its explods / children).
     pub fn destroy_helper(&mut self, i: usize, recursive: bool, remove_explods: bool) {
         if self.players[i].helper_index == 0 || self.players[i].removed {
             return;
         }
+        // (the ones it holds are let go below, in the state they are in:
+        // Ikemen drops them to 5050, which cuts Andy's and Sakuya's throws)
         let id = self.players[i].id;
         self.players[i].removed = true;
         for o in &mut self.players {
@@ -2061,14 +2120,15 @@ impl World {
     }
 
     fn tick(&mut self, i: usize) {
-        if self.players[i].pause_bool {
-            return;
-        }
+        // a Pause / SuperPause holds the animation and the timers of a fighter,
+        // not a hit that lands on it (Ikemen `Char.tick`): it was lost, damage
+        // and all, when the move that froze the opponent hit it at once
+        let paused = self.players[i].pause_bool;
         // animate (not during hit pause, but still in the tick whose hit
         // started one: Ikemen steps when `acttmp > 0`, so `animelem = 2`
         // does not hold again once the pause ends)
         let data = self.data[self.players[i].anim_owner].clone();
-        {
+        if !paused {
             let p = &mut self.players[i];
             if (p.hit_pause_time == 0 || p.acted)
                 && let Some(a) = data.air.get(p.anim.action)
@@ -2081,7 +2141,9 @@ impl World {
                 p.palfx.step();
             }
         }
-        self.record_afterimage(i);
+        if !paused {
+            self.record_afterimage(i);
+        }
         // contact bookkeeping
         {
             let p = &mut self.players[i];
@@ -2178,7 +2240,7 @@ impl World {
             }
         }
         let p = &mut self.players[i];
-        if p.hit_pause_time > 0 {
+        if !paused && p.hit_pause_time > 0 {
             p.hit_pause_time -= 1;
         }
     }
@@ -2428,21 +2490,21 @@ impl World {
         if mp != 0 {
             self.power_add(i, mp);
         }
-        // drop targets that left their hit state
+        // drop targets that left their hit state, and the grab on them
         let my_id = self.players[i].id;
-        let keep: Vec<i32> = self.players[i]
-            .targets
-            .iter()
-            .copied()
-            .filter(|&tid| {
-                self.players.iter().any(|o| {
-                    o.id == tid
-                        && (o.move_type == MoveType::H || o.gethit)
-                        && o.ghv.targeted_by.iter().any(|t| t.0 == my_id)
-                })
-            })
-            .collect();
-        self.players[i].targets = keep;
+        let mut targets = std::mem::take(&mut self.players[i].targets);
+        targets.retain(|&tid| {
+            let Some(o) = self.players.iter_mut().find(|o| o.id == tid) else {
+                return false;
+            };
+            let held = (o.move_type == MoveType::H || o.gethit)
+                && o.ghv.targeted_by.iter().any(|t| t.0 == my_id);
+            if !held {
+                o.end_grab(my_id);
+            }
+            held
+        });
+        self.players[i].targets = targets;
     }
 
     pub(crate) fn run_current_pub(&mut self, i: usize) {
@@ -2777,6 +2839,7 @@ impl World {
                         time: t,
                         pos: [px * k, py * k],
                         facing: 0.0,
+                        grab: true,
                     });
                     self.apply_bind(tg);
                 }
@@ -2812,6 +2875,7 @@ impl World {
                     time: t,
                     pos: xy,
                     facing: 0.0,
+                    grab: false,
                 });
                 self.apply_bind(i);
             }
@@ -2883,6 +2947,7 @@ impl World {
                         kept.push(tid);
                     } else if let Some(o) = self.players.iter_mut().find(|o| o.id == tid) {
                         o.ghv.targeted_by.retain(|t| t.0 != my);
+                        o.end_grab(my);
                     }
                 }
                 self.players[i].targets = kept;
@@ -2955,6 +3020,7 @@ impl World {
                             time: t,
                             pos: [px, py],
                             facing: f.signum() as f32,
+                            grab: false,
                         });
                         self.apply_bind(i);
                     }
@@ -4145,10 +4211,16 @@ impl World {
         }) {
             let s = self.local_scale(i);
             let (x, y) = (p.pos[0] * s, p.pos[1] * s);
-            leftest = leftest.min(x);
-            rightest = rightest.max(x);
-            highest = highest.min(y);
-            lowest = lowest.max(y.min(500.0));
+            // (`ScreenBound` without `movecamera`: it goes where the camera
+            // does not, as a move that leaves the screen and comes back)
+            if p.move_camera[0] {
+                leftest = leftest.min(x);
+                rightest = rightest.max(x);
+            }
+            if p.move_camera[1] {
+                highest = highest.min(y);
+                lowest = lowest.max(y.min(500.0));
+            }
         }
         if leftest > rightest {
             return;
