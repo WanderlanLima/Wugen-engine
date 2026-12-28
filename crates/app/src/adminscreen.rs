@@ -29,12 +29,13 @@ use crate::universe::Universes;
 use crate::variants::Variants;
 
 mod hub;
+mod worlds;
 
 pub use hub::Go;
 
 /// The pages, by their place here; the rail sorts them into areas
 /// ([`hub::AREAS`]), but for PUBLICAR, which the bar at the bottom opens.
-const TABS: [(&str, Option<Kind>); 16] = [
+const TABS: [(&str, Option<Kind>); 17] = [
     ("LUTADORES", Some(Kind::Char)),
     ("CENÁRIOS", Some(Kind::Stage)),
     ("MÚSICAS", Some(Kind::Music)),
@@ -52,6 +53,7 @@ const TABS: [(&str, Option<Kind>); 16] = [
     ("LANÇAMENTOS", None),
     ("BALANCEAR", None),
     ("NÚMEROS", None),
+    ("UNIVERSOS", None),
 ];
 const CHARS: usize = 0;
 const STAGES: usize = 1;
@@ -69,6 +71,7 @@ const HOME: usize = 12;
 const LAUNCH: usize = 13;
 const BALANCE: usize = 14;
 const NUMBERS: usize = 15;
+const WORLDS: usize = 16;
 /// Letters of an event's title and text, and of a fighter's name.
 const LONG: [usize; 3] = [40, 240, 60];
 /// And of a tag in the owner's words.
@@ -219,6 +222,10 @@ enum Field {
     /// Of the showcase: a YouTube address, a tag.
     Link,
     Label,
+    /// A universe to make; what confirms that the one in `ids` goes (`true`:
+    /// with its fighters).
+    World,
+    Raze(bool),
 }
 
 /// A text being written.
@@ -312,6 +319,10 @@ pub struct Page {
     trying: Option<String>,
     /// Only these fighters, and what they have in common.
     sieve: Option<(String, HashSet<String>)>,
+    /// The universe that is to go: its fighters stay or go too. And what was
+    /// typed did not confirm it.
+    razing: Option<String>,
+    missed: bool,
     /// Out of the page: the game takes it from here.
     pub go: Option<Go>,
     /// The page asks what to do with these.
@@ -521,6 +532,8 @@ impl Page {
             came_from: None,
             checking: None,
             trying: None,
+            razing: None,
+            missed: false,
             sieve: None,
             go: None,
             query: String::new(),
@@ -1403,7 +1416,8 @@ impl Page {
         // how the last thing ended was read: the page explains itself again
         hub.hush();
         let s = hub.state();
-        if self.hub_action(what, arg, &s) {
+        self.missed = false;
+        if self.hub_action(what, arg, &s) || self.worlds_action(what, &s, sure) {
             return;
         }
         let marked = self.subject(&s);
@@ -1703,6 +1717,13 @@ impl Page {
                         _ => LONG[2],
                     };
                     let text: String = text.chars().take(long).collect();
+                    match (e.field, e.ids.first()) {
+                        (Field::World, _) => return self.make_world(&s, &text),
+                        (Field::Raze(all), Some(name)) => {
+                            return self.raze_said(&s, name, all, &text);
+                        }
+                        _ => {}
+                    }
                     let said = Some(text.clone()).filter(|t| !t.is_empty() && what == "write");
                     self.edit(&s, |p| {
                         if e.field == Field::Message {
@@ -2160,6 +2181,10 @@ impl Page {
             }
             "put" => {
                 let name = admin::group_name(self.picked.first().map_or("", String::as_str));
+                // (one taken out and written again is back)
+                if self.draft.panel.erased.contains(&name) {
+                    self.edit(&s, |p| p.found(&name));
+                }
                 match self.choosing.clone() {
                     Some(For::Files(files)) => {
                         self.send(&s, &files, Some(name.as_str()).filter(|n| !n.is_empty()));
@@ -2286,11 +2311,19 @@ impl Page {
                 Field::ServerName => format!("NOME DO SERVIDOR, ATÉ {} LETRAS", publiclist::NAME),
                 Field::Link => "LINK DO VÍDEO NO YOUTUBE".into(),
                 Field::Label => format!("ETIQUETA, ATÉ {LABEL} LETRAS"),
+                Field::World => "NOME DO UNIVERSO NOVO, ATÉ 40 LETRAS".into(),
+                Field::Raze(_) if self.missed => "NÃO CONFERE. DIGITE ADM".into(),
+                Field::Raze(true) => format!("DIGITE ADM PARA APAGAR {of} E OS LUTADORES"),
+                Field::Raze(false) => format!("DIGITE ADM PARA APAGAR {of}"),
             };
             let fighter = matches!(e.field, Field::Name | Field::Author | Field::Thing(..));
             json!({
                 "on": true, "title": title,
-                "ok": main("GUARDAR", "write"),
+                "ok": match e.field {
+                    Field::Raze(_) => danger("APAGAR", "write"),
+                    Field::World => main("CRIAR", "write"),
+                    _ => main("GUARDAR", "write"),
+                },
                 "original": if fighter { btn("USAR O ORIGINAL", "original") } else { off() },
                 "cancel": btn("CANCELAR", "back"),
             })
@@ -2367,6 +2400,8 @@ impl Page {
             "TESTAR LUTA".into()
         } else if !self.tuning.is_empty() {
             "BALANCEAR".into()
+        } else if let Some(name) = &self.razing {
+            format!("APAGAR {name}")
         } else if let Some((_, m)) = &self.dating {
             let at = crate::schedule::MARKS.iter().position(|x| x == m);
             format!("DATAS: {}", at.map_or("", |i| owner::MARKS[i]))
@@ -2427,12 +2462,10 @@ impl Page {
 
     /// The search narrows what is on show.
     fn searches(&self, queue: bool) -> bool {
-        self.choosing
-            .as_ref()
-            .map_or(self.tab < EVENTS || self.tab == BIN, |c| {
-                !matches!(c, For::Order)
-            })
-            && self.tuning.is_empty()
+        self.choosing.as_ref().map_or(
+            self.tab < EVENTS || [BIN, WORLDS].contains(&self.tab),
+            |c| !matches!(c, For::Order),
+        ) && self.tuning.is_empty()
             && self.clash.is_none()
             && self.framing.is_none()
             && !self.homes
@@ -2514,6 +2547,8 @@ impl Page {
             (None, _) if self.sheet == Some(3) => {
                 "ATENÇÃO: AQUI NÃO HÁ RASCUNHO. TROCAR E APAGAR VALEM NA HORA PARA TODOS."
             }
+            (None, WORLDS) if self.razing.is_some() => "ESCOLHA O QUE FAZER COM OS PERSONAGENS.",
+            (None, WORLDS) => "CRIAR E APAGAR UNIVERSO FICAM NO RASCUNHO ATÉ PUBLICAR.",
             (None, HOME) => "TOQUE EM UM ITEM PARA RESOLVER.",
             (None, LAUNCH) => "NINGUÉM VÊ O PERSONAGEM ANTES DO LANÇAMENTO.",
             (None, BALANCE) => "VALE FORA DO ONLINE.",
@@ -2562,6 +2597,9 @@ impl Page {
         if !self.tuning.is_empty() {
             return self.tune_view(s);
         }
+        if let Some(name) = &self.razing {
+            return self.raze_view(s, name);
+        }
         if let Some((ids, m)) = &self.dating {
             return self.dates_view(s, ids, m);
         }
@@ -2576,6 +2614,7 @@ impl Page {
             LAUNCH => self.launches_view(s),
             BALANCE => self.balance_view(s),
             NUMBERS => self.numbers_view(s),
+            WORLDS => self.worlds_view(s),
             SEND if self.homes => self.homes_view(s),
             SEND => {
                 let b = admin::get(&self.lib).outbox();
@@ -3903,8 +3942,9 @@ impl Page {
         if !filter && !order && !q.is_empty() && !all.names.contains(&q) {
             cards.push(self.card(&q, &q, "CRIAR ESTE UNIVERSO", "NOVO", None, true));
         }
-        let first = &self.draft.panel.worlds;
-        let place = |n: &String| first.iter().position(|w| w == n);
+        let first = self.draft.panel.worlds.iter();
+        let first: Vec<&String> = first.filter(|n| all.names.contains(n)).collect();
+        let place = |n: &String| first.iter().position(|w| *w == n);
         let mut names: Vec<&String> = all.names.iter().collect();
         // the ones in use come first (and stay put while they get numbers)
         names.sort_by_key(|n| {
@@ -3929,6 +3969,9 @@ impl Page {
             (Some(n), For::Files(_)) if n.is_empty() => acts.push(main("ENVIAR", "put")),
             (Some(_), For::Files(_)) => acts.push(main("ENVIAR", "put")),
             (Some(_), For::Fighters(_)) => acts.push(main("COLOCAR", "put")),
+        }
+        if matches!(c, For::Files(_) | For::Fighters(_)) {
+            acts.push(btn("NOVO UNIVERSO", "new_world"));
         }
         acts.push(btn(if order { "PRONTO" } else { "VOLTAR" }, "back"));
         let side = match self.picked.first() {

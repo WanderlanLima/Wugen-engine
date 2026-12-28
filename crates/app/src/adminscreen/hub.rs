@@ -10,7 +10,10 @@ use crate::schedule::{self, Span};
 /// The rail: each area and its pages (one of a single page is that page).
 pub(super) const AREAS: [(&str, &[usize]); 5] = [
     ("INÍCIO", &[HOME]),
-    ("CONTEÚDO", &[CHARS, STAGES, SONGS, SEND, WAITING, BIN]),
+    (
+        "CONTEÚDO",
+        &[CHARS, WORLDS, STAGES, SONGS, SEND, WAITING, BIN],
+    ),
     ("DIVULGAÇÃO", &[LAUNCH, EVENTS]),
     ("JOGO", &[CONTROL, BALANCE]),
     ("SISTEMA", &[HEALTH, NUMBERS, PAST, SAFETY]),
@@ -90,11 +93,13 @@ impl Page {
             || self.launching.is_some()
             || self.checking.is_some()
             || self.trying.is_some()
+            || self.razing.is_some()
     }
 
     /// One step back from what these pages opened; `false`: none is open.
     pub(super) fn shallower(&mut self) -> bool {
-        self.trying.take().is_some()
+        self.razing.take().is_some()
+            || self.trying.take().is_some()
             || self.checking.take().is_some()
             || self.dating.take().is_some()
             || self.sheet.take().is_some()

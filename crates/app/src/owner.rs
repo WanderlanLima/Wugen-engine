@@ -94,7 +94,7 @@ pub fn save_draft(lib: &Library, d: &Draft, live: &Panel) {
 }
 
 /// How what is not a fighter begins, in [`Change::what`].
-pub const LISTS: [char; 6] = ['#', '@', '$', '!', '&', '~'];
+pub const LISTS: [char; 7] = ['#', '@', '$', '!', '&', '~', '%'];
 
 /// One thing a draft changes.
 #[derive(Clone, Debug, PartialEq)]
@@ -201,6 +201,23 @@ pub fn changes(old: &Panel, new: &Panel) -> Vec<Change> {
     };
     list("#first", old.first != new.first, "ORDEM DOS LUTADORES");
     list("#worlds", old.worlds != new.worlds, "ORDEM DOS UNIVERSOS");
+    let names = [&old.made, &new.made, &old.erased, &new.erased];
+    let mut names: Vec<&String> = names.into_iter().flatten().collect();
+    names.sort();
+    names.dedup();
+    for n in names {
+        let of = |p: &Panel| (p.made.contains(n), p.erased.contains(n));
+        if of(old) != of(new) {
+            let how = if new.erased.contains(n) || !new.made.contains(n) {
+                "APAGADO"
+            } else if old.erased.contains(n) {
+                "DE VOLTA"
+            } else {
+                "NOVO"
+            };
+            list(&format!("%{n}"), true, &format!("UNIVERSO {n}: {how}"));
+        }
+    }
     let cards = (&old.together, &old.apart) != (&new.together, &new.apart);
     list("#cards", cards, "VARIANTES AGRUPADAS OU SEPARADAS");
     let mut ids: Vec<&String> = old.events.keys().chain(new.events.keys()).collect();
@@ -360,6 +377,18 @@ pub fn undo(live: &Panel, draft: &mut Panel, what: &str) {
         }
         "$servers" => draft.control.servers.clone_from(&live.control.servers),
         m if m.starts_with('$') => draft.control.set(&m[1..], live.control.lock(&m[1..])),
+        w if w.starts_with('%') => {
+            let n = &w[1..];
+            for (was, now) in [
+                (&live.made, &mut draft.made),
+                (&live.erased, &mut draft.erased),
+            ] {
+                now.retain(|x| x != n);
+                if was.iter().any(|x| x == n) {
+                    now.push(n.to_string());
+                }
+            }
+        }
         l if l.starts_with('!') => put_back(&live.launch, &mut draft.launch, &l[1..]),
         s if s.starts_with('&') => put_back(&live.stages, &mut draft.stages, &s[1..]),
         s if s.starts_with('~') => put_back(&live.songs, &mut draft.songs, &s[1..]),
@@ -897,5 +926,34 @@ mod tests {
         );
         let twice = [("Akemi".to_string(), 3), ("Akemi".to_string(), 4)];
         assert_eq!(together(&twice)["Akemi"], 7);
+    }
+
+    #[test]
+    fn universes_made_and_erased_are_changes_that_can_be_undone() {
+        let mut live = Panel::default();
+        live.found("VELHO");
+        let mut p = live.clone();
+        p.found("LIGA");
+        p.erase("VELHO");
+        p.erase("NARUTO");
+        let all = changes(&live, &p);
+        let said: Vec<&str> = all.iter().map(|c| c.line.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "UNIVERSO LIGA: NOVO",
+                "UNIVERSO NARUTO: APAGADO",
+                "UNIVERSO VELHO: APAGADO"
+            ]
+        );
+        for c in &all {
+            undo(&live, &mut p, &c.what);
+        }
+        assert_eq!(p, live);
+        p.erase("NARUTO");
+        let gone = p.clone();
+        p.found("NARUTO");
+        assert_eq!(changes(&gone, &p)[0].line, "UNIVERSO NARUTO: DE VOLTA");
+        assert!(!p.same(&gone));
     }
 }

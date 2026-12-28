@@ -97,6 +97,12 @@ pub struct Panel {
     pub first: Vec<String>,
     /// The same for the universes.
     pub worlds: Vec<String>,
+    /// Universes the owner made: they are there without a fighter too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<String>,
+    /// Universes taken out: whoever is still said to be in one is in none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub erased: Vec<String>,
     /// Forms that share a card, and fighters with a card of their own
     /// ([`crate::variants`]).
     pub together: Vec<Vec<String>>,
@@ -161,6 +167,25 @@ impl Panel {
         }
     }
 
+    /// Make a universe, or bring back one that was taken out.
+    pub fn found(&mut self, name: &str) {
+        self.erased.retain(|n| n != name);
+        if !self.made.iter().any(|n| n == name) {
+            self.made.push(name.to_string());
+        }
+    }
+
+    pub fn founded(&self, name: &str) -> bool {
+        self.made.iter().any(|n| n == name)
+    }
+
+    pub fn erase(&mut self, name: &str) {
+        self.made.retain(|n| n != name);
+        if !self.erased.iter().any(|n| n == name) {
+            self.erased.push(name.to_string());
+        }
+    }
+
     pub fn place(&self, id: &str) -> usize {
         let k = id_key(id);
         let at = self.first.iter().position(|f| *f == k);
@@ -171,6 +196,7 @@ impl Panel {
     pub fn same(&self, o: &Panel) -> bool {
         self.fighters == o.fighters
             && (&self.first, &self.worlds) == (&o.first, &o.worlds)
+            && (&self.made, &self.erased) == (&o.made, &o.erased)
             && (&self.together, &self.apart) == (&o.together, &o.apart)
             && self.events == o.events
             && self.control == o.control
