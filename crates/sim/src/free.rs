@@ -1437,7 +1437,11 @@ mod tests {
             run(&mut w, 1, "");
             assert!(w.players[1].bind.is_some(), "held");
             let (a, b) = (w.free_spot(0), w.free_spot(1));
-            assert!(a.ang.sin().abs() > 0.3, "the line is turned: {}", a.ang);
+            assert!(
+                libm::sinf(a.ang).abs() > 0.3,
+                "the line is turned: {}",
+                a.ang
+            );
             let to = a.at(a.x + 90.0 * w.local_scale(1) * w.players[0].facing);
             let off = (b.x - to[0]).hypot(b.z - to[1]);
             assert!(off < 8.0, "{off} off the line");

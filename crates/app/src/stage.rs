@@ -2183,8 +2183,10 @@ mod tests {
     /// A Free Arena's sprites and its scenery agree on where the floor is.
     #[test]
     fn a_free_camera_sees_the_floor_where_the_fighters_stand() {
-        let mut stage = rugen_sim::Stage::default();
-        stage.width = 1280.0;
+        let stage = rugen_sim::Stage {
+            width: 1280.0,
+            ..Default::default()
+        };
         let mut w = rugen_sim::World::new(stage, 1);
         w.free.on = true;
         let u = w.depth_unit();
