@@ -481,6 +481,15 @@ impl World {
         }
     }
 
+    /// A run at the fighter's own speed, never slower than twice its walk
+    /// nor as fast as a dash.
+    pub(crate) fn brawl_run(&self, own: f32, walk: f32) -> f32 {
+        let least = self.brawl_walk(walk) * 2.0;
+        let own = own * if self.in_brawl() { RUN } else { 1.0 };
+        let most = crate::pad::DASH_SPEED * self.depth_unit() * 0.85;
+        own.max(least).min(most)
+    }
+
     /// The walk's speed on the floor.
     pub(crate) fn brawl_walk(&self, speed: f32) -> f32 {
         speed * if self.in_brawl() { WALK } else { 1.0 }

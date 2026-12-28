@@ -604,6 +604,8 @@ impl World {
         // (down stays in the commands: a fireball still needs it)
         // (but no motion is drawn by accident where none is asked for)
         b.d = crouch || (along > 0.5 && !keys);
+        // (one that runs is not asked for its own two-tap run as well)
+        let across = if keys && w.pad.run > 0 { 0.0 } else { across };
         (b.r, b.l) = (across > 0.3, across < -0.3);
         b.t = false;
         if (keys && w.pad.guard) || w.pad.dash > 0 {
@@ -668,7 +670,8 @@ impl World {
                 {
                     // a super finds its enemy; the rest bend that way
                     let (to, now) = (self.toward(i, e), self.heading(i));
-                    let turns = (3000..4000).contains(&no) || w.bout.fly || w.pad.dash > 0;
+                    let turns =
+                        (3000..4000).contains(&no) || w.bout.fly || w.pad.dash > 0 || w.pad.run > 0;
                     let most = if turns { PI } else { BEND };
                     let d = wrap(to - now);
                     if d.abs() <= most {
@@ -778,9 +781,11 @@ impl World {
             if me.step > 0 {
                 speed = speed.max(STEP_SPEED * self.depth_unit());
             }
-            let runs = me.pad.dash > 0;
-            let speed = if runs {
+            let runs = me.pad.dash > 0 || me.pad.run > 0;
+            let speed = if me.pad.dash > 0 {
                 crate::pad::DASH_SPEED * self.depth_unit()
+            } else if runs {
+                self.brawl_run(walk(self, "velocity.run.fwd.x"), fast)
             } else {
                 self.brawl_walk(speed)
             };
@@ -791,7 +796,12 @@ impl World {
                 // it looks where it goes
                 self.face(i, libm::atan2f(me.stick[1], me.stick[0]));
             }
-            if runs && self.pose(i, 100, crate::pad::DASH - me.pad.dash) {
+            let t = if me.pad.dash > 0 {
+                crate::pad::DASH - me.pad.dash
+            } else {
+                me.pad.run
+            };
+            if runs && self.pose(i, 100, t) {
             } else if self.players[i].anim.action != anim && data.air.get(anim).is_some() {
                 self.change_anim(i, anim, None);
             }

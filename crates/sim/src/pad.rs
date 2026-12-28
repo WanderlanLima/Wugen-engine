@@ -36,6 +36,10 @@ const KEEP: i32 = 12;
 /// A held blow comes again after this many ticks, and is held for so many.
 const AGAIN: i32 = 7;
 const TAP: i32 = 2;
+/// Two taps of the stick the same way this close together run for as long as
+/// it is held; it may pass its middle for so long on the way to another.
+const TWICE: i32 = 18;
+const SWING: i32 = 4;
 /// The computer dashes to an enemy further than this (320x240 units).
 const AI_FAR: f32 = 170.0;
 
@@ -91,6 +95,12 @@ pub(crate) struct Pad {
     /// Ticks of being hit without a rest, and let go of.
     stun: i32,
     clear: bool,
+    /// The stick's last tap (right, near), how long it counts, how long the
+    /// stick has been let go, and the ticks of the run so far.
+    tapped: [i8; 2],
+    tapped_time: i32,
+    loose: i32,
+    pub run: i32,
 }
 
 impl Default for Pad {
@@ -118,6 +128,39 @@ impl Default for Pad {
             calm: 0,
             stun: 0,
             clear: false,
+            tapped: [0; 2],
+            tapped_time: 0,
+            loose: 0,
+            run: 0,
+        }
+    }
+}
+
+impl Pad {
+    /// Two taps of the stick begin a run, letting go ends it.
+    fn stick_taps(&mut self, now: Buttons, was: Buttons, hurt: bool) {
+        let way = |b: Buttons| {
+            let axis = |plus: bool, minus: bool| i8::from(plus) - i8::from(minus);
+            [axis(b.r, b.l), axis(b.d, b.u)]
+        };
+        let (to, from) = (way(now), way(was));
+        self.tapped_time = (self.tapped_time - 1).max(0);
+        self.run += i32::from(self.run > 0);
+        if to == [0; 2] {
+            self.loose += 1;
+        } else {
+            if from == [0; 2] {
+                let [x, z] = self.tapped;
+                if self.tapped_time > 0 && x * to[0] + z * to[1] > 0 {
+                    (self.run, self.tapped_time) = (self.run.max(1), 0);
+                } else {
+                    (self.tapped, self.tapped_time) = (to, TWICE);
+                }
+            }
+            self.loose = 0;
+        }
+        if self.loose > SWING || now.y || hurt {
+            self.run = 0;
         }
     }
 }
@@ -175,6 +218,7 @@ impl World {
         let pad = &mut w.pad;
         pad.held = now.bits();
         pad.guard = false;
+        pad.stick_taps(now, was, p.move_type == MoveType::H);
         (b.a, b.b, b.c) = (false, false, false);
         (b.x, b.y, b.z) = (false, false, false);
         // the chain goes on once the last blow came out
@@ -640,6 +684,8 @@ mod tests {
             w.free_put(1, x * u, z * u);
             run(&mut w, 20, "y");
             assert!(w.players[0].in_guard_state(), "{}", w.players[0].state_no);
+            let at = w.free_spot(0);
+            assert!((at.x.abs() + at.z.abs()) < 0.1, "it stays where it is");
             let (life, foe) = (w.players[0].life, w.players[1].life);
             for k in 0..40 {
                 let b = Buttons {
@@ -653,6 +699,40 @@ mod tests {
             // let go: free again
             run(&mut w, 60, "");
             assert_eq!(w.players[0].state_no, 0);
+        }
+    }
+
+    #[test]
+    fn two_taps_run_any_way() {
+        for brawl in [false, true] {
+            for way in ["R", "L", "U", "D", "UR", "DL"] {
+                let gone = |twice: bool| {
+                    let mut w = world(brawl)?;
+                    // (out of the other's way)
+                    let u = w.depth_unit();
+                    w.free_put(0, 0.0, 0.0);
+                    w.free_put(1, -90.0 * u, -90.0 * u);
+                    run(&mut w, 4, if twice { way } else { "" });
+                    run(&mut w, 4, "");
+                    let from = w.free_spot(0);
+                    run(&mut w, 15, way);
+                    let to = w.free_spot(0);
+                    let runs = w.walker(0).pad.run > 0;
+                    // on while it is held, whichever way; over once let go
+                    run(&mut w, 3, "");
+                    run(&mut w, 3, "D");
+                    assert_eq!(w.walker(0).pad.run > 0, runs, "{way}");
+                    run(&mut w, 8, "");
+                    assert_eq!(w.walker(0).pad.run, 0);
+                    assert_eq!(w.players[0].state_no, 0, "{way}");
+                    let (x, z) = (to.x - from.x, to.z - from.z);
+                    Some((libm::sqrtf(x * x + z * z) / u, runs))
+                };
+                let Some(walk) = gone(false) else { return };
+                let run = gone(true).unwrap();
+                assert!(!walk.1 && run.1, "{way}");
+                assert!(run.0 > walk.0 * 1.7, "{way}: {} {}", run.0, walk.0);
+            }
         }
     }
 

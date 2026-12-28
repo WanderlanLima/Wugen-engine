@@ -2275,6 +2275,7 @@ impl World {
                 && st == StateType::S
                 && ((fb > 0) != (bb > 0))
                 && no != 20
+                && !self.pad_guards(i)
             {
                 self.change_state(i, 20, None, None);
             }
