@@ -5,6 +5,7 @@ struct Scene {
     // PalFX add rgb + 1 when inverting
     fx_add: vec4<f32>,
     // the power of the light painted on the model (1 = as it is)
+    // and how much more of it there is (1 = as it is)
     light: vec4<f32>,
     // what stands nearer than x and over the height y is left out: z is a
     // stage unit's inverse (0 = nothing is), w the model's upright scale
@@ -38,7 +39,7 @@ fn vs_main(
     var out: VsOut;
     out.clip = scene.matrix * vec4<f32>(pos, 1.0);
     out.uv = uv;
-    out.color = vec4<f32>(pow(max(color.rgb, vec3<f32>(0.0001)), scene.light.rgb), color.a);
+    out.color = vec4<f32>(pow(max(color.rgb, vec3<f32>(0.0001)), vec3<f32>(scene.light.x)), color.a);
     out.before = vec2<f32>(scene.open.x - out.clip.w, pos.y * scene.open.w - scene.open.y) * scene.open.z;
     out.at = vec4<f32>(out.clip.xyw, pos.y * scene.open.w);
     return out;
@@ -67,6 +68,14 @@ fn gone(in: VsOut) -> bool {
     return a > grain * 0.98 + 0.01;
 }
 
+// a dark stage with more light: what is bright nears white and never passes it
+fn lit(c: vec3<f32>) -> vec3<f32> {
+    if (scene.light.y == 1.0) {
+        return c;
+    }
+    return vec3<f32>(1.0) - pow(max(vec3<f32>(1.0) - c, vec3<f32>(0.0001)), vec3<f32>(scene.light.y));
+}
+
 // the same order as the sprites' `finish`: invert, colour, add, multiply
 fn tinted(c: vec3<f32>) -> vec3<f32> {
     var rgb = mix(c, vec3<f32>(1.0) - c, scene.fx_add.a);
@@ -77,7 +86,7 @@ fn tinted(c: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs_solid(in: VsOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(tinted((textureSample(tex, samp, in.uv) * in.color).rgb), 1.0);
+    return vec4<f32>(tinted(lit((textureSample(tex, samp, in.uv) * in.color).rgb)), 1.0);
 }
 
 struct Open {
@@ -106,7 +115,7 @@ fn behind(in: VsOut) -> f32 {
 fn fs_open(in: VsOut) -> Open {
     let c = textureSample(tex, samp, in.uv) * in.color;
     var out: Open;
-    out.color = vec4<f32>(tinted(c.rgb), 1.0);
+    out.color = vec4<f32>(tinted(lit(c.rgb)), 1.0);
     out.depth = select(in.clip.z, behind(in), gone(in));
     return out;
 }
@@ -117,7 +126,7 @@ fn fs_cut(in: VsOut) -> @location(0) vec4<f32> {
     if (c.a < 0.5 || gone(in)) {
         discard;
     }
-    return vec4<f32>(tinted(c.rgb), 1.0);
+    return vec4<f32>(tinted(lit(c.rgb)), 1.0);
 }
 
 @fragment
@@ -126,5 +135,5 @@ fn fs_blend(in: VsOut) -> @location(0) vec4<f32> {
     if (gone(in)) {
         discard;
     }
-    return vec4<f32>(tinted(c.rgb), c.a);
+    return vec4<f32>(tinted(lit(c.rgb)), c.a);
 }

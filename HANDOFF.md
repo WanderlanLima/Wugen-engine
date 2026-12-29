@@ -973,6 +973,9 @@ do inimigo está programado, mas não foi visto numa foto nem tem teste próprio
 - `Scenery::painted` mede o brilho do piso e escolhe a potência da luz pintada
   no modelo (`SceneView::light`, `scene.wgsl`): clareia BT3_CityRuinsNight e
   BT3_DestroyedNamek. Só nos modos 3D fora do online; mapas claros ficam em 1.
+- O chão de imagem escura também clareia (`gain` em `stage.rs`, `lit` em
+  `scene.wgsl`): o ganho leva o piso a `SEEN` (0,42), no máximo `MOST_GAIN`
+  (2,2), e o que já é claro não estoura. O dono notou os mapas escuros no 149.
 - Falta: arbustos na frente da câmera (SatanCity), a grade do KarakuraRooftops e
   o inimigo atrás dos botões.
 

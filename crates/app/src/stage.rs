@@ -311,8 +311,9 @@ struct Scenery {
     /// Read ([`StageVisual::load_model`]) and waiting for the GPU.
     model: Option<rugen_formats::glb::Model>,
     scene: Option<rugen_render::SceneId>,
-    /// [`Self::light`] of the model, for the 3D modes.
+    /// [`Self::painted`] of the model, for the 3D modes.
     light: f32,
+    gain: f32,
 }
 
 /// The largest model file read: more does not fit a phone's memory next to
@@ -328,6 +329,16 @@ const SHEET: f32 = 10.0;
 /// painted on it, and the least power that light is raised to.
 const LIT: f32 = 0.28;
 const LEAST_LIGHT: f32 = 0.15;
+/// How bright that floor is made to look when its own picture is dark, and
+/// the most light it gets for it.
+const SEEN: f32 = 0.42;
+const MOST_GAIN: f32 = 2.2;
+
+/// How much more light a floor this bright (0..=1) needs to be [`SEEN`].
+fn gain(shown: f32) -> f32 {
+    let dark = libm::logf(1.0 - shown.clamp(0.001, 0.99));
+    (libm::logf(1.0 - SEEN) / dark).clamp(1.0, MOST_GAIN)
+}
 
 impl Scenery {
     fn read(def: &Def, dir: &Path) -> Option<Self> {
@@ -357,18 +368,19 @@ impl Scenery {
             scene: None,
             spent: false,
             light: 1.0,
+            gain: 1.0,
         })
     }
 
     /// What power of the light painted on the model shows its floor: models
-    /// from games lit by night are black without it. A floor whose picture
-    /// is dark itself stays so.
+    /// from games lit by night are black without it. And how much more light
+    /// it needs when its picture is dark itself.
     fn painted(
         &self,
         m: &rugen_formats::glb::Model,
         [width, height]: [f32; 2],
         zoffset: f32,
-    ) -> f32 {
+    ) -> [f32; 2] {
         let tan = libm::tanf(self.fov.to_radians() / 2.0);
         let unit = tan * -self.offset[2] / (height / 2.0);
         let lift = self.offset[1] + self.rest.unwrap_or(zoffset - height / 2.0) * unit;
@@ -418,7 +430,7 @@ impl Scenery {
         }
         let whole: f32 = floor.iter().map(|f| f[2]).sum();
         if whole.is_nan() || whole <= 0.0 {
-            return 1.0;
+            return [1.0; 2];
         }
         let shown = |power: f32| {
             let sum: f32 = floor
@@ -433,8 +445,13 @@ impl Scenery {
         while power > LEAST_LIGHT && shown(power) < want {
             power -= 0.05;
         }
-        log::info!("stage light: {:.3}, to the power {power:.2}", shown(1.0));
-        power.max(LEAST_LIGHT)
+        let power = power.max(LEAST_LIGHT);
+        let gain = gain(shown(power));
+        log::info!(
+            "stage light: {:.3}, to the power {power:.2}, times {gain:.2}",
+            shown(1.0)
+        );
+        [power, gain]
     }
 
     /// The camera for a fight seen through `view`, over a stage `height`
@@ -464,6 +481,7 @@ impl Scenery {
             far: self.far,
             turn: None,
             light: 1.0,
+            gain: 1.0,
             open: None,
             who: [None; 4],
         }
@@ -517,6 +535,7 @@ impl Scenery {
                 [aim[0] / half[0], -aim[1] / half[1]],
             )),
             light: self.light,
+            gain: self.gain,
             open: v
                 .first
                 .map(|[far, floor]| [far * unit, floor * unit - lift, u * unit]),
@@ -625,6 +644,7 @@ impl Scenery {
             scene: None,
             spent: false,
             light: 1.0,
+            gain: 1.0,
         }
     }
 }
@@ -1193,7 +1213,7 @@ impl StageVisual {
                     m.parts.len(),
                     t.elapsed()
                 );
-                s.light = s.painted(&m, self.localcoord, self.framing.zoffset);
+                [s.light, s.gain] = s.painted(&m, self.localcoord, self.framing.zoffset);
                 s.model = Some(m);
                 s.spent = false;
             }
@@ -1715,6 +1735,7 @@ impl StageVisual {
                 let mut seen = s.view(view, height, self.framing.zoffset);
                 if self.lit {
                     seen.light = s.light;
+                    seen.gain = s.gain;
                 }
                 r.scene(id, &seen, tint);
             }
@@ -2277,6 +2298,20 @@ mod tests {
     /// sprites are, at any camera, zoom and window; what is further away
     /// moves less.
     #[test]
+    fn a_dark_floor_gets_more_light_and_a_bright_one_none() {
+        let seen = |s: f32| 1.0 - libm::powf(1.0 - s, gain(s));
+        for s in [0.5, 0.8, 1.0] {
+            assert_eq!(gain(s), 1.0);
+        }
+        for s in [0.25, 0.3, 0.4] {
+            assert!((seen(s) - SEEN).abs() < 0.01, "{s}: {}", seen(s));
+        }
+        // night stays darker than day
+        assert_eq!(gain(0.0), MOST_GAIN);
+        assert!(seen(0.1) > 0.2 && seen(0.1) < SEEN);
+    }
+
+    #[test]
     fn scenery_stays_under_the_fighters() {
         let s = Scenery {
             path: Default::default(),
@@ -2290,6 +2325,7 @@ mod tests {
             scene: None,
             spent: false,
             light: 1.0,
+            gain: 1.0,
         };
         let (height, zoffset) = (720.0, 660.0);
         for (screen, zoom, cam) in [

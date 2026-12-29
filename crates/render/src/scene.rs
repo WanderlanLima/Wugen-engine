@@ -25,6 +25,8 @@ pub struct SceneView {
     /// The power of the light painted on the model: 1 as it is, less is
     /// brighter where it is dark.
     pub light: f32,
+    /// How much more light a dark model gets: 1 as it is, more is brighter.
+    pub gain: f32,
     /// What stands before the fight is left out: nearer than the first, over
     /// the second (scaled model units), and the size of a unit of 320x240.
     pub open: Option<[f32; 3]>,
@@ -507,7 +509,7 @@ impl Renderer {
             who,
             fx_mul: [r, g, b, tint.color.clamp(0.0, 1.0)],
             fx_add: [ar, ag, ab, if tint.invert { 1.0 } else { 0.0 }],
-            light: [view.light, view.light, view.light, view.far],
+            light: [view.light, view.gain, 0.0, view.far],
             open: view.open.map_or([0.0; 4], |[near, over, u]| {
                 [near, over, 1.0 / u, view.scale[1]]
             }),
@@ -630,6 +632,7 @@ mod tests {
             far: 100.0,
             turn: None,
             light: 1.0,
+            gain: 1.0,
             open: None,
             who: [None; 4],
         };
@@ -725,6 +728,7 @@ mod tests {
             far: 100.0,
             turn: None,
             light: 1.0,
+            gain: 1.0,
             open: None,
             who: [None; 4],
         };
