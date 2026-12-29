@@ -303,6 +303,9 @@ pub struct State {
     pub live: Option<crate::panel::Panel>,
     /// There is one, signed by a device this game does not know.
     pub foreign: bool,
+    /// The players refuse the one there is (the device that signed it is off
+    /// the list): this one can sign it again.
+    pub resign: bool,
     /// Downloads by fighter (and stage, song), most first; the APK's.
     pub counts: Option<Counts>,
     /// The converter's last run: how it ended, and when (as GitHub says).
@@ -1483,12 +1486,20 @@ impl Admin {
             holds.extend(read_holds(&text));
         }
         let panel = assets.iter().find(|a| a.name == crate::panel::FILE);
+        let mut resign = false;
         let live = match panel {
             Some(a) => {
                 let path = format!("releases/assets/{}", a.id);
                 let text = self.call_as("GET", &path, "application/octet-stream", None)?;
-                crate::panel::open(&text, own_key(&self.lib).as_ref())
+                let own = own_key(&self.lib);
+                crate::panel::open(&text, own.as_ref())
                     .inspect_err(|e| log::warn!("admin: {}: {e:#}", crate::panel::FILE))
+                    .or_else(|_| {
+                        let mine = own.as_ref().is_some_and(crate::panel::in_build);
+                        let p = crate::panel::left_behind(&text, mine)?;
+                        resign = true;
+                        anyhow::Ok(p)
+                    })
                     .ok()
             }
             None => None,
@@ -1511,7 +1522,8 @@ impl Admin {
             (s.assets, s.groups, s.notes) = (assets, groups, notes);
             s.shown = shown;
             s.homes = homes;
-            (s.gone, s.live, s.foreign) = (gone, live, foreign);
+            (s.gone, s.live) = (gone, live);
+            (s.foreign, s.resign) = (foreign, resign);
             (s.release, s.body, s.converting, s.loaded) = (release, body, converting, true);
         });
         Ok(())
@@ -1627,14 +1639,15 @@ impl Admin {
     fn publish_panel(&self) -> anyhow::Result<String> {
         self.say("PUBLICANDO...");
         self.pull()?;
-        let (live, foreign) = {
+        let (live, foreign, resign) = {
             let s = self.lock();
-            (s.live.clone().unwrap_or_default(), s.foreign)
+            let live = s.live.clone().unwrap_or_default();
+            (live, s.foreign, s.resign)
         };
         anyhow::ensure!(!foreign, "{FOREIGN}");
         let draft = crate::owner::draft(&self.lib, &live);
         anyhow::ensure!(
-            !draft.panel.same(&live),
+            resign || !draft.panel.same(&live),
             "NADA MUDOU: NÃO HÁ O QUE PUBLICAR"
         );
         let unfinished = draft.panel.events.values().any(|e| !e.whole());
