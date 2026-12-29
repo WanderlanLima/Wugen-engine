@@ -29,6 +29,8 @@ use std::sync::Arc;
 /// How far the floor goes away from and toward the camera (320x240 units).
 pub const BACK: f32 = 200.0;
 pub const FRONT: f32 = 120.0;
+/// On a 3D stage they are no further apart than the camera can show.
+const ACROSS: f32 = 320.0;
 /// A blow lands this far to the side of its line, and frightens this far.
 const HIT_SIDE: f32 = 20.0;
 const GUARD_SIDE: f32 = 40.0;
@@ -944,12 +946,45 @@ impl World {
         let (l, r) = self.camera_limits();
         // never a corridor, whatever the 2D stage is cut to
         let (l, r) = (l.min(-200.0 * u), r.max(200.0 * u));
-        [
+        let own = [
             l + st.screen_left,
             r - st.screen_right,
             -BACK * u,
             FRONT * u,
-        ]
+        ];
+        // no further than the 3D stage has a floor and the camera can show
+        // both ends, if that leaves an arena
+        let Some(g) = &self.free.ground else {
+            return own;
+        };
+        let [l, r, far, near] = g.walls;
+        let k = HALF * u;
+        let cut = [
+            own[0].max(l + k).max(-ACROSS * u),
+            own[1].min(r - k).min(ACROSS * u),
+            own[2].max(far + k),
+            own[3].min(near - k),
+        ];
+        if cut[1] - cut[0] < 240.0 * u || cut[3] - cut[2] < 100.0 * u {
+            return own;
+        }
+        cut
+    }
+
+    /// A Free Arena is fought on a flat floor and drawn on the stage's own:
+    /// how high that is at a place.
+    fn relief(&self, [x, z]: [f32; 2]) -> f32 {
+        if self.in_brawl() {
+            return 0.0;
+        }
+        let g = self.free.ground.as_ref();
+        g.and_then(|g| g.at([x, z])).unwrap_or(0.0)
+    }
+
+    /// The floor under fighter `i`, as it is drawn.
+    fn drawn_floor(&self, i: usize) -> f32 {
+        let at = self.free_spot(i);
+        at.y + self.relief([at.x, at.z])
     }
 
     pub(crate) fn free_bounds(&mut self, i: usize) {
@@ -1251,13 +1286,17 @@ impl World {
                 let own = self.data[self.players[i].data].konst("size.height");
                 let tall = (own.unwrap_or(60.0).abs() * k * 1.1).clamp(TALL * u, TALL * 2.0 * u);
                 (
-                    [at.x, at.z, at.y - self.players[i].pos[1].min(0.0) * k],
+                    [
+                        at.x,
+                        at.z,
+                        self.drawn_floor(i) - self.players[i].pos[1].min(0.0) * k,
+                    ],
                     tall,
                 )
             })
             .collect();
         if scene {
-            let floor = self.walker(self.free.scene_by).y;
+            let floor = self.drawn_floor(self.free.scene_by);
             cam.zoom += (SCENE_ZOOM - cam.zoom) * 0.2;
             cam.up += (SCENE_FLOOR * u - cam.up) * 0.2;
             cam.y += (floor - cam.y) * 0.2;
@@ -1280,7 +1319,7 @@ impl World {
                     (lo[k], hi[k]) = (lo[k].min(v), hi[k].max(v));
                 }
                 // (of the floor under one in the air a bit is enough)
-                let floor = self.walker(i).y - self.flight(i);
+                let floor = self.drawn_floor(i) - self.flight(i);
                 low = low.min(floor.max(feet - UNDER * u));
             }
             let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
@@ -1347,6 +1386,7 @@ impl World {
     /// Heights are drawn as they are, however steep the camera looks, so
     /// the flat fighters and the scenery always agree.
     pub fn free_point(&self, [x, z, y]: [f32; 3]) -> [f32; 4] {
+        let y = y + self.relief([x, z]);
         self.free.cam.point([x, z, y], self.depth_unit())
     }
 
@@ -1360,14 +1400,30 @@ impl World {
     pub fn free_view(&self) -> FreeView {
         let u = self.depth_unit();
         let cam = &self.free.cam;
+        let away = FAR * u / cam.zoom;
+        // the fighter nearest to the camera, and the floor under it
+        let (s, c) = (libm::sinf(cam.yaw), libm::cosf(cam.yaw));
+        let first = (0..self.players.len())
+            .filter(|&i| {
+                let p = &self.players[i];
+                !p.removed && !p.standby && p.helper_index == 0 && p.player_type
+            })
+            .map(|i| {
+                let at = self.free_spot(i);
+                let near = (at.z - cam.z) * c - (at.x - cam.x) * s;
+                let far = away - near * libm::cosf(cam.pitch);
+                [far, self.drawn_floor(i) - self.flight(i)]
+            })
+            .min_by(|a, b| a[0].total_cmp(&b[0]));
         FreeView {
             at: [cam.x, cam.z],
             y: cam.y,
             yaw: cam.yaw,
             pitch: cam.pitch,
-            away: FAR * u / cam.zoom,
+            away,
             zoom: cam.zoom,
             lift: LIFT * u + cam.up,
+            first,
         }
     }
 }
@@ -1381,6 +1437,8 @@ pub struct FreeView {
     pub away: f32,
     pub zoom: f32,
     pub lift: f32,
+    /// How far from the camera the nearest fighter is, and its floor.
+    pub first: Option<[f32; 2]>,
 }
 
 #[cfg(test)]
@@ -1422,6 +1480,37 @@ mod tests {
         for _ in 0..n {
             w.step(&[b, Buttons::default()]);
         }
+    }
+
+    #[test]
+    fn a_stage_with_a_floor_carries_the_picture_not_the_fight() {
+        let Some(mut w) = world(true) else { return };
+        place(&mut w, 60.0, 0.0);
+        let u = w.depth_unit();
+        let flat = w.free_point([0.0, 0.0, 0.0]);
+        // a floor 10 up, longer than the camera can show and not as deep as
+        // the arena is without one
+        let [l, r, far, near] = [-900.0, 900.0, -150.0, 90.0].map(|v| v * u);
+        let y = 10.0 * u;
+        let tris = [
+            [[l, y, far], [l, y, near], [r, y, near]],
+            [[l, y, far], [r, y, near], [r, y, far]],
+        ];
+        let g = crate::ground::Ground::read(tris.into_iter(), u).expect("a floor");
+        w.free.ground = Some(Arc::new(g));
+        // drawn up there, fought as before
+        let up = w.free_point([0.0, 0.0, 0.0]);
+        assert!(up[1] < flat[1] - 1.0, "{up:?} {flat:?}");
+        assert_eq!(w.ground_at([0.0, 0.0]), Some(0.0));
+        assert_eq!(w.free_spot(0).y, 0.0);
+        let walls = w.free_walls();
+        assert!(walls[0] >= -ACROSS * u && walls[1] <= ACROSS * u);
+        assert!(walls[2] > far && walls[3] < near, "{walls:?}");
+        // the camera comes along: the feet are back where they were
+        run(&mut w, 120, "");
+        let s = w.free_spot(0);
+        let now = w.free_point([s.x, s.z, s.y]);
+        assert!((w.free_view().y - y).abs() < 0.5 * u, "{now:?}");
     }
 
     /// Put P2 `ahead` and `side` of P1 on the floor.

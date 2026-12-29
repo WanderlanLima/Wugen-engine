@@ -461,6 +461,7 @@ impl Scenery {
             far: self.far,
             turn: None,
             light: 1.0,
+            open: None,
         }
     }
 
@@ -473,6 +474,7 @@ impl Scenery {
         half: [f32; 2],
         aim: [f32; 2],
         [height, zoffset]: [f32; 2],
+        u: f32,
     ) -> rugen_render::SceneView {
         let tan = libm::tanf(self.fov.to_radians() / 2.0);
         let unit = tan * -self.offset[2] / (height / 2.0);
@@ -504,6 +506,9 @@ impl Scenery {
                 [aim[0] / half[0], -aim[1] / half[1]],
             )),
             light: self.light,
+            open: v
+                .first
+                .map(|[far, floor]| [far * unit, floor * unit - lift, u * unit]),
         }
     }
 
@@ -1266,7 +1271,11 @@ impl StageVisual {
         if let Some(s) = &self.scenery
             && let Some(id) = s.scene
         {
-            r.scene(id, &s.free_view(v, half, aim, size), tint);
+            r.scene(
+                id,
+                &s.free_view(v, half, aim, size, self.localcoord[0] / 320.0),
+                tint,
+            );
         }
     }
 
@@ -2311,7 +2320,7 @@ mod tests {
             (cam.x, cam.z, cam.yaw, cam.zoom) = (120.0, -60.0, yaw, zoom);
             let v = w.free_view();
             let half = [640.0, 288.0];
-            let eye = s.free_view(&v, half, [0.0, 90.0 + v.lift], size);
+            let eye = s.free_view(&v, half, [0.0, 90.0 + v.lift], size, 1.0);
             for [x, z] in [[120.0, -60.0], [0.0, 0.0], [300.0, -200.0], [-200.0, 90.0]] {
                 let p = eye.project([x * k, 0.0, z * k]);
                 let [px, py, ..] = w.free_point([x, z, 0.0]);

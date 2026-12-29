@@ -1588,9 +1588,14 @@ impl Match {
         world.combat = combat.into();
         world.depth.on = setup.sim.depth && setup.net.is_none();
         world.free = rugen_sim::free::Free::new(setup.sim.free && setup.net.is_none());
-        if setup.sim.brawl && setup.net.is_none() {
+        if (setup.sim.brawl || setup.sim.free) && setup.net.is_none() {
             let ground = visual.as_ref().and_then(|v| v.ground(world.stage.width));
-            world.free = rugen_sim::free::Free::brawl(ground.map(std::sync::Arc::new));
+            let ground = ground.map(std::sync::Arc::new);
+            if setup.sim.brawl {
+                world.free = rugen_sim::free::Free::brawl(ground);
+            } else {
+                world.free.ground = ground;
+            }
         }
         world.free.builds = setup.sim.builds.unwrap_or_default();
         // stronger and weaker fighters: a recording's own, else the panel's;
@@ -3318,6 +3323,19 @@ impl Match {
         let (paused, boxes) = (self.paused, self.show_boxes);
         let d = self.debugger.as_mut()?;
         Some(d.data(&self.world, paused, boxes))
+    }
+
+    /// Where the fighters are in the picture: left, top, right, bottom
+    /// (drawing coordinates of [`render`](Self::render)).
+    pub fn bodies(&self) -> Vec<[f32; 4]> {
+        (0..self.world.players.len())
+            .filter(|&i| {
+                let p = &self.world.players[i];
+                p.helper_index == 0 && p.player_type && !p.standby
+            })
+            .filter_map(|i| self.player_view(i))
+            .map(|([x, y], top, half)| [x - half, top, x + half, y])
+            .collect()
     }
 
     /// Where player `i` stands on screen (drawing coordinates of

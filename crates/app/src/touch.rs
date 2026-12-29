@@ -113,6 +113,8 @@ const ARENA: [(u16, &str, [f32; 3]); 9] = [
 const ARENA_SKILLS: usize = 4;
 const ARENA_ULT: usize = 7;
 const ARENA_FORM: usize = 8;
+/// How much of itself a button gives up over a fighter.
+const GIVE: f32 = 0.7;
 
 /// The signs on an arena's buttons, by place in [`ARENA`]: shapes in a box
 /// from -1 to 1, y down; one inside another is a hole.
@@ -924,6 +926,12 @@ pub struct Touch {
     pub depth: Option<&'static str>,
     /// The buttons of a Free Arena or an Arena Brawl.
     pub arena: Option<rugen_sim::pad::PadView>,
+    /// Where the fighters are (window pixels: left, top, right, bottom): an
+    /// arena's buttons over one let it show.
+    pub under: Vec<[f32; 4]>,
+    /// How far each has given way, the stick last (0..=1), and when that was last seen to.
+    given: [f32; ARENA.len() + 1],
+    given_at: f32,
     since: Since,
     began: Option<std::time::Instant>,
     art: Option<Art>,
@@ -988,11 +996,29 @@ impl Touch {
         let now = began.elapsed().as_secs_f32();
         self.since.see(&view, now);
         let (skin, since) = (self.skin, self.since);
+        let step = ((now - self.given_at) * 6.0).clamp(0.0, 1.0);
+        self.given_at = now;
+        let none = [None; ARENA.len()];
+        let all = l.arena.as_ref().unwrap_or(&none);
+        let all = all.iter().copied().chain([Some(l.stick)]);
+        for (given, d) in self.given.iter_mut().zip(all) {
+            let over = |d: &Disc| {
+                self.under.iter().any(|b| {
+                    let x = d.x - d.x.max(b[0]).min(b[2]);
+                    let y = d.y - d.y.max(b[1]).min(b[3]);
+                    x * x + y * y < d.r * d.r
+                })
+            };
+            let to = f32::from(d.as_ref().is_some_and(over));
+            *given += (to - *given).clamp(-step, step);
+        }
+        let given = self.given;
         let art = self.art(r);
         let mark = r.vertex_mark();
         let glass = glass(r);
         let at_rest = |a: f32| if skin.is_some() { solid(a) } else { a };
         let rest = at_rest(cfg.opacity_of("stick").clamp(0.1, 1.0));
+        let rest = rest * (1.0 - GIVE * given[ARENA.len()]);
         match &skin {
             Some(skin) => stick(r, skin, l.stick, knob, mask, rest),
             None => {
@@ -1017,7 +1043,11 @@ impl Touch {
             let empty = waits || word == "special.dash" && view.charges == 0;
             let own = if i == usize::MAX { "start" } else { "a" };
             let a = at_rest(cfg.opacity_of(own).clamp(0.1, 1.0));
-            let a = if on || i == ARENA_FORM { 1.0 } else { a };
+            let a = if on || i == ARENA_FORM {
+                1.0
+            } else {
+                a * (1.0 - GIVE * given.get(i).copied().unwrap_or(0.0))
+            };
             // (another form asks to be seen)
             let age = since.ready.get(i).copied().flatten().map(|t| now - t);
             let d = match age {
@@ -1282,6 +1312,19 @@ fn glass(r: &Renderer) -> Camera {
         screen: [w, h],
         center: [w / 2.0, h / 2.0],
         zoom: 1.0,
+    }
+}
+
+/// Boxes of `cam`'s view, in window pixels.
+pub fn to_glass(r: &Renderer, cam: &Camera, boxes: &mut [[f32; 4]]) {
+    let ([x, y], px) = view(r, cam);
+    for b in boxes {
+        *b = [
+            (b[0] - x) / px[0],
+            (b[1] - y) / px[1],
+            (b[2] - x) / px[0],
+            (b[3] - y) / px[1],
+        ];
     }
 }
 

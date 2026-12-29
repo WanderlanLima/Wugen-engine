@@ -4629,6 +4629,11 @@ impl Shell {
             if !self.touch_pad {
                 self.touch.draw_corner(r, &cam, menu);
             } else if cfg.pad && show_pad {
+                self.touch.under = match &self.screen {
+                    Screen::Match(m) if self.touch.arena.is_some() => m.bodies(),
+                    _ => Vec::new(),
+                };
+                crate::touch::to_glass(r, &cam, &mut self.touch.under);
                 self.touch.draw_pad(r, &cam, cfg, sequences);
             }
         }

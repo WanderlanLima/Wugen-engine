@@ -25,6 +25,9 @@ pub struct SceneView {
     /// The power of the light painted on the model: 1 as it is, less is
     /// brighter where it is dark.
     pub light: f32,
+    /// What stands before the fight is left out: nearer than the first, over
+    /// the second (scaled model units), and the size of a unit of 320x240.
+    pub open: Option<[f32; 3]>,
 }
 
 impl SceneView {
@@ -79,6 +82,7 @@ struct Uniform {
     fx_mul: [f32; 4],
     fx_add: [f32; 4],
     light: [f32; 4],
+    open: [f32; 4],
 }
 
 #[repr(C)]
@@ -105,7 +109,10 @@ struct Scene {
 }
 
 /// Opaque, cut out, blended, and decals (blended or not, no depth written).
-const PIPES: usize = 4;
+const PIPES: usize = 5;
+/// The opaque ones when some of the model is left out (apart, because a
+/// shader that may leave a grain out is slower).
+const OPEN: usize = 4;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 
 struct Gpu {
@@ -218,6 +225,7 @@ impl Renderer {
                 pipe("fs_cut", true),
                 pipe("fs_blend", false),
                 pipe("fs_solid", false),
+                pipe("fs_open", true),
             ],
             ubuf,
             ubind,
@@ -352,6 +360,9 @@ impl Renderer {
             fx_mul: [r, g, b, tint.color.clamp(0.0, 1.0)],
             fx_add: [ar, ag, ab, if tint.invert { 1.0 } else { 0.0 }],
             light: [view.light; 4],
+            open: view.open.map_or([0.0; 4], |[near, over, u]| {
+                [near, over, 1.0 / u, view.scale[1]]
+            }),
         };
         self.scenes.now = Some((id, uniform));
     }
@@ -419,9 +430,14 @@ impl Renderer {
         pass.set_index_buffer(scene.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let mut pipe = None;
         for p in &scene.parts {
-            if pipe != Some(p.pipe) {
-                pipe = Some(p.pipe);
-                pass.set_pipeline(&gpu.pipes[p.pipe]);
+            let own = if p.pipe == 0 && uniform.open[2] > 0.0 {
+                OPEN
+            } else {
+                p.pipe
+            };
+            if pipe != Some(own) {
+                pipe = Some(own);
+                pass.set_pipeline(&gpu.pipes[own]);
             }
             pass.set_bind_group(1, &scene.binds[p.bind], &[]);
             pass.draw_indexed(p.indices.clone(), 0, 0..1);
@@ -443,6 +459,7 @@ mod tests {
             far: 100.0,
             turn: None,
             light: 1.0,
+            open: None,
         };
         // looked at straight on, turned is the same
         let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

@@ -919,6 +919,19 @@ exigências do lutador continuam: a ULT do Yuta pede o despertar (segurar KI).
 A câmera (`free.rs`) abre o zoom para caber os dois e para nas cenas de super.
 Sim 240 e app 379 testes passaram. Os botões podem cobrir o inimigo à direita.
 
+### Mapas jogáveis (29/12/2026)
+
+- O que fica entre a câmera e o lutador mais próximo some em grãos
+  (`scene.wgsl`, `gone`; `SceneView::open`), nos dois modos de arena.
+- Botões e direcional de toque ficam transparentes sobre um lutador
+  (`touch.rs`, `under`/`given`; `Match::bodies`).
+- Free Arena: a luta segue num piso plano, mas tudo é desenhado na altura do
+  chão do mapa (`free.rs`, `relief`), e as paredes não passam do piso nem de
+  640 de largura (`ACROSS`), o que a câmera consegue mostrar.
+- Fotografados com roteiro: Free Arena 20 mapas, Arena Brawl 18. Falta o dono
+  jogar. Resta: no RockyArea, junto ao morro, aparece um pedaço branco.
+- Fotografar com no máximo duas lutas por vez: quatro derrubaram a sessão.
+
 ### Testes
 
 Em `b621471`: sim 234, app 378 e render 4 passaram. O computador voando atrás
