@@ -445,6 +445,7 @@ impl Side {
                 None => "...".to_string(),
             },
             "reach": match trial {
+                Some(r) if r.hurt => t("build.hurt"),
                 Some(r) if r.far => t("build.far"),
                 Some(r) if r.damage > 0 => t("build.near"),
                 _ => "",
