@@ -13,6 +13,8 @@ pub struct Portrait {
     pub name: String,
     pub image: Option<(u32, u32, Vec<u8>, [i32; 2])>,
     tex: Option<TextureId>,
+    /// An online fight between two cards (in the first side only).
+    pub meeting: Option<Box<crate::playercard::Meeting>>,
 }
 
 impl Portrait {
@@ -21,6 +23,7 @@ impl Portrait {
             name,
             image,
             tex: None,
+            meeting: None,
         }
     }
 }

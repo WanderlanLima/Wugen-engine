@@ -8,7 +8,7 @@ use super::*;
 /// The node only a theme with the arena's pages has.
 const MARK: &str = "id = \"arena_ranked\"";
 /// The card's picture ([`OnlineScreen::mem`]).
-const COVER: &str = "arena_cover";
+pub(super) const COVER: &str = "arena_cover";
 /// The colour of an arena whose host chose none.
 const PLAIN: &str = "#1fa3b8";
 /// Where each division begins, the lowest first.
@@ -27,7 +27,7 @@ pub(super) fn drawn_by(page: &str) -> bool {
 }
 
 /// A division in the player's language; a word of the server's own stays.
-fn tier_name(rank: &str) -> String {
+pub(super) fn tier_name(rank: &str) -> String {
     match rank {
         "TIN" => t("arena.tin"),
         "BRONZE" => t("arena.bronze"),
@@ -111,6 +111,7 @@ impl OnlineScreen {
         self.arena_poll();
         self.fetch_cover();
         self.rival = self.find_rival();
+        self.fetch_card();
     }
 
     /// What changes while the player looks.
@@ -124,14 +125,14 @@ impl OnlineScreen {
             .push(Job::Me(Pending::spawn(move || c.profile(id))));
     }
 
-    /// The picture of the fighter this player brings, read away from the screen.
-    fn fetch_cover(&mut self) {
-        let id = self.my_char();
-        if self.cover.as_deref() == Some(id.as_str()) {
+    /// The name and the picture of the fighter on the card, read away from
+    /// the screen; one at a time, for whoever steps through a long list.
+    pub(super) fn fetch_cover(&mut self) {
+        let id = self.card_char();
+        let busy = self.jobs.iter().any(|j| matches!(j, Job::Cover(..)));
+        if busy || self.cover.as_ref().is_some_and(|c| c.0 == id) {
             return;
         }
-        self.cover = Some(id.clone());
-        self.mem.remove(COVER);
         let lib = self.lib.clone();
         self.jobs.push(Job::Cover(Pending::spawn(move || {
             let read = || {
@@ -139,15 +140,23 @@ impl OnlineScreen {
                 lib.prepare_char(&e).ok()?;
                 let (dir, m) = crate::prepare::ready_char(&lib, &e)?;
                 let big = m.portrait_big.as_ref().map(|p| p.file.clone());
-                let file = big.or_else(|| m.art.clone())?;
-                crate::cardart::read(&dir.join(file)).ok()
+                let file = big.or_else(|| m.art.clone());
+                let image = file.and_then(|f| crate::cardart::read(&dir.join(f)).ok());
+                Some((m.display_name.clone(), image))
             };
-            Ok(read())
+            let (name, image) = read().unwrap_or_default();
+            Ok((id, name, image))
         })));
     }
 
-    pub(super) fn cover_read(&mut self, image: MemImage) {
-        self.mem.insert(COVER.into(), image);
+    pub(super) fn cover_read(&mut self, id: String, name: String, image: Option<MemImage>) {
+        match image {
+            Some(i) => self.mem.insert(COVER.into(), i),
+            None => self.mem.remove(COVER),
+        };
+        self.cover = Some((id, name));
+        // (another one may have been chosen meanwhile)
+        self.fetch_cover();
     }
 
     /// Whom this player met most here: name, won, lost; and the latest streak
@@ -207,6 +216,7 @@ impl OnlineScreen {
                 };
                 self.open_form(kind);
             }
+            "card" => self.open_card(),
             // an account without a name: the door gives it one
             "claim" => {
                 let i = self.sel;
@@ -283,7 +293,7 @@ impl OnlineScreen {
             })
             .collect();
         let live = self.lives.len() + self.rooms.iter().filter(|r| r.live_match > 0).count();
-        let (rival, streak) = (&self.rival.0, self.rival.1);
+        let rival = &self.rival.0;
         let i = self.sel;
         let count = |n: usize, some: &'static str| match n {
             0 => t("arena.none_now").to_string(),
@@ -294,19 +304,10 @@ impl OnlineScreen {
             "color": self.row_color(i).unwrap_or(PLAIN),
             "online": self.servers.get(i).and_then(|r| r.info.as_ref())
                 .map_or(String::new(), |i| tn(i.online, "online.player_online", "online.online")),
-            "me": self.my_name(),
-            "long": self.my_name().chars().count() > 9,
-            "short": self.my_name().chars().count() <= 9,
+            "card": self.my_card(),
             "guest": matches!(self.acct_state(i), AcctState::Anonymous),
-            "cover": format!("mem:{COVER}"),
-            "has_cover": self.mem.contains_key(COVER),
-            "no_cover": !self.mem.contains_key(COVER),
-            "initial": self.my_name().chars().next().map(String::from),
+            "named": !matches!(self.acct_state(i), AcctState::Anonymous),
             "tier": tier,
-            "rating": me.rating.to_string(),
-            "wins": me.wins.to_string(),
-            "streak": streak.to_string(),
-            "best": me.best_rating.to_string(),
             "pct": pct,
             "climb": match next {
                 _ if self.me.is_none() => String::new(),

@@ -31,6 +31,8 @@ pub enum UiKind {
     Select(Mode),
     /// VS screen before a fight (`ui/vs.toml`).
     Versus,
+    /// ... with both players' cards (`ui/meeting.toml`).
+    Meeting,
     /// Post-match result (`ui/result.toml`).
     Result,
     /// In-match pause menu (`ui/pause.toml`).
@@ -117,6 +119,9 @@ pub struct Profile {
     /// Character brought into online matches (empty = `[net] p1`).
     #[serde(default)]
     pub main_char: String,
+    /// Fighter on the player's card (empty: the one above).
+    #[serde(default)]
+    pub card_char: String,
     /// Accounts on other servers, keyed by server address: (id, key). The
     /// key is all this file holds of an account: passwords are never stored.
     #[serde(default)]
@@ -243,6 +248,7 @@ impl Default for Profile {
             online_key: String::new(),
             online_id: 0,
             main_char: String::new(),
+            card_char: String::new(),
             online_accounts: Default::default(),
             online_names: Default::default(),
             online_ranks: Default::default(),
@@ -448,6 +454,7 @@ pub struct UiScreen {
     room: String,
     /// VS screen: the fight to start and the ticks left.
     versus: Option<(FightSetup, i32)>,
+    meeting: Option<Box<crate::playercard::Meeting>>,
     /// Result screen.
     result: Option<ResultInfo>,
     /// In-memory images (`mem:p1`...) for portraits that are not files.
@@ -841,6 +848,9 @@ const SAVED_TOAST: u32 = 120;
 
 pub(crate) use rugen_ui::viewport;
 
+/// How long both cards stay on the screen, ticks.
+const MEETING: i32 = 270;
+
 impl UiScreen {
     /// True when the motif (or the flat `motif/` it falls back to) provides a TOML for this screen.
     pub fn available(motif: &Path, kind: UiKind) -> bool {
@@ -853,6 +863,7 @@ impl UiScreen {
             UiKind::Options => "options.toml",
             UiKind::Select(_) => "select.toml",
             UiKind::Versus => "vs.toml",
+            UiKind::Meeting => "meeting.toml",
             UiKind::Result => "result.toml",
             UiKind::Pause => "pause.toml",
             UiKind::Controls => "controls.toml",
@@ -890,8 +901,13 @@ impl UiScreen {
         setup: FightSetup,
         sides: [Portrait; 2],
     ) -> anyhow::Result<Self> {
-        let mut s = Self::load(UiKind::Versus, motif, root, sys, config, lib)?;
-        let [a, b] = sides;
+        let [mut a, b] = sides;
+        let meeting = a.meeting.take();
+        let kind = match meeting {
+            Some(_) if Self::available(motif, UiKind::Meeting) => UiKind::Meeting,
+            _ => UiKind::Versus,
+        };
+        let mut s = Self::load(kind, motif, root, sys, config, lib)?;
         for (i, p) in [a, b].into_iter().enumerate() {
             if let Some((w, h, rgba, _)) = p.image {
                 let img = (w, h, rgba);
@@ -901,7 +917,12 @@ impl UiScreen {
             s.mem
                 .insert(format!("name{}", i + 1), (0, 0, p.name.into_bytes()));
         }
-        s.versus = Some((setup, sys.versus.time.max(60)));
+        let time = match kind {
+            UiKind::Meeting => MEETING,
+            _ => sys.versus.time.max(60),
+        };
+        s.meeting = meeting;
+        s.versus = Some((setup, time));
         s.refresh_data(sys);
         Ok(s)
     }
@@ -1676,6 +1697,7 @@ impl UiScreen {
                 t("common.local").into()
             },
             versus: None,
+            meeting: None,
             result: None,
             mem: HashMap::new(),
             settings: SettingsPage {
@@ -1798,7 +1820,7 @@ impl UiScreen {
                 }
                 None => Value::Null,
             },
-            UiKind::Versus => {
+            UiKind::Versus | UiKind::Meeting => {
                 let (setup, left) = match &self.versus {
                     Some(v) => (Some(&v.0), v.1),
                     None => (None, 0),
@@ -1833,9 +1855,27 @@ impl UiScreen {
                     .and_then(|s| s.stage.as_ref())
                     .map(|p| stage_card(p))
                     .unwrap_or_default();
+                let card = |i: usize| {
+                    let art = format!("mem:p{}", i + 1);
+                    let has = self.mem.contains_key(&art[4..]);
+                    let m = self.meeting.as_ref()?;
+                    Some(m.sides[i].data(has.then_some((art.as_str(), self.plates[i]))))
+                };
+                let meeting = self.meeting.as_ref().map(|m| {
+                    json!({
+                        "label": m.label,
+                        "score": m.score.map(|[a, b]| json!({ "a": a.to_string(), "b": b.to_string() })),
+                        "first": m.score == Some([0, 0]),
+                        "met": m.score.is_some_and(|s| s != [0, 0]),
+                        "pct": (MEETING - left).clamp(0, MEETING) * 100 / MEETING,
+                    })
+                });
                 json!({
                     "p1": side(1),
                     "p2": side(2),
+                    "card1": card(0),
+                    "card2": card(1),
+                    "meeting": meeting,
                     "stage": { "name": stage_name, "thumb": stage_thumb, "has_thumb": !stage_thumb.is_empty() },
                     "countdown": (left + 59) / 60,
                     "profile": self.profile_json(),
@@ -2719,6 +2759,7 @@ impl UiScreen {
             | UiKind::Result
             | UiKind::Controls
             | UiKind::Versus
+            | UiKind::Meeting
             | UiKind::Stages
             | UiKind::Teams(_)
             | UiKind::Debug => None,
@@ -3493,7 +3534,9 @@ impl UiScreen {
             if *left <= 0 || nav.accept || nav2.accept || nav.back || nav2.back {
                 vs_done = Some(setup.clone());
             }
-            vs_refresh = *left % 60 == 0;
+            // (the cards' page has a bar that fills)
+            let every = if self.meeting.is_some() { 4 } else { 60 };
+            vs_refresh = *left % every == 0;
         }
         if let Some(s) = vs_done {
             // a pick still being prepared in the background: stay on the

@@ -216,6 +216,21 @@ impl OnlineClient {
         Ok((Self::decode(v)?, extra))
     }
 
+    /// Player `id` with its card and its wins in a row (Wugen Server).
+    pub fn card(&self, id: u64) -> OnlineResult<CardInfo> {
+        Self::decode(self.call("GET", &format!("/v1/card/{id}"), None)?)
+    }
+
+    /// Keep our card on the server.
+    pub fn set_card(&self, card: &Value) -> OnlineResult<()> {
+        self.call(
+            "POST",
+            "/v1/card",
+            Some(self.with_key(json!({ "card": card }))?),
+        )
+        .map(drop)
+    }
+
     /// Round trip of a tiny request (HTTP keep-alive aside, an upper bound).
     pub fn ping(&self) -> OnlineResult<u32> {
         let t = Instant::now();
@@ -1097,6 +1112,16 @@ pub struct Evidence {
     pub ending: Option<rugen_proto::Ending>,
     /// Rounds won by P1 and P2 (tournament brackets show the score).
     pub rounds: Option<[u8; 2]>,
+}
+
+/// A player, its card and its wins in a row.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct CardInfo {
+    pub profile: ProfileInfo,
+    /// Names of looks the game has.
+    pub card: Value,
+    pub streak: u32,
 }
 
 /// Fields of the server's info beside [`ServerInfo`], from Wugen Server's

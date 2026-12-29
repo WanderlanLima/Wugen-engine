@@ -1,0 +1,248 @@
+//! The player's card in an arena: read, changed and kept there
+//! (`/v1/card`), and laid beside the opponent's before a fight.
+
+use super::arena::COVER;
+use super::*;
+use crate::playercard::{BACKS, COLORS, FRAMES, Meeting, Shown, TITLES};
+
+fn parse(v: &Value) -> Card {
+    serde_json::from_value(v.clone()).unwrap_or_default()
+}
+
+/// One step from `at` around a list of `n`.
+fn step(at: usize, n: usize, dir: &str) -> usize {
+    match dir {
+        "prev" => (at + n - 1) % n,
+        _ => (at + 1) % n,
+    }
+}
+
+impl OnlineScreen {
+    /// The fighter on the card: the one chosen for it, else the one this
+    /// player brings.
+    pub(super) fn card_char(&self) -> String {
+        let own = &self.profile.card_char;
+        match self.lib.find_char(own) {
+            Some(_) => own.clone(),
+            None => self.my_char(),
+        }
+    }
+
+    pub(super) fn fetch_card(&mut self) {
+        if self.jobs.iter().any(|j| matches!(j, Job::Card(_))) {
+            return;
+        }
+        self.card_here = None;
+        let (c, id) = (self.client.clone(), self.my_id());
+        self.jobs
+            .push(Job::Card(Pending::spawn(move || c.card(id))));
+    }
+
+    pub(super) fn card_read(&mut self, c: CardInfo) {
+        if c.profile.id != self.my_id() {
+            return;
+        }
+        self.card_here = Some(true);
+        self.rival.1 = c.streak;
+        // (one on its way to the server is newer)
+        if !self.jobs.iter().any(|j| matches!(j, Job::CardKept(..))) {
+            self.card = parse(&c.card);
+            self.card_kept = self.card.clone();
+        }
+        if std::mem::take(&mut self.card_open) && self.state == State::Arena {
+            self.open_card();
+        }
+    }
+
+    pub(super) fn card_unread(&mut self, e: &OnlineError) {
+        log::info!("online: card: {e}");
+        self.card = Card::default();
+        self.card_kept = Card::default();
+        // a server from before the cards
+        if matches!(e, OnlineError::Server(e) if e == "no such route") {
+            self.card_here = Some(false);
+        }
+        if std::mem::take(&mut self.card_open) {
+            match self.card_here {
+                Some(_) => self.open_card(),
+                None => self.notice(t("arena.card_unread"), t("arena.card_unread_body")),
+            }
+        }
+    }
+
+    pub(super) fn open_card(&mut self) {
+        match self.card_here {
+            Some(true) => {
+                self.state = State::Card;
+                self.pending_focus_key = Some("card_done".into());
+            }
+            Some(false) => self.notice(t("arena.no_cards"), t("arena.no_cards_body")),
+            // never the page before the card: what it does not show would be lost
+            None => {
+                self.card_open = true;
+                self.fetch_card();
+            }
+        }
+    }
+
+    /// Back to the arena; what changed goes to the server.
+    pub(super) fn card_done(&mut self) {
+        if self.card != self.card_kept {
+            let was = std::mem::replace(&mut self.card_kept, self.card.clone());
+            let (c, card) = (self.client.clone(), json!(self.card));
+            let job = Pending::spawn(move || c.set_card(&card));
+            self.jobs.push(Job::CardKept(job, was));
+        }
+        self.state = State::Arena;
+        self.pending_focus_key = Some("arena_card".into());
+    }
+
+    /// The server did not take the card: PRONTO tries again.
+    pub(super) fn card_lost(&mut self, was: Card, why: &str) {
+        log::warn!("online: card: {why}");
+        self.card_kept = was;
+        self.toast = Some(Toast {
+            title: t("arena.card_lost").into(),
+            body: t("arena.card_lost_body").into(),
+            retry: None,
+            error: true,
+            at: self.tick,
+        });
+    }
+
+    pub(super) fn card_action(&mut self, what: &str) {
+        let (kind, name) = what.split_once(':').unwrap_or((what, ""));
+        match kind {
+            "done" => self.card_done(),
+            "color" => self.card.color = name.into(),
+            "back" => self.card.back = name.into(),
+            "frame" => self.card.frame = name.into(),
+            "title" => {
+                let at = step(self.card.title(), TITLES.len(), name);
+                self.card.title = TITLES[at].into();
+            }
+            "fighter" => {
+                let all = self.lib.chars();
+                let now = self.card_char();
+                let at = all.iter().position(|e| e.id == now).unwrap_or(0);
+                if let Some(e) = all.get(step(at, all.len().max(1), name)) {
+                    self.profile.card_char.clone_from(&e.id);
+                    self.profile.save(&self.root);
+                    self.fetch_cover();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// My card's data for the arena and for the page that changes it.
+    pub(super) fn my_card(&self) -> Value {
+        let me = self.me.clone().unwrap_or_default();
+        let shown = Shown {
+            card: self.card.clone(),
+            name: self.my_name(),
+            tier: self.tier(&me.rank),
+            rating: me.rating,
+            wins: me.wins,
+            streak: self.rival.1,
+        };
+        let art = self.mem.get(COVER).map(crate::cardart::fills);
+        let key = format!("mem:{COVER}");
+        shown.data(art.map(|fills| (key.as_str(), fills)))
+    }
+
+    pub(super) fn card_page(&self) -> Value {
+        let id = self.card_char();
+        let fighter = match &self.cover {
+            Some((of, name)) if *of == id && !name.is_empty() => name.clone(),
+            _ => id.replace('_', " "),
+        };
+        let title = self.card.title_text();
+        let (_, c1, c2) = COLORS[self.card.color()];
+        let looks = |all: &[&str], now: usize| -> Vec<Value> {
+            let one = |(i, n): (usize, &&str)| json!({ "name": n, "on": i == now, *n: true });
+            all.iter().enumerate().map(one).collect()
+        };
+        let color = self.card.color();
+        let colors: Vec<Value> = COLORS
+            .iter()
+            .enumerate()
+            .map(|(i, c)| json!({ "name": c.0, "c1": c.1, "c2": c.2, "on": i == color }))
+            .collect();
+        json!({
+            "card": self.my_card(),
+            "c1": c1,
+            "c2": c2,
+            "fighter": fighter.to_uppercase(),
+            "title": if title.is_empty() { t("arena.t_none") } else { title },
+            "colors": colors,
+            "backs": looks(&BACKS, self.card.back()),
+            "frames": looks(&FRAMES, self.card.frame()),
+        })
+    }
+
+    /// Read both players' cards while match `id` gets ready. The official
+    /// server has none, and neither do others than Wugen Server's.
+    pub(super) fn fetch_meeting(&mut self, id: u64, players: [u64; 2]) {
+        self.meeting = None;
+        if self.trust_of(&self.client.server).is_official() || players.contains(&0) {
+            return;
+        }
+        let c = self.client.clone();
+        let [a, b] = players;
+        let job = Pending::spawn(move || Ok([c.card(a)?, c.card(b)?]));
+        self.jobs.push(Job::Meeting(id, job));
+    }
+
+    /// Both cards of match `m`, if they came in time.
+    pub(super) fn cards_of(&self, m: &OnlineMatch, room: Option<&str>) -> Option<Meeting> {
+        let (_, cards) = self.meeting.as_ref().filter(|c| c.0 == m.match_id)?;
+        let sides = cards.clone().map(|c| Shown {
+            card: parse(&c.card),
+            tier: arena::tier_name(&c.profile.rank),
+            rating: c.profile.rating,
+            wins: c.profile.wins,
+            streak: c.streak,
+            name: c.profile.name,
+        });
+        let score = (!m.spectator).then(|| {
+            let h = crate::history::History::load(&self.root);
+            let key = self.profile.online_keys.get(&m.server);
+            let here = h.on(Some((&m.server, key.map_or("", String::as_str))));
+            let foe = m.players[1 - m.my_side];
+            let mut score = [0, 0];
+            for f in here.into_iter().filter(|f| f.foe_id == foe) {
+                score[if f.won { m.my_side } else { 1 - m.my_side }] += 1;
+            }
+            score
+        });
+        let label = match (m.ranked, room) {
+            (true, _) => t("online.ranked").to_string(),
+            (_, Some(code)) => format!("{} {code}", t("arena.room")),
+            _ => t("online.quick_match").to_string(),
+        };
+        Some(Meeting {
+            sides,
+            label,
+            score,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lists_go_around() {
+        assert_eq!([step(0, 3, "prev"), step(2, 3, "next")], [2, 0]);
+        assert_eq!([step(1, 3, "prev"), step(1, 3, "next")], [0, 2]);
+    }
+
+    #[test]
+    fn a_card_from_elsewhere_reads() {
+        assert_eq!(parse(&json!({})), Card::default());
+        assert_eq!(parse(&json!({"color": 3})), Card::default());
+        assert_eq!(parse(&json!({"color": "ice", "new": 1})).color(), 4);
+    }
+}

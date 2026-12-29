@@ -9559,8 +9559,8 @@ justify = "end"
 # this into its online.toml). Data (online/arena.rs): sel.arena {name color
 # motd online rooms ping who own idle busy busy_line} (the hub's panel),
 # is_door door {name color motd online rooms login create forgot form} with acct.* (its form),
-# is_arena arena {name color online me short long guest cover has_cover initial tier
-# rating wins streak best pct climb ranked_sub rooms live season season_ends
+# is_arena arena {name color online card (playercard.rs) guest named tier
+# pct climb ranked_sub rooms live season season_ends
 # top[] {pos name rating you} no_top rival {name won lost} no_rival watch}.
 # ---- the hub, on an arena
 [[node]]
@@ -10422,33 +10422,200 @@ visible = "is_arena"
 
 [[node]]
 kind = "panel"
+w = 250.0
+h = 416.0
+color_from = "arena.card.c1"
+radius = 0
+cut = [0.01, 0.01, 0.01, 0.01]
 dock = "left"
 x = 48
 y = 96
-w = 250
-h = 416
-color = [0.09, 0.084, 0.108, 1.0]
-radius = 2
 enter = "left"
 enter_time = 14
 visible = "is_arena"
 
   [[node.children]]
   kind = "panel"
+  x = -142
+  y = 127.0
+  w = 533
+  h = 18.0
+  angle = 12.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -142
+  y = 127.0
+  w = 533
+  h = 18.0
+  angle = 42.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -142
+  y = 127.0
+  w = 533
+  h = 18.0
+  angle = 72.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -142
+  y = 127.0
+  w = 533
+  h = 18.0
+  angle = 102.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -142
+  y = 127.0
+  w = 533
+  h = 18.0
+  angle = 132.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -142
+  y = 127.0
+  w = 533
+  h = 18.0
+  angle = 162.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -25.0
+  y = 0
+  w = 42.5
+  h = 416.0
+  skew = 85.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = 42.5
+  y = 0
+  w = 17.5
+  h = 416.0
+  skew = 85.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = 105.0
+  y = 0
+  w = 60.0
+  h = 416.0
+  skew = 85.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = 195.0
+  y = 0
+  w = 12.5
+  h = 416.0
+  skew = 85.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = -2.5
+  y = 8.5
+  w = 255.0
+  h = 255.0
+  radius = 127.5
+  color_from = "arena.card.c2"
+  alpha = 0.22
+  visible = "arena.card.back.sun"
+
+  [[node.children]]
+  kind = "panel"
+  x = 25.0
+  y = 36.0
+  w = 200.0
+  h = 200.0
+  radius = 100.0
+  color_from = "arena.card.c2"
+  alpha = 0.62
+  visible = "arena.card.back.sun"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "dots"
   x = 0
   y = 0
-  w = 250
-  h = 270
-  color_from = "arena.color"
-  alpha = 0.8
+  w = 250.0
+  h = 416.0
+  color = [0.02, 0.02, 0.03, 0.5]
+  n = [15.0, 0.0, 0.8, 0.0]
+  speed = 0.0
+  visible = "arena.card.back.dots"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 250.0
+  h = 416.0
+  cut = [195.0, 55.0, 0.0, 0.0]
+  visible = "arena.card.back.split"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 250.0
+    h = 416.0
+    color_from = "arena.card.c2"
+    alpha = 0.85
+
+  [[node.children]]
+  kind = "fx"
+  fx = "burst"
+  x = -125
+  y = -114
+  w = 500.0
+  h = 500.0
+  color = [1.0, 1.0, 1.0, 0.42]
+  color2 = [1.0, 1.0, 1.0, 0.0]
+  n = [26.0, 0.12, 0.012, 0.0]
+  blend = "add"
+  visible = "arena.card.back.burst"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.initial}"
+  text = "{arena.card.initial}"
   x = 0
-  y = 40
-  w = 250
-  h = 190
+  y = 40.0
+  w = 250.0
+  h = 190.0
   font = 3
   scale = 5.0
   bank = 19
@@ -10456,42 +10623,64 @@ visible = "is_arena"
   wrap = true
   max_lines = 1
   align = "center"
-  visible = "arena.no_cover"
+  visible = "arena.card.bare"
 
   [[node.children]]
   kind = "image"
-  visible = "arena.has_cover"
-  image = "{arena.cover}"
-  x = 6
-  y = 14
-  w = 238
-  h = 256
+  visible = "arena.card.cutout"
+  image = "{arena.card.art}"
+  x = 6.0
+  y = 18.0
+  w = 238.0
+  h = 254.0
   fit = "cover"
   fit_y = 0.0
 
   [[node.children]]
   kind = "panel"
-  x = 0
-  y = 264
-  w = 250
-  h = 152
-  color = [0.036, 0.033, 0.046, 1.0]
+  visible = "arena.card.plate"
+  x = 28.0
+  y = 46.0
+  w = 194.0
+  h = 216.0
+  color = [1.0, 1.0, 1.0, 0.95]
+  radius = 0
+
+  [[node.children]]
+  kind = "image"
+  visible = "arena.card.plate"
+  image = "{arena.card.art}"
+  x = 32.0
+  y = 50.0
+  w = 186.0
+  h = 212.0
+  fit = "cover"
+  fit_y = 0.06
 
   [[node.children]]
   kind = "panel"
   x = 0
-  y = 264
-  w = 250
-  h = 5
-  color_from = "arena.color"
+  y = 264.0
+  w = 250.0
+  h = 152.0
+  color = [0.036, 0.033, 0.046, 1.0]
+  radius = 0
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 262.0
+  w = 250.0
+  h = 6.0
+  color_from = "arena.card.c2"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.tier}"
-  x = 14
-  y = 16
-  h = 28
-  pad = 10
+  text = "{arena.card.tier}"
+  x = 20.0
+  y = 22.0
+  h = 28.0
+  pad = 10.0
   scale = 1.0
   skew = 4
   bank = 15
@@ -10503,43 +10692,56 @@ visible = "is_arena"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.me}"
-  x = 18
-  y = 278
-  w = 216
-  h = 40
+  text = "{arena.card.title}"
+  x = 20.0
+  y = 274.0
+  w = 212.0
+  h = 22.0
+  font = 2
+  scale = 0.86
+  bank = 10
+  color = [0.0, 0.0, 0.0, 0.0]
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.name}"
+  x = 20.0
+  y = 294.0
+  w = 212.0
+  h = 38.0
   font = 3
-  scale = 1.15
+  scale = 1.12
   bank = 19
   ellipsis = true
   wrap = true
   max_lines = 1
-  visible = "arena.short"
+  visible = "arena.card.short"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.me}"
-  x = 18
-  y = 278
-  w = 216
-  h = 40
+  text = "{arena.card.name}"
+  x = 20.0
+  y = 294.0
+  w = 212.0
+  h = 38.0
   font = 3
-  scale = 0.7
+  scale = 0.68
   bank = 19
   ellipsis = true
   wrap = true
   max_lines = 1
-  visible = "arena.long"
+  visible = "arena.card.long"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.wins}"
-  x = 18
-  y = 330
-  w = 72
-  h = 32
+  text = "{arena.card.wins}"
+  x = 20.0
+  y = 334.0
+  w = 70.0
+  h = 30.0
   font = 1
-  scale = 1.5
+  scale = 1.45
   bank = 11
   ellipsis = true
   wrap = true
@@ -10548,12 +10750,12 @@ visible = "is_arena"
   [[node.children]]
   kind = "text"
   text = "@arena.wins"
-  x = 18
-  y = 364
-  w = 72
-  h = 22
+  x = 20.0
+  y = 365.0
+  w = 70.0
+  h = 20.0
   font = 2
-  scale = 0.78
+  scale = 0.76
   bank = 12
   ellipsis = true
   wrap = true
@@ -10561,13 +10763,13 @@ visible = "is_arena"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.rating}"
-  x = 92
-  y = 330
-  w = 72
-  h = 32
+  text = "{arena.card.rating}"
+  x = 93.0
+  y = 334.0
+  w = 70.0
+  h = 30.0
   font = 1
-  scale = 1.5
+  scale = 1.45
   bank = 11
   ellipsis = true
   wrap = true
@@ -10576,12 +10778,12 @@ visible = "is_arena"
   [[node.children]]
   kind = "text"
   text = "@arena.points"
-  x = 92
-  y = 364
-  w = 72
-  h = 22
+  x = 93.0
+  y = 365.0
+  w = 70.0
+  h = 20.0
   font = 2
-  scale = 0.78
+  scale = 0.76
   bank = 12
   ellipsis = true
   wrap = true
@@ -10589,13 +10791,13 @@ visible = "is_arena"
 
   [[node.children]]
   kind = "text"
-  text = "{arena.streak}"
-  x = 166
-  y = 330
-  w = 72
-  h = 32
+  text = "{arena.card.streak}"
+  x = 166.0
+  y = 334.0
+  w = 70.0
+  h = 30.0
   font = 1
-  scale = 1.5
+  scale = 1.45
   bank = 11
   ellipsis = true
   wrap = true
@@ -10604,12 +10806,12 @@ visible = "is_arena"
   [[node.children]]
   kind = "text"
   text = "@arena.streak"
-  x = 166
-  y = 364
-  w = 72
-  h = 22
+  x = 166.0
+  y = 365.0
+  w = 70.0
+  h = 20.0
   font = 2
-  scale = 0.78
+  scale = 0.76
   bank = 12
   ellipsis = true
   wrap = true
@@ -10619,21 +10821,204 @@ visible = "is_arena"
   kind = "panel"
   x = 0
   y = 0
-  w = 250
-  h = 416
-  border = 5
-  border_color = [1.0, 1.0, 1.0, 0.92]
+  w = 250.0
+  h = 416.0
+  border = 5.0
+  border_color = [1.0, 1.0, 1.0, 0.94]
   color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.simple"
 
   [[node.children]]
   kind = "panel"
-  x = 9
-  y = 9
-  w = 232
-  h = 398
-  border = 1.5
-  border_color = [1.0, 1.0, 1.0, 0.45]
+  x = 0
+  y = 0
+  w = 250.0
+  h = 416.0
+  border = 8.0
+  border_color = [1.0, 0.8, 0.2, 1.0]
   color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.gold"
+
+  [[node.children]]
+  kind = "panel"
+  x = 12.0
+  y = 12.0
+  w = 226.0
+  h = 392.0
+  border = 2.0
+  border_color = [1.0, 0.8, 0.2, 1.0]
+  color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.gold"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 76.0
+  h = 9.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 9.0
+  h = 76.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 174.0
+  y = 0
+  w = 76.0
+  h = 9.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 241.0
+  y = 0
+  w = 9.0
+  h = 76.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 407.0
+  w = 76.0
+  h = 9.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 340.0
+  w = 9.0
+  h = 76.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 174.0
+  y = 407.0
+  w = 76.0
+  h = 9.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 241.0
+  y = 340.0
+  w = 9.0
+  h = 76.0
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 250.0
+  h = 9.0
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 407.0
+  w = 250.0
+  h = 9.0
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 9.0
+  h = 416.0
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 241.0
+  y = 0
+  w = 9.0
+  h = 416.0
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 9.0
+  y = 9.0
+  w = 232.0
+  h = 398.0
+  border = 2.0
+  border_color = [1.0, 1.0, 1.0, 0.9]
+  color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 250.0
+  h = 20.0
+  color = [0.02, 0.02, 0.03, 1.0]
+  visible = "arena.card.frame.bars"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 20.0
+  w = 250.0
+  h = 3.0
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.bars"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 396.0
+  w = 250.0
+  h = 20.0
+  color = [0.02, 0.02, 0.03, 1.0]
+  visible = "arena.card.frame.bars"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 393.0
+  w = 250.0
+  h = 3.0
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.bars"
+
+[[node]]
+kind = "button"
+id = "arena_card"
+on_press = "arena:card"
+dock = "left"
+x = 48
+y = 96
+w = 250
+h = 416
+color = [0.0, 0.0, 0.0, 0.0]
+radius = 0
+glow_w = 26
+glow_focus = [1.0, 0.31, 0.4, 0.9]
+visible = "is_arena"
 
 [[node]]
 kind = "text"
@@ -10697,6 +11082,35 @@ glow_w = 22
 glow_focus = [1.0, 0.31, 0.4, 0.9]
 dock = "left"
 visible = "arena.guest"
+
+[[node]]
+kind = "button"
+id = "arena_edit"
+text = "@arena.edit_card"
+on_press = "arena:card"
+x = 48
+y = 574
+w = 250
+h = 46
+font = 1
+scale = 1.3
+bank = 11
+bank_focus = 11
+skew = 6.0
+ellipsis = true
+color = [0.09, 0.084, 0.108, 0.94]
+color_to = [0.036, 0.033, 0.046, 0.96]
+border = 1.5
+border_color = [0.37, 0.34, 0.43, 1.0]
+light = "top"
+radius = 2
+color_focus = [0.93, 0.09, 0.25, 1.0]
+color_to_focus = [0.68, 0.03, 0.17, 1.0]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+glow_w = 22
+glow_focus = [1.0, 0.31, 0.4, 0.9]
+dock = "left"
+visible = "arena.named"
 
 # ---- the ways to fight
 [[node]]
@@ -11668,6 +12082,3462 @@ glow_w = 22
 glow_focus = [1.0, 0.31, 0.4, 0.9]
 dock = "left"
 visible = "is_arena"
+
+# ---- the card being made (is_card; arena {card c1 c2 fighter title colors[] backs[] frames[]})
+[[node]]
+kind = "panel"
+dock = "left"
+x = 0
+y = 0
+w = 18
+h = 720
+color_from = "arena.c2"
+visible = "is_card"
+
+[[node]]
+kind = "text"
+text = "@arena.my_card"
+x = 48
+y = 20
+w = 560
+h = 44
+font = 3
+scale = 1.6
+bank = 19
+ellipsis = true
+wrap = true
+max_lines = 1
+dock = "left"
+visible = "is_card"
+
+[[node]]
+kind = "text"
+text = "@arena.card_sub"
+x = 48
+y = 62
+w = 760
+h = 24
+font = 2
+scale = 0.9
+bank = 12
+ellipsis = true
+wrap = true
+max_lines = 1
+dock = "left"
+visible = "is_card"
+
+[[node]]
+kind = "panel"
+w = 300.0
+h = 499.2
+color_from = "arena.card.c1"
+radius = 0
+cut = [0.01, 0.01, 0.01, 0.01]
+dock = "left"
+x = 72
+y = 110
+enter = "left"
+enter_time = 14
+visible = "is_card"
+
+  [[node.children]]
+  kind = "panel"
+  x = -170
+  y = 152.4
+  w = 640
+  h = 21.6
+  angle = 12.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -170
+  y = 152.4
+  w = 640
+  h = 21.6
+  angle = 42.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -170
+  y = 152.4
+  w = 640
+  h = 21.6
+  angle = 72.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -170
+  y = 152.4
+  w = 640
+  h = 21.6
+  angle = 102.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -170
+  y = 152.4
+  w = 640
+  h = 21.6
+  angle = 132.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -170
+  y = 152.4
+  w = 640
+  h = 21.6
+  angle = 162.0
+  color_from = "arena.card.c2"
+  alpha = 0.5
+  visible = "arena.card.back.rays"
+
+  [[node.children]]
+  kind = "panel"
+  x = -30.0
+  y = 0
+  w = 51.0
+  h = 499.2
+  skew = 102.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = 51.0
+  y = 0
+  w = 21.0
+  h = 499.2
+  skew = 102.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = 126.0
+  y = 0
+  w = 72.0
+  h = 499.2
+  skew = 102.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = 234.0
+  y = 0
+  w = 15.0
+  h = 499.2
+  skew = 102.0
+  color_from = "arena.card.c2"
+  alpha = 0.55
+  visible = "arena.card.back.stripes"
+
+  [[node.children]]
+  kind = "panel"
+  x = -3.0
+  y = 10.2
+  w = 306.0
+  h = 306.0
+  radius = 153.0
+  color_from = "arena.card.c2"
+  alpha = 0.22
+  visible = "arena.card.back.sun"
+
+  [[node.children]]
+  kind = "panel"
+  x = 30.0
+  y = 43.2
+  w = 240.0
+  h = 240.0
+  radius = 120.0
+  color_from = "arena.card.c2"
+  alpha = 0.62
+  visible = "arena.card.back.sun"
+
+  [[node.children]]
+  kind = "fx"
+  fx = "dots"
+  x = 0
+  y = 0
+  w = 300.0
+  h = 499.2
+  color = [0.02, 0.02, 0.03, 0.5]
+  n = [18.0, 0.0, 0.8, 0.0]
+  speed = 0.0
+  visible = "arena.card.back.dots"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 300.0
+  h = 499.2
+  cut = [234.0, 66.0, 0.0, 0.0]
+  visible = "arena.card.back.split"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 300.0
+    h = 499.2
+    color_from = "arena.card.c2"
+    alpha = 0.85
+
+  [[node.children]]
+  kind = "fx"
+  fx = "burst"
+  x = -150
+  y = -137
+  w = 600.0
+  h = 600.0
+  color = [1.0, 1.0, 1.0, 0.42]
+  color2 = [1.0, 1.0, 1.0, 0.0]
+  n = [26.0, 0.12, 0.012, 0.0]
+  blend = "add"
+  visible = "arena.card.back.burst"
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.initial}"
+  x = 0
+  y = 48.0
+  w = 300.0
+  h = 228.0
+  font = 3
+  scale = 6.0
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+  visible = "arena.card.bare"
+
+  [[node.children]]
+  kind = "image"
+  visible = "arena.card.cutout"
+  image = "{arena.card.art}"
+  x = 7.2
+  y = 21.6
+  w = 285.6
+  h = 304.8
+  fit = "cover"
+  fit_y = 0.0
+
+  [[node.children]]
+  kind = "panel"
+  visible = "arena.card.plate"
+  x = 33.6
+  y = 55.2
+  w = 232.8
+  h = 259.2
+  color = [1.0, 1.0, 1.0, 0.95]
+  radius = 0
+
+  [[node.children]]
+  kind = "image"
+  visible = "arena.card.plate"
+  image = "{arena.card.art}"
+  x = 38.4
+  y = 60.0
+  w = 223.2
+  h = 254.4
+  fit = "cover"
+  fit_y = 0.06
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 316.8
+  w = 300.0
+  h = 182.4
+  color = [0.036, 0.033, 0.046, 1.0]
+  radius = 0
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 314.4
+  w = 300.0
+  h = 7.2
+  color_from = "arena.card.c2"
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.tier}"
+  x = 24.0
+  y = 26.4
+  h = 33.6
+  pad = 12.0
+  scale = 1.2
+  skew = 4
+  bank = 15
+  color = [1.0, 0.84, 0.16, 1.0]
+  radius = 2
+  align = "center"
+  anchor = "tr"
+  font = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.title}"
+  x = 24.0
+  y = 328.8
+  w = 254.4
+  h = 26.4
+  font = 2
+  scale = 1.03
+  bank = 10
+  color = [0.0, 0.0, 0.0, 0.0]
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.name}"
+  x = 24.0
+  y = 352.8
+  w = 254.4
+  h = 45.6
+  font = 3
+  scale = 1.34
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  visible = "arena.card.short"
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.name}"
+  x = 24.0
+  y = 352.8
+  w = 254.4
+  h = 45.6
+  font = 3
+  scale = 0.82
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  visible = "arena.card.long"
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.wins}"
+  x = 24.0
+  y = 400.8
+  w = 84.0
+  h = 36.0
+  font = 1
+  scale = 1.74
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.wins"
+  x = 24.0
+  y = 438.0
+  w = 84.0
+  h = 24.0
+  font = 2
+  scale = 0.91
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.rating}"
+  x = 111.6
+  y = 400.8
+  w = 84.0
+  h = 36.0
+  font = 1
+  scale = 1.74
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.points"
+  x = 111.6
+  y = 438.0
+  w = 84.0
+  h = 24.0
+  font = 2
+  scale = 0.91
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{arena.card.streak}"
+  x = 199.2
+  y = 400.8
+  w = 84.0
+  h = 36.0
+  font = 1
+  scale = 1.74
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.streak"
+  x = 199.2
+  y = 438.0
+  w = 84.0
+  h = 24.0
+  font = 2
+  scale = 0.91
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 300.0
+  h = 499.2
+  border = 6.0
+  border_color = [1.0, 1.0, 1.0, 0.94]
+  color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.simple"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 300.0
+  h = 499.2
+  border = 9.6
+  border_color = [1.0, 0.8, 0.2, 1.0]
+  color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.gold"
+
+  [[node.children]]
+  kind = "panel"
+  x = 14.4
+  y = 14.4
+  w = 271.2
+  h = 470.4
+  border = 2.4
+  border_color = [1.0, 0.8, 0.2, 1.0]
+  color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.gold"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 91.2
+  h = 10.8
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 10.8
+  h = 91.2
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 208.8
+  y = 0
+  w = 91.2
+  h = 10.8
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 289.2
+  y = 0
+  w = 10.8
+  h = 91.2
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 488.4
+  w = 91.2
+  h = 10.8
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 408.0
+  w = 10.8
+  h = 91.2
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 208.8
+  y = 488.4
+  w = 91.2
+  h = 10.8
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 289.2
+  y = 408.0
+  w = 10.8
+  h = 91.2
+  color = [1.0, 1.0, 1.0, 1.0]
+  visible = "arena.card.frame.corners"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 300.0
+  h = 10.8
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 488.4
+  w = 300.0
+  h = 10.8
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 10.8
+  h = 499.2
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 289.2
+  y = 0
+  w = 10.8
+  h = 499.2
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 10.8
+  y = 10.8
+  w = 278.4
+  h = 477.59999999999997
+  border = 2.4
+  border_color = [1.0, 1.0, 1.0, 0.9]
+  color = [0.0, 0.0, 0.0, 0.0]
+  visible = "arena.card.frame.accent"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = 300.0
+  h = 24.0
+  color = [0.02, 0.02, 0.03, 1.0]
+  visible = "arena.card.frame.bars"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 24.0
+  w = 300.0
+  h = 3.6
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.bars"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 475.2
+  w = 300.0
+  h = 24.0
+  color = [0.02, 0.02, 0.03, 1.0]
+  visible = "arena.card.frame.bars"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 471.59999999999997
+  w = 300.0
+  h = 3.6
+  color_from = "arena.card.c2"
+  visible = "arena.card.frame.bars"
+
+[[node]]
+kind = "panel"
+dock = "stretch-x"
+x = 440
+y = 96
+w = 792
+h = 560
+color = [0.0, 0.0, 0.0, 0.0]
+enter = "right"
+enter_time = 12
+visible = "is_card"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.card_fighter"
+  x = 0
+  y = 0
+  w = 400
+  h = 24
+  font = 2
+  scale = 0.95
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "button"
+  id = "card_fighter_prev"
+  text = "<"
+  on_press = "card:fighter:prev"
+  x = 0
+  y = 26
+  w = "8%"
+  h = 52
+  font = 1
+  scale = 1.7
+  bank = 11
+  bank_focus = 11
+  skew = 6.0
+  ellipsis = true
+  color = [0.09, 0.084, 0.108, 0.94]
+  color_to = [0.036, 0.033, 0.046, 0.96]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  light = "top"
+  radius = 2
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_w = 22
+  glow_focus = [1.0, 0.31, 0.4, 0.9]
+
+  [[node.children]]
+  kind = "panel"
+  x = "9%"
+  y = 26
+  w = "82%"
+  h = 52
+  color = [0.036, 0.033, 0.046, 0.92]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  radius = 2
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{arena.fighter}"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 52
+    align = "center"
+    font = 1
+    scale = 1.35
+    bank = 11
+    ellipsis = true
+
+  [[node.children]]
+  kind = "button"
+  id = "card_fighter_next"
+  text = ">"
+  on_press = "card:fighter:next"
+  x = 0
+  y = 26
+  w = "8%"
+  h = 52
+  font = 1
+  scale = 1.7
+  bank = 11
+  bank_focus = 11
+  skew = 6.0
+  ellipsis = true
+  color = [0.09, 0.084, 0.108, 0.94]
+  color_to = [0.036, 0.033, 0.046, 0.96]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  light = "top"
+  radius = 2
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_w = 22
+  glow_focus = [1.0, 0.31, 0.4, 0.9]
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.card_colors"
+  x = 0
+  y = 90
+  w = 400
+  h = 24
+  font = 2
+  scale = 0.95
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 116
+  w = "100%"
+  h = 56
+  color = [0.0, 0.0, 0.0, 0.0]
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color0"
+    x = "0.0%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.0.on"
+    color_from = "arena.colors.0.c1"
+    on_press = "card:color:{arena.colors.0.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.0.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color1"
+    x = "12.6%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.1.on"
+    color_from = "arena.colors.1.c1"
+    on_press = "card:color:{arena.colors.1.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.1.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color2"
+    x = "25.2%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.2.on"
+    color_from = "arena.colors.2.c1"
+    on_press = "card:color:{arena.colors.2.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.2.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color3"
+    x = "37.8%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.3.on"
+    color_from = "arena.colors.3.c1"
+    on_press = "card:color:{arena.colors.3.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.3.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color4"
+    x = "50.4%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.4.on"
+    color_from = "arena.colors.4.c1"
+    on_press = "card:color:{arena.colors.4.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.4.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color5"
+    x = "63.0%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.5.on"
+    color_from = "arena.colors.5.c1"
+    on_press = "card:color:{arena.colors.5.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.5.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color6"
+    x = "75.6%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.6.on"
+    color_from = "arena.colors.6.c1"
+    on_press = "card:color:{arena.colors.6.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.6.c2"
+      skew = 3
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_color7"
+    x = "88.2%"
+    y = 0
+    w = "11.4%"
+    h = 56
+    selected = "arena.colors.7.on"
+    color_from = "arena.colors.7.c1"
+    on_press = "card:color:{arena.colors.7.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 36
+      w = "82%"
+      h = 10
+      color_from = "arena.colors.7.c2"
+      skew = 3
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.card_back"
+  x = 0
+  y = 184
+  w = 400
+  h = 24
+  font = 2
+  scale = 0.95
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 210
+  w = "100%"
+  h = 104
+  color = [0.0, 0.0, 0.0, 0.0]
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_back0"
+    x = "0.0%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.backs.0.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:back:{arena.backs.0.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 12.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.0.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 42.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.0.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 72.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.0.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 102.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.0.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 132.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.0.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 162.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.0.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5.8
+        y = 0
+        w = 9.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.0.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 9.9
+        y = 0
+        w = 4.1
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.0.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 24.4
+        y = 0
+        w = 13.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.0.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 45.2
+        y = 0
+        w = 2.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.0.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -0.6
+        y = 6.4
+        w = 59.2
+        h = 59.2
+        radius = 29.6
+        color_from = "arena.c2"
+        alpha = 0.22
+        visible = "arena.backs.0.sun"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.8
+        y = 12.8
+        w = 46.4
+        h = 46.4
+        radius = 23.2
+        color_from = "arena.c2"
+        alpha = 0.62
+        visible = "arena.backs.0.sun"
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "dots"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        color = [0.02, 0.02, 0.03, 0.5]
+        n = [6.0, 0.0, 0.8, 0.0]
+        speed = 0.0
+        visible = "arena.backs.0.dots"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        cut = [45.2, 12.8, 0.0, 0.0]
+        visible = "arena.backs.0.split"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 58
+          h = 88
+          color_from = "arena.c2"
+          alpha = 0.85
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "burst"
+        x = -29
+        y = -22
+        w = 116
+        h = 116
+        color = [1.0, 1.0, 1.0, 0.42]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        n = [26.0, 0.12, 0.012, 0.0]
+        blend = "add"
+        visible = "arena.backs.0.burst"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_back1"
+    x = "16.8%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.backs.1.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:back:{arena.backs.1.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 12.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.1.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 42.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.1.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 72.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.1.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 102.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.1.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 132.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.1.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 162.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.1.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5.8
+        y = 0
+        w = 9.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.1.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 9.9
+        y = 0
+        w = 4.1
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.1.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 24.4
+        y = 0
+        w = 13.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.1.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 45.2
+        y = 0
+        w = 2.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.1.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -0.6
+        y = 6.4
+        w = 59.2
+        h = 59.2
+        radius = 29.6
+        color_from = "arena.c2"
+        alpha = 0.22
+        visible = "arena.backs.1.sun"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.8
+        y = 12.8
+        w = 46.4
+        h = 46.4
+        radius = 23.2
+        color_from = "arena.c2"
+        alpha = 0.62
+        visible = "arena.backs.1.sun"
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "dots"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        color = [0.02, 0.02, 0.03, 0.5]
+        n = [6.0, 0.0, 0.8, 0.0]
+        speed = 0.0
+        visible = "arena.backs.1.dots"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        cut = [45.2, 12.8, 0.0, 0.0]
+        visible = "arena.backs.1.split"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 58
+          h = 88
+          color_from = "arena.c2"
+          alpha = 0.85
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "burst"
+        x = -29
+        y = -22
+        w = 116
+        h = 116
+        color = [1.0, 1.0, 1.0, 0.42]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        n = [26.0, 0.12, 0.012, 0.0]
+        blend = "add"
+        visible = "arena.backs.1.burst"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_back2"
+    x = "33.6%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.backs.2.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:back:{arena.backs.2.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 12.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.2.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 42.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.2.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 72.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.2.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 102.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.2.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 132.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.2.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 162.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.2.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5.8
+        y = 0
+        w = 9.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.2.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 9.9
+        y = 0
+        w = 4.1
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.2.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 24.4
+        y = 0
+        w = 13.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.2.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 45.2
+        y = 0
+        w = 2.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.2.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -0.6
+        y = 6.4
+        w = 59.2
+        h = 59.2
+        radius = 29.6
+        color_from = "arena.c2"
+        alpha = 0.22
+        visible = "arena.backs.2.sun"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.8
+        y = 12.8
+        w = 46.4
+        h = 46.4
+        radius = 23.2
+        color_from = "arena.c2"
+        alpha = 0.62
+        visible = "arena.backs.2.sun"
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "dots"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        color = [0.02, 0.02, 0.03, 0.5]
+        n = [6.0, 0.0, 0.8, 0.0]
+        speed = 0.0
+        visible = "arena.backs.2.dots"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        cut = [45.2, 12.8, 0.0, 0.0]
+        visible = "arena.backs.2.split"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 58
+          h = 88
+          color_from = "arena.c2"
+          alpha = 0.85
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "burst"
+        x = -29
+        y = -22
+        w = 116
+        h = 116
+        color = [1.0, 1.0, 1.0, 0.42]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        n = [26.0, 0.12, 0.012, 0.0]
+        blend = "add"
+        visible = "arena.backs.2.burst"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_back3"
+    x = "50.400000000000006%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.backs.3.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:back:{arena.backs.3.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 12.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.3.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 42.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.3.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 72.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.3.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 102.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.3.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 132.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.3.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 162.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.3.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5.8
+        y = 0
+        w = 9.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.3.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 9.9
+        y = 0
+        w = 4.1
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.3.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 24.4
+        y = 0
+        w = 13.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.3.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 45.2
+        y = 0
+        w = 2.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.3.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -0.6
+        y = 6.4
+        w = 59.2
+        h = 59.2
+        radius = 29.6
+        color_from = "arena.c2"
+        alpha = 0.22
+        visible = "arena.backs.3.sun"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.8
+        y = 12.8
+        w = 46.4
+        h = 46.4
+        radius = 23.2
+        color_from = "arena.c2"
+        alpha = 0.62
+        visible = "arena.backs.3.sun"
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "dots"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        color = [0.02, 0.02, 0.03, 0.5]
+        n = [6.0, 0.0, 0.8, 0.0]
+        speed = 0.0
+        visible = "arena.backs.3.dots"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        cut = [45.2, 12.8, 0.0, 0.0]
+        visible = "arena.backs.3.split"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 58
+          h = 88
+          color_from = "arena.c2"
+          alpha = 0.85
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "burst"
+        x = -29
+        y = -22
+        w = 116
+        h = 116
+        color = [1.0, 1.0, 1.0, 0.42]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        n = [26.0, 0.12, 0.012, 0.0]
+        blend = "add"
+        visible = "arena.backs.3.burst"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_back4"
+    x = "67.2%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.backs.4.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:back:{arena.backs.4.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 12.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.4.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 42.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.4.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 72.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.4.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 102.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.4.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 132.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.4.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 162.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.4.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5.8
+        y = 0
+        w = 9.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.4.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 9.9
+        y = 0
+        w = 4.1
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.4.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 24.4
+        y = 0
+        w = 13.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.4.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 45.2
+        y = 0
+        w = 2.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.4.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -0.6
+        y = 6.4
+        w = 59.2
+        h = 59.2
+        radius = 29.6
+        color_from = "arena.c2"
+        alpha = 0.22
+        visible = "arena.backs.4.sun"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.8
+        y = 12.8
+        w = 46.4
+        h = 46.4
+        radius = 23.2
+        color_from = "arena.c2"
+        alpha = 0.62
+        visible = "arena.backs.4.sun"
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "dots"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        color = [0.02, 0.02, 0.03, 0.5]
+        n = [6.0, 0.0, 0.8, 0.0]
+        speed = 0.0
+        visible = "arena.backs.4.dots"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        cut = [45.2, 12.8, 0.0, 0.0]
+        visible = "arena.backs.4.split"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 58
+          h = 88
+          color_from = "arena.c2"
+          alpha = 0.85
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "burst"
+        x = -29
+        y = -22
+        w = 116
+        h = 116
+        color = [1.0, 1.0, 1.0, 0.42]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        n = [26.0, 0.12, 0.012, 0.0]
+        blend = "add"
+        visible = "arena.backs.4.burst"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_back5"
+    x = "84.0%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.backs.5.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:back:{arena.backs.5.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 12.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.5.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 42.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.5.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 72.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.5.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 102.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.5.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 132.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.5.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -28
+        y = 33.8
+        w = 115
+        h = 4.3
+        angle = 162.0
+        color_from = "arena.c2"
+        alpha = 0.5
+        visible = "arena.backs.5.rays"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -5.8
+        y = 0
+        w = 9.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.5.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 9.9
+        y = 0
+        w = 4.1
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.5.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 24.4
+        y = 0
+        w = 13.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.5.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 45.2
+        y = 0
+        w = 2.9
+        h = 88
+        skew = 19.7
+        color_from = "arena.c2"
+        alpha = 0.55
+        visible = "arena.backs.5.stripes"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = -0.6
+        y = 6.4
+        w = 59.2
+        h = 59.2
+        radius = 29.6
+        color_from = "arena.c2"
+        alpha = 0.22
+        visible = "arena.backs.5.sun"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.8
+        y = 12.8
+        w = 46.4
+        h = 46.4
+        radius = 23.2
+        color_from = "arena.c2"
+        alpha = 0.62
+        visible = "arena.backs.5.sun"
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "dots"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        color = [0.02, 0.02, 0.03, 0.5]
+        n = [6.0, 0.0, 0.8, 0.0]
+        speed = 0.0
+        visible = "arena.backs.5.dots"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        cut = [45.2, 12.8, 0.0, 0.0]
+        visible = "arena.backs.5.split"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = 58
+          h = 88
+          color_from = "arena.c2"
+          alpha = 0.85
+
+        [[node.children.children.children.children]]
+        kind = "fx"
+        fx = "burst"
+        x = -29
+        y = -22
+        w = 116
+        h = 116
+        color = [1.0, 1.0, 1.0, 0.42]
+        color2 = [1.0, 1.0, 1.0, 0.0]
+        n = [26.0, 0.12, 0.012, 0.0]
+        blend = "add"
+        visible = "arena.backs.5.burst"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.card_frame"
+  x = 0
+  y = 326
+  w = 400
+  h = 24
+  font = 2
+  scale = 0.95
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 352
+  w = "100%"
+  h = 104
+  color = [0.0, 0.0, 0.0, 0.0]
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_frame0"
+    x = "0.0%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.frames.0.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:frame:{arena.frames.0.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 2.1
+        border_color = [1.0, 1.0, 1.0, 0.94]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.0.simple"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 3.4
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.0.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.0
+        y = 5.0
+        w = 48.0
+        h = 78.0
+        border = 1.0
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.0.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.0.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.0.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.0.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.0.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.0.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 3.8
+        y = 3.8
+        w = 50.4
+        h = 80.4
+        border = 1.0
+        border_color = [1.0, 1.0, 1.0, 0.9]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.0.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.0.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 8.4
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.0.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 79.6
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.0.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 78.3
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.0.bars"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_frame1"
+    x = "16.8%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.frames.1.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:frame:{arena.frames.1.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 2.1
+        border_color = [1.0, 1.0, 1.0, 0.94]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.1.simple"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 3.4
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.1.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.0
+        y = 5.0
+        w = 48.0
+        h = 78.0
+        border = 1.0
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.1.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.1.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.1.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.1.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.1.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.1.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 3.8
+        y = 3.8
+        w = 50.4
+        h = 80.4
+        border = 1.0
+        border_color = [1.0, 1.0, 1.0, 0.9]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.1.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.1.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 8.4
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.1.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 79.6
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.1.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 78.3
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.1.bars"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_frame2"
+    x = "33.6%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.frames.2.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:frame:{arena.frames.2.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 2.1
+        border_color = [1.0, 1.0, 1.0, 0.94]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.2.simple"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 3.4
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.2.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.0
+        y = 5.0
+        w = 48.0
+        h = 78.0
+        border = 1.0
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.2.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.2.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.2.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.2.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.2.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.2.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 3.8
+        y = 3.8
+        w = 50.4
+        h = 80.4
+        border = 1.0
+        border_color = [1.0, 1.0, 1.0, 0.9]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.2.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.2.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 8.4
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.2.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 79.6
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.2.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 78.3
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.2.bars"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_frame3"
+    x = "50.400000000000006%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.frames.3.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:frame:{arena.frames.3.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 2.1
+        border_color = [1.0, 1.0, 1.0, 0.94]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.3.simple"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 3.4
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.3.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.0
+        y = 5.0
+        w = 48.0
+        h = 78.0
+        border = 1.0
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.3.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.3.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.3.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.3.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.3.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.3.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 3.8
+        y = 3.8
+        w = 50.4
+        h = 80.4
+        border = 1.0
+        border_color = [1.0, 1.0, 1.0, 0.9]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.3.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.3.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 8.4
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.3.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 79.6
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.3.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 78.3
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.3.bars"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "card_frame4"
+    x = "67.2%"
+    y = 0
+    w = "15.4%"
+    h = 104
+    selected = "arena.frames.4.on"
+    color = [0.09, 0.084, 0.108, 0.94]
+    color_to = [0.036, 0.033, 0.046, 0.96]
+    on_press = "card:frame:{arena.frames.4.name}"
+    border = 2.0
+    border_color = [0.37, 0.34, 0.43, 1.0]
+    border_focus = 4.0
+    border_color_focus = [1.0, 1.0, 1.0, 1.0]
+    glow_w = 20
+    glow_focus = [1.0, 0.31, 0.4, 0.9]
+    radius = 2
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 58
+      h = 88
+      anchor = "center"
+      color_from = "arena.c1"
+      radius = 0
+      cut = [0.01, 0.01, 0.01, 0.01]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 2.1
+        border_color = [1.0, 1.0, 1.0, 0.94]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.4.simple"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 88
+        border = 3.4
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.4.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 5.0
+        y = 5.0
+        w = 48.0
+        h = 78.0
+        border = 1.0
+        border_color = [1.0, 0.8, 0.2, 1.0]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.4.gold"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 0
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 26.1
+        y = 84.2
+        w = 31.9
+        h = 3.8
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 56.1
+        w = 3.8
+        h = 31.9
+        color = [1.0, 1.0, 1.0, 1.0]
+        visible = "arena.frames.4.corners"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.4.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 84.2
+        w = 58
+        h = 3.8
+        color_from = "arena.c2"
+        visible = "arena.frames.4.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.4.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 54.2
+        y = 0
+        w = 3.8
+        h = 88
+        color_from = "arena.c2"
+        visible = "arena.frames.4.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 3.8
+        y = 3.8
+        w = 50.4
+        h = 80.4
+        border = 1.0
+        border_color = [1.0, 1.0, 1.0, 0.9]
+        color = [0.0, 0.0, 0.0, 0.0]
+        visible = "arena.frames.4.accent"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.4.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 8.4
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.4.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 79.6
+        w = 58
+        h = 8.4
+        color = [0.02, 0.02, 0.03, 1.0]
+        visible = "arena.frames.4.bars"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 78.3
+        w = 58
+        h = 1.3
+        color_from = "arena.c2"
+        visible = "arena.frames.4.bars"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.card_title"
+  x = 0
+  y = 468
+  w = 400
+  h = 24
+  font = 2
+  scale = 0.95
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "button"
+  id = "card_title_prev"
+  text = "<"
+  on_press = "card:title:prev"
+  x = 0
+  y = 494
+  w = "8%"
+  h = 52
+  font = 1
+  scale = 1.7
+  bank = 11
+  bank_focus = 11
+  skew = 6.0
+  ellipsis = true
+  color = [0.09, 0.084, 0.108, 0.94]
+  color_to = [0.036, 0.033, 0.046, 0.96]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  light = "top"
+  radius = 2
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_w = 22
+  glow_focus = [1.0, 0.31, 0.4, 0.9]
+
+  [[node.children]]
+  kind = "panel"
+  x = "9%"
+  y = 494
+  w = "82%"
+  h = 52
+  color = [0.036, 0.033, 0.046, 0.92]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  radius = 2
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{arena.title}"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 52
+    align = "center"
+    font = 1
+    scale = 1.35
+    bank = 11
+    ellipsis = true
+
+  [[node.children]]
+  kind = "button"
+  id = "card_title_next"
+  text = ">"
+  on_press = "card:title:next"
+  x = 0
+  y = 494
+  w = "8%"
+  h = 52
+  font = 1
+  scale = 1.7
+  bank = 11
+  bank_focus = 11
+  skew = 6.0
+  ellipsis = true
+  color = [0.09, 0.084, 0.108, 0.94]
+  color_to = [0.036, 0.033, 0.046, 0.96]
+  border = 1.5
+  border_color = [0.37, 0.34, 0.43, 1.0]
+  light = "top"
+  radius = 2
+  color_focus = [0.93, 0.09, 0.25, 1.0]
+  color_to_focus = [0.68, 0.03, 0.17, 1.0]
+  border_color_focus = [1.0, 1.0, 1.0, 1.0]
+  glow_w = 22
+  glow_focus = [1.0, 0.31, 0.4, 0.9]
+  anchor = "tr"
+
+[[node]]
+kind = "button"
+id = "card_done"
+text = "@arena.card_done"
+on_press = "card:done"
+x = 72
+y = 626
+w = 300
+h = 60
+font = 1
+scale = 1.7
+bank = 11
+bank_focus = 11
+skew = 6.0
+ellipsis = true
+color = [0.93, 0.09, 0.25, 1.0]
+color_to = [0.68, 0.03, 0.17, 1.0]
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.5]
+radius = 2
+color_focus = [0.93, 0.09, 0.25, 1.0]
+color_to_focus = [0.68, 0.03, 0.17, 1.0]
+border_color_focus = [1.0, 1.0, 1.0, 1.0]
+glow_w = 22
+glow_focus = [1.0, 0.31, 0.4, 0.9]
+dock = "left"
+visible = "is_card"
 
 # key hints (data-driven: only keys that work)
 [[node]]

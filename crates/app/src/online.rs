@@ -34,6 +34,7 @@
 //! All server calls run on worker threads ([`Pending`]) so frames never wait.
 
 mod arena;
+mod cardedit;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -59,11 +60,12 @@ use crate::lang::{t, tf, tn};
 use crate::matchup::{Driver, Shared, Xfer, XferState};
 use crate::official::{self, Stamp, Trust};
 use crate::play::{FightSetup, NetMode};
+use crate::playercard::Card;
 use crate::system::SystemData;
 use crate::uiscreen::{Cached, Host, MemImage, MouseEvent, Profile, viewport};
 use crate::verify::Copies;
 use crate::versus::Portrait;
-use rugen_net::online::{BotPair, InfoExtra, RoomBots, SignedBlob};
+use rugen_net::online::{BotPair, CardInfo, InfoExtra, RoomBots, SignedBlob};
 use rugen_net::online::{FighterCard, VerdictKind};
 use rugen_sim::scale::FighterSize;
 
@@ -369,6 +371,8 @@ enum State {
     Door,
     /// Inside an arena.
     Arena,
+    /// The player's card being made, in an arena.
+    Card,
 }
 
 /// A short message in the corner: errors in plain words (RETRY / DISMISS)
@@ -634,11 +638,17 @@ enum Job {
     RoomAsk(Pending<RoomInfo>),
     /// The host's new options for the room.
     RoomSave(Pending<RoomInfo>),
+    /// My card, read.
+    Card(Pending<CardInfo>),
+    /// ... and kept (as it was before).
+    CardKept(Pending<()>, Card),
+    Meeting(u64, Pending<[CardInfo; 2]>),
     /// The search with that number ([`OnlineScreen::search`]).
     Queue(u32, Pending<(QueueStatus, bool)>),
     Board(Pending<Leaderboard>),
     /// The arena card's picture.
-    Cover(Pending<Option<MemImage>>),
+    /// The card's fighter: id, name, picture.
+    Cover(Pending<(String, String, Option<MemImage>)>),
     Done(Pending<()>),
 }
 
@@ -860,8 +870,17 @@ pub struct OnlineScreen {
     forgot: bool,
     /// CREATE ROOM / JOIN BY CODE came from the arena: back goes there.
     from_arena: bool,
+    /// My card here, and as the server has it.
+    card: Card,
+    card_kept: Card,
+    /// Whether this server keeps cards (`None`: not known yet).
+    card_here: Option<bool>,
+    /// The page opens as soon as the card is here.
+    card_open: bool,
+    /// The cards of the match being prepared, with its id.
+    meeting: Option<(u64, [CardInfo; 2])>,
     /// The fighter on the arena's card.
-    cover: Option<String>,
+    cover: Option<(String, String)>,
     /// Who we met most on the arena, and our wins in a row there.
     rival: (Option<crate::history::Rival>, u32),
     /// Live matches outside rooms (quick match, ranked), for WATCH.
@@ -1411,6 +1430,11 @@ impl OnlineScreen {
             arena: false,
             forgot: false,
             from_arena: false,
+            card: Card::default(),
+            card_kept: Card::default(),
+            card_here: None,
+            card_open: false,
+            meeting: None,
             cover: None,
             rival: (None, 0),
             lives: Vec::new(),
@@ -2538,6 +2562,7 @@ impl OnlineScreen {
         if let Some(c) = &preset {
             driver.pick(c, stage);
         }
+        self.fetch_meeting(id, players);
         self.mx = Some(Mx {
             driver,
             players,
@@ -3423,7 +3448,8 @@ impl OnlineScreen {
             let (name, img) = crate::game::char_card(def);
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
-        let portraits = [side(&p1), side(&p2)];
+        let mut portraits = [side(&p1), side(&p2)];
+        portraits[0].meeting = self.cards_of(&m, mx.room.as_deref()).map(Box::new);
         let setup = FightSetup {
             sim: ready.fight.online(),
             life: None,
@@ -4528,7 +4554,7 @@ impl OnlineScreen {
                 push(esc, t("common.back"));
             }
             State::Invite => push(esc, t("common.back")),
-            State::Matchup | State::Door | State::Arena => {}
+            State::Matchup | State::Door | State::Arena | State::Card => {}
             State::Watch => push(esc, t("common.back")),
             State::History => push(esc, t("common.back")),
             State::Replays => {
@@ -5810,7 +5836,9 @@ impl OnlineScreen {
                     t("profile.one_account_per_server_offline_needs_none").into()
                 },
             ),
-            State::Matchup | State::Door | State::Arena => (String::new(), String::new()),
+            State::Matchup | State::Door | State::Arena | State::Card => {
+                (String::new(), String::new())
+            }
             State::Watch => (
                 t("online.watch").into(),
                 fit(&self.server_name().to_uppercase(), 28),
@@ -5893,7 +5921,7 @@ impl OnlineScreen {
             "lan_key": self.keys.get("lan").map(|k| k.to_uppercase()).unwrap_or_default(),
             "has_lan_key": self.keys.contains_key("lan"),
             "is_hub": hub,
-            "here_color": if hub || matches!(self.state, State::Door | State::Arena) { None } else { self.here_color() },
+            "here_color": if hub || matches!(self.state, State::Door | State::Arena | State::Card) { None } else { self.here_color() },
             "can_host": hub && crate::touch::enabled(),
             "is_lobby": self.state == State::Lobby,
             "is_create": self.state == State::Create,
@@ -5915,9 +5943,10 @@ impl OnlineScreen {
             "wt": if self.state == State::Watch { self.watch_json() } else { json!({}) },
             "is_door": self.state == State::Door,
             "is_arena": self.state == State::Arena,
+            "is_card": self.state == State::Card,
             "door": if self.state == State::Door { self.door_json() } else { json!({}) },
-            "arena": if self.state == State::Arena { self.arena_json() } else { json!({}) },
-            "not_matchup": !matches!(self.state, State::Matchup | State::Door | State::Arena),
+            "arena": if self.state == State::Arena { self.arena_json() } else if self.state == State::Card { self.card_page() } else { json!({}) },
+            "not_matchup": !matches!(self.state, State::Matchup | State::Door | State::Arena | State::Card),
             "servers": if hub { self.servers_json() } else { Vec::new() },
             "sel": if hub { self.sel_json() } else { json!({}) },
             "accts": if self.state == State::Profile { self.accts_json() } else { Vec::new() },
@@ -6589,6 +6618,7 @@ impl OnlineScreen {
                 self.connect(&addr);
             }
             ("arena", what) => self.arena_action(what),
+            ("card", what) => self.card_action(what),
             ("online", "servers") => self.open_hub(),
             ("online", "remove") => {
                 if let Some(r) = self
@@ -7847,6 +7877,10 @@ impl OnlineScreen {
             self.pending_focus_key = Some("room_options".into());
             return;
         }
+        if self.state == State::Card {
+            self.card_done();
+            return;
+        }
         if self.state == State::Arena {
             self.arena = false;
         }
@@ -7957,6 +7991,7 @@ impl OnlineScreen {
             | State::Profile
             | State::Door
             | State::Arena
+            | State::Card
             | State::Direct
             | State::Invite => {}
             _ => self.open_hub(),
@@ -8556,10 +8591,29 @@ impl OnlineScreen {
                     }
                     Some(Err(e)) => self.fail("leaderboard", e),
                 },
+                Job::Card(p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(c)) => self.card_read(c),
+                    Some(Err(e)) => self.card_unread(&e),
+                },
+                Job::CardKept(p, was) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(())) => self.notice(t("arena.card_kept"), t("arena.card_kept_body")),
+                    Some(Err(e)) => {
+                        let was = was.clone();
+                        self.card_lost(was, &e.to_string())
+                    }
+                },
+                Job::Meeting(id, p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(cards)) => self.meeting = Some((*id, cards)),
+                    // (a server without cards: the plain versus screen)
+                    Some(Err(e)) => log::info!("online: cards: {e}"),
+                },
                 Job::Cover(p) => match p.take() {
                     None => keep.push(j),
-                    Some(Ok(Some(image))) => self.cover_read(image),
-                    Some(_) => {}
+                    Some(Ok((id, name, image))) => self.cover_read(id, name, image),
+                    Some(Err(_)) => {}
                 },
                 Job::Done(p) => {
                     if p.take().is_none() {

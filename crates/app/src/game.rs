@@ -4481,7 +4481,7 @@ impl Shell {
         // the versus screen: the next fight's sprites go up meanwhile
         if let Some((_, _, m)) = self.warm_fight.as_mut()
             && (matches!(&self.screen, Screen::Versus(_))
-                || matches!(&self.screen, Screen::Ui(u) if u.kind == UiKind::Versus))
+                || matches!(&self.screen, Screen::Ui(u) if matches!(u.kind, UiKind::Versus | UiKind::Meeting)))
         {
             m.prefetch(r, crate::play::versus_upload_budget());
         }

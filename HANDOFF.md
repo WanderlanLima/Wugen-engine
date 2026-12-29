@@ -784,3 +784,12 @@ Pedido: o servidor oficial fica como está; um servidor criado por jogador ganha
 - Senha esquecida: o protocolo não tem recuperação; a tela diz para falar com o dono (`rugen-server --reset-password`).
 - Conferido com um servidor de mentira (só HTTP) em 1600x720 e 1280x720: entrar, criar, senha errada, convidado, sair, servidor fora do ar, todos os botões. Não conferido: celular, servidor de verdade, volta à Arena depois de uma luta.
 - Falta (precisa do Wugen Server): etapa 2, cartão personalizável e confronto; etapa 3, XP, desafios, prêmios e código de recuperação de senha.
+
+## Arena, etapa 2: cartão do jogador e confronto (29/12/2026)
+
+- **Servidor** (Wugen Server 0.1.19, `patches/0014-player-card.patch`): `POST /v1/card` e `GET /v1/card/{conta}` (perfil, cartão, vitórias seguidas no ranked). Guarda só nomes de visual e de título, então cada jogador lê no próprio idioma. `crates/proto` não mudou. Servidor antigo responde "no such route": o jogo avisa que o dono precisa atualizar e usa a tela VS de sempre.
+- **Jogo:** `playercard.rs` tem as listas (8 cores, 6 fundos, 5 molduras, 10 títulos) e os dados do desenho; `online/cardedit.rs` lê, edita e guarda. Um nome desconhecido vira o primeiro da lista. Item novo: acrescentar na lista, no desenho e, se for título, nos 11 idiomas.
+- O editor nunca abre antes de ler o cartão do servidor (`card_here`), para não gravar por cima. PRONTO e voltar salvam. O lutador do cartão fica no aparelho (`profile.json`, `card_char`); no confronto aparece o lutador da luta.
+- **Confronto:** `ui/meeting.toml` (só o Strike tem), `UiKind::Meeting`, 270 quadros. Os dois cartões são pedidos quando a partida é achada e vão em `Portrait::meeting`. Se não chegarem, a tela é a VS de sempre. A barra mostra o tempo até a luta, não um download. O placar vem do histórico do aparelho.
+- **Conferido** com o rugen-server real (os 14 ajustes) e dois jogos: contas, cartões, partida rápida, revanche, ranked, fuga do adversário e volta à Arena com pontos novos. Também servidor antigo (de mentira), 1280x720 e retrato com fundo. **Não conferido:** celular, túnel, espectador e torneio.
+- Falta a etapa 3: XP, desafios, prêmios que liberam itens do cartão e código de recuperação de senha.

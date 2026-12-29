@@ -122,6 +122,7 @@ mod panel;
 mod perkhud;
 mod pixelize;
 mod play;
+mod playercard;
 mod practice;
 mod prepare;
 mod publiclist;

@@ -187,11 +187,12 @@ fn fonts(flat: &Path, dir: &Path) -> anyhow::Result<()> {
 }
 
 /// The theme's own screens.
-const SCREENS: [(&str, &str); 15] = [
+const SCREENS: [(&str, &str); 16] = [
     ("title.toml", include_str!("strikescreens/title.toml")),
     ("select.toml", include_str!("strikescreens/select.toml")),
     ("stages.toml", include_str!("strikescreens/stages.toml")),
     ("vs.toml", include_str!("strikescreens/vs.toml")),
+    ("meeting.toml", include_str!("strikescreens/meeting.toml")),
     ("result.toml", include_str!("strikescreens/result.toml")),
     ("pause.toml", include_str!("strikescreens/pause.toml")),
     ("options.toml", include_str!("strikescreens/options.toml")),
