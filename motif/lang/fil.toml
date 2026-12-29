@@ -2024,6 +2024,7 @@ arena_keys = "A: SUNTOK · X: DASH · Y: DEPENSA · B C Z: ESPESYAL · S: ULTIMA
 hit = "SUNTOK"
 dash = "DASH"
 guard = "DEPENSA"
+form = "MAGPALIT"
 
 [build]
 title = "BUUIN ANG BUILD MO"
@@ -2039,7 +2040,8 @@ no_damage = "WALANG DAMAGE"
 far = "TUMATAMA SA MALAYO"
 near = "SA MALAPIT LANG"
 pick = "PILIIN ANG GALAW NG PINDUTAN {n}"
-one_super = "ISANG SUPER LANG BAWAT BUILD"
+two_moves = "MAY DALAWANG GALAW NA MAPAGPIPILIAN ANG BAWAT BUTTON"
+in_use = "GAMIT"
 loading = "TINITINGNAN ANG MGA GALAW..."
 failed = "HINDI MABASA ANG MGA GALAW NG FIGHTER NA ITO"
 fight = "LABAN"

@@ -91,13 +91,16 @@ fn store(root: &Path, id: &str, s: &Saved) {
 /// `names` as a build of a fighter with `skills`, if it still can be one.
 fn build_of(names: &[String; PICKS], skills: &Skills) -> Option<Build> {
     let mut b = Build::auto(skills);
-    for (to, n) in b.skills.iter_mut().zip(names) {
+    // (before a button had moves of its own they could be in any order: the
+    // first for each button stays)
+    let mut set = [false; PICKS];
+    for n in names.iter().filter(|n| !n.is_empty()) {
         let is = |s: &Option<rugen_sim::skills::Skill>| s.as_ref().is_some_and(|s| s.command == *n);
-        *to = if n.is_empty() {
-            None
-        } else {
-            Some(skills.iter().position(is)? as u8)
-        };
+        let k = skills.iter().position(is)?;
+        if set.get(k / 2) == Some(&false) {
+            set[k / 2] = true;
+            b.put(k as u8);
+        }
     }
     b.fits(skills).then_some(b)
 }
@@ -273,7 +276,7 @@ impl Side {
         }
     }
 
-    /// Put move `k` on the chosen button.
+    /// Put move `k` on its button.
     fn put(&mut self, k: usize) {
         let (Some(mut b), Some(s)) = (self.build(), self.skills.as_ref()) else {
             return;
@@ -281,9 +284,9 @@ impl Side {
         if k >= ULTIMATE || s[k].is_none() || b.ultimate == Some(k as u8) {
             return;
         }
-        b.put(self.slot, k as u8);
+        b.put(k as u8);
         self.keep(&b);
-        self.slot = (self.slot + 1) % PICKS;
+        self.slot = k / 2;
     }
 
     fn heard(&mut self) -> (bool, Vec<(String, MemImage)>) {
@@ -684,7 +687,6 @@ impl BuildPage {
             return Value::Null;
         };
         let build = side.build().unwrap_or_default();
-        let on = |k: usize| build.skills.iter().position(|s| *s == Some(k as u8));
         let tabs: Vec<Value> = (0..=OWN)
             .map(|n| {
                 let used = n == 0 || side.saved.own[n - 1].is_some();
@@ -712,13 +714,14 @@ impl BuildPage {
             })
             .collect();
         let skills = side.skills.as_ref();
-        let moves: Vec<Value> = (0..ULTIMATE)
+        // (those the chosen button may have)
+        let moves: Vec<Value> = Build::choices(side.slot)
             .filter(|&k| skills.is_some_and(|s| s[k].is_some()) && build.ultimate != Some(k as u8))
             .map(|k| {
                 let mut c = side.card(Some(k as u8));
-                let at = on(k);
-                c["taken"] = json!(at.is_some());
-                c["on"] = json!(at.map_or(String::new(), |n| (n + 1).to_string()));
+                let taken = build.skills[side.slot] == Some(k as u8);
+                c["taken"] = json!(taken);
+                c["free"] = json!(!taken);
                 c["action"] = json!(format!("build:move:{k}"));
                 c
             })
@@ -936,10 +939,10 @@ mod tests {
         let auto = s.build().unwrap();
         s.put(3);
         assert_eq!(s.saved.using, 1);
-        assert_eq!(s.build().unwrap().skills, [Some(3), Some(1), Some(4)]);
-        assert_eq!(s.slot, 1, "the next move goes on the next button");
+        assert_eq!(s.build().unwrap().skills, [Some(0), Some(3), Some(4)]);
+        assert_eq!(s.slot, 1, "it is on show");
         s.put(5);
-        assert_eq!(s.build().unwrap().skills, [Some(3), Some(5), Some(1)]);
+        assert_eq!(s.build().unwrap().skills, [Some(0), Some(3), Some(5)]);
         s.saved.using = 0;
         assert_eq!(s.build().unwrap(), auto);
         // the next change is another one's
@@ -980,7 +983,8 @@ mod tests {
         let old = r#"{"using":1,"own":[["m3","m1","m4"],null,null]}"#;
         let old: Saved = serde_json::from_str(old).unwrap();
         s.saved = old;
-        assert_eq!(s.build().unwrap().skills[0], Some(3));
+        // (its first move was one of button 2's)
+        assert_eq!(s.build().unwrap().skills, [Some(1), Some(3), Some(4)]);
         assert_eq!(s.build().unwrap().chain, PLAIN);
     }
 

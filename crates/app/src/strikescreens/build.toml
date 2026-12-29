@@ -1,8 +1,8 @@
 # Strike: BUILD, before a fight in a Free Arena or an Arena Brawl. 1280x720.
-# Tap a button (1, 2, 3) and then a move; changes make a build of one's own.
+# Tap a button (1, 2, 3) and then one of its two moves; changes make a build of one's own.
 # Data: name who ready loading failed pick tabs[] {label on off empty action}
 #   slots[] / ult / moves[] {has none pic name motion super wait damage reach far}
-#   slots[] {n on off action}, moves[] {taken on action}, hint;
+#   slots[] {n on off action}, moves[] {taken free action}, hint;
 #   the chain (known, combo, switch, total): places[] {letter pic damage firm
 #   loose broken used next on off action}, blows[] {letter name pic cannot};
 #   film {has pic crop waiting none}; bonus, bonus_on, bonuses[] {name does on
@@ -587,7 +587,7 @@ x = 48
 y = 376
 w = 1184
 h = 226
-gap = 12.4
+gap = 12
 items = "moves"
 visible = "ready"
 stagger = 2
@@ -597,7 +597,7 @@ enter_time = 14
   [[node.children]]
   kind = "button"
   id = "move"
-  w = 187
+  w = 586
   h = 226
   on_press = "{item.action}"
 
@@ -605,7 +605,7 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 187
+    w = 586
     h = 226
     color = [0.098, 0.098, 0.112, 0.97]
     color_to = [0.04, 0.04, 0.048, 0.94]
@@ -616,11 +616,11 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 187
+    w = 586
     h = 226
     color = [0.16, 0.2, 0.42, 1.0]
     color_to = [0.04, 0.04, 0.048, 0.94]
-    border = 2
+    border = 2.5
     border_color = [0.15, 0.33, 1.0, 1.0]
     visible = "item.taken"
 
@@ -628,7 +628,7 @@ enter_time = 14
     kind = "panel"
     x = 0
     y = 0
-    w = 187
+    w = 586
     h = 226
     color = [1.0, 1.0, 1.0, 0.0]
     border = 3
@@ -638,10 +638,10 @@ enter_time = 14
     [[node.children.children]]
     kind = "image"
     image = "{item.pic}"
-    x = 8
-    y = 10
-    w = 171
-    h = 112
+    x = 16
+    y = 12
+    w = 250
+    h = 202
     fit = "contain"
     fit_y = 1
     visible = "item.has"
@@ -649,69 +649,78 @@ enter_time = 14
     [[node.children.children]]
     kind = "text"
     text = "{item.name}"
-    x = 8
-    y = 128
-    w = 171
-    h = 24
-    font = 1
-    scale = 1.1
-    bank = 11
-    align = "center"
+    x = 286
+    y = 20
+    w = 286
+    h = 38
+    font = 3
+    scale = 1.4
+    bank = 19
 
     [[node.children.children]]
     kind = "text"
     text = "{item.motion}"
-    x = 8
-    y = 154
-    w = 171
-    h = 20
+    x = 286
+    y = 66
+    w = 286
+    h = 24
     font = 2
-    scale = 0.8
+    scale = 0.94
     bank = 12
-    align = "center"
 
     [[node.children.children]]
     kind = "text"
     text = "{item.damage}"
-    x = 8
-    y = 176
-    w = 171
-    h = 20
+    x = 286
+    y = 98
+    w = 286
+    h = 24
     font = 2
-    scale = 0.88
+    scale = 1.0
     bank = 9
-    align = "center"
 
     [[node.children.children]]
     kind = "text"
     text = "{item.reach}"
-    x = 8
-    y = 198
-    w = 171
-    h = 20
+    x = 286
+    y = 126
+    w = 286
+    h = 24
     font = 2
-    scale = 0.8
+    scale = 0.94
     bank = 12
-    align = "center"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.wait}"
+    x = 286
+    y = 154
+    w = 286
+    h = 24
+    font = 2
+    scale = 0.94
+    bank = 14
 
     [[node.children.children]]
     kind = "panel"
-    x = 147
-    y = 8
-    w = 32
-    h = 32
+    x = 420
+    y = 186
+    w = 152
+    h = 28
     color = [0.15, 0.33, 1.0, 1.0]
+    skew = 9
+    radius = 0
     visible = "item.taken"
 
     [[node.children.children]]
     kind = "text"
-    text = "{item.on}"
-    x = 147
-    y = 8
-    w = 32
-    h = 32
+    text = "@build.in_use"
+    x = 420
+    y = 186
+    w = 152
+    h = 28
     font = 1
-    scale = 1.2
+    scale = 0.95
     bank = 11
     align = "center"
     visible = "item.taken"
@@ -1301,7 +1310,7 @@ on_press = "build:back"
 
 [[node]]
 kind = "text"
-text = "@build.one_super"
+text = "@build.two_moves"
 x = 550
 y = 632
 w = 400

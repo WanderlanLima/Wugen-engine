@@ -8,6 +8,7 @@
 //! | S | the ultimate, with a full power bar; else it charges while held |
 //! | X | a dash where the stick points: three charges that fill again |
 //! | Y | guards while held, from any side; with A, a throw |
+//! | Y S | another form, when the fighter has one and is ready for it |
 //! | TAG | jumps (and flies); in a blow that touched, out of it into a jump |
 //!
 //! A move of the build asks for no power and takes none: it has a wait of its
@@ -18,6 +19,7 @@
 use crate::free::Walker;
 use crate::hit::MoveContact;
 use crate::input::Buttons;
+use crate::sctrl::Sctrl;
 use crate::skills::{BLOWS, Bonus, Build, PICKS, PLAIN, SPECIALS, Skills};
 use crate::world::World;
 use rugen_cns::state::{MoveType, StateType};
@@ -48,9 +50,16 @@ pub const ENERGY: i32 = 120;
 const FILL: i32 = 270;
 /// `want` and `on` of the ultimate; the others are the picks, from 0.
 const ULT: u8 = PICKS as u8;
+/// `want` of another form, and how long that waits for the ground.
+const FORM: u8 = ULT + 1;
+const FORM_KEEP: i32 = 45;
 /// BEYOND JUMP's ultimates ask for its awakening, which this helper of each
 /// fighter keeps in this variable; a full bar stands for it here.
 const AWAKE: (i32, usize) = (30990, 8);
+/// Its variable with the state that leads back, and the fighter's own that says
+/// it is in another form.
+const FORM_BACK: usize = 4;
+const FORM_ON: usize = 2;
 /// Ticks a press waits for its turn.
 const KEEP: i32 = 12;
 /// A held blow comes again after this many ticks, and is held for so many.
@@ -116,6 +125,8 @@ pub(crate) struct Pad {
     fill: bool,
     fill_from: i32,
     fill_time: i32,
+    /// The state its other form begins with, while it is ready for it; else 0.
+    form: i32,
     /// A jump asked for in the middle of a blow, and how long that counts.
     leap: i32,
     /// The blow to send next (a, b, c), the attack seen last, how often the
@@ -161,6 +172,7 @@ impl Default for Pad {
             fill: false,
             fill_from: 0,
             fill_time: 0,
+            form: 0,
             leap: 0,
             chain: 0,
             tries: 0,
@@ -246,8 +258,12 @@ pub struct PadView {
     pub filling: f32,
     /// The moves of its build: how much of the wait is over (1: ready).
     pub skills: [Option<f32>; PICKS],
+    /// What is left of each wait, in ticks.
+    pub left: [i32; PICKS],
     /// How full the bar of its ultimate is (1: ready).
     pub ultimate: Option<f32>,
+    /// It could change its form now.
+    pub form: bool,
 }
 
 impl World {
@@ -271,7 +287,9 @@ impl World {
                 let most = cool_of(build.skills[k]?, build.bonus);
                 Some(1.0 - w.cool[k] as f32 / most as f32)
             }),
+            left: w.cool,
             ultimate: build.ultimate.map(|_| bar),
+            form: w.form > 0,
         })
     }
 
@@ -368,7 +386,7 @@ impl World {
                 .is_some_and(|s| s.states.contains(&no))
         };
         let picks = || (0..ULT).zip(build.skills).chain([(ULT, build.ultimate)]);
-        let asked = !ai && door && pad.want_time > 0;
+        let asked = !ai && door && pad.want_time > 0 && pad.want <= ULT;
         let slot = if asked {
             // (its button says which, whatever its files call the state)
             Some(pad.want)
@@ -516,8 +534,81 @@ impl World {
         let s = Arc::new(crate::skills::read(&self.data[d]));
         let doors = crate::skills::doors(&self.data[d], &s);
         self.free.doors.push((d, Arc::new(doors)));
+        let forms = crate::skills::forms(&self.data[d]);
+        self.free.forms.push((d, Arc::new(forms)));
         self.free.skills.push((d, s.clone()));
         s
+    }
+
+    /// Is `i` ready for another form? Asked of its own rules while it stands;
+    /// until it stands again only its awakening may end that. (The way back is
+    /// not offered.)
+    fn pad_forms(&mut self, i: usize) {
+        if !self.pad_rules(i) || self.players[i].ai_level > 0 {
+            return;
+        }
+        self.pad_skills(i);
+        let p = &self.players[i];
+        let (d, at) = (p.data, p.state_no);
+        let stands = p.ctrl && p.state_type != StateType::A;
+        let was = self.walker(i).pad.form;
+        let ready = self.players.iter().position(|h| {
+            !h.removed
+                && h.helper_index > 0
+                && h.root == i
+                && h.helper_id == AWAKE.0
+                && h.fvars[AWAKE.1] == 1.0
+        });
+        let form = match ready {
+            Some(h) if (was == 0 || was != at) && self.players[i].state_owner == d => {
+                if stands {
+                    self.pad_form(i, h).unwrap_or(0)
+                } else {
+                    was
+                }
+            }
+            _ => 0,
+        };
+        let pad = &mut self.walker_mut(i).pad;
+        pad.form = form;
+        if form == 0 && pad.want == FORM {
+            pad.want_time = 0;
+        }
+    }
+
+    /// The state `i` would change its form in now; `h` is the helper that
+    /// knows.
+    fn pad_form(&mut self, i: usize, h: usize) -> Option<i32> {
+        let d = self.players[i].data;
+        let forms = self.free.forms.iter().find(|(k, _)| *k == d)?.1.clone();
+        if forms.is_empty() {
+            return None;
+        }
+        let data = self.data[d].clone();
+        // (asking leaves no trace)
+        let (rng, cmds) = (self.rng.clone(), self.players[i].cmds.clone());
+        self.players[i].cmds.force(crate::skills::FORM, 1);
+        let mut to = None;
+        for (no, k) in forms.iter() {
+            let Some(c) = data.states.get(no).and_then(|s| s.ctrls.get(*k)) else {
+                continue;
+            };
+            let Sctrl::ChangeState { value, .. } = &c.op else {
+                continue;
+            };
+            if c.triggerall.iter().all(|t| self.eval(i, t).to_b())
+                && c.triggers
+                    .iter()
+                    .any(|g| g.iter().all(|t| self.eval(i, t).to_b()))
+            {
+                to = Some(self.eval(i, value).to_i());
+                break;
+            }
+        }
+        (self.rng, self.players[i].cmds) = (rng, cmds);
+        let back = self.players[h].vars[FORM_BACK];
+        let changed = self.players[i].vars[FORM_ON] != 0;
+        to.filter(|v| *v > 0 && data.states.contains_key(v) && !(changed && *v == back))
     }
 
     /// What a guarded blow of `d` takes: less in an arena, else all of it.
@@ -564,7 +655,10 @@ impl World {
         let of = |b: Buttons| [b.b, b.c, b.z, b.s];
         let (on, before) = (of(now), of(was));
         if let Some(k) = (0..on.len()).find(|&k| new(on[k], before[k])) {
-            if k as u8 == ULT && !full {
+            if k as u8 == ULT && now.y && pad.form > 0 {
+                (pad.want, pad.want_time) = (FORM, FORM_KEEP);
+                (pad.tap, pad.leap) = (0, 0);
+            } else if k as u8 == ULT && !full {
                 (pad.fill, pad.fill_from, pad.fill_time) = (true, power, 0);
             } else {
                 (pad.want, pad.want_time) = (k as u8, KEEP);
@@ -575,6 +669,10 @@ impl World {
         b.s = pad.fill && !(p.ctrl && p.state_time % 8 >= 4);
         if new(now.x, was.x) {
             pad.ask = KEEP;
+        }
+        if pad.want == FORM && pad.want_time > 0 {
+            (b.s, pad.fill) = (false, false);
+            return;
         }
         // (a blow out of the guard is a throw)
         b.y = now.y && now.a;
@@ -650,6 +748,11 @@ impl World {
         if pad.want_time <= 0 {
             return;
         }
+        if pad.want == FORM {
+            self.players[i].cmds.force(crate::skills::FORM, 1);
+            self.walker_mut(i).pad.want_time -= 1;
+            return;
+        }
         let (skills, build) = self.pad_build(i);
         let k = usize::from(pad.want);
         let (pick, ready) = match build.skills.get(k) {
@@ -673,6 +776,7 @@ impl World {
             return;
         }
         self.pad_cools(i);
+        self.pad_forms(i);
         self.pad_fills(i);
         self.pad_let_go(i);
         self.pad_peace(i);
@@ -1119,7 +1223,7 @@ mod tests {
         let Some(mut w) = world(false) else { return };
         let auto = w.pad_build(0).1;
         let mut own = auto;
-        own.put(0, 2);
+        own.put(1);
         assert!(own != auto && own.fits(&w.pad_skills(0)));
         w.free.builds[0] = Some(own);
         let no = begins(&w, "b", 0);
@@ -1132,6 +1236,61 @@ mod tests {
         own.skills = [Some(0), Some(0), None];
         w.free.builds[0] = Some(own);
         assert_eq!(w.pad_build(0).1, auto);
+    }
+
+    /// One with another form: state 700, and 701 leads back.
+    #[test]
+    fn another_form_is_offered_while_it_is_ready() {
+        let Some(mut w) = world(false) else { return };
+        assert!(crate::skills::forms(&w.data[0]).is_empty());
+        let more = "[Statedef -2]\n\
+             [State -2, h]\ntype = Helper\ntrigger1 = !NumHelper(30990)\n\
+             id = 30990\nstateno = 30990\n\
+             [State -2, f]\ntype = ChangeState\ntriggerall = RoundState = 2 && ctrl\n\
+             triggerall = NumHelper(30990)\ntriggerall = (Helper(30990), FVar(8) = 1)\n\
+             triggerall = StateType != A\ntrigger1 = command = \"down_x\"\n\
+             value = cond(var(2) != 0, 701, 700)\n\
+             [Statedef 30990]\ntype = U\nanim = 0\n\
+             [State 30990, v]\ntype = VarSet\ntrigger1 = 1\nv = 4\nvalue = 701\n\
+             [Statedef 700]\ntype = S\nmovetype = I\nphysics = S\nctrl = 0\nanim = 0\n\
+             [State 700, v]\ntype = VarSet\ntrigger1 = 1\nv = 2\nvalue = 1\n\
+             [State 700, e]\ntype = ChangeState\ntrigger1 = time = 20\nvalue = 0\nctrl = 1\n\
+             [Statedef 701]\ntype = S\nmovetype = I\nphysics = S\nctrl = 0\nanim = 0\n\
+             [State 701, e]\ntype = ChangeState\ntrigger1 = time = 20\nvalue = 0\nctrl = 1\n";
+        let d = w.data[0].with_states("form.cns", more).unwrap();
+        let mut d = (*d).clone();
+        let mut x = d.cmd.commands[0].clone();
+        x.name = crate::skills::FORM.into();
+        d.cmd.commands.push(x);
+        w.data[0] = Arc::new(d);
+        w.players[0].cmds = crate::command::CommandList::compile(&w.data[0].cmd);
+        w.free.skills.clear();
+        w.free.forms.clear();
+        run(&mut w, 3, "");
+        let form = |w: &mut World| w.pad_view(0).unwrap().form;
+        assert!(!form(&mut w), "not awake yet");
+        let is = |p: &crate::player::Player| p.helper_id == AWAKE.0 && p.root == 0;
+        let h = w.players.iter().position(is);
+        let h = h.expect("its helper");
+        w.players[h].fvars[AWAKE.1] = 1.0;
+        run(&mut w, 2, "");
+        assert!(form(&mut w));
+        // it stays through a blow and a jump, and waits for the ground
+        for t in 0..30 {
+            run(&mut w, 1, if t < 2 { "a" } else { "" });
+            assert!(form(&mut w), "{t}");
+        }
+        run(&mut w, 2, "ys");
+        let mut seen = false;
+        for _ in 0..FORM_KEEP {
+            seen |= w.players[0].state_no == 700;
+            run(&mut w, 1, "");
+        }
+        assert!(seen && w.players[0].vars[FORM_ON] == 1);
+        // the way back is not offered
+        assert!(!form(&mut w));
+        run(&mut w, 4, "ys");
+        assert_ne!(w.players[0].state_no, 701);
     }
 
     #[test]

@@ -2027,6 +2027,7 @@ arena_keys = "A 攻撃・X ダッシュ・Y ガード・B C Z 必殺技・S ULTI
 hit = "攻撃"
 dash = "ダッシュ"
 guard = "ガード"
+form = "変身"
 
 [build]
 title = "技を選択"
@@ -2042,7 +2043,8 @@ no_damage = "ダメージなし"
 far = "はなれても届く"
 near = "近くのみ"
 pick = "ボタン {n} の技を選択"
-one_super = "スーパーは1つまで"
+two_moves = "ボタンごとに2つの技から選択"
+in_use = "使用中"
 loading = "技を読み込み中..."
 failed = "このファイターの技を読み込めません"
 fight = "バトル"

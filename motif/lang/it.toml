@@ -2026,6 +2026,7 @@ arena_keys = "A COLPISCE · X DASH · Y GUARDIA · B C Z: SPECIALI · S: ULTIMAT
 hit = "COLPO"
 dash = "DASH"
 guard = "GUARDIA"
+form = "TRASFORMA"
 
 [build]
 title = "CREA LA TUA BUILD"
@@ -2041,7 +2042,8 @@ no_damage = "NESSUN DANNO"
 far = "COLPISCE DA LONTANO"
 near = "SOLO DA VICINO"
 pick = "SCEGLI LA MOSSA DEL TASTO {n}"
-one_super = "OGNI BUILD HA AL MASSIMO UN SUPER"
+two_moves = "OGNI TASTO HA DUE COLPI TRA CUI SCEGLIERE"
+in_use = "IN USO"
 loading = "GUARDO LE MOSSE..."
 failed = "NON È STATO POSSIBILE LEGGERE LE MOSSE"
 fight = "COMBATTI"

@@ -829,6 +829,22 @@ Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.
      (`Bonus::None`), e assim os replays antigos continuam valendo.
    - Dano que não passa por HitDef (TargetLifeAdd, em agarrões e ultimates)
      não conta para força e defesa.
+5. **Feita (29/12).** Pares, transformação e botões no tema.
+   - Cada botão só escolhe entre dois golpes: 1 = especiais 1 e 2, 2 =
+     especiais 3 e 4, 3 = supers 1 e 2 (`Build::choices`). A recomendada é 1,
+     3 e super 1 (também a do computador); build salva antes disso é acomodada
+     (`build_of`). Lutador fora do padrão: os especiais lidos vão para 1, 3, 2
+     e 4, para cada botão ter um.
+   - Transformação: 76 dos 495 do catálogo, todos pela mesma regra (comando
+     `down_x`, despertar do ajudante 30990, estado em `var(3)`). `pad_forms`
+     pergunta à regra do próprio lutador e guarda o estado em `Pad::form`;
+     `PadView::form` faz aparecer o botão TRANSFORMAR, que manda DEFESA + ULT.
+     O despertar enche batendo, apanhando e carregando (`fvar(7)`, uns 6 s só
+     carregando) e dura cerca de um minuto. A volta ao normal (`var(4)`, 23
+     lutadores) não é oferecida.
+   - A tela da build mostra só a forma inicial.
+   - Botões: `touch.rs::button`, com as cores do `pad.toml` do tema; ícones
+     desenhados por `sign_image`. Tema sem `pad.toml` continua com os discos.
 
 **Mudou do APK 117 ao 123** (tudo só nas arenas): voo e pulo com inércia,
 câmera mais longe, trombada no voo, limites pela borda real do cenário, luta 7%

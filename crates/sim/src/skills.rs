@@ -152,6 +152,32 @@ pub fn doors(data: &CharData, skills: &Skills) -> Doors {
     out
 }
 
+/// The command BEYOND JUMP's fighters transform with.
+pub const FORM: &str = "down_x";
+
+/// The controllers of the states -1 to -3 that change the fighter's form: they
+/// wait for [`FORM`], and a helper of the fighter knows where they lead (a
+/// plain number is a move of its own on that command).
+pub fn forms(data: &CharData) -> Doors {
+    let mut out = Vec::new();
+    let mut names = Vec::new();
+    for no in [-3, -2, -1] {
+        let ctrls = data.states.get(&no).map(|s| s.ctrls.as_slice());
+        for (k, c) in ctrls.unwrap_or_default().iter().enumerate() {
+            let Sctrl::ChangeState { value, .. } = &c.op else {
+                continue;
+            };
+            names.clear();
+            let codes = c.triggerall.iter().chain(c.triggers.iter().flatten());
+            codes.for_each(|t| asks(t, &mut names));
+            if value.as_const().is_none() && names.iter().any(|n| n == FORM) {
+                out.push((no, k));
+            }
+        }
+    }
+    out
+}
+
 /// The one thing a build does a little better ([`crate::pad`]).
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
@@ -208,23 +234,24 @@ pub const BLOWS: u8 = 3;
 pub const PLAIN: [Option<u8>; CHAIN] = [Some(0), Some(0), Some(0), None, None];
 
 impl Build {
-    /// Can a fighter with `skills` take it: moves it has, each once, one
-    /// super at most, and a chain to begin with?
+    /// The moves button `slot` may have: specials 1 and 2 are the first's, 3
+    /// and 4 the second's, the supers the third's.
+    pub fn choices(slot: usize) -> std::ops::Range<usize> {
+        slot * 2..slot * 2 + 2
+    }
+
+    /// Can a fighter with `skills` take it: moves it has, each on its button,
+    /// and a chain to begin with?
     pub fn fits(&self, skills: &Skills) -> bool {
-        let picks: Vec<usize> = self
-            .skills
-            .iter()
-            .flatten()
-            .map(|k| usize::from(*k))
-            .collect();
         let has = |k: usize| skills.get(k).is_some_and(|s| s.is_some());
-        let supers = picks.iter().filter(|k| **k >= SPECIALS).count();
+        let own = |(slot, k): (usize, &Option<u8>)| {
+            k.is_none_or(|k| {
+                let n = usize::from(k);
+                Self::choices(slot).contains(&n) && has(n) && Some(k) != self.ultimate
+            })
+        };
         self.ultimate == Self::auto(skills).ultimate
-            && picks
-                .iter()
-                .all(|k| has(*k) && Some(*k as u8) != self.ultimate)
-            && (1..picks.len()).all(|k| !picks[..k].contains(&picks[k]))
-            && supers <= 1
+            && self.skills.iter().enumerate().all(own)
             && self.links()
     }
 
@@ -277,39 +304,30 @@ impl Build {
         }
     }
 
-    /// Put move `k` on button `slot`: one that is on another button, and the
-    /// super when `k` is one too, changes places with it.
-    pub fn put(&mut self, slot: usize, k: u8) {
-        let sup = |k: u8| usize::from(k) >= SPECIALS;
-        let was = self.skills[slot];
-        let there = |s: &Option<u8>| s.is_some_and(|o| o == k || (sup(o) && sup(k)));
-        if let Some(from) = self.skills.iter().position(there) {
-            self.skills[from] = was;
+    /// Put move `k` on its button.
+    pub fn put(&mut self, k: u8) {
+        if let Some(s) = self.skills.get_mut(usize::from(k) / 2) {
+            *s = Some(k);
         }
-        self.skills[slot] = Some(k);
     }
 
-    /// Its first two specials and its first super, and light blows.
+    /// The first move of each button, and light blows.
     pub fn auto(skills: &Skills) -> Self {
         let has = |k: &usize| skills[*k].is_some();
         // (a fighter with one super keeps it for the ultimate)
         let ultimate = has(&ULTIMATE)
             .then_some(ULTIMATE)
             .or_else(|| (SPECIALS..ULTIMATE).rev().find(has));
-        let mut supers = (SPECIALS..ULTIMATE).filter(|k| has(k) && Some(*k) != ultimate);
-        let mut specials = (0..SPECIALS).filter(has);
-        let mut out = Self {
+        let first = |slot: usize| {
+            let k = Self::choices(slot).find(|k| has(k) && Some(*k) != ultimate);
+            k.map(|k| k as u8)
+        };
+        Self {
+            skills: std::array::from_fn(first),
             ultimate: ultimate.map(|k| k as u8),
             chain: PLAIN,
             ..Default::default()
-        };
-        let mut picks: Vec<usize> = specials.by_ref().take(PICKS - 1).collect();
-        picks.extend(supers.next());
-        picks.extend(specials);
-        for (to, k) in out.skills.iter_mut().zip(picks) {
-            *to = Some(k as u8);
         }
-        out
     }
 }
 
@@ -375,7 +393,8 @@ pub fn read(data: &CharData) -> Skills {
     if supers.len() > 1 {
         out[ULTIMATE] = supers.pop();
     }
-    for (k, s) in specials.into_iter().take(SPECIALS).enumerate() {
+    // (the first two on a button each: [`Build::choices`])
+    for (k, s) in [0, 2, 1, 3].into_iter().zip(specials) {
         out[k] = Some(s);
     }
     for (k, s) in supers.into_iter().take(SUPERS).enumerate() {
@@ -393,33 +412,30 @@ mod tests {
     }
 
     #[test]
-    fn a_build_keeps_one_super_and_no_move_twice() {
+    fn a_button_has_two_moves_to_choose_from() {
         let s = all();
         let auto = Build::auto(&s);
-        assert_eq!(auto.skills, [Some(0), Some(1), Some(4)]);
-        for first in 0..6u8 {
-            for slot in 0..PICKS {
-                for then in 0..6u8 {
-                    let mut b = auto;
-                    b.put(0, first);
-                    b.put(slot, then);
-                    assert_eq!(b.skills[slot], Some(then));
-                    assert!(b.fits(&s), "{b:?}");
-                }
-            }
+        assert_eq!(auto.skills, [Some(0), Some(2), Some(4)]);
+        for k in 0..6u8 {
+            let mut b = auto;
+            b.put(k);
+            assert_eq!(b.skills[usize::from(k) / 2], Some(k));
+            let same = (0..PICKS).filter(|n| b.skills[*n] == auto.skills[*n]);
+            assert_eq!(same.count(), PICKS - usize::from(k % 2), "{b:?}");
+            assert!(b.fits(&s), "{b:?}");
         }
-        // a super takes the other's place, wherever that was
-        let mut b = auto;
-        b.put(0, 5);
-        assert_eq!(b.skills, [Some(5), Some(1), Some(0)]);
-        // two supers, one twice, one it has not
-        for bad in [[4, 5, 0], [1, 1, 0], [6, 0, 1]] {
+        // a move on another's button, the ultimate on one
+        for bad in [[2, 0, 4], [0, 1, 4], [0, 4, 5], [0, 2, 6]] {
             let skills = bad.map(Some);
             assert!(!Build { skills, ..auto }.fits(&s), "{bad:?}");
         }
+        // one it has not; the other of the two is left
         let mut few = all();
-        few[1] = None;
+        few[0] = None;
         assert!(!auto.fits(&few));
+        assert_eq!(Build::auto(&few).skills, [Some(1), Some(2), Some(4)]);
+        few[1] = None;
+        assert_eq!(Build::auto(&few).skills, [None, Some(2), Some(4)]);
     }
 
     #[test]

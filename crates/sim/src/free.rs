@@ -145,6 +145,8 @@ pub struct Free {
     /// is no question then.
     pub(crate) doors: Vec<(usize, Arc<crate::skills::Doors>)>,
     pub(crate) rich: bool,
+    /// And those that change its form.
+    pub(crate) forms: Vec<(usize, Arc<crate::skills::Doors>)>,
     /// The controller at work is one of them.
     pub(crate) at_door: bool,
     /// It waits for a button.

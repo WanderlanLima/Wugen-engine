@@ -2024,6 +2024,7 @@ arena_keys = "A: GOLPE · X: DASH · Y: DEFESA · B C Z: HABILIDADES · S: ULTIM
 hit = "GOLPE"
 dash = "DASH"
 guard = "DEFESA"
+form = "TRANSFORMAR"
 
 [build]
 title = "MONTE SUA BUILD"
@@ -2039,7 +2040,8 @@ no_damage = "SEM DANO"
 far = "ACERTA DE LONGE"
 near = "SÓ DE PERTO"
 pick = "ESCOLHA O GOLPE DO BOTÃO {n}"
-one_super = "CADA BUILD LEVA NO MÁXIMO UM SUPER"
+two_moves = "CADA BOTÃO TEM DOIS GOLPES PARA ESCOLHER"
+in_use = "EM USO"
 loading = "VENDO OS GOLPES DO LUTADOR..."
 failed = "NÃO DEU PARA LER OS GOLPES DESTE LUTADOR"
 fight = "LUTAR"
