@@ -33,6 +33,8 @@
 //!
 //! All server calls run on worker threads ([`Pending`]) so frames never wait.
 
+mod arena;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -363,6 +365,10 @@ enum State {
     /// PROFILE: the account on every server (list) and the selected
     /// server's account or form (panel).
     Profile,
+    /// An arena's door: its account form ([`arena`]).
+    Door,
+    /// Inside an arena.
+    Arena,
 }
 
 /// A short message in the corner: errors in plain words (RETRY / DISMISS)
@@ -631,6 +637,8 @@ enum Job {
     /// The search with that number ([`OnlineScreen::search`]).
     Queue(u32, Pending<(QueueStatus, bool)>),
     Board(Pending<Leaderboard>),
+    /// The arena card's picture.
+    Cover(Pending<Option<MemImage>>),
     Done(Pending<()>),
 }
 
@@ -845,6 +853,17 @@ pub struct OnlineScreen {
     servers: Vec<ServerRow>,
     me: Option<ProfileInfo>,
     rooms: Vec<RoomSummary>,
+    /// The theme draws arenas; we came in through one.
+    arenas: bool,
+    arena: bool,
+    /// The arena's door says what to do without the password.
+    forgot: bool,
+    /// CREATE ROOM / JOIN BY CODE came from the arena: back goes there.
+    from_arena: bool,
+    /// The fighter on the arena's card.
+    cover: Option<String>,
+    /// Who we met most on the arena, and our wins in a row there.
+    rival: (Option<crate::history::Rival>, u32),
     /// Live matches outside rooms (quick match, ranked), for WATCH.
     lives: Vec<rugen_proto::stream::LiveMatch>,
     /// Watching a match from the server's input log: fetching it, then the fight.
@@ -1388,6 +1407,12 @@ impl OnlineScreen {
                 .collect(),
             me: None,
             rooms: Vec::new(),
+            arenas: arena::drawn_by(&text),
+            arena: false,
+            forgot: false,
+            from_arena: false,
+            cover: None,
+            rival: (None, 0),
             lives: Vec::new(),
             watch: None,
             rp_typed: String::new(),
@@ -1517,6 +1542,12 @@ impl OnlineScreen {
                 s.after_fight = Some(AfterFight::default());
                 s.after = after;
                 s.poll_room();
+            }
+        }
+        if s.arena_open() {
+            s.arena = true;
+            if s.state == State::Servers && s.pending_action.is_none() {
+                s.enter_arena();
             }
         }
         if s.state == State::Servers {
@@ -2197,6 +2228,10 @@ impl OnlineScreen {
         self.connect_after = after;
         self.pending_action = pending;
         self.select_account(i);
+        if self.connect_after && self.is_arena(i) {
+            self.state = State::Door;
+            self.arena = true;
+        }
         // a server asked for an account: straight into its form
         let form = self.has_accounts(&self.servers[i].addr)
             && matches!(self.acct_state(i), AcctState::None | AcctState::Anonymous);
@@ -2219,6 +2254,7 @@ impl OnlineScreen {
     }
 
     fn clear_form(&mut self) {
+        self.forgot = false;
         self.acct_link = false;
         self.link_code = None;
         self.link_error.clear();
@@ -2236,7 +2272,9 @@ impl OnlineScreen {
     fn open_form(&mut self, kind: AcctForm) {
         self.clear_form();
         self.acct_form = kind;
-        self.state = State::Profile;
+        if self.state != State::Door {
+            self.state = State::Profile;
+        }
         self.error.clear();
         self.refresh();
         self.ui.edit(if kind == AcctForm::Password {
@@ -3212,6 +3250,9 @@ impl OnlineScreen {
             } else {
                 State::Servers
             };
+            if self.arena && self.state == State::Servers {
+                self.open_hub();
+            }
         }
     }
 
@@ -3928,7 +3969,9 @@ impl OnlineScreen {
 
     /// QUICK MATCH / RANKED / ROOMS / LEADERBOARD on the connected server.
     fn run_action(&mut self, a: &str) {
+        self.arena = self.arena_open();
         match a {
+            "arena" => self.enter_arena(),
             "replays" => {
                 self.state = State::Replays;
                 self.rp_note.clear();
@@ -4331,12 +4374,12 @@ impl OnlineScreen {
             _ => self.profile.name.to_uppercase(),
         };
         let rank = match (&self.me, connected) {
-            (Some(me), true) => Some(format!("{} {}", me.rank, me.rating)),
+            (Some(me), true) => Some(format!("{} {}", self.tier(&me.rank), me.rating)),
             _ => self
                 .profile
                 .online_ranks
                 .get(&row.addr)
-                .map(|r| format!("{} {}", r.rank, r.rating)),
+                .map(|r| format!("{} {}", self.tier(&r.rank), r.rating)),
         };
         match rank {
             Some(r) => format!("{} · {r}", fit(&name, 16)),
@@ -4485,7 +4528,7 @@ impl OnlineScreen {
                 push(esc, t("common.back"));
             }
             State::Invite => push(esc, t("common.back")),
-            State::Matchup => {}
+            State::Matchup | State::Door | State::Arena => {}
             State::Watch => push(esc, t("common.back")),
             State::History => push(esc, t("common.back")),
             State::Replays => {
@@ -4547,6 +4590,9 @@ impl OnlineScreen {
     /// Hub: the selected server's panel.
     fn sel_json(&self) -> Value {
         let i = self.sel;
+        if self.is_arena(i) && self.row_usable(i) {
+            return self.arena_panel(i);
+        }
         let Some(r) = self.servers.get(i) else {
             return json!({});
         };
@@ -4769,7 +4815,7 @@ impl OnlineScreen {
                 tf(
                     "profile.rank_rating_best_w_l",
                     &[
-                        ("rank", &p.rank),
+                        ("rank", &self.tier(&p.rank)),
                         ("rating", &p.rating),
                         ("best", &p.best_rating),
                         ("wins", &p.wins),
@@ -4822,7 +4868,7 @@ impl OnlineScreen {
             (AcctState::Anonymous, Some(p)) if kind == AcctForm::Claim => tf(
                 "profile.your_guest_stats_move_to_this_account",
                 &[
-                    ("rank", &p.rank),
+                    ("rank", &self.tier(&p.rank)),
                     ("rating", &p.rating),
                     (
                         "matches",
@@ -5226,7 +5272,7 @@ impl OnlineScreen {
                 "name": fit(&badge_name(&m.profile), 17),
                 "tag": tag,
                 "you": you,
-                "line": tf("online.rank_rating_w_l", &[("rank", &m.profile.rank), ("rating", &m.profile.rating), ("wins", &m.profile.wins), ("losses", &m.profile.losses)]),
+                "line": tf("online.rank_rating_w_l", &[("rank", &self.tier(&m.profile.rank)), ("rating", &m.profile.rating), ("wins", &m.profile.wins), ("losses", &m.profile.losses)]),
                 "ping": ping.map_or(String::new(), |p| format!("{p} MS")),
                 "has_ping": ping.is_some(),
                 "high_ping": ping.is_some_and(|p| p > HIGH_PING_MS),
@@ -5322,7 +5368,7 @@ impl OnlineScreen {
                     "online.host_name_rank_rating",
                     &[
                         ("name", &fit(&badge_name(m), 18)),
-                        ("rank", &m.rank),
+                        ("rank", &self.tier(&m.rank)),
                         ("rating", &m.rating),
                     ],
                 )
@@ -5526,7 +5572,7 @@ impl OnlineScreen {
             if b.finished {
                 return json!({
                     "has": true,
-                    "tier": p.rank,
+                    "tier": self.tier(&p.rank),
                     "hi": p.rating >= 1400,
                     "lo": p.rating < 1400,
                 });
@@ -5534,7 +5580,7 @@ impl OnlineScreen {
             match &p.last_season {
                 Some(s) => json!({
                     "has": true,
-                    "tier": s.tier,
+                    "tier": self.tier(&s.tier),
                     "hi": s.rating >= 1400,
                     "lo": s.rating < 1400,
                 }),
@@ -5553,7 +5599,7 @@ impl OnlineScreen {
                     "verified": p.verified,
                     "rating": p.rating,
                     "record": tf("leaderboard.w_l", &[("wins", &p.wins), ("losses", &p.losses)]),
-                    "tier": p.rank,
+                    "tier": self.tier(&p.rank),
                     "last": badge(p),
                     "you": p.id == my,
                 })
@@ -5569,7 +5615,7 @@ impl OnlineScreen {
                         "name": tf("leaderboard.name_you", &[("name", &fit(&p.name.to_uppercase(), 16))]),
                         "rating": p.rating,
                         "record": tf("leaderboard.w_l", &[("wins", &p.wins), ("losses", &p.losses)]),
-                        "tier": p.rank,
+                        "tier": self.tier(&p.rank),
                         "last": badge(p),
                     })
                 });
@@ -5627,7 +5673,7 @@ impl OnlineScreen {
             "found_line": found.map(|m| format!(
                 "{} · {} {} · {}",
                 fit(&badge_name(&m.opponent), 18),
-                m.opponent.rank,
+                self.tier(&m.opponent.rank),
                 m.opponent.rating,
                 ping_text(m.est_ping_ms)
             )).unwrap_or_default(),
@@ -5764,7 +5810,7 @@ impl OnlineScreen {
                     t("profile.one_account_per_server_offline_needs_none").into()
                 },
             ),
-            State::Matchup => (String::new(), String::new()),
+            State::Matchup | State::Door | State::Arena => (String::new(), String::new()),
             State::Watch => (
                 t("online.watch").into(),
                 fit(&self.server_name().to_uppercase(), 28),
@@ -5847,7 +5893,7 @@ impl OnlineScreen {
             "lan_key": self.keys.get("lan").map(|k| k.to_uppercase()).unwrap_or_default(),
             "has_lan_key": self.keys.contains_key("lan"),
             "is_hub": hub,
-            "here_color": if hub { None } else { self.here_color() },
+            "here_color": if hub || matches!(self.state, State::Door | State::Arena) { None } else { self.here_color() },
             "can_host": hub && crate::touch::enabled(),
             "is_lobby": self.state == State::Lobby,
             "is_create": self.state == State::Create,
@@ -5867,11 +5913,15 @@ impl OnlineScreen {
             "hist": if self.state == State::History { self.hist.clone() } else { json!({}) },
             "rp": if self.state == State::Replays { self.replays_json() } else { json!({}) },
             "wt": if self.state == State::Watch { self.watch_json() } else { json!({}) },
-            "not_matchup": self.state != State::Matchup,
+            "is_door": self.state == State::Door,
+            "is_arena": self.state == State::Arena,
+            "door": if self.state == State::Door { self.door_json() } else { json!({}) },
+            "arena": if self.state == State::Arena { self.arena_json() } else { json!({}) },
+            "not_matchup": !matches!(self.state, State::Matchup | State::Door | State::Arena),
             "servers": if hub { self.servers_json() } else { Vec::new() },
             "sel": if hub { self.sel_json() } else { json!({}) },
             "accts": if self.state == State::Profile { self.accts_json() } else { Vec::new() },
-            "acct": if self.state == State::Profile { self.acct_json() } else { json!({}) },
+            "acct": if matches!(self.state, State::Profile | State::Door) { self.acct_json() } else { json!({}) },
             "consent": if self.state == State::Profile { self.consent_json() } else { json!({}) },
             "lobby": if self.state == State::Lobby { self.lobby_json() } else { json!({}) },
             "room": if self.state == State::Room && !self.in_bracket() { self.room_json() } else { json!({}) },
@@ -6523,7 +6573,9 @@ impl OnlineScreen {
                             Some("retry:servers".into()),
                         );
                     } else if self.row_usable(i) {
-                        self.ui.set_focus(Some("hub_quick"));
+                        let arena = self.is_arena(i);
+                        self.ui
+                            .set_focus(Some(if arena { "arena_enter" } else { "hub_quick" }));
                     }
                 }
             }
@@ -6536,6 +6588,7 @@ impl OnlineScreen {
                 self.pending_action = Some(what.to_string());
                 self.connect(&addr);
             }
+            ("arena", what) => self.arena_action(what),
             ("online", "servers") => self.open_hub(),
             ("online", "remove") => {
                 if let Some(r) = self
@@ -7129,6 +7182,12 @@ impl OnlineScreen {
 
     /// Back to the hub, on the server in use (or the selected one).
     fn open_hub(&mut self) {
+        if self.arena && self.arena_open() {
+            self.probe_servers();
+            self.enter_arena();
+            return;
+        }
+        self.arena = false;
         if let Some(i) = self
             .servers
             .iter()
@@ -7788,6 +7847,13 @@ impl OnlineScreen {
             self.pending_focus_key = Some("room_options".into());
             return;
         }
+        if self.state == State::Arena {
+            self.arena = false;
+        }
+        if self.state == State::History && self.arena {
+            self.open_hub();
+            return;
+        }
         if self.state == State::History {
             self.state = State::Servers;
             self.pending_focus_key = Some("hub_history".into());
@@ -7816,13 +7882,16 @@ impl OnlineScreen {
                 self.action("acct:link_back");
                 return;
             }
-            State::Profile => {
+            State::Profile | State::Door => {
                 self.clear_form();
                 self.connect_after = false;
             }
             _ => {}
         }
-        let back_to_lobby = matches!(self.state, State::Room | State::Create | State::Join)
+        let to_arena = std::mem::take(&mut self.from_arena)
+            && matches!(self.state, State::Create | State::Join);
+        let back_to_lobby = !to_arena
+            && matches!(self.state, State::Room | State::Create | State::Join)
             && !self.quick_room()
             && !self.client.server.is_empty()
             && self.client.key.is_some();
@@ -7883,7 +7952,13 @@ impl OnlineScreen {
             {
                 self.run_action("lobby");
             }
-            State::Servers | State::AddServer | State::Profile | State::Direct | State::Invite => {}
+            State::Servers
+            | State::AddServer
+            | State::Profile
+            | State::Door
+            | State::Arena
+            | State::Direct
+            | State::Invite => {}
             _ => self.open_hub(),
         }
     }
@@ -8038,7 +8113,7 @@ impl OnlineScreen {
             "online.match_found_name_rank_ping",
             &[
                 ("name", &mi.opponent.name),
-                ("rank", &mi.opponent.rank),
+                ("rank", &self.tier(&mi.opponent.rank)),
                 ("ping", &ping_text(mi.est_ping_ms)),
             ],
         );
@@ -8481,6 +8556,11 @@ impl OnlineScreen {
                     }
                     Some(Err(e)) => self.fail("leaderboard", e),
                 },
+                Job::Cover(p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(Some(image))) => self.cover_read(image),
+                    Some(_) => {}
+                },
                 Job::Done(p) => {
                     if p.take().is_none() {
                         keep.push(j);
@@ -8593,6 +8673,13 @@ impl OnlineScreen {
             forget_session(&mut self.profile, &self.config, addr);
             self.profile.save(&self.root);
             self.account_changed(addr, "");
+            if self.state == State::Arena {
+                // its door again
+                self.arena = false;
+                self.open_hub();
+                self.pending_action = Some("arena".into());
+                self.connect(addr);
+            }
         } else if let Some(name) = named
             && self.profile.online_names.get(addr).map(String::as_str) != Some(name.as_str())
         {
@@ -8743,6 +8830,12 @@ impl OnlineScreen {
                 ));
             }
             State::Servers if self.tick % 600 == 0 => self.poll_last_result(),
+            State::Arena if self.tick % 600 == 0 => {
+                self.arena_poll();
+                if !self.jobs.iter().any(|j| matches!(j, Job::Info(..))) {
+                    self.probe_servers();
+                }
+            }
             State::Lobby if self.tick % 300 == 0 => {
                 let c = self.client.clone();
                 self.jobs.push(Job::Rooms(Pending::spawn(move || {
@@ -8961,10 +9054,12 @@ impl OnlineScreen {
             .and_then(|p| std::fs::read_to_string(&p).map_err(|e| format!("{rel}: {e}")))
             .and_then(|t| {
                 ScreenDef::parse_for(&t, crate::deck::screen_profile())
+                    .map(|def| (def, arena::drawn_by(&t)))
                     .map_err(|e| format!("{rel}: {e}"))
             });
         match parsed {
-            Ok(def) => {
+            Ok((def, arenas)) => {
+                self.arenas = arenas;
                 if let Some(r) = r {
                     for (key, c) in self.textures.drain() {
                         if let Some((tex, ..)) = c
@@ -9725,6 +9820,9 @@ mod tests {
                 ("on_press = \"online:host\"", 1),
                 ("visible = \"can_host\"", 1),
             ] {
+                // (the arena's panel removes its server too)
+                let arena = theme == "strike" && what.contains("online:remove");
+                let n = n + usize::from(arena);
                 assert_eq!(text.matches(what).count(), n, "{theme}: {what}");
             }
         }

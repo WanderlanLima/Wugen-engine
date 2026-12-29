@@ -214,6 +214,15 @@ fn from_ink() -> impl Iterator<Item = (&'static str, &'static str)> {
     FROM_INK.into_iter().filter(move |s| !own(s.0))
 }
 
+/// The online page with the arena's under its toasts and dialogs.
+fn with_arena(page: &str) -> anyhow::Result<String> {
+    let at = page
+        .find("# key hints (data-driven")
+        .ok_or_else(|| anyhow::anyhow!("online.toml: where the arena goes"))?;
+    let arena = include_str!("strikescreens/arena.toml");
+    Ok(format!("{}{arena}\n{}", &page[..at], &page[at..]))
+}
+
 /// The sprites of `system.def`: what shows when a screen is missing.
 fn screenpack(font: &FontRef<'_>) -> Sff {
     let mut sff = Sff {
@@ -281,6 +290,10 @@ pub fn generate(flat: &Path, out: &Path) -> anyhow::Result<()> {
     for (name, ink) in from_ink() {
         let page = crate::clashskin::restyle(ink, "[0.94, 0.34, 0.3, 0.7]");
         let page = crate::riftgen::recolour(&page).replace("fx = \"rift\"", "fx = \"strike\"");
+        let page = match name {
+            "online.toml" => with_arena(&page)?,
+            _ => page,
+        };
         std::fs::write(ui.join(name), page)?;
     }
     Ok(())

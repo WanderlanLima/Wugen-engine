@@ -771,3 +771,16 @@ ajudante amarelo; dois cursores juntos, faixa de vermelho a azul. Vem de
 - **Builds até a 128** ignoram dias, lançamentos e nomes de cenários: a marca vale desde a publicação até ser desligada, e o segurado só aparece depois de `let_go`. O Modo Adm delas apagaria esses campos ao publicar.
 - **Conferido** por toque simulado sobre um GitHub de mentira, em 1600x720 e 1280x720: todas as áreas, lançamento agendado e no dia, envio segurado, prévia, teste e golpes. `ONLINE_VERSION` não mudou.
 - **Não verificado:** no celular, e o conversor com `segurados.txt` no GitHub de verdade (só em modo `local`).
+
+## Arena: telas próprias dos servidores do Wugen (29/12/2026), etapa 1
+
+Pedido: o servidor oficial fica como está; um servidor criado por jogador ganha entrada, tela principal e cartão próprios.
+
+- Código: `crates/app/src/online/arena.rs` (regras, dados e ações) e os estados `State::Door` (entrada) e `State::Arena` em `online.rs`. `is_arena`: servidor que não é o oficial, não finge ser, e o tema tem as páginas (procura `id = "arena_ranked"`). Só o Strike tem; nos outros temas tudo segue como antes.
+- Desenho: `crates/app/src/strikescreens/arena.toml`, que `strikegen.rs` (`with_arena`) coloca dentro do `online.toml` do Strike. O cabeçalho do arquivo lista os dados. Depois de mudar: `rugen ui-gen --theme strike --out motif/themes/strike`. Textos novos mudam as fontes japonesas de todos os temas: gere os seis e rode `rugen fontgen --roles`.
+- Voltar: CÓDIGO, CRIAR SALA e TORNEIO abertos pela Arena voltam para ela (`from_arena`); fila, salas, ranking, replays, histórico e perfil também.
+- O cartão usa a capa do lutador principal; vitórias e pontos vêm do servidor; sequência e rival vêm do histórico deste aparelho.
+- Nomes das divisões traduzidos só dentro da Arena (`tier`).
+- Senha esquecida: o protocolo não tem recuperação; a tela diz para falar com o dono (`rugen-server --reset-password`).
+- Conferido com um servidor de mentira (só HTTP) em 1600x720 e 1280x720: entrar, criar, senha errada, convidado, sair, servidor fora do ar, todos os botões. Não conferido: celular, servidor de verdade, volta à Arena depois de uma luta.
+- Falta (precisa do Wugen Server): etapa 2, cartão personalizável e confronto; etapa 3, XP, desafios, prêmios e código de recuperação de senha.
