@@ -929,8 +929,18 @@ Sim 240 e app 379 testes passaram. Os botões podem cobrir o inimigo à direita.
   chão do mapa (`free.rs`, `relief`), e as paredes não passam do piso nem de
   640 de largura (`ACROSS`), o que a câmera consegue mostrar.
 - Fotografados com roteiro: Free Arena 20 mapas, Arena Brawl 18. Falta o dono
-  jogar. Resta: no RockyArea, junto ao morro, aparece um pedaço branco.
-- Fotografar com no máximo duas lutas por vez: quatro derrubaram a sessão.
+  jogar. O pedaço branco do RockyArea, junto ao morro, foi corrigido.
+- Fotografar com no máximo duas lutas por vez: três e quatro derrubaram a
+  sessão. Nunca compilar junto.
+- Fluidez: o modelo é cortado em blocos e só os que a câmera vê são desenhados
+  (`scene.rs`, `cut`/`sees`); as figuras saem da memória depois de irem para a
+  GPU (`stage.rs`, `spent`); cada parte guarda só os vértices que usa (`glb.rs`).
+- A câmera nunca salta: desliza até um limite por quadro (`free.rs`, `glide`) e
+  corre atrás de quem ficaria fora da tela (`hurry`).
+- O que some na frente da câmera some também em volta de cada lutador
+  (`SceneView::who`). Onde atrás só há algo 400 unidades abaixo do piso (o fundo
+  preto do céu), o morro continua visível (`scene.wgsl`, `behind`): era a mancha
+  preta do BT3_MuscleTower.
 
 ### Testes
 

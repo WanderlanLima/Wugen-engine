@@ -223,7 +223,20 @@ impl Reader<'_> {
         }
         let whole = (out.indices.len() - start) / 3 * 3;
         out.indices.truncate(start + whole);
-        out.vertices.extend(pos.iter().enumerate().map(|(i, p)| {
+        // only the corners it uses: the parts of many files share one list,
+        // which each would else have a copy of
+        let mut place = vec![u32::MAX; pos.len()];
+        let mut used = Vec::new();
+        for v in &mut out.indices[start..] {
+            let at = &mut place[(*v - first) as usize];
+            if *at == u32::MAX {
+                *at = first + used.len() as u32;
+                used.push((*v - first) as usize);
+            }
+            *v = *at;
+        }
+        out.vertices.extend(used.into_iter().map(|i| {
+            let p = pos[i];
             let c = colors.get(i).copied().unwrap_or([1.0; 4]);
             Vertex {
                 pos: std::array::from_fn(|r| {

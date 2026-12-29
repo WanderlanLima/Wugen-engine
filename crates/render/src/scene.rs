@@ -28,6 +28,9 @@ pub struct SceneView {
     /// What stands before the fight is left out: nearer than the first, over
     /// the second (scaled model units), and the size of a unit of 320x240.
     pub open: Option<[f32; 3]>,
+    /// The fighters, each to be seen whatever is before it: its middle (in
+    /// the model's own units) and its floor (scaled ones).
+    pub who: [Option<([f32; 3], f32)>; 4],
 }
 
 impl SceneView {
@@ -83,6 +86,12 @@ struct Uniform {
     fx_add: [f32; 4],
     light: [f32; 4],
     open: [f32; 4],
+    /// Half of what is seen at distance 1, the camera's height and the
+    /// nearest it sees (the furthest is the light's last).
+    half: [f32; 4],
+    /// Each fighter's place on the screen, how far it is (0 = nobody) and
+    /// its floor.
+    who: [[f32; 4]; 4],
 }
 
 #[repr(C)]
@@ -98,6 +107,148 @@ struct Part {
     /// Of [`Scene::binds`].
     bind: usize,
     pipe: usize,
+    bounds: Bounds,
+}
+
+/// The least and the most of each coordinate.
+type Bounds = [[f32; 3]; 2];
+
+/// Triangles in one block of a stage, at most: small enough that most of
+/// what the camera does not see is left out. A large model has larger ones,
+/// so that there are about as many.
+const BLOCK: usize = 250;
+const BLOCKS: usize = 250;
+
+/// How far about a fighter it is seen through what is before it (320x240
+/// units; `scene.wgsl` has the same).
+const RING: f32 = 66.0;
+
+/// A triangle and its place in the file.
+type Tri = (u32, [u32; 3]);
+
+fn bounds(m: &Model, tris: &[Tri]) -> Bounds {
+    let mut b = [[f32::MAX; 3], [f32::MIN; 3]];
+    for i in tris.iter().flat_map(|t| &t.1) {
+        let p = m.vertices[*i as usize].pos;
+        for k in 0..3 {
+            (b[0][k], b[1][k]) = (b[0][k].min(p[k]), b[1][k].max(p[k]));
+        }
+    }
+    b
+}
+
+/// Cut `tris` in halves across their longest side until each is a block. Of
+/// two in the same place the later one still comes later: it is the one seen.
+fn blocks(m: &Model, most: usize, tris: &mut [Tri], out: &mut Vec<(usize, Bounds)>) {
+    let b = bounds(m, tris);
+    if tris.len() <= most {
+        tris.sort_unstable_by_key(|t| t.0);
+        out.push((tris.len(), b));
+        return;
+    }
+    let long = |k: &usize| b[1][*k] - b[0][*k];
+    let k = (0..3)
+        .max_by(|a, b| long(a).total_cmp(&long(b)))
+        .unwrap_or(0);
+    let at = |t: &Tri| -> f32 { t.1.iter().map(|i| m.vertices[*i as usize].pos[k]).sum() };
+    let mid = tris.len() / 2;
+    tris.select_nth_unstable_by(mid, |a, b| at(a).total_cmp(&at(b)).then(a.0.cmp(&b.0)));
+    let (low, high) = tris.split_at_mut(mid);
+    blocks(m, most, low, out);
+    blocks(m, most, high, out);
+}
+
+/// The parts of a model in the order they are drawn, large ones in blocks,
+/// and the triangles to go with them.
+fn cut(m: &Model) -> (Vec<Part>, Vec<u32>) {
+    let mut whole: Vec<_> = m
+        .parts
+        .iter()
+        .map(|p| {
+            let bind = p.image.filter(|i| *i < m.images.len()).map_or(0, |i| i + 1);
+            let pipe = match (p.alpha, p.no_depth) {
+                (Alpha::Opaque, false) => 0,
+                (Alpha::Mask, false) => 1,
+                (Alpha::Blend, _) | (Alpha::Mask, true) => 2,
+                (Alpha::Opaque, true) => 3,
+            };
+            (pipe, bind, p.start as usize..p.end as usize)
+        })
+        .collect();
+    // what can be seen through goes over the rest, in the file's order
+    whole.sort_by_key(|p| [0, 1, 3, 2][p.0]);
+    let (mut parts, mut indices) = (Vec::new(), Vec::with_capacity(m.indices.len()));
+    let most = BLOCK.max(m.indices.len() / 3 / BLOCKS);
+    for (pipe, bind, range) in whole {
+        let mut tris: Vec<Tri> = m.indices[range]
+            .chunks_exact(3)
+            .zip(0..)
+            .map(|(t, n)| (n, [t[0], t[1], t[2]]))
+            .collect();
+        let mut sizes = Vec::new();
+        if pipe < 2 {
+            blocks(m, most, &mut tris, &mut sizes);
+        } else {
+            // (these are drawn in their own order)
+            sizes.push((tris.len(), bounds(m, &tris)));
+        }
+        for (n, bounds) in sizes.into_iter().filter(|s| s.0 > 0) {
+            let start = parts.last().map_or(0, |p: &Part| p.indices.end);
+            parts.push(Part {
+                indices: start..start + n as u32 * 3,
+                bind,
+                pipe,
+                bounds,
+            });
+        }
+        indices.extend(tris.into_iter().flat_map(|t| t.1));
+    }
+    (parts, indices)
+}
+
+impl Uniform {
+    /// How `b` is drawn: `None` when none of it is in the picture, else
+    /// whether some of it may stand before the fight.
+    fn sees(&self, [lo, hi]: &Bounds) -> Option<bool> {
+        let corners: [[f32; 4]; 8] = std::array::from_fn(|n| {
+            let p = [0, 1, 2].map(|k| if n >> k & 1 == 0 { lo[k] } else { hi[k] });
+            let m = &self.matrix;
+            std::array::from_fn(|r| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r])
+        });
+        // all of it past one side of what the camera sees
+        let past = |far: fn(&[f32; 4]) -> f32| corners.iter().all(|c| far(c) < 0.0);
+        if past(|c| c[3] + c[0])
+            || past(|c| c[3] - c[0])
+            || past(|c| c[3] + c[1])
+            || past(|c| c[3] - c[1])
+            || past(|c| c[2])
+            || past(|c| c[3] - c[2])
+        {
+            return None;
+        }
+        // (the shader's `gone`: before the nearest fighter, or before any
+        // and about it on the screen)
+        let [near, over, unit, up] = self.open;
+        if unit <= 0.0 {
+            return Some(false);
+        }
+        let first = corners.iter().map(|c| c[3]).fold(f32::MAX, f32::min);
+        let top = (lo[1] * up).max(hi[1] * up);
+        let before =
+            |far: f32, floor: f32| (far - first) * unit > 14.0 && (top - floor) * unit > 12.0;
+        let about = |[x, y, far, _]: [f32; 4]| {
+            // (one that reaches behind the camera may be anywhere)
+            first <= 0.0
+                || [x, y].iter().enumerate().all(|(k, at)| {
+                    let by = RING / (self.half[k] * far * unit);
+                    let on = |c: &[f32; 4]| c[k] / c[3];
+                    corners.iter().any(|c| on(c) > at - by)
+                        && corners.iter().any(|c| on(c) < at + by)
+                })
+        };
+        let any = |w: &[f32; 4]| w[2] > 0.0 && before(w[2], w[3]) && about(*w);
+        Some(before(near, over) || self.who.iter().any(any))
+    }
 }
 
 struct Scene {
@@ -321,23 +472,8 @@ impl Renderer {
                 })
         };
         let vbuf = buffer(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
-        let ibuf = buffer(bytemuck::cast_slice(&m.indices), wgpu::BufferUsages::INDEX);
-        let mut parts: Vec<Part> = m
-            .parts
-            .iter()
-            .map(|p| Part {
-                indices: p.start..p.end,
-                bind: p.image.filter(|i| *i < m.images.len()).map_or(0, |i| i + 1),
-                pipe: match (p.alpha, p.no_depth) {
-                    (Alpha::Opaque, false) => 0,
-                    (Alpha::Mask, false) => 1,
-                    (Alpha::Blend, _) | (Alpha::Mask, true) => 2,
-                    (Alpha::Opaque, true) => 3,
-                },
-            })
-            .collect();
-        // what can be seen through goes over the rest, in the file's order
-        parts.sort_by_key(|p| [0, 1, 3, 2][p.pipe]);
+        let (parts, indices) = cut(m);
+        let ibuf = buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX);
         let (n, b) = self.uploads.get();
         self.uploads.set((n + m.images.len() as u64, b + bytes));
         SceneId(self.scenes.list.insert(Scene {
@@ -355,11 +491,23 @@ impl Renderer {
     /// Put a model behind everything drawn since [`Renderer::begin`].
     pub fn scene(&mut self, id: SceneId, view: &SceneView, tint: Tint) {
         let ([r, g, b], [ar, ag, ab]) = (tint.mul, tint.add);
+        let matrix = view.matrix();
+        let who = view.who.map(|one| {
+            let Some((p, floor)) = one else {
+                return [0.0; 4];
+            };
+            let [x, y] = view.project(p);
+            let m = &matrix;
+            let far = m[0][3] * p[0] + m[1][3] * p[1] + m[2][3] * p[2] + m[3][3];
+            [x, y, far.max(0.0), floor]
+        });
         let uniform = Uniform {
-            matrix: view.matrix(),
+            matrix,
+            half: [view.half[0], view.half[1], view.eye[1], view.near],
+            who,
             fx_mul: [r, g, b, tint.color.clamp(0.0, 1.0)],
             fx_add: [ar, ag, ab, if tint.invert { 1.0 } else { 0.0 }],
-            light: [view.light; 4],
+            light: [view.light, view.light, view.light, view.far],
             open: view.open.map_or([0.0; 4], |[near, over, u]| {
                 [near, over, 1.0 / u, view.scale[1]]
             }),
@@ -429,25 +577,143 @@ impl Renderer {
         pass.set_vertex_buffer(0, scene.vbuf.slice(..));
         pass.set_index_buffer(scene.ibuf.slice(..), wgpu::IndexFormat::Uint32);
         let mut pipe = None;
-        for p in &scene.parts {
-            let own = if p.pipe == 0 && uniform.open[2] > 0.0 {
-                OPEN
-            } else {
-                p.pipe
+        // triangles, those the slow way, draws
+        let mut drawn = [0; 3];
+        let mut draw = |pass: &mut wgpu::RenderPass,
+                        one: Option<(usize, usize, std::ops::Range<u32>)>| {
+            let Some((own, bind, indices)) = one else {
+                return;
             };
             if pipe != Some(own) {
                 pipe = Some(own);
                 pass.set_pipeline(&gpu.pipes[own]);
             }
-            pass.set_bind_group(1, &scene.binds[p.bind], &[]);
-            pass.draw_indexed(p.indices.clone(), 0, 0..1);
+            pass.set_bind_group(1, &scene.binds[bind], &[]);
+            drawn[usize::from(own == OPEN)] += indices.len() / 3;
+            drawn[2] += 1;
+            pass.draw_indexed(indices, 0, 0..1);
+        };
+        let mut next: Option<(usize, usize, std::ops::Range<u32>)> = None;
+        for p in &scene.parts {
+            let Some(before) = uniform.sees(&p.bounds) else {
+                continue;
+            };
+            let own = if p.pipe == 0 && before { OPEN } else { p.pipe };
+            // (blocks side by side go in one)
+            match &mut next {
+                Some((q, bind, r)) if (*q, *bind, r.end) == (own, p.bind, p.indices.start) => {
+                    r.end = p.indices.end;
+                }
+                _ => {
+                    draw(&mut pass, next.take());
+                    next = Some((own, p.bind, p.indices.clone()));
+                }
+            }
         }
+        draw(&mut pass, next);
+        log::trace!("scene: {drawn:?} of {} triangles", scene.ibuf.size() / 12);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Looked at from (0, 1, 10): what is nearer than 6 and over 0 is in the
+    /// way.
+    fn uniform() -> Uniform {
+        let v = SceneView {
+            eye: [0.0, 1.0, 10.0],
+            scale: [1.0; 3],
+            half: [0.5, 0.25],
+            near: 1.0,
+            far: 100.0,
+            turn: None,
+            light: 1.0,
+            open: None,
+            who: [None; 4],
+        };
+        Uniform {
+            matrix: v.matrix(),
+            fx_mul: [1.0; 4],
+            fx_add: [0.0; 4],
+            light: [1.0; 4],
+            open: [6.0, 0.0, 100.0, 1.0],
+            half: [0.5, 0.25, 0.0, 0.0],
+            who: [[0.0; 4]; 4],
+        }
+    }
+
+    #[test]
+    fn only_what_the_camera_sees_is_drawn() {
+        let u = uniform();
+        let cube =
+            |x: f32, y: f32, z: f32| [[x - 0.5, y - 0.5, z - 0.5], [x + 0.5, y + 0.5, z + 0.5]];
+        assert_eq!(u.sees(&cube(0.0, 1.0, 0.0)), Some(false));
+        // before the fight, and flat on the floor there
+        assert_eq!(u.sees(&cube(0.0, 1.0, 6.0)), Some(true));
+        assert_eq!(u.sees(&[[-1.0, 0.0, 5.0], [1.0, 0.01, 7.0]]), Some(false));
+        // to the sides, over, behind the camera, too far
+        for at in [
+            [9.0, 1.0, 0.0],
+            [-9.0, 1.0, 0.0],
+            [0.0, 9.0, 0.0],
+            [0.0, 1.0, 12.0],
+            [0.0, 1.0, -99.0],
+        ] {
+            assert_eq!(u.sees(&cube(at[0], at[1], at[2])), None, "{at:?}");
+        }
+        // before one further away, seen about the middle of the screen
+        let mut u = u;
+        u.who[1] = [0.0, 0.0, 14.0, 0.0];
+        assert_eq!(u.sees(&cube(0.0, 1.0, 0.0)), Some(true));
+        assert_eq!(u.sees(&cube(4.0, 1.0, 0.0)), Some(false));
+        // all round the camera
+        assert!(u.sees(&[[-50.0; 3], [50.0; 3]]).is_some());
+    }
+
+    #[test]
+    fn a_large_part_is_cut_in_blocks_and_keeps_its_triangles() {
+        use rugen_formats::glb::{Part as Own, Vertex as Corner};
+        let n = 4000u32;
+        let mut m = Model::default();
+        for i in 0..n * 3 {
+            m.vertices.push(Corner {
+                pos: [(i * 7919 % 1000) as f32, 0.0, (i * 104_729 % 700) as f32],
+                uv: [0.0; 2],
+                color: [255; 4],
+            });
+            m.indices.push(i);
+        }
+        let part = |start, end, alpha| Own {
+            start,
+            end,
+            image: None,
+            alpha,
+            no_depth: false,
+        };
+        m.parts = vec![
+            part(0, 6000, Alpha::Blend),
+            part(6000, n * 3, Alpha::Opaque),
+        ];
+        let (parts, indices) = cut(&m);
+        // the solid one first, in blocks one after the other
+        assert!(parts.len() > 2 && parts.last().is_some_and(|p| p.pipe == 2));
+        let mut at = 0;
+        for p in &parts {
+            assert_eq!(p.indices.start, at);
+            at = p.indices.end;
+            for i in &indices[p.indices.start as usize..at as usize] {
+                let v = m.vertices[*i as usize].pos;
+                assert!((0..3).all(|k| p.bounds[0][k] <= v[k] && v[k] <= p.bounds[1][k]));
+            }
+        }
+        // the see-through one as it was, and nothing lost
+        assert_eq!(indices[indices.len() - 6000..], m.indices[..6000]);
+        let mut all = indices.clone();
+        all.sort_unstable();
+        assert_eq!(all, m.indices);
+    }
 
     #[test]
     fn nearer_things_look_bigger_and_come_first() {
@@ -460,6 +726,7 @@ mod tests {
             turn: None,
             light: 1.0,
             open: None,
+            who: [None; 4],
         };
         // looked at straight on, turned is the same
         let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

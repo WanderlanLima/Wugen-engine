@@ -306,6 +306,8 @@ struct Scenery {
     /// the def's own is below the stage's height (640x480 ones made for
     /// a wide screen); else as the def says.
     rest: Option<f32>,
+    /// The model's pictures went to the GPU and are here no more.
+    spent: bool,
     /// Read ([`StageVisual::load_model`]) and waiting for the GPU.
     model: Option<rugen_formats::glb::Model>,
     scene: Option<rugen_render::SceneId>,
@@ -353,6 +355,7 @@ impl Scenery {
             rest: None,
             model: None,
             scene: None,
+            spent: false,
             light: 1.0,
         })
     }
@@ -462,6 +465,7 @@ impl Scenery {
             turn: None,
             light: 1.0,
             open: None,
+            who: [None; 4],
         }
     }
 
@@ -495,7 +499,14 @@ impl Scenery {
         let low = (half[1] - aim[1]).max(1.0);
         let seen = low / (sp * v.zoom + low * cp / v.away);
         let near = (v.away - seen * cp) * 0.7 * unit;
+        let who = v.who.map(|one| {
+            let [x, z, body, floor] = one?;
+            let own = [x * unit - self.offset[0], body * unit - lift, z * unit];
+            let at = [0, 1, 2].map(|i| own[i] / self.scale[i]);
+            Some((at, floor * unit - lift))
+        });
         rugen_render::SceneView {
+            who,
             eye: [0, 1, 2].map(|i| at[i] + out[i] * v.away * unit),
             scale: self.scale,
             half: half.map(|h| h / (v.zoom * v.away)),
@@ -612,6 +623,7 @@ impl Scenery {
             rest: None,
             model: Some(m),
             scene: None,
+            spent: false,
             light: 1.0,
         }
     }
@@ -1183,6 +1195,7 @@ impl StageVisual {
                 );
                 s.light = s.painted(&m, self.localcoord, self.framing.zoffset);
                 s.model = Some(m);
+                s.spent = false;
             }
             Err(e) => log::warn!("stage model {}: {e}", s.path.display()),
         }
@@ -1280,11 +1293,27 @@ impl StageVisual {
     }
 
     fn upload_model(&mut self, r: &mut Renderer) {
+        let Some(s) = &self.scenery else {
+            return;
+        };
+        if s.scene.is_some() {
+            return;
+        }
+        // given back and drawn again: its pictures are read again
+        if s.spent {
+            self.load_model(false);
+        }
+        let plain = self.plain;
         if let Some(s) = self.scenery.as_mut()
-            && s.scene.is_none()
-            && let Some(m) = &s.model
+            && let Some(m) = &mut s.model
         {
             s.scene = Some(r.add_scene(m));
+            // the GPU has them now; the shape is still asked for the ground
+            // (a plain floor has no file to read them from again)
+            if !plain {
+                m.images = Vec::new();
+                s.spent = true;
+            }
         }
     }
 
@@ -2259,6 +2288,7 @@ mod tests {
             rest: None,
             model: None,
             scene: None,
+            spent: false,
             light: 1.0,
         };
         let (height, zoffset) = (720.0, 660.0);

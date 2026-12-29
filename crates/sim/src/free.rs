@@ -88,6 +88,15 @@ const ABOVE: f32 = 76.0;
 const BELOW: f32 = 34.0;
 /// What it still lets by before it moves at once.
 const SPARE: f32 = 8.0;
+/// However late, it never jumps: this far up or down and across the screen
+/// a tick, and this share nearer or further. (A jump and a dash are slower;
+/// one who is elsewhere at once is caught up with in a few ticks.)
+const GLIDE: [f32; 2] = [4.0, 9.0];
+const GLIDE_ZOOM: f32 = 0.06;
+/// Who is late past the edge is hurried to, up or down so far a tick. Too
+/// much for one picture, and the feet may show this much lower.
+const DEEP: f32 = 34.0;
+const HURRY: f32 = 8.0;
 /// A fighter's height, and how much of the floor under one in the air the
 /// view keeps.
 const TALL: f32 = 66.0;
@@ -249,6 +258,31 @@ impl Cam {
     fn slide(&mut self, who: &[([f32; 3], f32)], u: f32, [_, over, under]: [f32; 3]) {
         let [.., top, foot] = self.frame(who, u);
         self.up += (0.0f32.max(-over - top)).min(under - foot) * u;
+    }
+
+    /// No further from where it `was` than it may go in a tick.
+    fn glide(&mut self, was: &Self, u: f32) {
+        let up = GLIDE[0] * u;
+        self.up = self.up.clamp(was.up - up, was.up + up);
+        let y = up / 2.0 / was.zoom;
+        self.y = self.y.clamp(was.y - y, was.y + y);
+        let most = 1.0 + GLIDE_ZOOM;
+        self.zoom = self.zoom.clamp(was.zoom / most, was.zoom * most);
+        let (dx, dz) = (self.x - was.x, self.z - was.z);
+        let (d, most) = (libm::sqrtf(dx * dx + dz * dz), GLIDE[1] * u / was.zoom);
+        if d > most {
+            (self.x, self.z) = (was.x + dx / d * most, was.z + dz / d * most);
+        }
+    }
+
+    /// Hurry to who is about to be left behind, `main` before the others.
+    fn hurry(&mut self, who: &[([f32; 3], f32)], main: usize, u: f32) {
+        let up = self.up;
+        let deep = [LATE, ABOVE + SPARE, BELOW + DEEP];
+        self.slide(who, u, [LATE, ABOVE + SPARE, BELOW + SPARE]);
+        self.slide(who, u, deep);
+        self.slide(&who[main..][..1], u, deep);
+        self.up = self.up.clamp(up - HURRY * u, up + HURRY * u);
     }
 
     /// Follow at once who is past `side` left or right.
@@ -1296,6 +1330,7 @@ impl World {
             })
             .collect();
         if scene {
+            let was = cam;
             let floor = self.drawn_floor(self.free.scene_by);
             cam.zoom += (SCENE_ZOOM - cam.zoom) * 0.2;
             cam.up += (SCENE_FLOOR * u - cam.up) * 0.2;
@@ -1305,10 +1340,19 @@ impl World {
             for (&i, one) in who.iter().zip(&seen) {
                 let p = &self.players[i];
                 let apart = i != self.free.scene_by && p.state_owner == p.data && p.data != own;
-                if apart && p.ctrl {
-                    let late = [LATE, ABOVE + SPARE, BELOW + SPARE];
-                    cam.chase(std::slice::from_ref(one), u, LATE);
-                    cam.slide(std::slice::from_ref(one), u, late);
+                // (one in a jump has no control and is as free)
+                if apart && (p.ctrl || p.move_type == MoveType::I) {
+                    let one = std::slice::from_ref(one);
+                    let eased = (cam.up - was.up).abs().max(GLIDE[0] * u);
+                    cam.chase(one, u, LATE);
+                    let (dx, dz) = (cam.x - was.x, cam.z - was.z);
+                    let most = HURRY * u / cam.zoom / libm::sqrtf(dx * dx + dz * dz).max(0.001);
+                    if most < 1.0 {
+                        (cam.x, cam.z) = (was.x + dx * most, was.z + dz * most);
+                    }
+                    cam.slide(one, u, [LATE, ABOVE + SPARE, BELOW + SPARE]);
+                    cam.up = cam.up.clamp(was.up - eased, was.up + eased);
+                    cam.hurry(one, 0, u);
                 }
             }
         } else if !seen.is_empty() {
@@ -1357,6 +1401,12 @@ impl World {
             // too much for one picture: the player first
             let main = who.iter().position(|&i| self.players[i].ai_level == 0);
             cam.slide(&seen[main.unwrap_or(0)..][..1], u, late);
+            let was = self.free.cam;
+            if was.placed {
+                cam.glide(&was, u);
+                // (nobody is left behind for it, the player least of all)
+                cam.hurry(&seen, main.unwrap_or(0), u);
+            }
         }
         self.free.cam = cam;
         (self.cam_x, self.cam_y, self.cam_zoom) = (cam.x, 0.0, 1.0);
@@ -1415,6 +1465,17 @@ impl World {
                 [far, self.drawn_floor(i) - self.flight(i)]
             })
             .min_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut who = [None; 4];
+        let shown = (0..self.players.len()).filter(|&i| {
+            let p = &self.players[i];
+            !p.removed && !p.standby && p.helper_index == 0 && p.player_type
+        });
+        for (one, i) in who.iter_mut().zip(shown) {
+            let (at, floor) = (self.free_spot(i), self.drawn_floor(i));
+            let up = -self.players[i].pos[1].min(0.0) * self.local_scale(i);
+            let body = floor + up + TALL / 2.0 * u;
+            *one = Some([at.x, at.z, body, floor - self.flight(i)]);
+        }
         FreeView {
             at: [cam.x, cam.z],
             y: cam.y,
@@ -1424,6 +1485,7 @@ impl World {
             zoom: cam.zoom,
             lift: LIFT * u + cam.up,
             first,
+            who,
         }
     }
 }
@@ -1439,12 +1501,52 @@ pub struct FreeView {
     pub lift: f32,
     /// How far from the camera the nearest fighter is, and its floor.
     pub first: Option<[f32; 2]>,
+    /// Where the fighters are: across, near, the height of their middle and
+    /// of the floor under them.
+    pub who: [Option<[f32; 4]>; 4],
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{CharData, Stage};
+
+    #[test]
+    fn a_late_camera_glides_and_hurries_but_never_jumps() {
+        let was = Cam {
+            zoom: 0.5,
+            ..Cam::default()
+        };
+        let mut cam = Cam {
+            x: 300.0,
+            y: 90.0,
+            up: -80.0,
+            zoom: 0.9,
+            ..was
+        };
+        cam.glide(&was, 1.0);
+        assert_eq!(cam.up, -GLIDE[0]);
+        assert!((cam.x - GLIDE[1] / 0.5).abs() < 0.001 && cam.z == 0.0);
+        assert!((cam.y - GLIDE[0]).abs() < 0.001);
+        assert!((cam.zoom - 0.5 * (1.0 + GLIDE_ZOOM)).abs() < 0.001);
+        // one far under the picture is caught up with in a few ticks
+        let low = [([0.0, 0.0, -400.0], TALL)];
+        let mut cam = was;
+        let mut ticks = 0;
+        loop {
+            let up = cam.up;
+            cam.hurry(&low, 0, 1.0);
+            let went = (cam.up - up).abs();
+            assert!(went <= HURRY + 0.001);
+            if went < 0.001 {
+                break;
+            }
+            ticks += 1;
+        }
+        assert!((5..30).contains(&ticks), "{ticks}");
+        let [.., foot] = cam.frame(&low, 1.0);
+        assert!(foot <= BELOW + SPARE + 0.01, "{foot}");
+    }
 
     fn world(on: bool) -> Option<World> {
         let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
