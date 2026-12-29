@@ -13,6 +13,7 @@
     <string name="update_text">Version %1$s (%2$d MB). Your content stays.</string>
     <string name="update_now">Update</string>
     <string name="up_to_date">Wugen is up to date</string>
+    <string name="test_build">This is the test version: a new one comes as an APK</string>
     <string name="update_failed">Update: %1$s</string>
     <string name="allow_install">Allow Wugen to install its updates, then come back</string>
     <string name="downloading">Downloading %1$s</string>

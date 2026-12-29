@@ -25,6 +25,8 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   ABIS: ${{ inputs.abis || 'arm64-v8a' }}
+  # any other branch makes an app that installs beside the published one
+  TRIAL: ${{ github.ref != 'refs/heads/main' && '-PrugenTest' || '' }}
 
 jobs:
   apk:
@@ -81,7 +83,7 @@ jobs:
             [ "$wait" = 0 ] && exit 1
             sleep "$wait"
           done
-          ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER"
+          ./gradlew --no-daemon assembleRelease "-PrugenAbis=$ABIS" "-PrugenBuild=$GITHUB_RUN_NUMBER" $TRIAL
       - name: The APK holds the game
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
@@ -99,6 +101,9 @@ jobs:
           done
           "$tools/apksigner" verify --print-certs "$apk"
           "$tools/aapt2" dump badging "$apk" | head -5
+          id=io.github.wanderlanlima.wugen
+          [ -z "$TRIAL" ] || id=$id.teste
+          "$tools/aapt2" dump badging "$apk" | grep -q "^package: name='$id' "
           mkdir out && cp "$apk" out/wugen-android.apk
           (cd out && sha256sum wugen-android.apk | tee wugen-android.apk.sha256)
           # what the installed game reads to offer this build (Updater.java)

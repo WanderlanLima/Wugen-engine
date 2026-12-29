@@ -768,6 +768,16 @@ Na main do Wugen-Server desde 26/12 (`aed2382`, 0.1.17), com o ok do dono.
 - BEYOND 1.0.9 lido em 28/12: modos 3D quase iguais (`COMO-FUNCIONA.md`).
 - Em 18 lutas simuladas (antes das builds) o jogador ganhou 1.
 
+### APK de teste ao lado do publicado, 29/12/2026
+
+Fora da `main`, `android.yml` passa `-PrugenTest`: o APK sai como outro
+aplicativo (`io.github.wanderlanlima.wugen.teste`, "Wugen Teste", ícone
+vermelho) e instala ao lado do publicado. A pasta `Wugen` é a mesma para os
+dois (lutadores, ajustes, builds); o que é privado de cada app não é: a chave
+do dono fica só no aplicativo publicado, então o Modo Adm publica por ele. O
+de teste não procura atualização, e o link de convite `rugen:` abre o
+publicado.
+
 ### Builds nas arenas (Free Arena e Arena Brawl), 28/12/2026
 
 Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.

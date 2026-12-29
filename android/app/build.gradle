@@ -24,6 +24,9 @@ abis.each {
         throw new GradleException("rugenAbis: unknown ABI '$it' (one of ${targets.keySet()})")
     }
 }
+// -PrugenTest: a test build is an app of its own beside the published one
+// (another id, name and icon; the Wugen folder is the same)
+def trial = project.hasProperty('rugenTest')
 def minApi = 26
 def jniDir = layout.buildDirectory.dir('rust/jniLibs')
 def assetDir = layout.buildDirectory.dir('rugen/assets')
@@ -34,7 +37,10 @@ android {
     ndkVersion '27.3.13750724'
 
     defaultConfig {
-        applicationId 'io.github.wanderlanlima.wugen'
+        applicationId trial ? 'io.github.wanderlanlima.wugen.teste' : 'io.github.wanderlanlima.wugen'
+        manifestPlaceholders = trial
+            ? [appLabel: 'Wugen Teste', appIcon: '@mipmap/ic_launcher_test', linkScheme: 'rugen-teste']
+            : [appLabel: '@string/app_name', appIcon: '@mipmap/ic_launcher', linkScheme: 'rugen']
         minSdk minApi
         targetSdk 35
         // -PrugenBuild=<n>: the CI run, so that each APK installs over the last

@@ -71,6 +71,13 @@ final class Updater {
 
     /** Ask for the latest build; `manual` answers in any case. */
     synchronized void check(boolean manual) {
+        if (activity.getPackageName().endsWith(".teste")) {
+            // the releases are another app's
+            if (manual) {
+                toast(activity.getString(R.string.test_build));
+            }
+            return;
+        }
         long now = System.currentTimeMillis();
         if (busy || (!manual && now - checkedAt < CHECK_EVERY_MS)) {
             return;
