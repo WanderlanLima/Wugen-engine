@@ -258,12 +258,25 @@ pub fn open(text: &str, own: Option<&PublicKey>) -> anyhow::Result<Panel> {
     let blob: SignedBlob = serde_json::from_str(text)?;
     let (p, k) = trust::open::<Panel>(&blob, PURPOSE, None)?;
     anyhow::ensure!(trusted(&k, own), "signed by {k}, not by the owner");
+    readable(p)
+}
+
+fn readable(p: Panel) -> anyhow::Result<Panel> {
     anyhow::ensure!(
         p.version == VERSION,
         "version {}, this game reads {VERSION}",
         p.version
     );
     Ok(p)
+}
+
+/// A panel signed by a device the game no longer knows, for the owner to sign
+/// again: only on one it does know (`mine`), from the owner's own release.
+/// Never what a player's game believes.
+pub fn left_behind(text: &str, mine: bool) -> anyhow::Result<Panel> {
+    anyhow::ensure!(mine, "this device cannot publish either");
+    let blob: SignedBlob = serde_json::from_str(text)?;
+    readable(trust::open::<Panel>(&blob, PURPOSE, None)?.0)
 }
 
 /// What holds now, and what that was made of: the panel as it was published
@@ -529,8 +542,13 @@ mod tests {
             open(&feed, Some(&own)).is_err(),
             "signed for something else"
         );
+        // the device that signed it was taken off the list
+        assert_eq!(left_behind(&signed(&p, &other), true).unwrap(), p);
+        assert!(left_behind(&signed(&p, &other), false).is_err());
+        assert!(left_behind(&forged, true).is_err(), "changed on the way");
         p.version = 9;
         assert!(open(&signed(&p, &owner), Some(&own)).is_err(), "too new");
+        assert!(left_behind(&signed(&p, &owner), true).is_err(), "too new");
     }
 
     #[test]

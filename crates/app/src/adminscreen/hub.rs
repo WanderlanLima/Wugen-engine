@@ -880,6 +880,13 @@ impl Page {
                 tab("RESOLVER", SAFETY),
             );
         }
+        if s.resign {
+            say(
+                "PUBLIQUE DE NOVO".into(),
+                "O APARELHO QUE PUBLICOU ANTES SAIU DA LISTA",
+                tab("RESOLVER", PUBLISH),
+            );
+        }
         let b = admin::get(&self.lib).outbox();
         let failed = b.jobs.iter().filter(|j| matches!(j.step, Step::Failed(_)));
         let failed = failed.count();

@@ -72,6 +72,10 @@ const LAUNCH: usize = 13;
 const BALANCE: usize = 14;
 const NUMBERS: usize = 15;
 const WORLDS: usize = 16;
+
+/// What was published was signed by a device that is off the list.
+const AGAIN: &str =
+    "O APARELHO QUE PUBLICOU SAIU DA LISTA. PUBLIQUE DE NOVO PARA OS JOGADORES RECEBEREM.";
 /// Letters of an event's title and text, and of a fighter's name.
 const LONG: [usize; 3] = [40, 240, 60];
 /// And of a tag in the owner's words.
@@ -2380,6 +2384,7 @@ impl Page {
             "headline": view.headline,
             // always at hand: what waits, how it will look, and publishing it
             "draft": match changes.len() {
+                0 if s.resign => main("PUBLICAR DE NOVO", &format!("tab:{PUBLISH}")),
                 0 => btn("TUDO PUBLICADO", &format!("tab:{PUBLISH}")),
                 n => main(&format!("PUBLICAR {}", plural(n, "MUDANÇA", "MUDANÇAS")), &format!("tab:{PUBLISH}")),
             },
@@ -2521,6 +2526,9 @@ impl Page {
         }
         if s.foreign && self.choosing.is_none() {
             return admin::FOREIGN.into();
+        }
+        if s.resign && self.choosing.is_none() && [HOME, PUBLISH].contains(&self.tab) {
+            return AGAIN.into();
         }
         match (&self.choosing, self.tab) {
             (Some(For::Filter), _) => "TOQUE NO UNIVERSO QUE QUER VER.",
@@ -3371,9 +3379,11 @@ impl Page {
             })
             .collect::<Vec<_>>();
         let mut acts = Vec::new();
-        if !changes.is_empty() && !self.leaving {
+        if (s.resign || !changes.is_empty()) && !self.leaving {
             let publish = self.twice("publish", "PUBLICAR", "PUBLICAR MESMO?");
             acts.push(main(publish, "publish"));
+        }
+        if !changes.is_empty() && !self.leaving {
             acts.push(btn("PRÉVIA NO JOGO", "preview"));
             let drop = self.twice("drop", "DESCARTAR TUDO", "DESCARTAR MESMO?");
             acts.push(danger(drop, "drop"));
@@ -3384,6 +3394,7 @@ impl Page {
                 "NO RASCUNHO",
                 "OS JOGADORES RECEBEM QUANDO ABRIREM O JOGO, SEM BAIXAR UM APK NOVO.",
             ),
+            Some(_) if s.resign => about("PUBLICAR DE NOVO", "NADA NO RASCUNHO", AGAIN),
             Some(p) => about(
                 "EM DIA",
                 &format!("PUBLICAÇÃO {} · {}", p.serial, owner::say_when(p.when)),
