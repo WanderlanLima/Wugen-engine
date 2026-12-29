@@ -74,6 +74,14 @@ struct Row {
     help: String,
 }
 
+/// The cameras and the aims of a Free Arena and an Arena Brawl.
+pub fn arena_cameras() -> [&'static str; 2] {
+    ["WUGEN", "BEYOND"]
+}
+pub fn arena_aims() -> [&'static str; 2] {
+    [t("options.aim_strong"), t("options.aim_soft")]
+}
+
 fn on_off(b: bool) -> Widget {
     Widget::Choice(
         vec![t("common.off").into(), t("common.on").into()],
@@ -147,6 +155,26 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 on_off(c.game.fast_fall),
                 String::new(),
                 t("options.fast_fall_help"),
+            ),
+            row(
+                "arena_camera",
+                t("options.arena_camera"),
+                Widget::Choice(
+                    arena_cameras().map(String::from).to_vec(),
+                    Some(usize::from(c.game.arena_still)),
+                ),
+                String::new(),
+                t("options.arena_camera_help"),
+            ),
+            row(
+                "arena_aim",
+                t("options.arena_aim"),
+                Widget::Choice(
+                    arena_aims().map(String::from).to_vec(),
+                    Some(usize::from(c.game.arena_soft)),
+                ),
+                String::new(),
+                t("options.arena_aim_help"),
             ),
             row(
                 "arena_ai",
@@ -1344,6 +1372,8 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "air_dash" => c.game.air_dash = !c.game.air_dash,
         "ask_keep" => c.content.ask_keep = !c.content.ask_keep,
         "fast_fall" => c.game.fast_fall = !c.game.fast_fall,
+        "arena_camera" => c.game.arena_still = !c.game.arena_still,
+        "arena_aim" => c.game.arena_soft = !c.game.arena_soft,
         "dizzy" => c.game.dizzy = !c.game.dizzy,
         "guard_break" => c.game.guard_break = !c.game.guard_break,
         "just_defend" => c.game.just_defend = !c.game.just_defend,
@@ -1500,6 +1530,8 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "air_dash" => c.game.air_dash = on,
         "ask_keep" => c.content.ask_keep = on,
         "fast_fall" => c.game.fast_fall = on,
+        "arena_camera" => c.game.arena_still = on,
+        "arena_aim" => c.game.arena_soft = on,
         "dizzy" => c.game.dizzy = on,
         "guard_break" => c.game.guard_break = on,
         "just_defend" => c.game.just_defend = on,
@@ -2089,14 +2121,14 @@ mod tests {
         assert_eq!(c.game.round_time, 0, "clamped at the end");
         adjust(&mut c, "round_time", 1, true);
         assert_eq!(c.game.round_time, 30, "enter wraps");
-        let d = options_data(0, &c, &[], Some("rows[7].row"));
+        let d = options_data(0, &c, &[], Some("rows[9].row"));
         assert!(
             d["help"]
                 .as_str()
                 .unwrap()
                 .starts_with("Normal: fighters already")
         );
-        let d = options_data(0, &c, &[], Some("rows[8].row"));
+        let d = options_data(0, &c, &[], Some("rows[10].row"));
         assert_eq!(d["rows"][1]["sel"], 0);
         assert!(
             d["help"]

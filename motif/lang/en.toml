@@ -901,6 +901,12 @@ fit_failed = "COULD NOT PREPARE IT"
 fit_next = "Online matches use it by themselves from now on."
 
 [options]
+aim_soft = "SOFT"
+aim_strong = "STRONG"
+arena_aim = "3D ARENA AIM"
+arena_aim_help = "Strong turns attacks to the enemy. Soft hardly turns them."
+arena_camera = "3D ARENA CAMERA"
+arena_camera_help = "Wugen turns by itself. BEYOND turns only when you drag the screen."
 dizzy = "DIZZY"
 dizzy_help = "Offline: hits fill a stun bar; when it runs out the fighter is left dizzy for a moment."
 guard_break = "GUARD BREAK"
@@ -1155,6 +1161,8 @@ rule_sounds = "RULE SOUNDS"
 rule_sounds_help = "Sounds for parries, clashes, items and the other rules."
 
 [pause]
+arena_aim = "AIM"
+arena_camera = "CAMERA"
 button_config = "BUTTON CONFIG"
 close_debugger = "CLOSE DEBUGGER"
 display = "DISPLAY"

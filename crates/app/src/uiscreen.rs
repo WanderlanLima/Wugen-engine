@@ -518,6 +518,24 @@ pub struct UiScreen {
     admin: Option<crate::adminscreen::Page>,
 }
 
+/// An arena's camera and aim on the pause menu ([`crate::settings`]' ids).
+const ARENA_ROWS: [&str; 2] = ["arena_camera", "arena_aim"];
+
+fn arena_rows(c: &Config) -> Vec<Value> {
+    let of = [
+        (crate::settings::arena_cameras(), c.game.arena_still),
+        (crate::settings::arena_aims(), c.game.arena_soft),
+    ];
+    let row = |(id, (options, on)): (&str, ([&str; 2], bool))| {
+        let go = format!("arena:{id}");
+        json!({
+            "id": id, "label": t(&format!("pause.{id}")), "options": options,
+            "sel": usize::from(on), "left": go, "right": go, "press": go,
+        })
+    };
+    ARENA_ROWS.into_iter().zip(of).map(row).collect()
+}
+
 /// What the pause menu shows.
 pub struct PauseInfo {
     /// Side that paused (0 = 1P).
@@ -533,6 +551,8 @@ pub struct PauseInfo {
     pub mode: Option<Mode>,
     /// TRAINING: the training lab's settings, edited by the menu.
     pub training: Option<TrainingInfo>,
+    /// A Free Arena or an Arena Brawl: its camera and aim are here too.
+    pub arena: bool,
     /// A fight against a bot of an online bracket: no second try, and
     /// leaving it is giving it up.
     pub counts: bool,
@@ -2004,6 +2024,29 @@ impl UiScreen {
                         json!({ "id": "debugger", "label": label, "action": "debugger" }),
                     );
                 }
+                // an arena's camera and aim (in Training: on its DISPLAY panel)
+                let arena: Vec<Value> = info
+                    .filter(|p| p.arena)
+                    .map(|_| arena_rows(&self.config))
+                    .unwrap_or_default();
+                if training.is_none() {
+                    let at = menu.iter().position(|m| m["id"] == "controls");
+                    let at = at.unwrap_or(menu.len());
+                    for (k, r) in arena.iter().enumerate() {
+                        let sel = r["sel"].as_u64().unwrap_or(0) as usize;
+                        let now = r["options"][sel].as_str().unwrap_or_default();
+                        let label = r["label"].as_str().unwrap_or_default();
+                        let line = json!({
+                            "id": r["id"], "label": format!("{label}: {now}"),
+                            "action": r["press"], "right": r["press"],
+                        });
+                        menu.insert(at + k, line);
+                    }
+                }
+                let mut display = training.map_or(json!([]), |t| t.cfg.display_json());
+                if let Some(rows) = display.as_array_mut().filter(|_| training.is_some()) {
+                    rows.extend(arena);
+                }
                 // Survival carries P1's life between fights: a restarted round
                 // would hand it back full
                 if info.is_some_and(|p| p.mode == Some(Mode::Survival) || p.counts) {
@@ -2058,7 +2101,7 @@ impl UiScreen {
                     "show_moves": panel == "moves",
                     "show_display": panel == "display",
                     "show_dummy": panel == "dummy",
-                    "display": training.map_or(json!([]), |t| t.cfg.display_json()),
+                    "display": display,
                     "dummy": training.map_or(json!([]), |t| t.cfg.dummy_json()),
                     "rec": training.map_or(json!({}), TrainingInfo::rec_json),
                     "who": who,
@@ -3103,6 +3146,28 @@ impl UiScreen {
             };
         }
         if self.kind == UiKind::Pause {
+            // (`arena:<row>`, or a value of it: `pick:<row>:<value>`)
+            let row = |a: &str| ARENA_ROWS.into_iter().find(|r| *r == a);
+            let hit = if let Some(id) = a.strip_prefix("arena:").and_then(row) {
+                crate::settings::adjust(&mut self.config, id, 1, true)
+            } else if let Some((id, value)) =
+                a.strip_prefix("pick:").and_then(|a| a.split_once(':'))
+                && let Some(id) = row(id)
+            {
+                let of = arena_rows(&self.config);
+                let own = of.iter().find(|r| r["id"] == id);
+                let at = own.and_then(|r| r["options"].as_array()?.iter().position(|o| o == value));
+                at.is_some_and(|i| {
+                    crate::settings::pick(&mut self.config, id, &i.to_string());
+                    true
+                })
+            } else {
+                false
+            };
+            if hit {
+                self.refresh_data(sys);
+                return None;
+            }
             if let Some(t) = self.pause.as_mut().and_then(|p| p.training.as_mut()) {
                 if t.cfg.action(a) {
                     self.refresh_data(sys);

@@ -897,6 +897,12 @@ fit_failed = "HAZIRLANAMADI"
 fit_next = "Bundan sonra çevrimiçi maçlarda kendiliğinden kullanılır."
 
 [options]
+aim_soft = "HAFİF"
+aim_strong = "GÜÇLÜ"
+arena_aim = "3D ARENA NİŞANI"
+arena_aim_help = "Güçlü, saldırıyı rakibe çevirir. Hafif neredeyse çevirmez."
+arena_camera = "3D ARENA KAMERASI"
+arena_camera_help = "Wugen kendi döner. BEYOND yalnızca ekranı sürüklersen döner."
 dizzy = "SERSEMLEME"
 dizzy_help = "Çevrimdışı: vuruşlar bir çubuğu doldurur; bitince dövüşçü kısa süre sersemler."
 guard_break = "SAVUNMA KIRILMASI"
@@ -1151,6 +1157,8 @@ rule_sounds = "KURAL SESLERİ"
 rule_sounds_help = "Savuşturma, çarpışma, eşya ve diğer kuralların sesleri."
 
 [pause]
+arena_aim = "NİŞAN"
+arena_camera = "KAMERA"
 button_config = "TUŞ AYARLARI"
 close_debugger = "DEBUGGER'I KAPAT"
 display = "GÖRÜNTÜ"

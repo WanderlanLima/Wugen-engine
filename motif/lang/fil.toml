@@ -897,6 +897,12 @@ fit_failed = "HINDI NAIHANDA"
 fit_next = "Mula ngayon, kusa itong gagamitin online."
 
 [options]
+aim_soft = "BANAYAD"
+aim_strong = "MALAKAS"
+arena_aim = "TUTOK SA 3D ARENA"
+arena_aim_help = "Malakas: humaharap ang atake sa kalaban. Banayad: halos hindi."
+arena_camera = "CAMERA NG 3D ARENA"
+arena_camera_help = "Kusang umiikot ang Wugen. Ang BEYOND ay umiikot lang kapag hinila mo ang screen."
 dizzy = "PAGKAHILO"
 dizzy_help = "Offline: pinupuno ng mga tama ang isang bar; kapag naubos, nahihilo saglit ang manlalaban."
 guard_break = "PAGSIRA NG DEPENSA"
@@ -1151,6 +1157,8 @@ rule_sounds = "TUNOG NG MGA RULE"
 rule_sounds_help = "Tunog ng parry, clash, item at iba pang rule."
 
 [pause]
+arena_aim = "TUTOK"
+arena_camera = "CAMERA"
 button_config = "BUTTON CONFIG"
 close_debugger = "ISARA ANG DEBUGGER"
 display = "DISPLAY"

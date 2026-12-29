@@ -831,6 +831,7 @@ impl Shell {
     /// The pad follows the fight on screen: an arena has buttons of its own.
     fn sync_fight(&mut self) {
         self.touch.depth = self.depth_fight();
+        self.touch.look = self.config.game.arena_still;
         self.touch.arena = match &mut self.screen {
             Screen::Match(m) => {
                 let i = m.world.side_leader(0).unwrap_or(0);
@@ -880,6 +881,14 @@ impl Shell {
             self.sync_fight();
             let l = self.touch.layout(w, h, &self.config.touch);
             self.touch.pad.event(f, &l);
+            let ([dx, dy], back) = self.touch.pad.look();
+            if let Screen::Match(m) = &mut self.screen {
+                if back {
+                    m.feel.reset();
+                } else {
+                    m.feel.drag([dx / h, dy / h]);
+                }
+            }
             self.touch.macros.hold(self.touch.pad.macros(&l));
             self.input.set_touch(self.touch.pad.mask(&l));
             return;
@@ -1147,6 +1156,7 @@ impl Shell {
             mode: setup.mode.filter(|_| !setup.tutorial),
             training,
             counts: self.bot_fight.is_some(),
+            arena: m.world.in_free(),
         };
         match UiScreen::load_pause(
             &self.motif_dir,
@@ -3669,6 +3679,7 @@ impl Shell {
                         if let Some(r) = self.replay.take() {
                             m.playback = Some((r.inputs, 0));
                             m.edit_plan = r.edits;
+                            m.feel_plan = r.feels;
                         }
                         let initial = m.world.events.clone();
                         m.handle_events(initial, &mut self.audio);
@@ -4228,6 +4239,17 @@ impl Shell {
                         }
                         self.training_cfg = cfg;
                     }
+                    // so do an arena's camera and aim, and they are kept
+                    let (own, new) = (&mut self.config.game, &p.config.game);
+                    let new = (new.arena_still, new.arena_soft);
+                    if (own.arena_still, own.arena_soft) != new {
+                        (own.arena_still, own.arena_soft) = new;
+                        let saved = &mut self.saved.game;
+                        (saved.arena_still, saved.arena_soft) = new;
+                        if let Err(e) = self.saved.save(&self.lib.root) {
+                            log::warn!("camera and aim not saved: {e}");
+                        }
+                    }
                     // START, Esc and a pad's Select / Back resume
                     if resume.is_none() && (pad_pause.is_some() || start_side.is_some()) {
                         resume = Some(Transition::Resume);
@@ -4248,6 +4270,8 @@ impl Shell {
                 }
             }
             Screen::Match(m) => {
+                let game = &self.config.game;
+                (m.feel.still, m.feel.soft) = (game.arena_still, game.arena_soft);
                 // START, Esc or a pad's Select/Back opens the pause menu in
                 // local matches (S is the fighters' button: power charge, taunts)
                 // START ending a training recording does nothing else

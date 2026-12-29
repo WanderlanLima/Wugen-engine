@@ -897,6 +897,12 @@ fit_failed = "GAGAL DISIAPKAN"
 fit_next = "Mulai sekarang dipakai otomatis saat online."
 
 [options]
+aim_soft = "HALUS"
+aim_strong = "KUAT"
+arena_aim = "BIDIKAN ARENA 3D"
+arena_aim_help = "Kuat memutar serangan ke lawan. Halus hampir tidak memutar."
+arena_camera = "KAMERA ARENA 3D"
+arena_camera_help = "Wugen berputar sendiri. BEYOND hanya berputar saat layar digeser."
 dizzy = "PUSING"
 dizzy_help = "Offline: pukulan mengisi bar; saat habis, petarung pusing sejenak."
 guard_break = "PERTAHANAN PECAH"
@@ -1151,6 +1157,8 @@ rule_sounds = "SUARA ATURAN"
 rule_sounds_help = "Suara tangkisan, benturan, item, dan aturan lain."
 
 [pause]
+arena_aim = "BIDIKAN"
+arena_camera = "KAMERA"
 button_config = "KONFIGURASI TOMBOL"
 close_debugger = "TUTUP DEBUGGER"
 display = "TAMPILAN"

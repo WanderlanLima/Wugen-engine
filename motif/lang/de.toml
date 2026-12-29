@@ -897,6 +897,12 @@ fit_failed = "VORBEREITEN FEHLGESCHLAGEN"
 fit_next = "Ab jetzt wird sie online von selbst benutzt."
 
 [options]
+aim_soft = "SANFT"
+aim_strong = "STARK"
+arena_aim = "ZIELEN IN 3D-ARENEN"
+arena_aim_help = "Stark dreht Angriffe zum Gegner. Sanft dreht sie kaum."
+arena_camera = "KAMERA DER 3D-ARENEN"
+arena_camera_help = "Wugen dreht sich selbst. BEYOND nur, wenn du über den Bildschirm ziehst."
 dizzy = "BENOMMENHEIT"
 dizzy_help = "Offline: Treffer füllen eine Leiste; ist sie leer, ist der Kämpfer kurz benommen."
 guard_break = "DECKUNGSBRUCH"
@@ -1151,6 +1157,8 @@ rule_sounds = "REGELKLÄNGE"
 rule_sounds_help = "Klänge für Paraden, Zusammenstöße, Items und andere Regeln."
 
 [pause]
+arena_aim = "ZIELEN"
+arena_camera = "KAMERA"
 button_config = "TASTENBELEGUNG"
 close_debugger = "DEBUGGER SCHLIESSEN"
 display = "ANZEIGE"

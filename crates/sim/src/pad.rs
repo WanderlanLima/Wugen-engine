@@ -137,7 +137,7 @@ pub(crate) struct Pad {
     wait: i32,
     /// Stepping in: how near to come (stage units) and ticks left.
     lunge: f32,
-    lunge_time: i32,
+    pub(crate) lunge_time: i32,
     /// Not up again yet; what is left of the peace after it; how often of late,
     /// and until when that counts.
     rising: bool,

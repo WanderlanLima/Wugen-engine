@@ -897,6 +897,12 @@ fit_failed = "NIE UDAŁO SIĘ PRZYGOTOWAĆ"
 fit_next = "Od teraz w sieci będzie używana sama."
 
 [options]
+aim_soft = "LEKKIE"
+aim_strong = "MOCNE"
+arena_aim = "CELOWANIE NA ARENACH 3D"
+arena_aim_help = "Mocne obraca cios do wroga. Lekkie prawie go nie obraca."
+arena_camera = "KAMERA AREN 3D"
+arena_camera_help = "Wugen obraca się sama. BEYOND tylko, gdy przeciągasz po ekranie."
 dizzy = "OGŁUSZENIE"
 dizzy_help = "Offline: ciosy zapełniają pasek; gdy się skończy, zawodnik jest na chwilę ogłuszony."
 guard_break = "ZŁAMANIE GARDY"
@@ -1151,6 +1157,8 @@ rule_sounds = "DŹWIĘKI ZASAD"
 rule_sounds_help = "Dźwięki parowania, zderzeń, przedmiotów i innych zasad."
 
 [pause]
+arena_aim = "CELOWANIE"
+arena_camera = "KAMERA"
 button_config = "PRZYCISKI"
 close_debugger = "ZAMKNIJ DEBUGGER"
 display = "WIDOK"

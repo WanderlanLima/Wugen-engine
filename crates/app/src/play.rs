@@ -1294,6 +1294,10 @@ pub struct Match {
     clock_before: Option<(i32, i32)>,
     /// A training replay: the recorded edits and the frame each took effect on.
     pub edit_plan: Vec<(u32, crate::training::Edits)>,
+    /// An arena's camera and aim: as the player has them now, and a
+    /// replay's ([`crate::replay::Replay::feels`]).
+    pub feel: rugen_sim::free::Feel,
+    pub feel_plan: Vec<(u32, rugen_sim::free::Feel)>,
     /// Ticks since the LESSONS were completed (free training follows).
     lessons_over: u32,
 }
@@ -1774,6 +1778,8 @@ impl Match {
             edits: Default::default(),
             clock_before: None,
             edit_plan: Vec::new(),
+            feel: Default::default(),
+            feel_plan: Vec::new(),
             lessons_over: 0,
         })
     }
@@ -2237,6 +2243,20 @@ impl Match {
                 self.edits = want;
             }
             self.edits.apply(&mut self.world);
+            let want = match &self.playback {
+                Some((_, cursor)) => {
+                    let now = cursor.saturating_sub(1) as u32;
+                    let on = self.feel_plan.iter().rev().find(|(at, _)| *at <= now);
+                    on.map_or_else(Default::default, |(_, f)| *f)
+                }
+                None => self.feel,
+            };
+            if self.world.in_free() && want != self.world.free.feel {
+                if let Some(rec) = self.record.as_mut() {
+                    rec.feels.push((rec.inputs.len() as u32, want));
+                }
+                self.world.free.feel = want;
+            }
         }
         if let Some(rec) = self.record.as_mut() {
             rec.inputs.push([inputs[0].bits(), inputs[1].bits()]);
@@ -6066,6 +6086,7 @@ mod tests {
         let rec = m.record.take().expect("recorded");
         let mut p = Match::load(&rec.setup(), &motif, &data, &cfg).expect("replay");
         p.edit_plan = rec.edits.clone();
+        p.feel_plan = rec.feels.clone();
         let n = rec.inputs.len();
         p.playback = Some((rec.inputs, 0));
         let mut hit = false;
@@ -6081,6 +6102,84 @@ mod tests {
         }
         assert!(p.world.players[1].no_ko);
         assert_eq!(p.world.checksum(), want, "the replay plays the same match");
+    }
+
+    /// An arena's camera and aim changed in the middle of a fight, and the
+    /// camera turned under a held stick: the replay goes the same way.
+    #[test]
+    fn a_replay_keeps_how_an_arenas_camera_was_turned() {
+        let base = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let root = base.join("reference/mugen-1.1b1");
+        let kfm = root.join("chars/kfm/kfm.def");
+        if !kfm.exists() {
+            return;
+        }
+        let motif = base.join("motif/themes/ink");
+        let data = root.join("data");
+        let cfg = Config::default();
+        let setup = FightSetup {
+            sim: SimRules {
+                free: true,
+                ..Default::default()
+            },
+            life: None,
+            p1: kfm.clone(),
+            p2: kfm,
+            stage: None,
+            ai: [0, 4],
+            net: None,
+            tutorial: false,
+            ids: [String::new(), String::new()],
+            mode: Some(crate::game::Mode::Free),
+            fighter_size: None,
+            arena_ai: None,
+            round_time: None,
+            teams: None,
+            run: None,
+            seed: Some(9),
+        };
+        let mut audio = None;
+        let mut m = Match::load(&setup, &motif, &data, &cfg).expect("KFM match");
+        let mut rec = crate::replay::Replay::new(
+            &setup,
+            m.world.fighter_size,
+            m.world.arena_ai,
+            m.world.round.config.round_time,
+            m.world.seed(),
+            m.world.life,
+        );
+        rec.sim = m.sim_rules;
+        m.record = Some(rec);
+        for f in 0..700 {
+            m.feel.still = f > 300;
+            m.feel.soft = f > 400;
+            if (450..480).contains(&f) {
+                m.feel.drag([0.02, 0.01]);
+            }
+            let b = Buttons {
+                r: f % 50 < 40,
+                x: f % 50 == 45,
+                ..Default::default()
+            };
+            m.tick([b, Buttons::default()], &mut audio);
+        }
+        assert!(m.world.in_free() && m.world.free.cam.yaw > 1.0);
+        let want = m.world.checksum();
+        let rec = m.record.take().expect("recorded");
+        assert_eq!(rec.feels.len(), 32);
+        let text = serde_json::to_string(&rec).unwrap();
+        let rec: crate::replay::Replay = serde_json::from_str(&text).unwrap();
+        for keep in [true, false] {
+            let mut p = Match::load(&rec.setup(), &motif, &data, &cfg).expect("replay");
+            if keep {
+                p.feel_plan = rec.feels.clone();
+            }
+            p.playback = Some((rec.inputs.clone(), 0));
+            for _ in 0..rec.inputs.len() {
+                p.tick([Buttons::default(); 2], &mut audio);
+            }
+            assert_eq!(p.world.checksum() == want, keep);
+        }
     }
 
     /// LESSONS that outlast the round: the next round's full Training clock
@@ -6234,6 +6333,7 @@ mod tests {
             serde_json::from_slice(&serde_json::to_vec(&rec).unwrap()).unwrap();
         let mut p = Match::load(&rec.setup(), &motif, &data, &cfg).expect("replay");
         p.edit_plan = rec.edits.clone();
+        p.feel_plan = rec.feels.clone();
         let n = rec.inputs.len();
         p.playback = Some((rec.inputs, 0));
         for _ in 0..n {

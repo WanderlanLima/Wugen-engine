@@ -123,7 +123,7 @@ Downloads temporários (`temp.rs`, `keepscreen.rs`, `ui/keep.toml`):
 
 - O que é baixado pela seleção (ou para completar um torneio) é temporário e fica listado em `cache/temporary.json`. Só o que vem da página CATÁLOGO, ou é mantido, fica de vez. No catálogo, um temporário aparece como TEMPORÁRIO, com o botão MANTER.
 - Ao SAIR, a tela KEEP lista os temporários com MANTER TODOS, MANTER MARCADOS, NÃO MANTER NENHUM e NÃO PERGUNTAR DE NOVO. Se o jogo foi fechado de outro jeito (Android), a pergunta vem na próxima abertura.
-- NÃO PERGUNTAR DE NOVO grava `[content] ask_keep = false`: os temporários passam a ser apagados sem perguntar. Para voltar: OPÇÕES › JOGO › PERGUNTAR SE MANTÉM BAIXADOS.
+- NÃO PERGUNTAR DE NOVO grava `[content] ask_keep = false`: os temporários passam a ser apagados sem perguntar. Para voltar: OPÇÕES › GAMEPLAY › PERGUNTAR SE MANTÉM BAIXADOS.
 
 Item 7, equipes no torneio (22/12/2026, commit local):
 
@@ -941,6 +941,23 @@ Sim 240 e app 379 testes passaram. Os botões podem cobrir o inimigo à direita.
   (`SceneView::who`). Onde atrás só há algo 400 unidades abaixo do piso (o fundo
   preto do céu), o morro continua visível (`scene.wgsl`, `behind`): era a mancha
   preta do BT3_MuscleTower.
+
+### Câmera e mira das arenas (29/12/2026)
+
+O dono achou a câmera do APK 148 boa, "mas com algo estranho". Comparado com o
+BEYOND 1.0.9 (`ArenaFree.lua` e o motor), viraram duas opções, na pausa da luta,
+em OPÇÕES › GAMEPLAY e no painel EXIBIÇÃO do Treino. O padrão não mudou.
+
+- `game.arena_still`, CÂMERA WUGEN / BEYOND: na do BEYOND ela nunca gira
+  sozinha (0° na Free Arena, 45° no Brawl; inclinação 24° / 35°; zoom de perto
+  até 0,45 no Brawl; afasta a 0,12). Arrastar o dedo numa área sem botão gira e
+  inclina, dois toques voltam ao começo (`touch.rs`, `look_area`; `Feel::drag`).
+- `game.arena_soft`, MIRA FORTE / SUAVE: na suave o golpe vira no máximo 20°,
+  o que sai de corrida, dash ou voo segue a direção em que ia, e não há o passo
+  à frente (`pad_lunge`). Só para o jogador; o computador mira como antes.
+- `sim/src/free.rs`, `Feel`; muda no meio da luta e o replay guarda cada mudança
+  com o quadro (`Replay::feels`). Nunca no online.
+- Falta: girar pelo mouse e pelo controle; o dono escolher o padrão.
 
 ### Testes
 

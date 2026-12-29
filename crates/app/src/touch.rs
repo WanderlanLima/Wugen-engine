@@ -379,6 +379,8 @@ pub struct Layout {
     pub macros: Vec<Disc>,
     /// An arena's buttons in place of the fighter's own (START stays).
     arena: Option<[Option<Disc>; ARENA.len()]>,
+    /// A finger on the picture turns the camera.
+    look: bool,
     /// The player moved the stick: it answers around itself, not in the
     /// whole lower left.
     stick_moved: bool,
@@ -428,6 +430,7 @@ impl Layout {
             hidden: [false; BUTTONS.len()],
             macros: Vec::new(),
             arena: None,
+            look: false,
             stick_moved: false,
             w,
             h,
@@ -473,6 +476,11 @@ impl Layout {
         if let (true, Some(i)) = (depth, BUTTONS.iter().position(|b| b.1 == "TAG")) {
             self.hidden[i] = false;
         }
+        self
+    }
+
+    pub fn with_look(mut self, look: bool) -> Self {
+        self.look = look;
         self
     }
 
@@ -571,12 +579,28 @@ impl Layout {
         }
         x < self.w * 0.42 && y > self.h * 0.3
     }
+
+    /// Nothing else is there: a finger turns the camera. (Beside a button it
+    /// is a press that missed.)
+    fn look_area(&self, x: f32, y: f32) -> bool {
+        let Some(arena) = self.arena.as_ref().filter(|_| self.look) else {
+            return false;
+        };
+        let clear = |d: &Disc| d.dist(x, y) > d.r * 1.6;
+        !self.stick_area(x, y)
+            && clear(&self.stick)
+            && self.macros.iter().all(clear)
+            && arena.iter().flatten().all(clear)
+            && self.button_bits(x, y) == 0
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Held {
     id: u64,
     stick: bool,
+    /// Turning an arena's camera: how far it has gone.
+    look: Option<f32>,
     x: f32,
     y: f32,
 }
@@ -586,7 +610,15 @@ struct Held {
 #[derive(Clone, Debug, Default)]
 pub struct Pad {
     fingers: Vec<Held>,
+    /// How far the camera was turned and not yet told (pixels), when the
+    /// picture was last tapped, and whether that was twice.
+    turned: [f32; 2],
+    tapped: Option<std::time::Instant>,
+    twice: bool,
 }
+
+/// Two taps on the picture this close together put the camera back.
+const TWICE: std::time::Duration = std::time::Duration::from_millis(350);
 
 impl Pad {
     pub fn event(&mut self, f: Finger, l: &Layout) {
@@ -596,23 +628,51 @@ impl Pad {
                 self.fingers.push(Held {
                     id: f.id,
                     stick: l.stick_area(f.x, f.y),
+                    look: l.look_area(f.x, f.y).then_some(0.0),
                     x: f.x,
                     y: f.y,
                 });
             }
             Phase::Move => {
                 if let Some(h) = self.fingers.iter_mut().find(|h| h.id == f.id) {
+                    if let Some(far) = &mut h.look {
+                        let (dx, dy) = (f.x - h.x, f.y - h.y);
+                        *far += dx.abs() + dy.abs();
+                        self.turned[0] += dx;
+                        self.turned[1] += dy;
+                    }
                     (h.x, h.y) = (f.x, f.y);
                 }
             }
-            Phase::Up | Phase::Cancel => self.fingers.retain(|h| h.id != f.id),
+            Phase::Up | Phase::Cancel => {
+                let was = self.fingers.iter().find(|h| h.id == f.id);
+                let still = was.and_then(|h| h.look).is_some_and(|d| d < l.h * DRAG);
+                if still && f.phase == Phase::Up {
+                    let now = std::time::Instant::now();
+                    let again = self.tapped.is_some_and(|t| now - t < TWICE);
+                    self.twice |= again;
+                    self.tapped = (!again).then_some(now);
+                }
+                self.fingers.retain(|h| h.id != f.id);
+            }
         }
+    }
+
+    /// What the fingers did to an arena's camera since last asked: how far
+    /// they dragged it (pixels), and whether it goes back.
+    pub fn look(&mut self) -> ([f32; 2], bool) {
+        (
+            std::mem::take(&mut self.turned),
+            std::mem::take(&mut self.twice),
+        )
     }
 
     /// Raw mask of everything held (bits as in `input::InputState`).
     pub fn mask(&self, l: &Layout) -> u16 {
         self.fingers.iter().fold(0, |b, h| {
-            b | if h.stick {
+            b | if h.look.is_some() {
+                0
+            } else if h.stick {
                 l.stick_bits(h.x, h.y)
             } else {
                 l.button_bits(h.x, h.y)
@@ -624,7 +684,7 @@ impl Pad {
     pub fn macros(&self, l: &Layout) -> u32 {
         self.fingers
             .iter()
-            .filter(|h| !h.stick)
+            .filter(|h| !h.stick && h.look.is_none())
             .filter_map(|h| l.macro_at(h.x, h.y))
             .fold(0, |b, i| b | 1 << i)
     }
@@ -926,6 +986,8 @@ pub struct Touch {
     pub depth: Option<&'static str>,
     /// The buttons of a Free Arena or an Arena Brawl.
     pub arena: Option<rugen_sim::pad::PadView>,
+    /// A finger on the picture turns its camera.
+    pub look: bool,
     /// Where the fighters are (window pixels: left, top, right, bottom): an
     /// arena's buttons over one let it show.
     pub under: Vec<[f32; 4]>,
@@ -971,6 +1033,7 @@ impl Touch {
         Layout::of(w, h, cfg)
             .with_depth(self.depth.is_some())
             .with_arena(self.arena.as_ref(), cfg.scale)
+            .with_look(self.look)
     }
 
     /// The pad of a Free Arena or an Arena Brawl: the dash shows how many
@@ -983,7 +1046,7 @@ impl Touch {
             .pad
             .fingers
             .iter()
-            .filter(|h| !h.stick)
+            .filter(|h| !h.stick && h.look.is_none())
             .map(|h| l.button_bits(h.x, h.y))
             .collect();
         let (kx, ky) = self.pad.knob(l);
@@ -1985,6 +2048,46 @@ mod tests {
         view.skills[1] = None;
         let l = Layout::new(W, H, 1.0).with_arena(Some(&view), 1.0);
         assert!(l.arena.unwrap()[ARENA_SKILLS + 1].is_none());
+    }
+
+    #[test]
+    fn a_finger_on_the_picture_turns_the_camera() {
+        let view = rugen_sim::pad::PadView {
+            skills: [Some(Default::default()); 3],
+            ..Default::default()
+        };
+        let of = |look| {
+            let l = Layout::new(W, H, 1.0).with_arena(Some(&view), 1.0);
+            l.with_look(look)
+        };
+        let (x, y) = (W * 0.5, H * 0.3);
+        let l = of(true);
+        let mut p = Pad::default();
+        p.event(f(1, Phase::Down, x, y), &l);
+        // (sliding onto a button presses nothing)
+        let hit = l.arena.unwrap()[0].unwrap();
+        p.event(f(1, Phase::Move, hit.x, hit.y), &l);
+        assert_eq!(p.mask(&l), 0);
+        let ([dx, dy], back) = p.look();
+        assert!((dx - hit.x + x).abs() < 0.01 && (dy - hit.y + y).abs() < 0.01 && !back);
+        assert_eq!(p.look(), ([0.0; 2], false));
+        p.event(f(1, Phase::Up, hit.x, hit.y), &l);
+        // two taps put it back, a drag is none
+        for want in [false, true, false] {
+            p.event(f(2, Phase::Down, x, y), &l);
+            p.event(f(2, Phase::Up, x, y), &l);
+            assert_eq!(p.look().1, want);
+        }
+        // every button and the stick are as they were
+        for d in l.arena.unwrap().iter().flatten().chain([&l.stick]) {
+            assert!(!l.look_area(d.x, d.y) && !l.look_area(d.x + d.r * 1.3, d.y));
+        }
+        // with the other camera nothing is there
+        let l = of(false);
+        let mut p = Pad::default();
+        p.event(f(1, Phase::Down, x, y), &l);
+        p.event(f(1, Phase::Move, x + 90.0, y), &l);
+        assert_eq!(p.look(), ([0.0; 2], false));
     }
 
     #[test]

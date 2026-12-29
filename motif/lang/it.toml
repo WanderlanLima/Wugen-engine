@@ -899,6 +899,12 @@ fit_failed = "PREPARAZIONE NON RIUSCITA"
 fit_next = "D'ora in poi online si usa da sola."
 
 [options]
+aim_soft = "LEGGERA"
+aim_strong = "FORTE"
+arena_aim = "MIRA DELLE ARENE 3D"
+arena_aim_help = "Forte gira il colpo verso il nemico. Leggera lo gira appena."
+arena_camera = "CAMERA DELLE ARENE 3D"
+arena_camera_help = "Wugen gira da sola. BEYOND gira solo se trascini sullo schermo."
 dizzy = "STORDIMENTO"
 dizzy_help = "Offline: i colpi riempiono una barra; quando finisce, il lottatore resta stordito per un attimo."
 guard_break = "ROTTURA DELLA GUARDIA"
@@ -1153,6 +1159,8 @@ rule_sounds = "SUONI DELLE REGOLE"
 rule_sounds_help = "Suoni di parate, scontri, oggetti e altre regole."
 
 [pause]
+arena_aim = "MIRA"
+arena_camera = "CAMERA"
 button_config = "CONFIG. PULSANTI"
 close_debugger = "CHIUDI DEBUGGER"
 display = "DISPLAY"

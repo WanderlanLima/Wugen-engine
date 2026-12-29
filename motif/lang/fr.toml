@@ -899,6 +899,12 @@ fit_failed = "PRÉPARATION IMPOSSIBLE"
 fit_next = "Elle servira désormais toute seule en ligne."
 
 [options]
+aim_soft = "DOUCE"
+aim_strong = "FORTE"
+arena_aim = "VISÉE DES ARÈNES 3D"
+arena_aim_help = "Forte tourne le coup vers l'ennemi. Douce le tourne à peine."
+arena_camera = "CAMÉRA DES ARÈNES 3D"
+arena_camera_help = "Wugen tourne seule. BEYOND ne tourne que si vous glissez sur l'écran."
 dizzy = "ÉTOURDISSEMENT"
 dizzy_help = "Hors ligne : les coups remplissent une jauge ; vide, le combattant reste étourdi un instant."
 guard_break = "BRIS DE GARDE"
@@ -1153,6 +1159,8 @@ rule_sounds = "SONS DES RÈGLES"
 rule_sounds_help = "Sons des parades, chocs, objets et autres règles."
 
 [pause]
+arena_aim = "VISÉE"
+arena_camera = "CAMÉRA"
 button_config = "CONFIG. BOUTONS"
 close_debugger = "FERMER LE DÉBOGUEUR"
 display = "AFFICHAGE"

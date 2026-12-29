@@ -57,6 +57,19 @@ const EDGE: f32 = 60.0;
 const PITCH: f32 = 14.0 * PI / 180.0;
 const FAR: f32 = 660.0;
 const ZOOM: (f32, f32) = (0.36, 1.0);
+/// BEYOND's own camera ([`Feel::still`]), in a Free Arena and in an Arena
+/// Brawl: tilt down, turn, how near and far (it pulls back as far as ours:
+/// a phone's buttons take a part of the picture), how fast it pulls back.
+const STILL_PITCH: [f32; 2] = [24.0 * PI / 180.0, 35.0 * PI / 180.0];
+const STILL_YAW: [f32; 2] = [0.0, PI / 4.0];
+const STILL_ZOOM: [(f32, f32); 2] = [(0.36, 1.0), (0.3, 0.45)];
+const STILL_BACK: f32 = 0.12;
+/// The least and the most the player may tilt it to, and the share of the
+/// way it turns there a tick.
+const TILT: (f32, f32) = (8.0 * PI / 180.0, 60.0 * PI / 180.0);
+const STILL_TURN: f32 = 0.35;
+/// The most an attack turns to the enemy with [`Feel::soft`].
+const SOFT: f32 = PI / 9.0;
 /// An Arena Brawl's is steeper, more so to look over a hill, and further.
 const HIGH: [f32; 4] = [22.0, 30.0, 40.0, 55.0];
 const WIDE: (f32, f32) = (0.3, 0.56);
@@ -137,6 +150,35 @@ impl Spot {
     }
 }
 
+/// How the player likes an arena to be. It may change in the middle of a
+/// fight: a replay keeps each change with its frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Feel {
+    /// The camera never turns by itself (BEYOND's): the player turns and
+    /// tilts it, by so much (radians).
+    pub still: bool,
+    pub turn: f32,
+    pub tilt: f32,
+    /// An attack turns to the enemy only a little, and one out of a run, a
+    /// dash or flight goes on the way it went.
+    pub soft: bool,
+}
+
+impl Feel {
+    /// The player's finger went so far over the picture (shares of its
+    /// height, right and down).
+    pub fn drag(&mut self, [x, y]: [f32; 2]) {
+        self.turn = wrap(self.turn + x * PI);
+        self.tilt = (self.tilt + y * PI / 3.0).clamp(-PI / 3.0, PI / 3.0);
+    }
+
+    /// The camera as it was at first.
+    pub fn reset(&mut self) {
+        (self.turn, self.tilt) = (0.0, 0.0);
+    }
+}
+
 /// The match's floor, camera included (the stick is read as it sees it).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Free {
@@ -172,6 +214,7 @@ pub struct Free {
     fx: Vec<Spot>,
     shots: Vec<Spot>,
     pub cam: Cam,
+    pub feel: Feel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -345,6 +388,7 @@ impl Free {
             skills: std::mem::take(&mut self.skills),
             doors: std::mem::take(&mut self.doors),
             builds: self.builds,
+            feel: self.feel,
             ..Self::new(self.on)
         };
     }
@@ -724,14 +768,25 @@ impl World {
                     let (to, now) = (self.toward(i, e), self.heading(i));
                     let turns =
                         (3000..4000).contains(&no) || w.bout.fly || w.pad.dash > 0 || w.pad.run > 0;
-                    let most = if turns { PI } else { BEND };
+                    // (as the player asked: see [`Feel::soft`])
+                    let soft = self.free.feel.soft && self.players[i].ai_level == 0;
+                    let most = match (soft, turns) {
+                        (true, true) if !(3000..4000).contains(&no) => 0.0,
+                        (true, _) => SOFT,
+                        (false, true) => PI,
+                        (false, false) => BEND,
+                    };
                     let d = wrap(to - now);
                     if d.abs() <= most {
                         self.face(i, to);
                     } else if d.abs() < PI / 2.0 {
                         self.face(i, now + d.signum() * most);
                     }
-                    self.pad_lunge(i, e);
+                    if soft {
+                        self.walker_mut(i).pad.lunge_time = 0;
+                    } else {
+                        self.pad_lunge(i, e);
+                    }
                 }
                 continue;
             }
@@ -1297,7 +1352,13 @@ impl World {
         self.free.scene = (self.free.scene - 1).max(0);
         // (a super or a pause is watched from where it began)
         let still = scene || self.supertime > 0 || self.pausetime > 0;
-        if let (Some(&a), false) = (who.first(), still)
+        let kind = usize::from(self.in_brawl());
+        let feel = self.free.feel;
+        if feel.still {
+            let off = wrap(STILL_YAW[kind] + feel.turn - cam.yaw);
+            let k = if cam.placed { STILL_TURN } else { 1.0 };
+            cam.yaw = wrap(cam.yaw + off * k);
+        } else if let (Some(&a), false) = (who.first(), still)
             && let Some(b) = self.nearest_enemy(a)
             && self.free_dist(a, b) > 40.0 * u
         {
@@ -1368,7 +1429,10 @@ impl World {
             }
             let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
             let to = [mid[0] * c - mid[1] * s, mid[0] * s + mid[1] * c];
-            let (pitch, range) = if self.in_brawl() {
+            let (pitch, range) = if feel.still {
+                let tilt = (STILL_PITCH[kind] + feel.tilt).clamp(TILT.0, TILT.1);
+                (tilt, STILL_ZOOM[kind])
+            } else if self.in_brawl() {
                 (self.over_hills(&who, [s, c]), WIDE)
             } else {
                 (PITCH, ZOOM)
@@ -1387,11 +1451,13 @@ impl World {
             if cam.placed {
                 cam.x += (best.x - cam.x) * 0.2;
                 cam.z += (best.z - cam.z) * 0.12;
-                let k = if best.zoom > cam.zoom { 0.05 } else { 0.18 };
+                let back = if feel.still { STILL_BACK } else { 0.18 };
+                let k = if best.zoom > cam.zoom { 0.05 } else { back };
                 cam.zoom += (best.zoom - cam.zoom) * k;
                 cam.up += (best.up - cam.up) * 0.2;
                 cam.y += (best.y - cam.y) * 0.1;
-                cam.pitch += (best.pitch - cam.pitch) * 0.05;
+                let k = if feel.still { STILL_TURN } else { 0.05 };
+                cam.pitch += (best.pitch - cam.pitch) * k;
             } else {
                 (cam, cam.placed) = (best, true);
             }
@@ -1770,6 +1836,63 @@ mod tests {
         w.players[0].helper_index = 0;
         w.players[0].screen_bound = false;
         assert_eq!(w.free_edges(0), (l, r));
+    }
+
+    #[test]
+    fn a_still_camera_turns_only_for_the_player() {
+        let Some(mut w) = world(true) else { return };
+        w.free.feel.still = true;
+        place(&mut w, 0.0, -90.0);
+        run(&mut w, 240, "");
+        assert!(w.free.cam.yaw.abs() < 0.001, "{}", w.free.cam.yaw);
+        assert!((w.free.cam.pitch - STILL_PITCH[0]).abs() < 0.001);
+        // a quarter of a turn, and it stays so in the next round
+        w.free.feel.drag([0.5, 0.0]);
+        run(&mut w, 60, "");
+        assert!((w.free.cam.yaw - PI / 2.0).abs() < 0.001);
+        w.free.clear();
+        assert!(w.free.feel.still && w.free.feel.turn > 1.0);
+        // however far it is dragged, it never lies down nor looks from under
+        for y in [9.0, -9.0] {
+            w.free.feel.drag([0.0, y]);
+            run(&mut w, 60, "");
+            let p = w.free.cam.pitch;
+            assert!((TILT.0 - 0.001..=TILT.1 + 0.001).contains(&p), "{p}");
+        }
+        w.free.feel.reset();
+        run(&mut w, 60, "");
+        assert!(w.free.cam.yaw.abs() < 0.001);
+    }
+
+    #[test]
+    fn a_soft_aim_turns_a_blow_only_a_little() {
+        let off = |soft: bool, dash: i32, ai: i32| {
+            let mut w = world(true)?;
+            w.free.feel.soft = soft;
+            place(&mut w, 50.0, 0.0);
+            run(&mut w, 2, "");
+            // the enemy is 40 degrees to the side as the blow begins
+            let u = w.depth_unit();
+            let a = 40.0 * PI / 180.0;
+            w.free_put(1, 50.0 * u * libm::cosf(a), 50.0 * u * libm::sinf(a));
+            w.walker_mut(0).ang = 0.0;
+            w.walker_mut(0).attack = None;
+            w.walker_mut(0).pad.dash = dash;
+            w.players[0].ai_level = ai;
+            w.players[0].move_type = MoveType::A;
+            w.players[0].state_no = 200;
+            w.free_step();
+            Some(w.walker(0).ang.abs() * 180.0 / PI)
+        };
+        let Some(strong) = off(false, 0, 0) else {
+            return;
+        };
+        assert!((strong - 40.0).abs() < 0.1, "{strong}");
+        assert!((off(true, 0, 0).unwrap() - 20.0).abs() < 0.1);
+        assert!((off(false, 5, 0).unwrap() - 40.0).abs() < 0.1);
+        assert!(off(true, 5, 0).unwrap() < 0.1);
+        // the computer aims as it always did
+        assert!((off(true, 0, 5).unwrap() - 40.0).abs() < 0.1);
     }
 
     #[test]

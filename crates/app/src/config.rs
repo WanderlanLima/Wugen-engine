@@ -292,6 +292,11 @@ pub struct GameCfg {
     pub air_dash: bool,
     /// Hold down while falling to drop faster.
     pub fast_fall: bool,
+    /// Free Arena and Arena Brawl: BEYOND's camera, which only the player
+    /// turns, and attacks that turn to the enemy only a little
+    /// (`rugen_sim::free::Feel`).
+    pub arena_still: bool,
+    pub arena_soft: bool,
     /// Ikemen's dizzy (stun) in offline fights (`rugen_sim::stun`).
     pub dizzy: bool,
     /// Ikemen's guard break in offline fights.
@@ -433,6 +438,8 @@ impl Default for GameCfg {
             air_jumps: 0,
             air_dash: false,
             fast_fall: false,
+            arena_still: false,
+            arena_soft: false,
             dizzy: true,
             guard_break: true,
             just_defend: true,

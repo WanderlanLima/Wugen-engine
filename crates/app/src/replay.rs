@@ -369,6 +369,10 @@ pub struct Replay {
     /// took effect on; absent for every other match.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<(u32, crate::training::Edits)>,
+    /// An arena's camera and aim, as the player set them and turned it, and
+    /// the frame of each change; absent: as they always were.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub feels: Vec<(u32, rugen_sim::free::Feel)>,
     /// The LIFE every fighter had; absent: each fighter's own (replays
     /// from before the setting, or a match played that way).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -416,6 +420,7 @@ impl Replay {
             run: setup.run,
             seed: Some(seed),
             edits: Vec::new(),
+            feels: Vec::new(),
             life,
             sim: Default::default(),
             content: Some(ContentRefs {
@@ -805,6 +810,7 @@ mod tests {
             run: None,
             seed: None,
             edits: Vec::new(),
+            feels: Vec::new(),
             life: None,
             sim: Default::default(),
             content: None,
@@ -1001,6 +1007,7 @@ mod tests {
             run: None,
             seed: None,
             edits: Vec::new(),
+            feels: Vec::new(),
             life: None,
             sim: Default::default(),
             content: None,
@@ -1138,6 +1145,7 @@ mod tests {
             let setup = r.resolve(&lib);
             let mut p = Match::load(&setup, &motif, &data, &cfg).expect("replay");
             p.edit_plan = r.edits.clone();
+            p.feel_plan = r.feels.clone();
             let n = r.inputs.len();
             p.playback = Some((r.inputs.clone(), 0));
             let mut audio = None;
