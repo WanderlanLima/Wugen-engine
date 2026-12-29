@@ -4,6 +4,8 @@ struct Scene {
     fx_mul: vec4<f32>,
     // PalFX add rgb + 1 when inverting
     fx_add: vec4<f32>,
+    // the power of the light painted on the model (1 = as it is)
+    light: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> scene: Scene;
 @group(1) @binding(0) var tex: texture_2d<f32>;
@@ -24,7 +26,7 @@ fn vs_main(
     var out: VsOut;
     out.clip = scene.matrix * vec4<f32>(pos, 1.0);
     out.uv = uv;
-    out.color = color;
+    out.color = vec4<f32>(pow(max(color.rgb, vec3<f32>(0.0001)), scene.light.rgb), color.a);
     return out;
 }
 

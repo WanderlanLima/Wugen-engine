@@ -22,6 +22,9 @@ pub struct SceneView {
     /// The camera's right, up and backwards, and how far the picture is
     /// moved on the screen (-1..=1 is all of it).
     pub turn: Option<([[f32; 3]; 3], [f32; 2])>,
+    /// The power of the light painted on the model: 1 as it is, less is
+    /// brighter where it is dark.
+    pub light: f32,
 }
 
 impl SceneView {
@@ -75,6 +78,7 @@ struct Uniform {
     matrix: [[f32; 4]; 4],
     fx_mul: [f32; 4],
     fx_add: [f32; 4],
+    light: [f32; 4],
 }
 
 #[repr(C)]
@@ -347,6 +351,7 @@ impl Renderer {
             matrix: view.matrix(),
             fx_mul: [r, g, b, tint.color.clamp(0.0, 1.0)],
             fx_add: [ar, ag, ab, if tint.invert { 1.0 } else { 0.0 }],
+            light: [view.light; 4],
         };
         self.scenes.now = Some((id, uniform));
     }
@@ -437,6 +442,7 @@ mod tests {
             near: 1.0,
             far: 100.0,
             turn: None,
+            light: 1.0,
         };
         // looked at straight on, turned is the same
         let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];

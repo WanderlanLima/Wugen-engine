@@ -309,6 +309,8 @@ struct Scenery {
     /// Read ([`StageVisual::load_model`]) and waiting for the GPU.
     model: Option<rugen_formats::glb::Model>,
     scene: Option<rugen_render::SceneId>,
+    /// [`Self::light`] of the model, for the 3D modes.
+    light: f32,
 }
 
 /// The largest model file read: more does not fit a phone's memory next to
@@ -317,6 +319,13 @@ const MAX_MODEL: u64 = 100 << 20;
 /// What a model's pictures may take, in a fight and in a still of it.
 const FIGHT_ROOM: u64 = 72 << 20;
 const STILL_ROOM: u64 = 16 << 20;
+/// A see-through part no further than this from the fighters' floor, up or
+/// down, is a floor (320x240 units).
+const SHEET: f32 = 10.0;
+/// How bright (0..=1) the floor of a 3D mode is at least, by the light
+/// painted on it, and the least power that light is raised to.
+const LIT: f32 = 0.28;
+const LEAST_LIGHT: f32 = 0.15;
 
 impl Scenery {
     fn read(def: &Def, dir: &Path) -> Option<Self> {
@@ -344,7 +353,85 @@ impl Scenery {
             rest: None,
             model: None,
             scene: None,
+            light: 1.0,
         })
+    }
+
+    /// What power of the light painted on the model shows its floor: models
+    /// from games lit by night are black without it. A floor whose picture
+    /// is dark itself stays so.
+    fn painted(
+        &self,
+        m: &rugen_formats::glb::Model,
+        [width, height]: [f32; 2],
+        zoffset: f32,
+    ) -> f32 {
+        let tan = libm::tanf(self.fov.to_radians() / 2.0);
+        let unit = tan * -self.offset[2] / (height / 2.0);
+        let lift = self.offset[1] + self.rest.unwrap_or(zoffset - height / 2.0) * unit;
+        let k = 1.0 / (unit * width / 320.0);
+        let place = |p: [f32; 3]| {
+            [
+                (p[0] * self.scale[0] + self.offset[0]) * k,
+                (p[1] * self.scale[1] + lift) * k,
+                p[2] * self.scale[2] * k,
+            ]
+        };
+        let grey = |c: [f32; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+        // how bright each place of the floor's picture is, its light and how
+        // much of the floor it is
+        let mut floor: Vec<[f32; 3]> = Vec::new();
+        for part in m.parts.iter().filter(|p| !p.no_depth) {
+            let last = part.image.and_then(|i| m.images.get(i)?.last());
+            let picture = last.map_or(1.0, |l| {
+                let sum: f32 = l
+                    .rgba
+                    .chunks_exact(4)
+                    .map(|c| grey([c[0], c[1], c[2]].map(f32::from)))
+                    .sum();
+                sum / 255.0 / (l.rgba.len() / 4).max(1) as f32
+            });
+            for t in m.indices[part.start as usize..part.end as usize].chunks_exact(3) {
+                let v = [0, 1, 2].map(|i| &m.vertices[t[i] as usize]);
+                let p = v.map(|v| place(v.pos));
+                let near = |i: usize, by: f32| {
+                    let lo = p.iter().map(|p| p[i]).fold(f32::MAX, f32::min);
+                    let hi = p.iter().map(|p| p[i]).fold(f32::MIN, f32::max);
+                    lo < by && hi > -by
+                };
+                if !(near(0, 600.0) && near(2, 600.0) && p.iter().all(|p| p[1].abs() < 40.0)) {
+                    continue;
+                }
+                let side = |a: usize, i: usize| p[a][i] - p[0][i];
+                let area = (side(1, 0) * side(2, 2) - side(2, 0) * side(1, 2)).abs();
+                let light = v
+                    .map(|v| grey([0, 1, 2].map(|i| f32::from(v.color[i]) / 255.0)))
+                    .iter()
+                    .sum::<f32>()
+                    / 3.0;
+                // (one reaching far past the fight counts as if it did not)
+                floor.push([picture, light.max(0.0001), area.min(1.0e6)]);
+            }
+        }
+        let whole: f32 = floor.iter().map(|f| f[2]).sum();
+        if whole.is_nan() || whole <= 0.0 {
+            return 1.0;
+        }
+        let shown = |power: f32| {
+            let sum: f32 = floor
+                .iter()
+                .map(|[p, l, a]| p * libm::powf(*l, power) * a)
+                .sum();
+            sum / whole
+        };
+        let mut power = 1.0f32;
+        // (no further than the picture's own brightness lets it)
+        let want = LIT.min(shown(0.0) * 0.8);
+        while power > LEAST_LIGHT && shown(power) < want {
+            power -= 0.05;
+        }
+        log::info!("stage light: {:.3}, to the power {power:.2}", shown(1.0));
+        power.max(LEAST_LIGHT)
     }
 
     /// The camera for a fight seen through `view`, over a stage `height`
@@ -373,6 +460,7 @@ impl Scenery {
             near: self.near,
             far: self.far,
             turn: None,
+            light: 1.0,
         }
     }
 
@@ -415,6 +503,7 @@ impl Scenery {
                 [[cy, 0.0, sy], [sy * sp, 1.0, -cy * sp], back],
                 [aim[0] / half[0], -aim[1] / half[1]],
             )),
+            light: self.light,
         }
     }
 
@@ -518,6 +607,7 @@ impl Scenery {
             rest: None,
             model: Some(m),
             scene: None,
+            light: 1.0,
         }
     }
 }
@@ -535,6 +625,9 @@ pub struct StageVisual {
     air: Air,
     elems: Vec<Elem>,
     ctrls: Vec<BgCtrl>,
+    /// A fight in a 3D mode: the light painted on the model is made to show
+    /// its floor (a Free Arena always does).
+    pub lit: bool,
     pub localcoord: [f32; 2],
     pub clear_color: [f64; 4],
     /// `[StageInfo] xscale / yscale`.
@@ -724,6 +817,7 @@ impl StageVisual {
             time: 0,
             scenery,
             plain: false,
+            lit: false,
             resetbg: info.and_then(|s| flag(s, "resetbg")).unwrap_or(true),
             round: 0,
             platform_offsets: Vec::new(),
@@ -1082,6 +1176,7 @@ impl StageVisual {
                     m.parts.len(),
                     t.elapsed()
                 );
+                s.light = s.painted(&m, self.localcoord, self.framing.zoffset);
                 s.model = Some(m);
             }
             Err(e) => log::warn!("stage model {}: {e}", s.path.display()),
@@ -1111,7 +1206,16 @@ impl StageVisual {
         // leaves and glass are no floor, unless there is nothing else
         let read = |all: bool| {
             let parts = m.parts.iter();
-            let solid = parts.filter(|p| (all || p.alpha == Alpha::Opaque) && !p.no_depth);
+            // (a level sheet at the fighters' feet is a floor all the same)
+            let level = |p: &rugen_formats::glb::Part| {
+                m.indices[p.start as usize..p.end as usize]
+                    .iter()
+                    .all(|i| place(*i)[1].abs() <= SHEET * u)
+            };
+            let solid = parts.filter(|p| {
+                (all || p.alpha == Alpha::Opaque) && !p.no_depth
+                    || p.alpha != Alpha::Opaque && level(p)
+            });
             let tris = solid
                 .flat_map(|p| m.indices[p.start as usize..p.end as usize].chunks_exact(3))
                 .map(|t| [place(t[0]), place(t[1]), place(t[2])]);
@@ -1570,7 +1674,11 @@ impl StageVisual {
             if let Some(s) = &self.scenery
                 && let Some(id) = s.scene
             {
-                r.scene(id, &s.view(view, height, self.framing.zoffset), tint);
+                let mut seen = s.view(view, height, self.framing.zoffset);
+                if self.lit {
+                    seen.light = s.light;
+                }
+                r.scene(id, &seen, tint);
             }
         }
         let mut quads = std::mem::take(&mut self.quad_buf);
@@ -2078,6 +2186,7 @@ mod tests {
         let mut sv = StageVisual {
             scenery: None,
             plain: false,
+            lit: false,
             framing: Framing::default(),
             shadow: FloorFx::read(&Def::parse(""), "shadow", 128.0, 0.4),
             reflection: FloorFx::read(&Def::parse(""), "reflection", 0.0, 1.0),
@@ -2141,6 +2250,7 @@ mod tests {
             rest: None,
             model: None,
             scene: None,
+            light: 1.0,
         };
         let (height, zoffset) = (720.0, 660.0);
         for (screen, zoom, cam) in [

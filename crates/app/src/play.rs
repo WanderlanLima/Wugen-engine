@@ -1311,6 +1311,7 @@ impl Match {
             .and_then(|p| match crate::stage::StageVisual::load(p) {
                 Ok(mut v) => {
                     v.load_model(false);
+                    v.lit = setup.sim.depth && setup.net.is_none();
                     Some(v)
                 }
                 Err(e) => {

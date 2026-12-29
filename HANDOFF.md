@@ -924,6 +924,18 @@ Sim 240 e app 379 testes passaram. Os botões podem cobrir o inimigo à direita.
 Em `b621471`: sim 234, app 378 e render 4 passaram. O computador voando atrás
 do inimigo está programado, mas não foi visto numa foto nem tem teste próprio.
 
+### Piso e luz dos cenários 3D (29/12/2026)
+
+- Uma parte com transparência que fica toda a até `SHEET` (10 unidades) do piso
+  dos lutadores agora conta como piso (`stage.rs`). O vazio da arena foi de 65 %
+  para 0 % no ub_herostadium e de 44 % para 0 % no BT3_TimeChamber, que deixou
+  de começar dentro da casinha.
+- `Scenery::painted` mede o brilho do piso e escolhe a potência da luz pintada
+  no modelo (`SceneView::light`, `scene.wgsl`): clareia BT3_CityRuinsNight e
+  BT3_DestroyedNamek. Só nos modos 3D fora do online; mapas claros ficam em 1.
+- Falta: arbustos na frente da câmera (SatanCity), a grade do KarakuraRooftops e
+  o inimigo atrás dos botões.
+
 ### Falta
 
 - Teste do dono no celular (116): fluidez, tempo de carregar, voo, arremesso,
