@@ -10,7 +10,7 @@ fn parse(v: &Value) -> Card {
 }
 
 /// One step from `at` around a list of `n`.
-fn step(at: usize, n: usize, dir: &str) -> usize {
+pub(super) fn step(at: usize, n: usize, dir: &str) -> usize {
     match dir {
         "prev" => (at + n - 1) % n,
         _ => (at + 1) % n,
@@ -112,13 +112,17 @@ impl OnlineScreen {
 
     pub(super) fn card_action(&mut self, what: &str) {
         let (kind, name) = what.split_once(':').unwrap_or((what, ""));
+        if let Some(asks) = self.locked(kind, name) {
+            self.notice(t("arena.prize"), &asks);
+            return;
+        }
         match kind {
             "done" => self.card_done(),
             "color" => self.card.color = name.into(),
             "back" => self.card.back = name.into(),
             "frame" => self.card.frame = name.into(),
             "title" => {
-                let at = step(self.card.title(), TITLES.len(), name);
+                let at = self.next_title(self.card.title(), name);
                 self.card.title = TITLES[at].into();
             }
             "fighter" => {
@@ -145,6 +149,7 @@ impl OnlineScreen {
             rating: me.rating,
             wins: me.wins,
             streak: self.rival.1,
+            level: self.progress.as_ref().map_or(0, |p| p.level),
         };
         let art = self.mem.get(COVER).map(crate::cardart::fills);
         let key = format!("mem:{COVER}");
@@ -159,15 +164,15 @@ impl OnlineScreen {
         };
         let title = self.card.title_text();
         let (_, c1, c2) = COLORS[self.card.color()];
-        let looks = |all: &[&str], now: usize| -> Vec<Value> {
-            let one = |(i, n): (usize, &&str)| json!({ "name": n, "on": i == now, *n: true });
+        let looks = |kind: &str, all: &[&str], now: usize| -> Vec<Value> {
+            let one = |(i, n): (usize, &&str)| json!({ "name": n, "on": i == now, *n: true, "locked": self.locked(kind, n).is_some() });
             all.iter().enumerate().map(one).collect()
         };
         let color = self.card.color();
         let colors: Vec<Value> = COLORS
             .iter()
             .enumerate()
-            .map(|(i, c)| json!({ "name": c.0, "c1": c.1, "c2": c.2, "on": i == color }))
+            .map(|(i, c)| json!({ "name": c.0, "c1": c.1, "c2": c.2, "on": i == color, "locked": self.locked("color", c.0).is_some() }))
             .collect();
         json!({
             "card": self.my_card(),
@@ -176,8 +181,8 @@ impl OnlineScreen {
             "fighter": fighter.to_uppercase(),
             "title": if title.is_empty() { t("arena.t_none") } else { title },
             "colors": colors,
-            "backs": looks(&BACKS, self.card.back()),
-            "frames": looks(&FRAMES, self.card.frame()),
+            "backs": looks("back", &BACKS, self.card.back()),
+            "frames": looks("frame", &FRAMES, self.card.frame()),
         })
     }
 
@@ -203,6 +208,7 @@ impl OnlineScreen {
             rating: c.profile.rating,
             wins: c.profile.wins,
             streak: c.streak,
+            level: c.level,
             name: c.profile.name,
         });
         let score = (!m.spectator).then(|| {

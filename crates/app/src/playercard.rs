@@ -7,10 +7,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::lang::t;
+use crate::lang::{t, tf};
 
 /// Name, ground, accent.
-pub const COLORS: [(&str, &str, &str); 8] = [
+pub const COLORS: [(&str, &str, &str); 12] = [
     ("neon", "#5b1fb8", "#22d3ee"),
     ("ember", "#a8152f", "#ffb31a"),
     ("jungle", "#0c4f3a", "#7ce04a"),
@@ -19,11 +19,19 @@ pub const COLORS: [(&str, &str, &str); 8] = [
     ("night", "#1c1c26", "#ff3b4e"),
     ("sand", "#8a4b12", "#ffe08a"),
     ("violet", "#8f1f86", "#ffd629"),
+    ("gold", "#6b4700", "#ffd24a"),
+    ("aurora", "#0b4a5e", "#b6ff6b"),
+    ("plasma", "#3a0ca3", "#ff4fd8"),
+    ("royal", "#2a0a4a", "#ffcf5c"),
 ];
-pub const BACKS: [&str; 6] = ["rays", "stripes", "sun", "dots", "split", "burst"];
-pub const FRAMES: [&str; 5] = ["simple", "gold", "corners", "accent", "bars"];
+pub const BACKS: [&str; 9] = [
+    "rays", "stripes", "sun", "dots", "split", "burst", "bolts", "grid", "eclipse",
+];
+pub const FRAMES: [&str; 9] = [
+    "simple", "gold", "corners", "accent", "bars", "steel", "blades", "storm", "crown",
+];
 /// The first: no title.
-pub const TITLES: [&str; 11] = [
+pub const TITLES: [&str; 16] = [
     "none",
     "comeback",
     "first_blood",
@@ -35,7 +43,33 @@ pub const TITLES: [&str; 11] = [
     "fearless",
     "street",
     "hunter",
+    "veteran",
+    "centurion",
+    "unstoppable",
+    "elite",
+    "disciplined",
 ];
+
+/// What a server gives as a prize (its `/v1/progress` says for what).
+const PRIZES: [(&str, &[&str]); 4] = [
+    ("color", &["gold", "aurora", "plasma", "royal"]),
+    ("back", &["bolts", "grid", "eclipse"]),
+    ("frame", &["steel", "blades", "storm", "crown"]),
+    (
+        "title",
+        &[
+            "veteran",
+            "centurion",
+            "unstoppable",
+            "elite",
+            "disciplined",
+        ],
+    ),
+];
+
+pub fn is_prize(kind: &str, name: &str) -> bool {
+    PRIZES.iter().any(|p| p.0 == kind && p.1.contains(&name))
+}
 
 /// What the server keeps (`/v1/card`).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -82,6 +116,11 @@ impl Card {
             "fearless" => t("arena.t_fearless"),
             "street" => t("arena.t_street"),
             "hunter" => t("arena.t_hunter"),
+            "veteran" => t("arena.t_veteran"),
+            "centurion" => t("arena.t_centurion"),
+            "unstoppable" => t("arena.t_unstoppable"),
+            "elite" => t("arena.t_elite"),
+            "disciplined" => t("arena.t_disciplined"),
             _ => "",
         }
     }
@@ -96,6 +135,8 @@ pub struct Shown {
     pub rating: i32,
     pub wins: u32,
     pub streak: u32,
+    /// 0: the server has no levels.
+    pub level: u32,
 }
 
 /// Both cards of a fight that is about to start.
@@ -128,6 +169,7 @@ impl Shown {
             "bare": art.is_none(),
             "initial": name.chars().next().map(String::from),
             "tier": self.tier,
+            "level": if self.level > 0 { tf("arena.level_short", &[("n", &self.level)]) } else { String::new() },
             "name": name,
             "long": long,
             "short": !long,

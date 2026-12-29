@@ -793,3 +793,13 @@ Pedido: o servidor oficial fica como está; um servidor criado por jogador ganha
 - **Confronto:** `ui/meeting.toml` (só o Strike tem), `UiKind::Meeting`, 270 quadros. Os dois cartões são pedidos quando a partida é achada e vão em `Portrait::meeting`. Se não chegarem, a tela é a VS de sempre. A barra mostra o tempo até a luta, não um download. O placar vem do histórico do aparelho.
 - **Conferido** com o rugen-server real (os 14 ajustes) e dois jogos: contas, cartões, partida rápida, revanche, ranked, fuga do adversário e volta à Arena com pontos novos. Também servidor antigo (de mentira), 1280x720 e retrato com fundo. **Não conferido:** celular, túnel, espectador e torneio.
 - Falta a etapa 3: XP, desafios, prêmios que liberam itens do cartão e código de recuperação de senha.
+
+## Arena, etapa 3: níveis, desafios, prêmios e código de recuperação (29/12/2026)
+
+- **Servidor** (Wugen Server 0.1.21, `patches/0015-levels-and-recovery.patch`): `GET /v1/progress`, `POST /v1/account/recovery`, `POST /v1/account/recover`; `/health` leva `recovery: true` e `/v1/card/{conta}` leva `level`. O servidor calcula tudo das partidas; as regras, os desafios e os prêmios ficam em `src/progress.rs`.
+- **Jogo:** `online/quests.rs` (DESAFIOS, aviso de XP ao voltar, visuais bloqueados) e `online/secret.rs` (código, ESQUECI com código, mensagens do servidor traduzidas). Estados `Quests` e `Secret`. O último XP visto fica em `profile.json` (`arena_seen`).
+- **Prêmio novo:** entra em `PRIZES` no servidor, em `PRIZES` e na lista em `playercard.rs`, no desenho (`arena.toml`) e, se for título, nos 11 idiomas. Os dois lados precisam do mesmo nome.
+- O código aparece logo depois de criar a conta; a senha digitada serve para pedi-lo e some em seguida. Quem já tinha conta usa PROTEGER CONTA na Arena.
+- Servidor antigo: sem nível, prêmios bloqueados, e ESQUECI manda falar com o dono.
+- **Wugen Server de computador:** botão "Nova senha para um jogador". O app do Android ainda não tem.
+- **Conferido** com o rugen-server real e dois jogos: ranked com XP na volta, prêmios (com partidas postas no banco de teste), código errado e certo, 1600x720 e 1280x720, servidor antigo de mentira. **Não conferido:** celular, túnel, torneio, virada do dia com o jogo aberto.

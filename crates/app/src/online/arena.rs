@@ -10,7 +10,7 @@ const MARK: &str = "id = \"arena_ranked\"";
 /// The card's picture ([`OnlineScreen::mem`]).
 pub(super) const COVER: &str = "arena_cover";
 /// The colour of an arena whose host chose none.
-const PLAIN: &str = "#1fa3b8";
+pub(super) const PLAIN: &str = "#1fa3b8";
 /// Where each division begins, the lowest first.
 const TIERS: [(&str, i32); 7] = [
     ("TIN", 0),
@@ -112,6 +112,7 @@ impl OnlineScreen {
         self.fetch_cover();
         self.rival = self.find_rival();
         self.fetch_card();
+        self.fetch_progress();
     }
 
     /// What changes while the player looks.
@@ -203,11 +204,9 @@ impl OnlineScreen {
 
     pub(super) fn arena_action(&mut self, what: &str) {
         match what {
-            "forgot" => {
-                self.clear_form();
-                self.forgot = true;
-                self.ui.set_focus(Some("door_back"));
-            }
+            "forgot" => self.open_forgot(),
+            "quests" => self.open_quests(),
+            "secret" => self.open_secret(),
             "login" => self.open_form(AcctForm::Login),
             "create" => {
                 let kind = match self.acct_state(self.acct_server) {
@@ -268,7 +267,9 @@ impl OnlineScreen {
             "color": self.row_color(self.acct_server).unwrap_or(PLAIN),
             "login": login,
             "create": !login && !self.forgot,
-            "forgot": self.forgot,
+            "forgot": self.forgot && !self.has_codes(self.acct_server),
+            "recover": self.forgot && self.has_codes(self.acct_server),
+            "lost": self.forgot,
             "form": !self.forgot,
         })
     }
@@ -308,6 +309,9 @@ impl OnlineScreen {
             "guest": matches!(self.acct_state(i), AcctState::Anonymous),
             "named": !matches!(self.acct_state(i), AcctState::Anonymous),
             "tier": tier,
+            "quests": self.quests_done(),
+            "secret": if self.progress.as_ref().is_some_and(|p| p.recovery) { t("arena.new_code") } else { t("arena.protect") },
+            "codes": self.has_codes(i) && !matches!(self.acct_state(i), AcctState::Anonymous),
             "pct": pct,
             "climb": match next {
                 _ if self.me.is_none() => String::new(),

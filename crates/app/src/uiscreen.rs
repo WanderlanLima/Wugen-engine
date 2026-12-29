@@ -122,6 +122,9 @@ pub struct Profile {
     /// Fighter on the player's card (empty: the one above).
     #[serde(default)]
     pub card_char: String,
+    /// XP, level and prizes last seen on each arena.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub arena_seen: std::collections::BTreeMap<String, (u32, u32, u32)>,
     /// Accounts on other servers, keyed by server address: (id, key). The
     /// key is all this file holds of an account: passwords are never stored.
     #[serde(default)]
@@ -249,6 +252,7 @@ impl Default for Profile {
             online_id: 0,
             main_char: String::new(),
             card_char: String::new(),
+            arena_seen: Default::default(),
             online_accounts: Default::default(),
             online_names: Default::default(),
             online_ranks: Default::default(),
