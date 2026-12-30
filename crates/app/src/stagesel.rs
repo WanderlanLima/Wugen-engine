@@ -144,7 +144,7 @@ pub fn def_is_arena(def: &Path) -> bool {
 pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
     let bundled_root = lib.assets.join("motif").join("stages");
     let mut stages: Vec<StageItem> = lib
-        .stages()
+        .every_stage()
         .into_iter()
         .map(|entry| {
             // not ready yet (converting in the background): listed by its

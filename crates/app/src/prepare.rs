@@ -137,7 +137,7 @@ pub fn start(lib: &Library) -> Arc<Preparer> {
     {
         let mut s = p.lock();
         // stages first: a handful, mostly quick, and every fight needs one
-        for (stage, entries) in [(true, lib.stages()), (false, lib.chars())] {
+        for (stage, entries) in [(true, lib.every_stage()), (false, lib.chars())] {
             for entry in entries {
                 let estimate = estimate(&entry);
                 let n = s.items.len();
@@ -208,7 +208,7 @@ pub fn add_new(lib: &Library) -> usize {
     let Some(p) = PREPARER.get() else { return 0 };
     let mut added = 0;
     let mut s = p.lock();
-    for (stage, entries) in [(true, lib.stages()), (false, lib.chars())] {
+    for (stage, entries) in [(true, lib.every_stage()), (false, lib.chars())] {
         for entry in entries {
             let old = Preparer::find(&s, stage, &entry.id);
             // a failed one is tried again once its file was replaced

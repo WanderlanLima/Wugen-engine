@@ -539,3 +539,26 @@ fn an_online_copy_is_fair_and_installs() {
     assert!(lib.for_online(&entry).unwrap().is_none());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn stages_3d_get_a_folder_of_their_own() {
+    let root = std::env::temp_dir().join(format!("rugen-part-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let stage = |dir: &str, id: &str, line: &str| {
+        let d = root.join(dir).join(id);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join(format!("{id}.def")), format!("[BGdef]\n{line}\n")).unwrap();
+    };
+    stage("stages", "flat", "spr = a.sff\n; model = no.glb");
+    stage("stages", "deep", "Model = a.glb");
+    stage("stages", "taken", "model = a.glb");
+    stage("stages3d", "taken", "model = other.glb");
+    let lib = Library::portable(root.clone());
+    lib.part_stages();
+    let ids = |v: Vec<Entry>| v.into_iter().map(|e| e.id).collect::<Vec<_>>();
+    assert_eq!(ids(lib.stages()), ["flat", "taken"]);
+    assert_eq!(ids(lib.stages3d()), ["deep", "taken"]);
+    let kept = fs::read_to_string(root.join("stages3d/taken/taken.def")).unwrap();
+    assert!(kept.contains("other.glb"), "nothing is written over");
+    let _ = fs::remove_dir_all(&root);
+}

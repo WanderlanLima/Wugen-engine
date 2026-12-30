@@ -480,7 +480,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                         return Ok(p.to_path_buf());
                     }
                     let entry = lib
-                        .stages()
+                        .every_stage()
                         .into_iter()
                         .find(|e| e.id.eq_ignore_ascii_case(&s))
                         .ok_or_else(|| anyhow::anyhow!("stage {s:?} not found"))?;

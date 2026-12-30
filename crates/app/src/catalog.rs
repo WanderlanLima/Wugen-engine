@@ -145,6 +145,7 @@ impl Item {
             .unwrap_or_default();
         root.join(match self.kind {
             Kind::Char => "chars",
+            Kind::Stage if crate::stage3d::known(&self.id).is_some() => "stages3d",
             Kind::Stage => "stages",
             Kind::Music => "music",
         })
@@ -660,7 +661,10 @@ impl Catalog {
     pub fn look_installed(&self) {
         let ids = |v: Vec<rugen_content::Entry>| v.into_iter().map(|e| e.id).collect::<Vec<_>>();
         let keys = |v: Vec<String>| v.iter().map(|n| words(n)).collect::<HashSet<_>>();
-        let (chars, stages) = (keys(ids(self.lib.chars())), keys(ids(self.lib.stages())));
+        let (chars, stages) = (
+            keys(ids(self.lib.chars())),
+            keys(ids(self.lib.every_stage())),
+        );
         let music: Vec<String> = std::fs::read_dir(self.lib.root.join("music"))
             .into_iter()
             .flatten()

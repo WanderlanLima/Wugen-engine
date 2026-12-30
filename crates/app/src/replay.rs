@@ -179,7 +179,7 @@ pub fn resolve_def(
     ids.extend(ids_of(path));
     for id in ids.iter().filter(|i| !i.is_empty()) {
         let found = if stage {
-            lib.stages()
+            lib.every_stage()
                 .into_iter()
                 .find(|e| e.id.eq_ignore_ascii_case(id))
                 .and_then(|e| lib.prepare_stage(&e).ok())

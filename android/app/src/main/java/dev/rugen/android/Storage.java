@@ -22,7 +22,7 @@ import java.nio.charset.StandardCharsets;
  * from most file managers and deletes with the app).
  */
 final class Storage {
-    private static final String[] FOLDERS = {"chars", "stages", "music", "themes", "data", "replays"};
+    private static final String[] FOLDERS = {"chars", "stages", "stages3d", "music", "themes", "data", "replays"};
 
     private Storage() {}
 
