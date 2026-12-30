@@ -22,6 +22,11 @@ const KINDS: [(Kind, &str); 3] = [
 pub struct Page {
     tab: usize,
     query: String,
+    /// The list of the fighters kept apart is open ("jump force" was searched
+    /// for), until a tab is tapped.
+    apart: bool,
+    /// The box of the search is to be emptied.
+    clear: bool,
     /// DOWNLOAD ALL was tapped once: the next tap starts it.
     sure: bool,
     /// The card tapped last: BAIXAR gets it (a tap on a card never downloads).
@@ -134,17 +139,50 @@ impl Page {
 
     /// Cancel goes from one universe to all of them first.
     pub fn back(&mut self) -> bool {
+        if self.apart {
+            self.leave();
+            return true;
+        }
         self.only.take().is_some()
+    }
+
+    /// Out of the list kept apart.
+    fn leave(&mut self) {
+        if std::mem::take(&mut self.apart) {
+            self.query.clear();
+            self.clear = true;
+            self.picked = None;
+            self.art = None;
+        }
+    }
+
+    /// The search was dropped here: its box is to be emptied too.
+    pub fn cleared(&mut self) -> bool {
+        std::mem::take(&mut self.clear)
+    }
+
+    /// Everything of the open list.
+    fn list(&self, c: &Catalog) -> Vec<Row> {
+        if self.apart {
+            c.list_extras()
+        } else {
+            c.list(KINDS[self.tab].0)
+        }
     }
 
     fn rows(&self, c: &Catalog) -> Vec<Row> {
         let q = self.query.trim().to_lowercase();
-        let mut rows = c.list(KINDS[self.tab].0);
+        let q = if self.apart {
+            crate::catalog::extra_filter(&q)
+        } else {
+            &q
+        };
+        let mut rows = self.list(c);
         // (hidden by the project's owner: not on offer)
         rows.retain(|r| !crate::panel::put_away(r.0.kind, &r.0.id));
         rows.retain(|r| {
             let name = shown(&r.0);
-            matches(&r.0, &q) || name.to_lowercase().contains(&q)
+            matches(&r.0, q) || name.to_lowercase().contains(q)
         });
         if let Some(u) = self.alone() {
             rows.retain(|r| self.worlds.of(&r.0.id) == u);
@@ -159,14 +197,14 @@ impl Page {
     fn alone(&self) -> Option<usize> {
         let fighters = KINDS[self.tab].0 == Kind::Char;
         self.only
-            .filter(|_| fighters && self.query.trim().is_empty())
+            .filter(|_| fighters && !self.apart && self.query.trim().is_empty())
     }
 
     /// The fighter as big as its sprites are, when it is on this device.
     fn look_at(&self, c: &Catalog) -> Option<String> {
         let id = self.picked.as_ref()?;
         let lib = c.library();
-        let entry = lib.chars().into_iter().find(|e| e.id == *id)?;
+        let entry = lib.find_char(id).filter(|e| e.id == *id)?;
         let (dir, m) = crate::prepare::ready_char(lib, &entry)?;
         Some(dir.join(m.portrait_big?.file).display().to_string())
     }
@@ -211,7 +249,7 @@ impl Page {
         let (mut on_shelves, mut plain) = (Vec::new(), Vec::new());
         let mut deck_of = Vec::new();
         let picked = self.picked.as_deref().and_then(at);
-        if fighters && self.query.trim().is_empty() {
+        if fighters && !self.apart && self.query.trim().is_empty() {
             let alone = self.alone().is_some();
             for r in self.shelved(rows) {
                 let row: Vec<Value> = r
@@ -275,7 +313,9 @@ impl Page {
                 .as_str()
                 .is_some_and(|n| n.chars().count() > 11)
         );
-        side["world"] = json!(if fighters {
+        side["world"] = json!(if self.apart {
+            crate::catalog::EXTRAS_NAME.to_string()
+        } else if fighters {
             self.world_name(self.worlds.of(&rows[p].0.id))
         } else {
             String::new()
@@ -305,11 +345,23 @@ impl Page {
         let sure = std::mem::take(&mut self.sure);
         match what {
             "tab" => {
+                self.leave();
                 self.tab = arg.parse().unwrap_or(0).min(KINDS.len() - 1);
                 self.picked = None;
                 self.art = None;
             }
-            "query" => self.query = arg.to_string(),
+            "query" => {
+                self.query = arg.to_string();
+                if crate::catalog::extra_query(&arg.to_lowercase()).is_some() && !self.apart {
+                    self.apart = true;
+                    self.tab = 0;
+                    self.picked = None;
+                    self.art = None;
+                }
+                if self.apart {
+                    c.want_extras();
+                }
+            }
             "sel" => self.pick(c, arg),
             // another form of the card: the card shows it from now on
             "form" => {
@@ -336,12 +388,13 @@ impl Page {
                 } else {
                     arg.to_string()
                 };
-                let kind = KINDS[self.tab].0;
-                if let Some((i, ..)) = c.list(kind).into_iter().find(|(i, ..)| i.id == id) {
+                if let Some((i, ..)) = self.list(c).into_iter().find(|(i, ..)| i.id == id) {
                     c.fetch(&i, true, crate::temp::Origin::Catalog);
                 }
             }
             "all" if c.busy() > 0 => c.stop(),
+            // (tens of GB: those come one by one)
+            "all" if self.apart => {}
             "all" if self.rows(c).iter().any(|r| self.old(c, r)) => {
                 for r in self.rows(c).iter().filter(|r| self.old(c, r)) {
                     c.fetch(&r.0, false, crate::temp::Origin::Catalog);
@@ -361,18 +414,31 @@ impl Page {
         let Some(c) = crate::catalog::get() else {
             return json!({ "tabs": [], "cards": [], "line": t("catalog.offline"), "all": { "on": false } });
         };
-        let tabs: Vec<Value> = KINDS
+        let mut tabs: Vec<Value> = KINDS
             .iter()
             .enumerate()
             .map(|(i, (kind, label))| {
                 json!({
                     "label": format!("{} · {}", crate::lang::t(label), offered(c, *kind)),
-                    "on": i == self.tab,
-                    "off": i != self.tab,
+                    "on": i == self.tab && !self.apart,
+                    "off": i != self.tab || self.apart,
                     "action": format!("cat:tab:{i}"),
                 })
             })
             .collect();
+        if self.apart {
+            // (the themes have room for three)
+            let label = format!(
+                "{} · {}",
+                crate::catalog::EXTRAS_NAME,
+                c.list_extras().len()
+            );
+            tabs.insert(
+                0,
+                json!({ "label": label, "on": true, "off": false, "action": "cat:open" }),
+            );
+            tabs.truncate(KINDS.len());
+        }
         let rows = self.rows(c);
         let temps = c.temp_ids();
         let temp = |r: &Row| r.1 && temps.contains(&r.0.id.to_lowercase());
@@ -412,6 +478,7 @@ impl Page {
         let stale_bytes: u64 = stale.iter().map(|r| r.0.size).sum();
         let busy = c.busy();
         let line = match c.status() {
+            _ if self.apart && c.list_extras().is_empty() => c.extras_notice().to_string(),
             Status::Loading if rows.is_empty() => t("catalog.loading").to_string(),
             Status::Offline if rows.is_empty() && self.query.is_empty() => {
                 t("catalog.offline").to_string()
@@ -454,7 +521,7 @@ impl Page {
             "cards": cards,
             "line": line,
             "paged": cards_paged(rows.len()),
-            "all": { "on": busy > 0 || !left.is_empty() || !stale.is_empty(), "label": label },
+            "all": { "on": busy > 0 || !self.apart && !(left.is_empty() && stale.is_empty()), "label": label },
             "pick": pick,
         });
         if let (Value::Object(d), Some(Value::Object(own))) = (&mut d, shelved) {

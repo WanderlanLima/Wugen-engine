@@ -5370,6 +5370,56 @@ h = 720
     border_color = [1.0, 1.0, 1.0, 1.0]
     when = "focus"
 
+  # the list kept apart, while the prompt needs that place
+  [[node.children]]
+  kind = "button"
+  id = "leave_apart"
+  anchor = "tr"
+  x = 10
+  y = 4
+  w = 182
+  h = 38
+  skew = 6
+  color = [0.93, 0.09, 0.25, 1.0]
+  color_to = [0.68, 0.03, 0.17, 1.0]
+  across = true
+  on_press = "universe:all"
+  visible = "apart_aside"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "cross"
+    x = 11
+    y = 10
+    w = 18
+    h = 18
+    color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{world_on}"
+    x = 36
+    y = 0
+    w = 136
+    h = 38
+    font = 1
+    scale = 1.05
+    bank = 11
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -1
+    y = -1
+    w = 184
+    h = 40
+    skew = 6
+    border = 2.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
   [[node.children]]
   kind = "panel"
   x = 0
@@ -5396,7 +5446,7 @@ h = 720
   border = 1.5
   border_color = [0.4, 0.4, 0.44, 0.8]
   on_press = "sort"
-  visible = "!searching"
+  visible = "!sort_shut"
 
     [[node.children.children]]
     kind = "icon"
@@ -5827,6 +5877,20 @@ h = 720
     w = 18
     h = 18
     color = [0.38, 0.68, 1.0, 1.0]
+
+  # in the place of the cards: why there are none
+  [[node.children]]
+  kind = "text"
+  text = "{notice}"
+  x = 0
+  y = 300
+  w = "100%"
+  h = 48
+  align = "center"
+  font = 1
+  scale = 1.5
+  bank = 11
+  visible = "notice"
 
   # Tab search: a box while typing (arrows / Enter close it, Esc clears)
   [[node.children]]

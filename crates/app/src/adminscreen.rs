@@ -254,6 +254,11 @@ pub struct Page {
     lib: Library,
     tab: usize,
     query: String,
+    /// The list of the fighters kept apart is open ("jump force" was searched
+    /// for): only to look at.
+    apart: bool,
+    /// How far the catalogue was when that list was drawn.
+    apart_seen: u64,
     /// What is marked, in the order it was.
     picked: Vec<String>,
     /// A tap marks one more instead of only that one.
@@ -549,6 +554,8 @@ impl Page {
             sieve: None,
             go: None,
             query: String::new(),
+            apart: false,
+            apart_seen: 0,
             picked: left.picked,
             many: false,
             mark: 0,
@@ -694,11 +701,14 @@ impl Page {
             }
             // what is gone from the list is not marked any more
             let there: HashSet<String> = s.entries.iter().map(entry_key).collect();
-            if self.tab < SEND && self.choosing.is_none() {
+            if self.tab < SEND && self.choosing.is_none() && !self.apart {
                 self.picked.retain(|k| there.contains(k));
             }
         }
-        moved || read || made
+        // (its list and its portraits come in while it is on show)
+        let now = crate::catalog::get().map_or(0, |c| c.generation());
+        let came = std::mem::replace(&mut self.apart_seen, now) != now && self.apart;
+        moved || read || made || came
     }
 
     /// A video was chosen: the stretch of it is next.
@@ -887,6 +897,7 @@ impl Page {
         self.ticked.clear();
         self.query.clear();
         self.clear = true;
+        self.apart = false;
     }
 
     /// Look at `paths` away from the screen: a phone takes its time over a
@@ -936,6 +947,8 @@ impl Page {
             // (what was marked still is)
         } else if std::mem::take(&mut self.homes) {
             // (what was ticked to send still is)
+        } else if self.apart {
+            self.turn();
         } else if !std::mem::take(&mut self.tuning).is_empty() || self.shallower() {
         } else if self.making.take().is_some() || std::mem::take(&mut self.tagging) {
             // (what was being made is not wanted any more)
@@ -990,6 +1003,10 @@ impl Page {
     }
 
     fn mark(&mut self, id: &str, s: &State) {
+        if self.apart {
+            self.picked = vec![id.to_string()];
+            return;
+        }
         let was = self.picked.iter().position(|p| p == id);
         if !self.many {
             self.picked.clear();
@@ -2000,7 +2017,18 @@ impl Page {
             },
             "key" => self.typed = arg.trim().to_string(),
             "enter" => hub.ask(Cmd::Key(self.typed.clone())),
-            "query" => self.query = arg.to_string(),
+            "query" => {
+                let asked = crate::catalog::extra_query(&arg.to_lowercase()).is_some();
+                if asked && !self.apart && self.tab < SEND && self.choosing.is_none() {
+                    self.turn();
+                    (self.tab, self.apart, self.clear) = (CHARS, true, false);
+                }
+                self.query = arg.to_string();
+                if let Some(c) = crate::catalog::get().filter(|_| self.apart) {
+                    c.want_extras();
+                }
+            }
+            "leave" => self.turn(),
             "tab" => {
                 self.tab = arg.parse().unwrap_or(0).min(TABS.len() - 1);
                 (self.filming, self.making) = (false, None);
@@ -2100,6 +2128,7 @@ impl Page {
                 self.choosing = Some(For::Filter);
                 self.turn();
             }
+            "all" if self.apart => {}
             "all" if self.tab < SEND || self.tab == BIN => {
                 let shown = self.shown(&s);
                 let every = shown.iter().all(|k| self.picked.contains(k));
@@ -2488,6 +2517,10 @@ impl Page {
 
     /// What the page is for, while nothing else is said.
     fn explain(&self, s: &State) -> String {
+        if self.apart {
+            let n = crate::catalog::get().map_or(0, |c| c.list_extras().len());
+            return format!("{n} LUTADORES JUMP FORCE. AQUI É SÓ PARA VER.");
+        }
         if self.clash.is_some() {
             return "NADA MUDA ANTES DE VOCÊ ESCOLHER.".into();
         }
@@ -3747,7 +3780,69 @@ impl Page {
         deck.iter().map(form).collect()
     }
 
+    /// The fighters kept apart. They are not of the content repository:
+    /// nothing here changes them.
+    fn apart_view(&self) -> View {
+        let Some(c) = crate::catalog::get() else {
+            return View::default();
+        };
+        let all = c.list_extras();
+        let q = self.query.trim().to_lowercase();
+        let q = crate::catalog::extra_filter(&q);
+        let hit = |t: &str| t.to_lowercase().contains(q);
+        let face = |i: &crate::catalog::Item| c.face_path(i).map(|p| p.display().to_string());
+        let hits = all
+            .iter()
+            .filter(|(i, ..)| hit(&i.name) || hit(&i.id) || hit(&i.author));
+        let cards: Vec<Value> = hits
+            .map(|(i, ..)| self.card(&i.id, &i.name, &i.author, "", face(i), false))
+            .collect();
+        let name = crate::catalog::EXTRAS_NAME;
+        let marked = self.picked.first();
+        let marked = marked.and_then(|id| all.iter().find(|r| r.0.id == *id));
+        let side = match marked {
+            Some((i, here, _)) => {
+                let mut v = about(&i.name, name, "");
+                let by = format!("POR {}", i.author.to_uppercase());
+                let file = format!("{} · {}", i.file, size(i.size)).to_uppercase();
+                let place = if *here {
+                    "NESTE APARELHO"
+                } else {
+                    "SÓ PARA BAIXAR"
+                };
+                v["list"] = json!([
+                    { "text": by }, { "text": file }, { "text": place }, { "text": "SÓ PARA JOGAR OFFLINE" }
+                ]);
+                v["listed"] = json!(true);
+                let face = face(i);
+                v["portrait"] = json!(face.is_some());
+                v["pictured"] = json!(face.is_some());
+                v["initial"] = json!(initial(&i.name));
+                v["face"] = json!(face.unwrap_or_default());
+                v
+            }
+            None => idle(
+                name,
+                "SÓ PARA VER: ESTES FICAM EM OUTRO REPOSITÓRIO E SÓ APARECEM PARA QUEM BUSCA JUMP FORCE.",
+            ),
+        };
+        View {
+            empty: match (cards.is_empty(), all.is_empty()) {
+                (true, true) => c.extras_notice(),
+                (true, false) => "NADA AQUI",
+                _ => "",
+            },
+            chips: vec![toggle(true, "SAIR DA LISTA", "leave")],
+            cards,
+            side,
+            ..Default::default()
+        }
+    }
+
     fn entry_view(&self, s: &State) -> View {
+        if self.apart {
+            return self.apart_view();
+        }
         let all = self.worlds(s);
         let none = Fighter::default();
         let live = s.live.clone().unwrap_or_default();

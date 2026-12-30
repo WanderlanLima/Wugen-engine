@@ -1931,7 +1931,9 @@ impl UiScreen {
                         _ => label(0),
                     };
                     d["pick_key"] = Value::from(pick);
-                    d["searching"] = json!(self.ui.text_focused());
+                    let typing = self.ui.text_focused();
+                    d["searching"] = json!(typing);
+                    d["sort_shut"] = json!(typing || d["apart_aside"] == true);
                     d
                 }
                 None => Value::Null,
@@ -2888,6 +2890,9 @@ impl UiScreen {
                     .is_some_and(crate::catalogscreen::Page::back) =>
             {
                 sfx(sys.title.cancel_snd);
+                if self.catalog.as_mut().is_some_and(|p| p.cleared()) {
+                    self.ui.set_input("search", "");
+                }
                 self.refresh_data(sys);
                 None
             }
@@ -3109,6 +3114,9 @@ impl UiScreen {
             } else {
                 p.action(rest);
             }
+            if p.cleared() {
+                self.ui.set_input("search", "");
+            }
             self.refresh_data(sys);
             return None;
         }
@@ -3149,6 +3157,9 @@ impl UiScreen {
             return t;
         }
         if let Some(r) = self.roster.as_mut() {
+            if a.starts_with("universe:") {
+                self.ui.set_input("search", "");
+            }
             if a == "search" {
                 self.ui.edit("search");
                 self.refresh_data(sys);

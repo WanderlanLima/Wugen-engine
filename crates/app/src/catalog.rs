@@ -198,6 +198,26 @@ fn parse(text: &str) -> anyhow::Result<Listing> {
 }
 
 /// The list of those kept apart: `.zip` of a MUGEN folder, or `.rgc`.
+/// What the screens call the list of the fighters kept apart
+/// ([`rugen_content::EXTRA`]).
+pub const EXTRAS_NAME: &str = "JUMP FORCE";
+
+/// A search that opens that list: "jump force", and what to look for in it.
+pub fn extra_query(q: &str) -> Option<&str> {
+    let gap = [' ', '-', '_'];
+    let rest = q.trim_start().strip_prefix("jump")?;
+    let rest = rest.trim_start_matches(gap).strip_prefix("force")?;
+    (rest.is_empty() || rest.starts_with(gap)).then(|| rest.trim_matches(gap))
+}
+
+/// What a search looks for once the list is open: its name is no part of it,
+/// nor what is left of the name while it is being deleted.
+pub fn extra_filter(q: &str) -> &str {
+    let q = q.trim();
+    let half = q.len() >= 3 && ["jump force", "jumpforce"].iter().any(|n| n.starts_with(q));
+    extra_query(q).unwrap_or(if half { "" } else { q })
+}
+
 fn parse_extras(text: &str) -> anyhow::Result<Listing> {
     let mut l: Listing = serde_json::from_str(text)?;
     anyhow::ensure!(l.version == VERSION, "version {}", l.version);
@@ -868,6 +888,24 @@ impl Catalog {
                 (i.clone(), s.installed.contains(&k), s.jobs.get(&k).cloned())
             })
             .collect()
+    }
+
+    /// [`Self::list`] of the fighters kept apart.
+    pub fn list_extras(&self) -> Vec<(Arc<Item>, bool, Option<Job>)> {
+        let s = self.lock();
+        let row = |i: &Arc<Item>| {
+            let k = (i.kind, i.id.clone());
+            (i.clone(), s.installed.contains(&k), s.jobs.get(&k).cloned())
+        };
+        s.extras.iter().map(row).collect()
+    }
+
+    /// Why that list is empty.
+    pub fn extras_notice(&self) -> &'static str {
+        match self.extras_status() {
+            Some(Status::Offline) => crate::lang::t("select.extras_offline"),
+            _ => crate::lang::t("select.extras_loading"),
+        }
     }
 
     /// Download `item` for `origin` (a fight's is temporary, see

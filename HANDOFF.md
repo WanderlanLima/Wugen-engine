@@ -851,3 +851,11 @@ daquele repositório (`WUGEN_EXTRAS` troca o endereço para testar).
 
 Falta: publicar a lista (depois do teste dos 1616, `testar.yml` de lá) e o
 bloqueio no online por impressão digital, para quem puser o arquivo em `chars/`.
+
+**A lista (30/12/2026, segunda parte):** `lista` publicada com 1528 personagens
+testados e retratos. Buscar "jump force" ABRE a lista (`Roster::apart`, e o mesmo
+em `catalogscreen.rs` e `adminscreen.rs`): apagar o nome não sai dela, o que se
+digita depois procura lá dentro. Sai-se pelo botão JUMP FORCE da seleção (ou
+TODOS nos outros temas), por uma aba ou Voltar no CATÁLOGO, por SAIR DA LISTA no
+Modo Adm. No CATÁLOGO não há BAIXAR TUDO (dezenas de GB); no Modo Adm é só para
+ver, porque os arquivos não são do Wugen-conteudo. O bloqueio no online ainda falta.

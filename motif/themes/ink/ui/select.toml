@@ -471,6 +471,21 @@ font = 2
 bank = 9
 visible = "!searching"
 
+# in the place of the cards: why there are none
+[[node]]
+kind = "text"
+text = "{notice}"
+x = 204
+y = 240
+w = 856
+h = 48
+align = "center"
+color = [0.07, 0.07, 0.09, 0.94]
+font = 2
+scale = 1.2
+bank = 11
+visible = "notice"
+
 # Tab search: a key-cap box while typing (arrows / Enter close it, Esc clears)
 [[node]]
 kind = "panel"
