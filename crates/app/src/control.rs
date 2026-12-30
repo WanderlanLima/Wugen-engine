@@ -155,7 +155,9 @@ fn entry(to: &Transition) -> Option<&'static str> {
             Mode::Versus => "versus",
             Mode::Arena => "arena",
             // (no entry of its own to close)
-            Mode::Depth | Mode::Free | Mode::Brawl => return None,
+            Mode::Depth | Mode::Free | Mode::Brawl | Mode::FreeArcade | Mode::BrawlArcade => {
+                return None;
+            }
             Mode::Tournament => "tournament",
             Mode::Survival | Mode::BossRush | Mode::TimeAttack => "challenge",
             Mode::Training | Mode::Debugger | Mode::Tutorial | Mode::Watch => "practice",

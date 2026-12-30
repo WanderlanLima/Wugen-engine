@@ -81,6 +81,17 @@ pub struct Run {
     pub over: Option<bool>,
     /// The ended run beat the fighter's best.
     pub new_best: bool,
+    /// The arcade ladders: who and where it fought already (ids, stages).
+    foes: Vec<String>,
+    walked: Vec<PathBuf>,
+    /// The fight on now: the opponent's id and the stage.
+    now: Option<(String, Option<PathBuf>)>,
+    /// A 3D arena's ladder: the last fight was lost (it is fought again),
+    /// and how often that was.
+    lost: bool,
+    pub continues: u32,
+    /// What P1 took to it ([`crate::buildscreen`]).
+    pub builds: Option<[Option<rugen_sim::skills::Build>; 2]>,
     /// Survival's opponent dice.
     seed: u32,
     /// Roster index of the last opponent (Survival avoids a repeat).
@@ -136,6 +147,9 @@ impl Run {
     pub fn dressed(&self) -> crate::play::SimRules {
         crate::play::SimRules {
             picked: (self.p1_colours != [0; 4]).then_some([self.p1_colours, [0; 4]]),
+            free: self.mode.floor() == Some(Mode::Free),
+            brawl: self.mode.floor() == Some(Mode::Brawl),
+            builds: self.builds,
             ..Default::default()
         }
     }
@@ -152,6 +166,12 @@ impl Run {
             frames: 0,
             over: None,
             new_best: false,
+            foes: Vec::new(),
+            walked: Vec::new(),
+            now: None,
+            lost: false,
+            continues: 0,
+            builds: None,
             seed: seed | 1,
             last_foe: None,
             rpg: None,
@@ -301,8 +321,86 @@ impl Run {
         if n == 0 { 0 } else { self.seed as usize % n }
     }
 
+    /// An opponent fought already: not drawn again while there are others.
+    pub fn met(&mut self, id: &str) {
+        self.foes.push(id.to_ascii_lowercase());
+    }
+
+    /// The fight about to begin.
+    pub fn keep_fight(&mut self, setup: &crate::play::FightSetup) {
+        self.now = Some((setup.ids[1].clone(), setup.stage.clone()));
+        if let Some(s) = &setup.stage
+            && self.walked.last() != Some(s)
+        {
+            self.walked.push(s.clone());
+        }
+    }
+
+    /// The fight to go through again: the opponent's id and the stage.
+    pub fn again(&self) -> Option<(String, Option<PathBuf>)> {
+        self.now.clone().filter(|_| self.lost)
+    }
+
+    /// The arcade ladders' next opponent, an index into `ids`: nobody twice
+    /// before everybody was fought, and P1's own fighter only when alone.
+    pub fn draw_foe(&mut self, ids: &[String]) -> usize {
+        let me = self.p1_id.to_ascii_lowercase();
+        let ids: Vec<String> = ids.iter().map(|i| i.to_ascii_lowercase()).collect();
+        let others: Vec<usize> = (0..ids.len()).filter(|&i| ids[i] != me).collect();
+        let foes = std::mem::take(&mut self.foes);
+        let (k, foes) = self.draw(&others, foes, |i, seen| ids[i] == *seen);
+        self.foes = foes;
+        let k = k.unwrap_or(0);
+        if let Some(id) = ids.get(k) {
+            self.foes.push(id.clone());
+        }
+        k
+    }
+
+    /// The next stage of a 3D arena's ladder: none twice before all were.
+    pub fn draw_stage(&mut self, stages: &[PathBuf]) -> Option<PathBuf> {
+        let all: Vec<usize> = (0..stages.len()).collect();
+        let walked = std::mem::take(&mut self.walked);
+        let (k, walked) = self.draw(&all, walked, |i, seen| stages[i] == *seen);
+        self.walked = walked;
+        stages.get(k?).cloned()
+    }
+
+    /// One of `from` that is not among the `seen`; once all are, they start
+    /// over, and only the last one is left out.
+    fn draw<T>(
+        &mut self,
+        from: &[usize],
+        mut seen: Vec<T>,
+        is: impl Fn(usize, &T) -> bool,
+    ) -> (Option<usize>, Vec<T>) {
+        let new = |seen: &[T]| -> Vec<usize> {
+            let new = |i: &&usize| !seen.iter().any(|s| is(**i, s));
+            from.iter().filter(new).copied().collect()
+        };
+        let mut left = new(&seen);
+        if left.is_empty() {
+            seen.drain(..seen.len().saturating_sub(1));
+            left = new(&seen);
+        }
+        if left.is_empty() {
+            left = from.to_vec();
+        }
+        let k = self.rand(left.len());
+        (left.get(k).copied(), seen)
+    }
+
+    /// The computer's level in the next fight, `own` being the options': a
+    /// 3D arena's ladder gets harder from its fourth fight on.
+    pub fn level(&self, own: i32) -> i32 {
+        if self.mode.floor().is_none() || own <= 0 {
+            return own;
+        }
+        (own + self.wins.saturating_sub(2) as i32).min(8.max(own))
+    }
+
     /// Roster index (of `n` fighters) of the next opponent after a win:
-    /// the arcade ladder's fixed walk, or a random one in Survival (never
+    /// Time Attack's fixed walk, or a random one in Survival (never
     /// the same twice in a row when there is a choice).
     /// Boss Rush reads [`Run::next_boss`] instead.
     pub fn next_foe(&mut self, n: usize) -> usize {
@@ -393,6 +491,12 @@ impl Run {
             self.cup_update();
             return self.over.is_none();
         }
+        // a 3D arena's ladder goes on with the fight that was lost
+        self.lost = !won && self.mode.floor().is_some();
+        if self.lost {
+            self.continues += 1;
+            return true;
+        }
         if !won {
             self.over = Some(false);
             return false;
@@ -471,6 +575,13 @@ impl Run {
             Mode::Tournament => (
                 self.stage_label(),
                 tf("challenge.wins_n", &[("n", &self.wins)]),
+            ),
+            m if m.floor().is_some() => (
+                tf(
+                    "challenge.stage_i_of_n",
+                    &[("i", &(self.wins + 1).min(n)), ("n", &n)],
+                ),
+                tf("special.continues_n", &[("n", &self.continues)]),
             ),
             _ => return None,
         })
@@ -598,6 +709,10 @@ impl Run {
                 }
                 v
             }
+            (m, _) if m.floor().is_some() => vec![
+                (t("common.wins").into(), format!("{} / {n}", self.wins)),
+                (t("special.continues").into(), self.continues.to_string()),
+            ],
             _ => Vec::new(),
         }
     }
@@ -773,6 +888,29 @@ pub fn fight_stages(lib: &rugen_content::Library) -> Vec<PathBuf> {
     if plain.is_empty() { all } else { plain }
 }
 
+/// Stages a 3D arena's ladder (`mode` is the arena) is fought on: those
+/// here, else the ones that can still be downloaded (the versus screen
+/// waits for the one drawn).
+pub fn floor_stages(lib: &rugen_content::Library, mode: Mode) -> Vec<PathBuf> {
+    let all = crate::stagesel::load_stages(lib, mode);
+    let solid = |s: &&crate::stagesel::StageItem| {
+        s.manifest.is_some() && s.is_3d()
+            || s.manifest.is_none() && crate::stage3d::known(&s.entry.id).is_some()
+    };
+    let here: Vec<PathBuf> = all
+        .iter()
+        .filter(solid)
+        .filter_map(crate::stagesel::StageItem::def)
+        .collect();
+    if !here.is_empty() {
+        return here;
+    }
+    all.iter()
+        .filter(solid)
+        .map(|s| crate::prepare::pending_path(true, &s.entry.id))
+        .collect()
+}
+
 /// The CHALLENGE screen's cards (`ui/challenge.toml`): each mode's rules
 /// and the best result over every fighter.
 pub fn cards(
@@ -888,6 +1026,8 @@ mod tests {
     fn ladders_avoid_arena_stages() {
         for m in [
             Mode::Arcade,
+            Mode::FreeArcade,
+            Mode::BrawlArcade,
             Mode::Survival,
             Mode::BossRush,
             Mode::TimeAttack,
@@ -982,17 +1122,81 @@ mod tests {
         assert_eq!(lost.rows(&best)[0].1, "OUT AT 1 / 6");
     }
 
-    /// The arcade ladder walks the roster as it always did.
     #[test]
-    fn ladder_picks_follow_the_arcade_walk() {
-        let mut r = run(Mode::Arcade);
+    fn time_attack_walks_the_roster_as_it_always_did() {
+        let mut r = run(Mode::TimeAttack);
         r.finish(true, 1, 1000);
         assert_eq!(r.next_foe(10), 3);
         assert_eq!(r.next_stage(4), 0);
         r.finish(true, 1, 1000);
         assert_eq!(r.next_foe(10), 0);
         assert_eq!(r.next_stage(4), 1);
-        assert_eq!(r.hud(), None, "no strip in arcade");
+        assert_eq!(run(Mode::Arcade).hud(), None, "no strip in arcade");
+    }
+
+    #[test]
+    fn arcade_opponents_are_drawn_without_repeats() {
+        let ids: Vec<String> = ["Naruto", "a", "b", "c", "d", "e", "f"]
+            .map(String::from)
+            .to_vec();
+        let mut lines = std::collections::HashSet::new();
+        for seed in 1..40u32 {
+            let mut r = run(Mode::Arcade);
+            r.seed = seed.wrapping_mul(2_654_435_761) | 1;
+            r.met("C");
+            let line: Vec<usize> = (0..5).map(|_| r.draw_foe(&ids)).collect();
+            let mut each = line.clone();
+            each.sort_unstable();
+            assert_eq!(each, [1, 2, 4, 5, 6], "all but P1 and the first one");
+            // everybody was fought: from the start, never twice in a row
+            assert_ne!(r.draw_foe(&ids), line[4]);
+            lines.insert(line);
+        }
+        assert!(lines.len() > 20, "another order each time: {}", lines.len());
+        let mut r = run(Mode::Arcade);
+        assert_eq!(r.draw_foe(&ids[..1]), 0, "a single fighter fights itself");
+        assert_eq!([0, 0].map(|_| r.draw_foe(&ids[..2])), [1, 1]);
+        assert_eq!(r.draw_foe(&[]), 0);
+    }
+
+    #[test]
+    fn an_arenas_ladder_goes_on_after_a_loss_and_gets_harder() {
+        for (mode, floor) in [
+            (Mode::FreeArcade, [true, false]),
+            (Mode::BrawlArcade, [false, true]),
+        ] {
+            let mut r = run(mode);
+            let sim = r.dressed();
+            assert_eq!([sim.free, sim.brawl], floor);
+            assert!(mode.is_ladder() && mode.is_arcade() && !mode.is_challenge());
+            let stages: Vec<PathBuf> = (0..4).map(|i| format!("{i}.def").into()).collect();
+            // (a stage is walked once its fight is about to begin)
+            for _ in 0..4 {
+                let s = r.draw_stage(&stages).unwrap();
+                assert!(!r.walked.contains(&s));
+                r.walked.push(s);
+            }
+            let next = r.draw_stage(&stages);
+            assert!(next.is_some() && next.as_ref() != r.walked.last());
+            assert!(r.draw_stage(&[]).is_none());
+
+            r.now = Some(("b".into(), Some("2.def".into())));
+            assert!(r.again().is_none());
+            assert!(r.finish(false, 0, 1000) && r.over.is_none());
+            assert_eq!(r.again(), Some(("b".into(), Some("2.def".into()))));
+            assert_eq!((r.wins, r.continues), (0, 1));
+            let mut levels = Vec::new();
+            for i in 0..LADDER {
+                levels.push(r.level(4));
+                assert_eq!(r.finish(true, 1, 1000), i + 1 < LADDER);
+                assert!(r.again().is_none());
+            }
+            assert_eq!(levels, [4, 4, 4, 5, 6, 7]);
+            assert_eq!((r.level(8), r.level(0)), (8, 0));
+            assert_eq!(r.over, Some(true));
+            assert_eq!(r.rows(&ChallengeBest::default())[0].1, "6 / 6");
+        }
+        assert_eq!(run(Mode::Arcade).level(4), 4);
     }
 
     #[test]

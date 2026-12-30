@@ -354,6 +354,8 @@ impl Roster {
             | Mode::Depth
             | Mode::Free
             | Mode::Brawl
+            | Mode::FreeArcade
+            | Mode::BrawlArcade
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
@@ -373,6 +375,8 @@ impl Roster {
             | Mode::Brawl
             | Mode::Debugger => [true, true],
             Mode::Arcade
+            | Mode::FreeArcade
+            | Mode::BrawlArcade
             | Mode::Tutorial
             | Mode::Online
             | Mode::Survival
@@ -1772,8 +1776,8 @@ impl Roster {
             sim: crate::play::SimRules {
                 picked: (picked != crate::play::Colours::default()).then_some(picked),
                 depth: self.mode == Mode::Depth,
-                free: self.mode == Mode::Free,
-                brawl: self.mode == Mode::Brawl,
+                free: matches!(self.mode, Mode::Free | Mode::FreeArcade),
+                brawl: matches!(self.mode, Mode::Brawl | Mode::BrawlArcade),
                 ..Default::default()
             },
             life: None,
@@ -1845,6 +1849,11 @@ impl Roster {
 
     /// Arcade's first stage: any installed one (only that one is prepared).
     fn arcade_stage(&mut self) -> Option<PathBuf> {
+        if let Some(floor) = self.mode.floor() {
+            let all = crate::challenge::floor_stages(&self.lib, floor);
+            let k = self.rand(all.len());
+            return all.get(k).cloned().or_else(|| self.lib.default_stage());
+        }
         if self.mode.avoids_arenas() {
             // Arcade and CHALLENGE runs: any stage but the arenas
             let all = crate::challenge::fight_stages(&self.lib);

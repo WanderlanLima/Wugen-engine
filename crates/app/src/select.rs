@@ -91,6 +91,8 @@ impl SelectScreen {
             | Mode::Depth
             | Mode::Free
             | Mode::Brawl
+            | Mode::FreeArcade
+            | Mode::BrawlArcade
             | Mode::Online
             | Mode::Survival
             | Mode::BossRush
@@ -372,6 +374,8 @@ impl SelectScreen {
             Mode::Depth => t("special.depth"),
             Mode::Free => t("special.free"),
             Mode::Brawl => t("special.brawl"),
+            Mode::FreeArcade => t("special.free_arcade"),
+            Mode::BrawlArcade => t("special.brawl_arcade"),
             Mode::Tutorial => t("select.tutorial"),
             Mode::Debugger => t("select.debugger"),
             Mode::Online => t("select.online"),

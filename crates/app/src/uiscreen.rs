@@ -503,6 +503,8 @@ pub struct UiScreen {
     lib: Option<rugen_content::Library>,
     /// Controls page opened from the pause menu (Esc goes back to the match).
     from_pause: bool,
+    /// SPECIAL: the arena whose ways to fight are on show (`""`: the modes).
+    special: &'static str,
     /// CHALLENGE menu: the mode cards (rules and bests), computed once.
     challenge: Value,
     /// TEAM MODE step only.
@@ -814,7 +816,12 @@ fn select_exit(mode: Mode, motif: &Path) -> Transition {
         {
             Transition::Practice
         }
-        Mode::Arena | Mode::Depth | Mode::Free | Mode::Brawl
+        Mode::Arena
+        | Mode::Depth
+        | Mode::Free
+        | Mode::Brawl
+        | Mode::FreeArcade
+        | Mode::BrawlArcade
             if UiScreen::available(motif, UiKind::Special) =>
         {
             Transition::Special
@@ -1783,6 +1790,7 @@ impl UiScreen {
             ticks: 0,
             lib: None,
             from_pause: false,
+            special: "",
             challenge: Value::Null,
             teamstep: None,
             cup: None,
@@ -2324,7 +2332,7 @@ impl UiScreen {
                 "version": env!("CARGO_PKG_VERSION"),
             }),
             UiKind::Special => json!({
-                "cards": crate::special::cards(&self.config.input),
+                "cards": crate::special::cards(&self.config.input, self.special),
                 "profile": self.profile_json(),
                 "keys": self.keys_json(),
                 "version": env!("CARGO_PKG_VERSION"),
@@ -2829,6 +2837,13 @@ impl UiScreen {
                 self.refresh_data(sys);
                 None
             }
+            // from an arena's ways to fight back to the modes
+            UiKind::Special if !self.special.is_empty() => {
+                sfx(sys.title.cancel_snd);
+                self.special = "";
+                self.refresh_data(sys);
+                None
+            }
             UiKind::Challenge | UiKind::Special | UiKind::Practice | UiKind::Catalog => {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
@@ -3312,6 +3327,11 @@ impl UiScreen {
         let arg = parts.next().unwrap_or("");
         let arg2 = parts.next().unwrap_or("");
         match head {
+            "arena" if self.kind == UiKind::Special => {
+                self.special = if arg == "brawl" { "brawl" } else { "free" };
+                self.refresh_data(sys);
+                None
+            }
             "quit" => Some(Transition::Quit),
             "netplay" => Some(Transition::Netplay),
             "online" => Some(Transition::Online),
@@ -3334,6 +3354,8 @@ impl UiScreen {
                 "depth" => Transition::Select(Mode::Depth),
                 "free" => Transition::Select(Mode::Free),
                 "brawl" => Transition::Select(Mode::Brawl),
+                "free_arcade" => Transition::Select(Mode::FreeArcade),
+                "brawl_arcade" => Transition::Select(Mode::BrawlArcade),
                 "tutorial" => Transition::Select(Mode::Tutorial),
                 "watch" => Transition::Select(Mode::Watch),
                 "survival" => Transition::Select(Mode::Survival),

@@ -8,8 +8,41 @@ use serde_json::{Value, json};
 use crate::control::Lock;
 use crate::lang::{t, tf};
 
-/// The cards in order; an ARENA its owner took out of the menu is not here.
-pub fn cards(input: &crate::config::Input) -> Value {
+/// The two ways to fight in a 3D arena (`free`, `brawl`): one fight, or the
+/// arcade ladder.
+fn ways(arena: &str, input: &crate::config::Input) -> Value {
+    let brawl = arena == "brawl";
+    json!([
+        {
+            "id": "one",
+            "icon": "versus",
+            "title": t("special.one"),
+            "desc": t("special.one_desc"),
+            "note": if brawl {
+                tf("special.brawl_note", &[("key", &jump_key(input))])
+            } else if crate::touch::enabled() {
+                t("special.free_note").to_string()
+            } else {
+                t("special.arena_keys").to_string()
+            },
+            "action": format!("mode:{arena}"),
+        },
+        {
+            "id": "arcade",
+            "icon": "arcade",
+            "title": if brawl { t("special.brawl_arcade") } else { t("special.free_arcade") },
+            "desc": tf("special.arcade_desc", &[("n", &crate::challenge::LADDER)]),
+            "note": t("special.arcade_note"),
+            "action": format!("mode:{arena}_arcade"),
+        },
+    ])
+}
+
+/// The cards in order, or the ways to fight in `arena`; an ARENA its owner took out of the menu is not here.
+pub fn cards(input: &crate::config::Input, arena: &str) -> Value {
+    if !arena.is_empty() {
+        return ways(arena, input);
+    }
     let jump = jump_key(input);
     let mut out = vec![json!({
         "id": "free",
@@ -21,7 +54,7 @@ pub fn cards(input: &crate::config::Input) -> Value {
         } else {
             t("special.arena_keys").to_string()
         },
-        "action": "mode:free",
+        "action": "arena:free",
     })];
     out.push(json!({
         "id": "brawl",
@@ -29,7 +62,7 @@ pub fn cards(input: &crate::config::Input) -> Value {
         "title": t("special.brawl"),
         "desc": t("special.brawl_desc"),
         "note": tf("special.brawl_note", &[("key", &jump)]),
-        "action": "mode:brawl",
+        "action": "arena:brawl",
     }));
     out.push(json!({
         "id": "depth",

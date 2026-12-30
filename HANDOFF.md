@@ -948,7 +948,7 @@ O dono achou a câmera do APK 148 boa, "mas com algo estranho". Comparado com o
 BEYOND 1.0.9 (`ArenaFree.lua` e o motor), viraram duas opções, na pausa da luta,
 em OPÇÕES › GAMEPLAY e no painel EXIBIÇÃO do Treino. O padrão não mudou.
 
-- `game.arena_still`, CÂMERA WUGEN / BEYOND: na do BEYOND ela nunca gira
+- `game.arena_still`, CÂMERA AUTOMÁTICA / MANUAL: na manual (a do BEYOND) ela nunca gira
   sozinha (0° na Free Arena, 45° no Brawl; inclinação 24° / 35°; zoom de perto
   até 0,45 no Brawl; afasta a 0,12). Arrastar o dedo numa área sem botão gira e
   inclina, dois toques voltam ao começo (`touch.rs`, `look_area`; `Feel::drag`).
@@ -957,12 +957,29 @@ em OPÇÕES › GAMEPLAY e no painel EXIBIÇÃO do Treino. O padrão não mudou.
   à frente (`pad_lunge`). Só para o jogador; o computador mira como antes.
 - `sim/src/free.rs`, `Feel`; muda no meio da luta e o replay guarda cada mudança
   com o quadro (`Replay::feels`). Nunca no online.
-- Falta: girar pelo mouse e pelo controle; o dono escolher o padrão.
+- O dono testou no 150: ficam as duas opções, a automática é a melhor no celular
+  (padrão), e os nomes não podem ser WUGEN / BEYOND.
+- Falta: girar pelo mouse e pelo controle.
 
 ### Testes
 
 Em `b621471`: sim 234, app 378 e render 4 passaram. O computador voando atrás
 do inimigo está programado, mas não foi visto numa foto nem tem teste próprio.
+
+### Arcade nas arenas 3D (29/12/2026)
+
+- Em ESPECIAIS, FREE ARENA e ARENA BRAWL abrem uma escolha: CONTRA A CPU ou
+  ARCADE (`special.rs`, `ways`; `UiScreen::special`). São os modos
+  `Mode::FreeArcade` e `Mode::BrawlArcade` (`Mode::floor` diz a arena).
+- Seis lutas (`LADDER`), cenários 3D sorteados sem repetir (`floor_stages`: os
+  instalados; sem nenhum, um do catálogo, que a tela VS espera baixar), a build
+  da primeira luta vale a escada toda (`Run::builds`), nível da CPU +1, +2 e +3
+  nas lutas 4 a 6 (`Run::level`). Perder não acaba a escada: CONTINUAR repete a
+  mesma luta (`Run::again`) e conta em CONTINUES. Sem ajudantes.
+- Adversários dos três arcades são sorteados sem repetir e nunca o próprio
+  lutador (`Run::draw_foe`). O Time Attack ainda segue a conta fixa
+  (`next_foe`): o dono não foi perguntado.
+- Falta: equipes e co-op; a tela de quem zera não foi vista numa foto.
 
 ### Piso e luz dos cenários 3D (29/12/2026)
 

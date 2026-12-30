@@ -76,7 +76,7 @@ struct Row {
 
 /// The cameras and the aims of a Free Arena and an Arena Brawl.
 pub fn arena_cameras() -> [&'static str; 2] {
-    ["WUGEN", "BEYOND"]
+    [t("options.camera_auto"), t("options.camera_manual")]
 }
 pub fn arena_aims() -> [&'static str; 2] {
     [t("options.aim_strong"), t("options.aim_soft")]

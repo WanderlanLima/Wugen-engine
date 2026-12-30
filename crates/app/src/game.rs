@@ -61,6 +61,9 @@ pub enum Mode {
     /// A Free Arena with hills, flight and wilder physics
     /// ([`rugen_sim::brawl`]).
     Brawl,
+    /// The arcade ladder in a Free Arena, and in an Arena Brawl.
+    FreeArcade,
+    BrawlArcade,
     Netplay,
     Options,
     Exit,
@@ -96,6 +99,8 @@ impl Mode {
             Mode::Depth => t("special.depth"),
             Mode::Free => t("special.free"),
             Mode::Brawl => t("special.brawl"),
+            Mode::FreeArcade => t("special.free_arcade"),
+            Mode::BrawlArcade => t("special.brawl_arcade"),
             Mode::Online => t("online.online"),
             Mode::Survival => t("common.survival"),
             Mode::BossRush => t("common.boss_rush"),
@@ -112,8 +117,28 @@ impl Mode {
     pub fn is_ladder(self) -> bool {
         matches!(
             self,
-            Mode::Arcade | Mode::Survival | Mode::BossRush | Mode::TimeAttack | Mode::Tournament
+            Mode::Arcade
+                | Mode::FreeArcade
+                | Mode::BrawlArcade
+                | Mode::Survival
+                | Mode::BossRush
+                | Mode::TimeAttack
+                | Mode::Tournament
         )
+    }
+
+    /// The 3D arena a ladder is fought in ([`Mode::Free`], [`Mode::Brawl`]).
+    pub fn floor(self) -> Option<Mode> {
+        match self {
+            Mode::FreeArcade => Some(Mode::Free),
+            Mode::BrawlArcade => Some(Mode::Brawl),
+            _ => None,
+        }
+    }
+
+    /// An arcade ladder, wherever it is fought.
+    pub fn is_arcade(self) -> bool {
+        self == Mode::Arcade || self.floor().is_some()
     }
 
     /// One of the CHALLENGE modes (records in the profile).
@@ -1452,7 +1477,7 @@ impl Shell {
     /// Returns the transition to take instead of the select's own (its
     /// fight with the run's rules).
     fn start_run(&mut self, mode: Mode, next: Transition) -> Transition {
-        let Transition::Versus(mut setup, sides) = next else {
+        let Transition::Versus(setup, sides) = next else {
             return next;
         };
         let name = rugen_content::manifest_for(&setup.p1)
@@ -1464,6 +1489,12 @@ impl Shell {
         let mut run =
             crate::challenge::Run::new(mode, setup.p1.clone(), setup.ids[0].clone(), name, seed);
         run.p1_colours = setup.sim.picked.map_or([0; 4], |c| c[0]);
+        // (the select draws from everybody, P1's own fighter too)
+        let mirror = mode.is_arcade() && setup.ids[0].eq_ignore_ascii_case(&setup.ids[1]);
+        if !mirror {
+            run.met(&setup.ids[1]);
+        }
+        run.keep_fight(&setup);
         run.p1_support = setup.teams.as_ref().and_then(|t| t.supports[0].clone());
         if mode == Mode::Survival && self.config.game.survival_rpg {
             run.rpg = Some(Default::default());
@@ -1694,16 +1725,22 @@ impl Shell {
         } else {
             self.run = Some(run);
         }
+        let (mut setup, mut sides) = (setup, sides);
+        if mirror
+            && let Some(Transition::Versus(drawn, faces)) = self.run_fight(setup.stage.clone())
+        {
+            (setup, sides) = (drawn, faces);
+        }
         setup.mode = Some(mode);
         setup.run = self.run.as_ref().and_then(|r| r.rules());
         // ARCADE: the fighter's intro before the first fight
-        if mode == Mode::Arcade
+        if mode.is_arcade()
             && let Some(p) = crate::storyboard::char_storyboard(&setup.p1, "intro.storyboard")
         {
             return Transition::Story(p, Box::new(Transition::Versus(setup, sides)));
         }
         // a screenpack select may have drawn an arena stage: not for a ladder
-        if mode.avoids_arenas() {
+        if mode.avoids_arenas() && mode.floor().is_none() {
             let stages = crate::challenge::fight_stages(&self.lib);
             if setup.stage.as_ref().is_none_or(|s| !stages.contains(s)) {
                 setup.stage = stages.first().cloned().or(setup.stage);
@@ -1819,7 +1856,7 @@ impl Shell {
         let r = self
             .run
             .as_ref()
-            .filter(|r| r.mode == Mode::Arcade && r.over == Some(true))?;
+            .filter(|r| r.mode.is_arcade() && r.over == Some(true))?;
         crate::storyboard::char_storyboard(&r.p1, "ending.storyboard")
     }
 
@@ -1858,6 +1895,31 @@ impl Shell {
             // the cup builds its fights (teams, fighters still downloading)
             let opp = run.bracket.as_ref()?.player_opponent()?;
             return self.cup_versus(0, opp, false, stage);
+        } else if run.mode.is_arcade() {
+            // (a lost fight again: against the same one)
+            match run.again().and_then(|(id, _)| {
+                chars
+                    .iter()
+                    .find(|e| e.id.eq_ignore_ascii_case(&id))
+                    .cloned()
+            }) {
+                Some(e) => e,
+                None => {
+                    // one that does not work is drawn over, while there are others
+                    let ids: Vec<String> = chars.iter().map(|e| e.id.clone()).collect();
+                    let mut k = run.draw_foe(&ids);
+                    for _ in 0..8 {
+                        let works = crate::prepare::ready_char(&self.lib, &chars[k]).is_some_and(
+                            |(_, m)| !m.verify.as_ref().is_some_and(|v| v.is_broken()),
+                        );
+                        if works {
+                            break;
+                        }
+                        k = run.draw_foe(&ids);
+                    }
+                    chars[k].clone()
+                }
+            }
         } else {
             chars[run.next_foe(chars.len())].clone()
         };
@@ -1866,10 +1928,16 @@ impl Shell {
         let p1 = run.p1.clone();
         let mode = run.mode;
         let rules = run.rules();
+        let level = run.level(self.config.game.ai_level);
+        let floor = mode.floor().map(|f| {
+            let again = run.again().and_then(|(_, stage)| stage);
+            again.or_else(|| run.draw_stage(&crate::challenge::floor_stages(&self.lib, f)))
+        });
         let (dir, man) = crate::prepare::ready_char(&self.lib, &pick)?;
         let p2 = man.def_path(&dir);
         let stage = match stage {
             Some(s) => Some(s),
+            None if floor.is_some() => floor.flatten().or_else(|| self.lib.default_stage()),
             // the ladders walk every stage but the arenas
             None if mode.avoids_arenas() => {
                 let stages = crate::challenge::fight_stages(&self.lib);
@@ -1888,32 +1956,37 @@ impl Shell {
                     .or_else(|| self.lib.default_stage())
             }
         };
-        let teams = crate::play::TeamSetup::with_supports([mine, self.draw_support()]);
+        // (nobody brings a support to a 3D arena)
+        let teams = match mode.floor() {
+            Some(_) => None,
+            None => crate::play::TeamSetup::with_supports([mine, self.draw_support()]),
+        };
         let side = |def: &PathBuf| {
             let (name, img) = char_card(def);
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
-        Some(Transition::Versus(
-            FightSetup {
-                sim,
-                life: None,
-                p1: p1.clone(),
-                p2: p2.clone(),
-                stage,
-                ai: [0, self.config.game.ai_level],
-                net: None,
-                tutorial: false,
-                ids: [manifest_id(&p1), man.id.clone()],
-                mode: Some(mode),
-                fighter_size: None,
-                arena_ai: None,
-                round_time: None,
-                teams,
-                run: rules,
-                seed: None,
-            },
-            [side(&p1), side(&p2)],
-        ))
+        let setup = FightSetup {
+            sim,
+            life: None,
+            p1: p1.clone(),
+            p2: p2.clone(),
+            stage,
+            ai: [0, level],
+            net: None,
+            tutorial: false,
+            ids: [manifest_id(&p1), man.id.clone()],
+            mode: Some(mode),
+            fighter_size: None,
+            arena_ai: None,
+            round_time: None,
+            teams,
+            run: rules,
+            seed: None,
+        };
+        if let Some(run) = self.run.as_mut() {
+            run.keep_fight(&setup);
+        }
+        Some(Transition::Versus(setup, [side(&p1), side(&p2)]))
     }
 
     /// The computer's support for a fight: any fighter ready to fight (none
@@ -2987,6 +3060,11 @@ impl Shell {
                 {
                     self.transition(Transition::Challenge)
                 }
+                None if self.run.as_ref().is_some_and(|r| r.mode.floor().is_some())
+                    && UiScreen::available(&self.motif_dir, UiKind::Special) =>
+                {
+                    self.transition(Transition::Special)
+                }
                 None => self.transition(Transition::Title),
             },
             Transition::Story(path, then) => {
@@ -3508,6 +3586,10 @@ impl Shell {
                 self.open_build(setup, sides);
             }
             Transition::Versus(setup, sides) => {
+                // the build taken to a ladder is the whole ladder's
+                if let Some(run) = self.run.as_mut() {
+                    run.builds = setup.sim.builds.or(run.builds);
+                }
                 self.play_system_music("vs");
                 // load both fighters and the stage while the versus screen shows
                 crate::prepare::preload(&setup, &self.data_dir);
