@@ -707,7 +707,7 @@ impl TeamSetup {
         let name = |p: &PathBuf| match rugen_content::manifest_for(p) {
             Some((_, m)) => m.display_name.to_uppercase(),
             None => match crate::prepare::pending_of(p) {
-                Some((_, id)) => id.replace('_', " ").to_uppercase(),
+                Some((_, id)) => crate::prepare::name_until_ready(&id).to_uppercase(),
                 None => p
                     .file_stem()
                     .map(|s| s.to_string_lossy().to_uppercase())

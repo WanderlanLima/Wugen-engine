@@ -2510,7 +2510,7 @@ impl UiScreen {
                 let remote = crate::prepare::get().and_then(|p| p.remote(*stage, id));
                 let name = remote
                     .as_ref()
-                    .map_or_else(|| id.replace('_', " "), |r| r.name.clone())
+                    .map_or_else(|| crate::prepare::name_until_ready(id), |r| r.name.clone())
                     .to_uppercase();
                 json!({
                     "on": true,

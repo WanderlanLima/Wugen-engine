@@ -290,7 +290,7 @@ pub(crate) fn char_card(def: &std::path::Path) -> (String, Option<crate::uiscree
     // still being prepared: its id until then, and its catalogue portrait
     // once the portrait pack is unpacked
     if let Some((_, id)) = crate::prepare::pending_of(def) {
-        return (id.replace('_', " "), catalog_face(&id));
+        return (crate::prepare::name_until_ready(&id), catalog_face(&id));
     }
     let found = rugen_content::manifest_for(def);
     let Some((dir, mut man)) = found else {
@@ -2324,9 +2324,7 @@ impl Shell {
     /// A cup fighter's name: its manifest's, else the catalogue's.
     fn cup_name(&self, id: &str) -> String {
         self.lib
-            .chars()
-            .into_iter()
-            .find(|e| e.id.eq_ignore_ascii_case(id))
+            .find_char(id)
             .and_then(|e| crate::prepare::ready_char(&self.lib, &e))
             .map(|(_, m)| m.display_name)
             .or_else(|| crate::panel::name(id))

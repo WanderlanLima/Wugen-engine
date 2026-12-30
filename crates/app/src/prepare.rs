@@ -381,15 +381,25 @@ impl Preparer {
     /// Every entry of one kind with its state, in library order, and its
     /// place in the catalogue while it is not on this device.
     pub fn entries(&self, stage: bool) -> Vec<Listed> {
+        self.listed(|it| it.stage == stage && !rugen_content::is_extra(&it.entry.id))
+    }
+
+    fn listed(&self, which: impl Fn(&Item) -> bool) -> Vec<Listed> {
         self.lock()
             .items
             .iter()
-            .filter(|it| it.stage == stage)
+            .filter(|it| which(it))
             .map(|it| {
                 let away = (!it.state.local()).then(|| it.remote.clone()).flatten();
                 (it.entry.clone(), it.state.clone(), away)
             })
             .collect()
+    }
+
+    /// [`Self::entries`] of the fighters kept apart
+    /// ([`rugen_content::EXTRA`]), once their list was asked for.
+    pub fn extras(&self) -> Vec<Listed> {
+        self.listed(|it| !it.stage && rugen_content::is_extra(&it.entry.id))
     }
 
     /// The states of the entries `wanted` names (its values come back with
@@ -431,6 +441,9 @@ pub fn set_catalog(missing: Vec<Arc<crate::catalog::Item>>) {
             .map(|m| (key(m.kind == crate::catalog::Kind::Stage, &m.id), m))
             .collect();
         for it in &mut s.items {
+            if rugen_content::is_extra(&it.entry.id) {
+                continue;
+            }
             let m = new.remove(&key(it.stage, &it.entry.id));
             // a downloaded fighter deleted since (a temporary one not kept):
             // the catalogue's again
@@ -466,6 +479,74 @@ pub fn set_catalog(missing: Vec<Arc<crate::catalog::Item>>) {
                 remote: Some(m),
             });
         }
+    }
+    catalog_moved();
+}
+
+/// The fighters kept apart: those on this device and those of their list.
+pub fn set_extras(lib: &Library, list: &[Arc<crate::catalog::Item>]) {
+    let Some(p) = PREPARER.get() else { return };
+    let mut here: std::collections::HashMap<String, Entry> = lib
+        .extras()
+        .into_iter()
+        .map(|e| (e.id.to_ascii_lowercase(), e))
+        .collect();
+    let mut away: std::collections::HashMap<String, _> = list
+        .iter()
+        .map(|m| (m.id.to_ascii_lowercase(), m.clone()))
+        .collect();
+    let queued = |entry: Entry| Item {
+        stage: false,
+        estimate: estimate(&entry),
+        entry,
+        state: State::Queued,
+        remote: None,
+    };
+    let remote = |m: Arc<crate::catalog::Item>| Item {
+        stage: false,
+        entry: Entry {
+            id: m.id.clone(),
+            source: PathBuf::new(),
+            kind: Kind::Content,
+        },
+        state: State::Remote,
+        estimate: 0.4,
+        remote: Some(m),
+    };
+    {
+        let mut s = p.lock();
+        let s = &mut *s;
+        for (i, it) in s.items.iter_mut().enumerate() {
+            if !rugen_content::is_extra(&it.entry.id) || it.stage {
+                continue;
+            }
+            let k = it.entry.id.to_ascii_lowercase();
+            let (file, listed) = (here.remove(&k), away.remove(&k));
+            match (&it.state, file, listed) {
+                (State::Remote | State::Failed(_), Some(e), _) if it.remote.is_some() => {
+                    *it = queued(e);
+                    s.queue.push_back(i);
+                }
+                // deleted since (a temporary one not kept)
+                (State::Ready(_) | State::Failed(_), None, Some(m)) => *it = remote(m),
+                (State::Ready(_), None, None) => {
+                    it.state = State::Failed("not here any more".into());
+                }
+                (State::Remote, None, Some(m)) => it.remote = Some(m),
+                _ => {}
+            }
+        }
+        let mut here: Vec<_> = here.into_iter().collect();
+        here.sort_by(|a, b| a.0.cmp(&b.0));
+        for (k, e) in here {
+            away.remove(&k);
+            s.queue.push_back(s.items.len());
+            s.items.push(queued(e));
+        }
+        let mut away: Vec<_> = away.into_iter().collect();
+        away.sort_by(|a, b| a.0.cmp(&b.0));
+        s.items.extend(away.into_iter().map(|(_, m)| remote(m)));
+        p.wake.notify_all();
     }
     catalog_moved();
 }
@@ -616,6 +697,15 @@ pub fn waiting_for(setup: &crate::play::FightSetup) -> Vec<(bool, String, f32)> 
         }
     }
     out
+}
+
+/// What to call a fighter that is not ready yet: its list's name for one of
+/// those kept apart, else its id.
+pub fn name_until_ready(id: &str) -> String {
+    let listed = rugen_content::is_extra(id)
+        .then(|| crate::catalog::get()?.char_item(id))
+        .flatten();
+    listed.map_or_else(|| id.replace('_', " "), |i| i.name.clone())
 }
 
 /// Replace a setup's pending paths with the prepared defs (call once

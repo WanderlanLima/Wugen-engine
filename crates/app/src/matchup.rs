@@ -258,6 +258,9 @@ impl Twin {
     fn of(d: &FighterDecl, rules: Option<&FightRules>) -> Option<Self> {
         use rugen_content::fit::{BALANCED, ID, NAME};
         let id = d.id.strip_suffix(ID).filter(|_| d.kind == "char")?;
+        if rugen_content::is_extra(id) {
+            return None;
+        }
         let balanced = if d.name.ends_with(BALANCED) {
             Some(rules?.fighter_limits())
         } else if d.name.ends_with(NAME) {
@@ -587,6 +590,9 @@ impl Worker {
             .lib
             .find_char(char_id)
             .ok_or_else(|| tf("matchup.is_not_installed", &[("name", &char_id)]))?;
+        if rugen_content::is_extra(&entry.id) {
+            return Err(t("select.extras_offline_only").into());
+        }
         if self.fight.as_ref().is_some_and(FightRules::catalog_only) {
             crate::catalog::wait_list(&self.lib);
             match crate::catalog::has_original(&self.lib, &entry) {

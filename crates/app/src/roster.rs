@@ -57,6 +57,43 @@ fn remote_cell(item: &crate::catalog::Item, state: &crate::prepare::State) -> Ro
     }
 }
 
+/// How an entry of the background preparation shows (one that failed does not).
+fn cell_of(l: crate::prepare::Listed) -> Option<RosterCell> {
+    let (e, st, away) = l;
+    if let Some(item) = away {
+        return Some(remote_cell(&item, &st));
+    }
+    match st {
+        crate::prepare::State::Ready(r) => Some(RosterCell {
+            dir: r.0,
+            manifest: r.1,
+            pending: None,
+            remote: None,
+        }),
+        crate::prepare::State::Failed(_) => None,
+        st => Some(RosterCell {
+            dir: PathBuf::new(),
+            manifest: crate::prepare::placeholder(&e, false),
+            pending: Some(st.progress()),
+            remote: None,
+        }),
+    }
+}
+
+/// A search for the fighters kept apart ([`rugen_content::EXTRA`]): "jump
+/// force", and what to look for among them after it.
+fn extra_query(q: &str) -> Option<&str> {
+    let gap = [' ', '-', '_'];
+    let rest = q.trim_start().strip_prefix("jump")?;
+    let rest = rest.trim_start_matches(gap).strip_prefix("force")?;
+    (rest.is_empty() || rest.starts_with(gap)).then(|| rest.trim_matches(gap))
+}
+
+/// Matches with another player: those kept apart are never offered.
+fn with_others(mode: Mode) -> bool {
+    matches!(mode, Mode::Online | Mode::Netplay)
+}
+
 /// Ticks between the last pick and leaving for the stage select / VS screen.
 const READY_TICKS: u32 = 30;
 
@@ -300,26 +337,9 @@ impl Roster {
             // the game prepares in the background: what is not ready yet
             // shows as a placeholder that fills in
             Some(p) => {
-                for (e, st, away) in p.entries(false) {
-                    if let Some(item) = away {
-                        cells.push(remote_cell(&item, &st));
-                        continue;
-                    }
-                    match st {
-                        crate::prepare::State::Ready(r) => cells.push(RosterCell {
-                            dir: r.0,
-                            manifest: r.1,
-                            pending: None,
-                            remote: None,
-                        }),
-                        crate::prepare::State::Failed(_) => {}
-                        st => cells.push(RosterCell {
-                            dir: PathBuf::new(),
-                            manifest: crate::prepare::placeholder(&e, false),
-                            pending: Some(st.progress()),
-                            remote: None,
-                        }),
-                    }
+                cells.extend(p.entries(false).into_iter().filter_map(cell_of));
+                if !with_others(mode) {
+                    cells.extend(p.extras().into_iter().filter_map(cell_of));
                 }
             }
             None => {
@@ -536,6 +556,20 @@ impl Roster {
             .enumerate()
             .map(|(i, c)| (c.manifest.id.clone(), i))
             .collect();
+        if !with_others(self.mode) {
+            for l in p.extras() {
+                let known = at.get(&l.0.id).copied();
+                // (one here already is `refresh_prepared`'s)
+                if known.is_some() && l.2.is_none() {
+                    continue;
+                }
+                let Some(cell) = cell_of(l) else { continue };
+                match known {
+                    Some(i) => self.cells[i] = cell,
+                    None => self.cells.push(cell),
+                }
+            }
+        }
         for (e, st, away) in p.entries(false) {
             let Some(item) = away else {
                 continue;
@@ -576,8 +610,10 @@ impl Roster {
 
     /// A player's RANDOM: among the universe on display.
     fn random_shown(&mut self, side: usize) -> Option<usize> {
-        let support = self.full(side);
-        self.random_of(self.universe, support.then_some(side))
+        let support = self.full(side).then_some(side);
+        let extras = self.extras_on();
+        let universe = self.universe.filter(|_| !extras);
+        self.random_among(extras, universe, support)
     }
 
     /// The computer's support.
@@ -597,7 +633,18 @@ impl Roster {
 
     /// `support`: for that side's support, none of its fighters.
     fn random_of(&mut self, universe: Option<usize>, support: Option<usize>) -> Option<usize> {
-        let free = |i: &usize| support.is_none_or(|s| !self.taken(s, *i));
+        self.random_among(false, universe, support)
+    }
+
+    /// `extras`: among those kept apart, else none of them.
+    fn random_among(
+        &mut self,
+        extras: bool,
+        universe: Option<usize>,
+        support: Option<usize>,
+    ) -> Option<usize> {
+        let free =
+            |i: &usize| self.is_extra(*i) == extras && support.is_none_or(|s| !self.taken(s, *i));
         let ok: Vec<usize> = (0..self.cells.len())
             .filter(|&i| {
                 universe.is_none_or(|u| u == self.universes.of(&self.cells[i].manifest.id))
@@ -617,6 +664,41 @@ impl Roster {
         Some(pool[k])
     }
 
+    fn is_extra(&self, cell: usize) -> bool {
+        rugen_content::is_extra(&self.cells[cell].manifest.id)
+    }
+
+    /// The search shows the fighters kept apart, and only them.
+    fn extras_on(&self) -> bool {
+        !with_others(self.mode) && extra_query(&self.query).is_some()
+    }
+
+    /// Fighters of the list on show, before the search.
+    fn total(&self) -> usize {
+        let on = self.extras_on();
+        let all = 0..self.cells.len();
+        all.filter(|&i| self.is_extra(i) == on).count()
+    }
+
+    /// What the search line says.
+    fn filter_line(&self) -> String {
+        use crate::catalog::Status;
+        if self.query.is_empty() {
+            return String::new();
+        }
+        let status = crate::catalog::get().and_then(|c| c.extras_status());
+        if self.extras_on() && self.total() == 0 {
+            return match status {
+                Some(Status::Offline) => t("select.extras_offline").to_string(),
+                _ => t("select.extras_loading").to_string(),
+            };
+        }
+        tf(
+            "select.search_query",
+            &[("query", &self.query.to_uppercase())],
+        )
+    }
+
     /// Forms share a card: on shelves with one cursor (a second player has no
     /// button to open them). What a search finds shares one too: the card
     /// shows the form that was found.
@@ -626,15 +708,21 @@ impl Roster {
 
     /// Sort the cells into cards again.
     fn deal(&mut self) {
-        let ids: Vec<(&str, usize)> = self
-            .cells
+        // (one kept apart has a card of its own)
+        let (apart, usual): (Vec<usize>, Vec<usize>) =
+            (0..self.cells.len()).partition(|&i| self.is_extra(i));
+        let ids: Vec<(&str, usize)> = usual
             .iter()
-            .map(|c| {
-                let id = c.manifest.id.as_str();
+            .map(|&i| {
+                let id = self.cells[i].manifest.id.as_str();
                 (id, self.universes.of(id))
             })
             .collect();
         self.cards = self.variants.cards(&ids);
+        for i in self.cards.iter_mut().flatten() {
+            *i = usual[*i];
+        }
+        self.cards.extend(apart.into_iter().map(|i| vec![i]));
         self.card_of = vec![0; self.cells.len()];
         for (k, card) in self.cards.iter().enumerate() {
             for &i in card {
@@ -701,22 +789,27 @@ impl Roster {
 
     fn reorder(&mut self) {
         self.deal();
+        let extras = self.extras_on();
         let q = self.query.to_ascii_lowercase();
+        let q = extra_query(&q).filter(|_| extras).unwrap_or(&q);
         let mut order: Vec<usize> = (0..self.cells.len())
             .filter(|&i| {
+                if self.is_extra(i) != extras {
+                    return false;
+                }
                 let m = &self.cells[i].manifest;
                 let world = self.universes.of(&m.id);
                 if q.is_empty() {
-                    return self.universe.is_none_or(|u| u == world);
+                    return extras || self.universe.is_none_or(|u| u == world);
                 }
-                m.display_name.to_ascii_lowercase().contains(&q)
-                    || m.id.to_ascii_lowercase().contains(&q)
-                    || m.author.to_ascii_lowercase().contains(&q)
+                m.display_name.to_ascii_lowercase().contains(q)
+                    || m.id.to_ascii_lowercase().contains(q)
+                    || m.author.to_ascii_lowercase().contains(q)
                     || self
                         .universes
                         .names
                         .get(world)
-                        .is_some_and(|n| n.to_ascii_lowercase().contains(&q))
+                        .is_some_and(|n| n.to_ascii_lowercase().contains(q))
             })
             .collect();
         // what is on the device first, the catalogue after it
@@ -1368,6 +1461,11 @@ impl Roster {
             self.form.clear();
         }
         self.query = q;
+        if self.extras_on()
+            && let Some(c) = crate::catalog::get()
+        {
+            c.want_extras();
+        }
         self.reorder();
     }
 
@@ -1666,14 +1764,15 @@ impl Roster {
     /// ALL, then every universe with a fighter here.
     fn universes_json(&self) -> Vec<Value> {
         let mut count = vec![0usize; self.universes.others() + 1];
-        for c in &self.cells {
+        let usual = self.cells.iter();
+        for c in usual.filter(|c| !rugen_content::is_extra(&c.manifest.id)) {
             count[self.universes.of(&c.manifest.id)] += 1;
         }
         let shown = self.universe.filter(|_| self.query.is_empty());
         let row = |label: &str, n: usize, press: String, on: bool| json!({ "label": label, "count": n, "press": press, "on": on, "off": !on });
         let mut out = vec![row(
             t("select.universe_all"),
-            self.cells.len(),
+            count.iter().sum(),
             "universe:all".into(),
             shown.is_none(),
         )];
@@ -2620,7 +2719,7 @@ impl Roster {
             "prompt": prompt,
             "room": room,
             "cells": cells,
-            "count": tf("select.n_of_total_fighters", &[("n", &self.order.len()), ("total", &self.cells.len())]),
+            "count": tf("select.n_of_total_fighters", &[("n", &self.order.len()), ("total", &self.total())]),
             "grid": if self.shelf_fits == 0 { self.grid_json() } else { Vec::new() },
             "rows": self.rows_json(),
             "place": self.place_json(self.picking.min(1)),
@@ -2647,12 +2746,12 @@ impl Roster {
             "roster_line": tf(
                 "select.roster_line",
                 &[
-                    ("fighters", &tn(self.cells.len(), "online.fighter", "online.fighters")),
+                    ("fighters", &tn(self.total(), "online.fighter", "online.fighters")),
                     ("warns", &warns),
                     ("broken", &broken),
                 ],
             ),
-            "filter": if self.query.is_empty() { String::new() } else { tf("select.search_query", &[("query", &self.query.to_uppercase())]) },
+            "filter": self.filter_line(),
             "card1": self.card_json(0, profile),
             "card2": self.card_json(1, profile),
             "shown": shown,
@@ -2962,6 +3061,50 @@ mod tests {
         two.set_cpu([false, false]);
         assert_eq!(two.slots.len(), 7);
         clear_paper(&r);
+    }
+
+    /// Those kept apart: only for who searches for them, never online nor
+    /// drawn for the computer.
+    #[test]
+    fn jump_force_shows_only_when_searched_for() {
+        assert_eq!(extra_query("jump force"), Some(""));
+        assert_eq!(extra_query("jumpforce zoro"), Some("zoro"));
+        assert_eq!(extra_query("jump-force  goku b"), Some("goku b"));
+        for q in ["jump", "jump forced", "force", "super jump force"] {
+            assert_eq!(extra_query(q), None, "{q}");
+        }
+        let ids = ["Zoro", "Kaito", "jf-Zoro", "jf-Zoro-2", "jf-Luffy"];
+        let seen = |r: &Roster| -> Vec<String> {
+            let mut v: Vec<String> = rows(r).into_iter().flat_map(|r| r.1).collect();
+            v.sort();
+            v
+        };
+        let mut r = paper(Mode::Versus, &ids, "extras");
+        let usual = seen(&r);
+        assert!(!usual.iter().any(|n| n.starts_with("jf-")), "{usual:?}");
+        assert_eq!(r.total(), 2);
+        for _ in 0..40 {
+            let i = r.random_of(None, None).unwrap();
+            assert!(!r.is_extra(i));
+        }
+        r.set_query("zoro");
+        assert!(!r.order.iter().any(|&i| r.is_extra(i)));
+        r.set_query("JUMP FORCE");
+        assert_eq!((r.order.len(), r.total()), (3, 3));
+        assert!(r.order.iter().all(|&i| r.is_extra(i)));
+        let i = r.random_shown(0).unwrap();
+        assert!(r.is_extra(i));
+        r.set_query("jump force zoro");
+        assert_eq!(r.order.len(), 2);
+        r.set_query("");
+        assert_eq!(seen(&r), usual);
+        clear_paper(&r);
+        for mode in [Mode::Online, Mode::Netplay] {
+            let mut r = paper(mode, &ids, "extras-online");
+            r.set_query("jump force");
+            assert!(r.order.is_empty());
+            clear_paper(&r);
+        }
     }
 
     /// A search finds the fighter once, as the form that was looked for.

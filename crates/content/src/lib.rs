@@ -314,6 +314,16 @@ pub struct Library {
     pub keep_originals: bool,
 }
 
+/// What the id of a fighter of the JUMP FORCE collection starts with. They
+/// live in `jumpforce/`, play offline only and are listed only where they are
+/// searched for.
+pub const EXTRA: &str = "jf-";
+
+pub fn is_extra(id: &str) -> bool {
+    id.get(..EXTRA.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(EXTRA))
+}
+
 impl Library {
     /// Use `root` if it has a `chars/` directory, else the executable's directory, else cwd.
     pub fn discover(explicit: Option<&Path>) -> Self {
@@ -382,6 +392,9 @@ impl Library {
 
     pub fn chars_dir(&self) -> PathBuf {
         self.root.join("chars")
+    }
+    pub fn extras_dir(&self) -> PathBuf {
+        self.root.join("jumpforce")
     }
     pub fn stages_dir(&self) -> PathBuf {
         self.root.join("stages")
@@ -584,6 +597,13 @@ impl Library {
         });
         out
     }
+    /// Fighters kept apart from the rest ([`EXTRA`]): no list of fighters has
+    /// them unless it asks here.
+    pub fn extras(&self) -> Vec<Entry> {
+        let mut out = Self::scan(&self.extras_dir(), "rgc");
+        out.retain(|e| is_extra(&e.id));
+        out
+    }
     /// Stages in `stages/` plus the built-ins in `motif/stages/` (a user
     /// stage with the same id wins).
     pub fn stages(&self) -> Vec<Entry> {
@@ -645,9 +665,11 @@ impl Library {
                 kind,
             });
         }
-        self.chars()
-            .into_iter()
-            .find(|e| e.id.eq_ignore_ascii_case(name))
+        let mut found = self.chars();
+        if is_extra(name) {
+            found.extend(self.extras());
+        }
+        found.into_iter().find(|e| e.id.eq_ignore_ascii_case(name))
     }
 
     /// Convert the content file of a character, then describe it.

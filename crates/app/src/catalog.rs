@@ -30,6 +30,10 @@ const URL: &str =
 pub fn url() -> String {
     std::env::var("WUGEN_CATALOG").unwrap_or_else(|_| URL.into())
 }
+/// The list of the fighters kept apart ([`rugen_content::EXTRA`]), unless
+/// `WUGEN_EXTRAS` says otherwise. Read only once somebody searches for them.
+const EXTRAS_URL: &str =
+    "https://github.com/WanderlanLima/Wugen-Jump-Force/releases/download/lista/jumpforce.json";
 const VERSION: u32 = 1;
 /// Downloads at once: more only share the same connection.
 const WORKERS: usize = 2;
@@ -124,12 +128,16 @@ impl Item {
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| match self.kind {
-                    Kind::Char => e == "rgc",
+                    Kind::Char => e == "rgc" || (e == "zip" && self.apart()),
                     Kind::Stage => e == "rgs",
                     Kind::Music => {
                         ["mp3", "ogg", "wav", "flac"].contains(&e.to_ascii_lowercase().as_str())
                     }
                 })
+    }
+
+    fn apart(&self) -> bool {
+        self.kind == Kind::Char && rugen_content::is_extra(&self.id)
     }
 
     /// Whether a file with this SHA-256 is an older version of it.
@@ -139,6 +147,10 @@ impl Item {
 
     /// Its file in the player's folders.
     fn target(&self, root: &Path) -> PathBuf {
+        if self.apart() {
+            // (its archive is converted on the way in)
+            return root.join("jumpforce").join(format!("{}.rgc", self.id));
+        }
         let ext = Path::new(&self.file)
             .extension()
             .map(|e| e.to_string_lossy().to_lowercase())
@@ -179,8 +191,17 @@ fn parse(text: &str) -> anyhow::Result<Listing> {
         "version {}, this game reads {VERSION}",
         l.version
     );
-    l.items.retain(Item::sane);
+    l.items.retain(|i| i.sane() && !i.apart());
     l.held.retain(Item::sane);
+    l.packs.retain(|p| plain(&p.file) && p.sha256.len() == 64);
+    Ok(l)
+}
+
+/// The list of those kept apart: `.zip` of a MUGEN folder, or `.rgc`.
+fn parse_extras(text: &str) -> anyhow::Result<Listing> {
+    let mut l: Listing = serde_json::from_str(text)?;
+    anyhow::ensure!(l.version == VERSION, "version {}", l.version);
+    l.items.retain(|i| i.apart() && i.sane());
     l.packs.retain(|p| plain(&p.file) && p.sha256.len() == 64);
     Ok(l)
 }
@@ -267,6 +288,9 @@ struct State {
     /// On offer; those of `held` that were launched among them.
     items: Vec<Arc<Item>>,
     held: Vec<Arc<Item>>,
+    /// Those kept apart, and how their list is doing (`None`: nobody asked).
+    extras: Vec<Arc<Item>>,
+    extras_status: Option<Status>,
     universes: Vec<Group>,
     status: Status,
     jobs: HashMap<Key, Job>,
@@ -328,6 +352,8 @@ pub fn start(lib: &Library) {
         state: Mutex::new(State {
             items: Vec::new(),
             held: Vec::new(),
+            extras: Vec::new(),
+            extras_status: None,
             universes: Vec::new(),
             status: Status::Loading,
             jobs: HashMap::new(),
@@ -581,8 +607,13 @@ impl Catalog {
             log::info!("catalogue: {} files", l.items.len());
             self.show(l.items, l.held, l.universes);
         }
-        // the portraits: packs already unpacked left their mark
-        for p in &l.packs {
+        self.bring_faces(&l.packs);
+        Ok(())
+    }
+
+    /// The portraits: packs already unpacked left their mark.
+    fn bring_faces(&self, packs: &[Pack]) {
+        for p in packs {
             let mark = self.dir.join(format!("{}.ok", p.file));
             // (older versions marked a pack of one portrait without unpacking it)
             if mark.is_file() && self.has_pack(&p.file) {
@@ -590,7 +621,7 @@ impl Catalog {
             }
             match self.unpack_faces(p) {
                 Ok(()) => {
-                    std::fs::write(&mark, "")?;
+                    let _ = std::fs::write(&mark, "");
                     self.look_faces();
                     self.changed();
                     crate::prepare::catalog_moved();
@@ -598,13 +629,12 @@ impl Catalog {
                 Err(e) => log::warn!("catalogue: portraits {}: {e:#}", p.file),
             }
         }
-        Ok(())
     }
 
     /// Every portrait of a pack is here.
     fn has_pack(&self, pack: &str) -> bool {
         let s = self.lock();
-        let all = s.items.iter().chain(&s.held);
+        let all = s.items.iter().chain(&s.held).chain(&s.extras);
         let faces = all.filter_map(|i| i.face.as_ref());
         faces
             .filter(|f| f.pack == pack)
@@ -693,9 +723,78 @@ impl Catalog {
                     missing.push(i.clone());
                 }
             }
+            let apart = keys(ids(self.lib.extras()));
+            for i in &s.extras {
+                if apart.contains(&words(&i.id)) {
+                    installed.insert((i.kind, i.id.clone()));
+                }
+            }
+            // (deleted since: it can be downloaded again)
+            s.jobs
+                .retain(|k, j| *j != Job::Done || installed.contains(k));
             s.installed = installed;
         }
         crate::prepare::set_catalog(missing);
+        let (asked, extras) = {
+            let s = self.lock();
+            (s.extras_status.is_some(), s.extras.clone())
+        };
+        if asked {
+            crate::prepare::set_extras(&self.lib, &extras);
+        }
+    }
+
+    /// Somebody searches for the fighters kept apart: their list, the kept
+    /// one first (asked for again when the last try had no connection).
+    pub fn want_extras(self: &Arc<Self>) {
+        {
+            let mut s = self.lock();
+            if matches!(s.extras_status, Some(Status::Loading | Status::Ready)) {
+                return;
+            }
+            s.extras_status = Some(Status::Loading);
+        }
+        let c = self.clone();
+        let _ = std::thread::Builder::new()
+            .name("extras".into())
+            .spawn(move || {
+                let kept = c.dir.join("jumpforce.json");
+                let show = |text: &str| -> anyhow::Result<Vec<Pack>> {
+                    let l = parse_extras(text)?;
+                    c.lock().extras = l.items.into_iter().map(Arc::new).collect();
+                    c.look_installed();
+                    c.changed();
+                    Ok(l.packs)
+                };
+                let old = std::fs::read_to_string(&kept).unwrap_or_default();
+                if show(&old).is_err() {
+                    // (those on the device show without any list)
+                    c.look_installed();
+                }
+                let url = std::env::var("WUGEN_EXTRAS").unwrap_or_else(|_| EXTRAS_URL.into());
+                let got = rugen_update::net::fetch_text(&url, 32 << 20).and_then(|text| {
+                    let packs = show(&text)?;
+                    std::fs::create_dir_all(&c.dir)?;
+                    std::fs::write(&kept, &text)?;
+                    Ok(packs)
+                });
+                let (status, packs) = match got {
+                    Ok(p) => (Status::Ready, p),
+                    Err(e) => {
+                        log::info!("extras: {e:#}");
+                        (Status::Offline, Vec::new())
+                    }
+                };
+                c.lock().extras_status = Some(status);
+                crate::prepare::catalog_moved();
+                c.changed();
+                c.bring_faces(&packs);
+            });
+    }
+
+    /// How the list of those kept apart is doing.
+    pub fn extras_status(&self) -> Option<Status> {
+        self.lock().extras_status
     }
 
     pub fn universes(&self) -> Vec<Group> {
@@ -709,9 +808,10 @@ impl Catalog {
     /// The catalogue's fighter `id` (the portraits of the selects and cups
     /// before it is here).
     pub fn char_item(&self, id: &str) -> Option<Arc<Item>> {
-        self.lock()
-            .items
-            .iter()
+        let s = self.lock();
+        let apart = rugen_content::is_extra(id);
+        let all = if apart { &s.extras } else { &s.items };
+        all.iter()
             .find(|i| i.kind == Kind::Char && i.id.eq_ignore_ascii_case(id))
             .cloned()
     }
@@ -818,7 +918,7 @@ impl Catalog {
     /// The download of one, and how big it is.
     pub fn job(&self, kind: Kind, id: &str) -> Option<(Job, u64)> {
         let s = self.lock();
-        let mut all = s.items.iter().chain(&s.held);
+        let mut all = s.items.iter().chain(&s.held).chain(&s.extras);
         let i = all.find(|i| i.kind == kind && i.id.eq_ignore_ascii_case(id))?;
         let job = s.jobs.get(&(kind, i.id.clone()))?.clone();
         Some((job, i.size))
@@ -916,6 +1016,26 @@ impl Catalog {
         }
     }
 
+    /// The archive at `part` becomes the content file `target`.
+    fn convert(&self, part: &Path, target: &Path) -> anyhow::Result<()> {
+        let zip = target.with_file_name(format!(
+            ".{}.zip",
+            target.file_stem().unwrap_or_default().to_string_lossy()
+        ));
+        let out = zip.with_extension("rgc");
+        std::fs::rename(part, &zip)?;
+        let kind = rugen_formats::rgc::Kind::Char;
+        let made = rugen_content::convert::convert_path(&zip, &out, kind, &self.lib.data_dir())
+            .map_err(|e| anyhow::anyhow!("{e}"))
+            .and_then(|_| {
+                rugen_formats::vfs::forget(&out);
+                Ok(std::fs::rename(&out, target)?)
+            });
+        let _ = std::fs::remove_file(&zip);
+        let _ = std::fs::remove_file(&out);
+        made
+    }
+
     /// One download, into its folder.
     fn bring(&self, item: &Item, k: &Key) -> anyhow::Result<PathBuf> {
         let target = item.target(&self.lib.root);
@@ -936,7 +1056,11 @@ impl Catalog {
         })
         .and_then(|sha| {
             anyhow::ensure!(sha == item.sha256, "not the file the catalogue names");
-            std::fs::rename(&part, &target)?;
+            if item.apart() && item.file.to_ascii_lowercase().ends_with(".zip") {
+                self.convert(&part, &target)?;
+            } else {
+                std::fs::rename(&part, &target)?;
+            }
             // (an update: the old one may still be open)
             rugen_formats::vfs::forget(&target);
             Ok(target)
@@ -988,6 +1112,22 @@ mod tests {
         assert!(parse(r#"{"version":2,"items":[]}"#).is_err());
     }
 
+    #[test]
+    fn those_kept_apart_have_their_own_list_and_folder() {
+        let all = [
+            item("char", "jf-Zoro", "Zoro.zip"),
+            item("char", "Ryu", "Ryu.rgc"),
+            item("char", "Ken", "Ken.zip"),
+        ];
+        let text = format!(r#"{{"version":1,"items":[{}]}}"#, all.join(","));
+        let ids = |l: Listing| l.items.into_iter().map(|i| i.id).collect::<Vec<_>>();
+        assert_eq!(ids(parse(&text).unwrap()), ["Ryu"]);
+        let l = parse_extras(&text).unwrap();
+        let file = l.items[0].target(Path::new("/w"));
+        assert_eq!(file, Path::new("/w/jumpforce/jf-Zoro.rgc"));
+        assert_eq!(ids(l), ["jf-Zoro"]);
+    }
+
     /// Only a file that is a version the catalogue replaced gets an update,
     /// never the player's own.
     #[test]
@@ -1015,6 +1155,8 @@ mod tests {
             state: Mutex::new(State {
                 items: l.items.into_iter().map(Arc::new).collect(),
                 held: Vec::new(),
+                extras: Vec::new(),
+                extras_status: None,
                 universes: Vec::new(),
                 status: Status::Ready,
                 jobs: HashMap::new(),
