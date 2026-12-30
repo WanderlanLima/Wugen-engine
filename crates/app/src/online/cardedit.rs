@@ -228,6 +228,67 @@ impl OnlineScreen {
         })
     }
 
+    /// What the cards' page shows before the fight exists; `have`: the sides
+    /// whose picture it has.
+    pub fn brisk_wait(&self, have: [bool; 2]) -> Option<Wait> {
+        let mx = self.mx.as_ref()?;
+        let v = mx.snap.view.as_ref()?;
+        let me = usize::from(v.side == 2);
+        let (up, down) = (&mx.snap.uploads, &mx.snap.downloads);
+        let moving = |x: &[Xfer]| {
+            let part = x.iter().map(Xfer::fraction).sum::<f32>() / x.len().max(1) as f32;
+            (!x.iter().all(Xfer::finished)).then_some(part)
+        };
+        let pct = |what: &str, part: f32| format!("{what} {}%", (part * 100.0) as i32);
+        let (line, done) = if mx.snap.preparing || v.fighters[me].is_none() {
+            (t("online.preparing_your_fighter").to_string(), 0.05)
+        } else if v.fighters[1 - me].is_none() {
+            (t("select.they_are_picking").to_string(), 0.1)
+        } else if let Some(part) = moving(down) {
+            (pct(t("online.receiving_fighter"), part), 0.1 + 0.5 * part)
+        } else if let Some(part) = moving(up) {
+            (pct(t("online.sending_fighter"), part), 0.1 + 0.5 * part)
+        } else {
+            (t("watch.connecting_to_the_match").to_string(), 0.65)
+        };
+        let sides = [0, 1].map(|i| {
+            let d = &v.fighters[i].as_ref()?.decl;
+            // (looked up now and then: the opponent's file is on its way)
+            let look = !have[i] && self.tick % 15 == 0;
+            let def = look.then(|| self.lib.def_for_fingerprint(&d.fingerprint));
+            Some((d.name.clone(), def.flatten()))
+        });
+        let stage = v.stage.as_ref().map(|c| c.decl.name.clone());
+        Some(Wait {
+            line,
+            done,
+            sides,
+            stage: stage.unwrap_or_default(),
+        })
+    }
+
+    /// The cards of the match being arranged.
+    pub fn brisk_cards(&self) -> Option<Meeting> {
+        let mx = self.mx.as_ref()?;
+        let side = mx.snap.view.as_ref()?.side;
+        let bout = Bout {
+            match_id: mx.driver.id,
+            players: mx.players,
+            my_side: usize::from(side == 2),
+            ranked: mx.ranked,
+            spectator: side > 2,
+        };
+        self.cards_of(&bout, mx.room.as_deref())
+    }
+
+    /// How much of the cards arrived (0: none, 1: the cards, 2: the pictures).
+    pub fn cards_here(&self) -> u8 {
+        let id = self.mx.as_ref().map(|m| m.driver.id);
+        let cards = self.meeting.as_ref().is_some_and(|c| Some(c.0) == id);
+        let faces = self.faces.as_ref().is_some_and(|c| Some(c.0) == id);
+        u8::from(cards) + u8::from(cards && faces)
+    }
+
     /// Read both players' cards while match `id` gets ready. The official
     /// server has none, and neither do others than Wugen Server's.
     pub(super) fn fetch_meeting(&mut self, id: u64, players: [u64; 2]) {
@@ -238,17 +299,29 @@ impl OnlineScreen {
         }
         let c = self.client.clone();
         let [a, b] = players;
-        let job = Pending::spawn(move || Ok([c.card(a)?, c.card(b)?]));
+        // (a hiccup of the line must not cost the page its cards)
+        let read = move |id| {
+            let mut got = c.card(id);
+            for _ in 0..3 {
+                if got.is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                got = c.card(id);
+            }
+            got
+        };
+        let job = Pending::spawn(move || Ok([read(a)?, read(b)?]));
         self.jobs.push(Job::Meeting(id, job));
     }
 
     /// Both cards of match `m`, if they came in time.
-    pub(super) fn cards_of(&self, m: &OnlineMatch, room: Option<&str>) -> Option<Meeting> {
+    pub(super) fn cards_of(&self, m: &Bout, room: Option<&str>) -> Option<Meeting> {
         let (_, cards) = self.meeting.as_ref().filter(|c| c.0 == m.match_id)?;
         let sides = cards.clone().map(|c| Shown {
             card: parse(&c.card),
             id: c.profile.id,
-            place: m.server_name.clone(),
+            place: self.server_name(),
             season: self.season_now(),
             rank: c.profile.rank,
             rating: c.profile.rating,
@@ -260,8 +333,8 @@ impl OnlineScreen {
         });
         let score = (!m.spectator).then(|| {
             let h = crate::history::History::load(&self.root);
-            let key = self.profile.online_keys.get(&m.server);
-            let here = h.on(Some((&m.server, key.map_or("", String::as_str))));
+            let key = self.profile.online_keys.get(&self.client.server);
+            let here = h.on(Some((&self.client.server, key.map_or("", String::as_str))));
             let foe = m.players[1 - m.my_side];
             let mut score = [0, 0];
             for f in here.into_iter().filter(|f| f.foe_id == foe) {
@@ -282,6 +355,25 @@ impl OnlineScreen {
             score,
         })
     }
+}
+
+/// A match as its cards need it.
+pub(super) struct Bout {
+    pub match_id: u64,
+    pub players: [u64; 2],
+    pub my_side: usize,
+    pub ranked: bool,
+    pub spectator: bool,
+}
+
+/// The cards' page while the match is being arranged.
+pub struct Wait {
+    pub line: String,
+    /// 0 to 1.
+    pub done: f32,
+    /// Each fighter's name and, when asked for and here, its file.
+    pub sides: [Option<(String, Option<PathBuf>)>; 2],
+    pub stage: String,
 }
 
 #[cfg(test)]

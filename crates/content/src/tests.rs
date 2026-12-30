@@ -455,6 +455,12 @@ fn an_online_copy_is_fair_and_installs() {
     fs::copy(lib.package(&d, &m).unwrap(), &part).unwrap();
     let other = Library::discover(Some(&root.join("other")));
     assert!(other.install_package(&part, &fp, 1 << 20).is_ok());
+    // ... or that player makes the same one from its own original
+    let (orig, from) = (old.content.unwrap(), old.fingerprint.clone().unwrap());
+    let out = root.join("theirs.rgc");
+    let made = other.copy_of("Folder", &orig, &from, None, &out).unwrap();
+    assert_eq!(made, fp);
+    assert!(other.install_package(&out, &fp, 1 << 20).is_ok());
     let notes = rugen_formats::vfs::read(&file.join("online.txt")).unwrap();
     assert!(String::from_utf8_lossy(&notes).contains("permanent_invuln switched off"));
 

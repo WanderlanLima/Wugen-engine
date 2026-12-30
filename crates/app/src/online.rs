@@ -40,6 +40,8 @@ pub use cardphoto::PHOTO;
 mod quests;
 mod secret;
 
+pub use cardedit::Wait;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -341,6 +343,19 @@ struct Mx {
     quick: Option<String>,
     /// Both may want the match just played: confirmed without asking.
     same: bool,
+    /// Ranked in an arena: the pick is all that is asked, and the cards'
+    /// page shows from it to the fight.
+    brisk: bool,
+}
+
+/// What became of a brisk match since the last tick.
+pub enum Brisk {
+    /// Still being arranged.
+    Wait,
+    /// Every file is here.
+    Fight(Box<FightSetup>, [Portrait; 2]),
+    /// Something the player has to see or decide: the ONLINE screen's.
+    Back,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -901,6 +916,8 @@ pub struct OnlineScreen {
     secret: secret::Secret,
     /// The cards of the match being prepared, with its id.
     meeting: Option<(u64, [CardInfo; 2])>,
+    /// Our usual fighter going up while an opponent is looked for.
+    warming: Option<std::sync::Arc<rugen_net::online::Transfer>>,
     faces: Option<(u64, cardphoto::Faces)>,
     photo: cardphoto::Photo,
     /// Which of the card's frames are on show.
@@ -1467,6 +1484,7 @@ impl OnlineScreen {
             progress: None,
             secret: Default::default(),
             meeting: None,
+            warming: None,
             faces: None,
             photo: Default::default(),
             frame_page: 0,
@@ -2572,11 +2590,13 @@ impl OnlineScreen {
         );
         self.mx_aimed = false;
         self.change_focused = false;
+        let brisk = ranked && self.arena && self.auto.is_none();
         let driver = Driver::start(
             self.client.clone(),
             self.lib.clone(),
             id,
             self.config.net.stage.clone(),
+            brisk,
         );
         self.after = None;
         let again = self.again.take();
@@ -2590,7 +2610,9 @@ impl OnlineScreen {
             .as_ref()
             .map(|a| a.char_id.clone())
             .or_else(|| LAST_PICK.lock().ok().and_then(|l| l.clone()))
-            .filter(|c| again != Some(Again::Change) && self.lib.find_char(c).is_some());
+            .filter(|c| again != Some(Again::Change) && self.lib.find_char(c).is_some())
+            // (a brisk match asks for the fighter every time)
+            .filter(|_| !brisk);
         let stage = self
             .auto
             .as_ref()
@@ -2614,6 +2636,7 @@ impl OnlineScreen {
             foe: String::new(),
             quick: None,
             same,
+            brisk,
         });
         self.error.clear();
         self.state = State::Matchup;
@@ -2650,6 +2673,7 @@ impl OnlineScreen {
             self.lib.clone(),
             r.match_id,
             String::new(),
+            false,
         );
         self.mx = Some(Mx {
             driver,
@@ -2665,6 +2689,7 @@ impl OnlineScreen {
             foe: String::new(),
             quick: None,
             same: false,
+            brisk: false,
         });
         self.state = State::Matchup;
         self.status = tf("online.room_fetching_the_fighters", &[("code", &r.code)]);
@@ -3025,9 +3050,106 @@ impl OnlineScreen {
         })
     }
 
+    /// Is the match being arranged one that asks only for the pick?
+    pub fn brisk(&self) -> bool {
+        self.mx.as_ref().is_some_and(|m| m.brisk)
+    }
+
+    /// The fighter the select opens on: the last one brought, else the
+    /// player's own.
+    pub fn usual(&self) -> String {
+        let last = LAST_PICK.lock().ok().and_then(|l| l.clone());
+        last.filter(|c| self.lib.find_char(c).is_some())
+            .unwrap_or_else(|| self.my_char())
+    }
+
+    /// The stage of a brisk match, drawn: a light one, for who has to
+    /// receive it.
+    pub fn drawn_stage(&self) -> Option<String> {
+        const LIGHT: u64 = 8 << 20;
+        let all = self.lib.stages();
+        let size = |e: &rugen_content::Entry| std::fs::metadata(&e.source).map_or(0, |m| m.len());
+        let light: Vec<_> = all
+            .iter()
+            .filter(|e| e.source.is_file() && size(e) <= LIGHT)
+            .collect();
+        let from = if light.is_empty() {
+            all.iter().collect()
+        } else {
+            light
+        };
+        let k = crate::play::fresh_seed() as usize % from.len().max(1);
+        from.get(k).map(|e| e.id.clone())
+    }
+
+    /// Get the usual fighter ready while the opponent is searched for.
+    /// ... and send it, so the match does not wait for it.
+    fn warm_usual(&mut self) {
+        let (lib, id) = (self.lib.clone(), self.usual());
+        let (c, up) = (self.client.clone(), rugen_net::online::Transfer::new());
+        self.stop_warming();
+        self.warming = Some(up.clone());
+        let copies = self.fight_rules().copies_unasked();
+        let _ = std::thread::Builder::new()
+            .name("warm-pick".into())
+            .spawn(move || {
+                if let Some(e) = lib.find_char(&id)
+                    && let Ok((dir, m)) = crate::verify::prepare_online(&lib, &e, copies)
+                {
+                    let sent = lib.package(&dir, &m).map_err(|e| e.to_string());
+                    let sent = sent.and_then(|path| {
+                        let fp = m.fingerprint.clone().unwrap_or_default();
+                        if !c.consent {
+                            return Err("no online consent".into());
+                        }
+                        c.bring(&fp)
+                            .and_then(|()| c.upload_package(&fp, &path, &up))
+                            .map_err(|e| e.to_string())
+                    });
+                    match sent {
+                        Ok(_) => log::info!("online: {id} is on the server ahead of the match"),
+                        Err(e) => log::info!("online: {id} not sent ahead: {e}"),
+                    }
+                }
+            });
+    }
+
+    /// The matchup sends what is really picked (going on from what is there).
+    fn stop_warming(&mut self) {
+        if let Some(up) = self.warming.take() {
+            up.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// A tick of this screen under the cards' page.
+    pub fn brisk_tick(&mut self) -> Brisk {
+        self.tick += 1;
+        self.poll_jobs();
+        self.poll_presence();
+        self.poll_matchup();
+        if let Some((setup, sides)) = self.pending_versus.take() {
+            return Brisk::Fight(Box::new(setup), sides);
+        }
+        let Some(mx) = self.mx.as_ref().filter(|_| self.state == State::Matchup) else {
+            return Brisk::Back;
+        };
+        let s = &mx.snap;
+        let refused = !s.preparing && s.mine.is_none() && !s.notice.is_empty();
+        let both = s
+            .view
+            .as_ref()
+            .is_some_and(|v| v.fighters.iter().all(Option::is_some));
+        let unfair = both && !matches!(s.verdict(), None | Some(VerdictKind::Fair));
+        if refused || unfair || self.dialog.is_some() {
+            return Brisk::Back;
+        }
+        Brisk::Wait
+    }
+
     /// The shell's fighter pick (select screen in online mode) came back.
     pub fn picked(&mut self, char_id: &str, stage: Option<String>) {
         self.want_select = false;
+        self.stop_warming();
         if let Some(pair) = self.bot_pick.take() {
             self.start_bot_fight(char_id, pair);
             return;
@@ -3326,6 +3448,13 @@ impl OnlineScreen {
         }
     }
 
+    /// The match picked for is gone (the opponent left): this screen says it.
+    pub fn lost_match(&mut self) -> bool {
+        let lost = self.mx.as_ref().is_some_and(|m| m.snap.error.is_some());
+        self.want_select &= !lost;
+        lost
+    }
+
     /// Follow the matchup worker: errors back to the room, VS once synced.
     fn poll_matchup(&mut self) {
         let Some(mx) = self.mx.as_mut() else { return };
@@ -3486,7 +3615,14 @@ impl OnlineScreen {
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
         let mut portraits = [side(&p1), side(&p2)];
-        portraits[0].meeting = self.cards_of(&m, mx.room.as_deref()).map(Box::new);
+        let bout = cardedit::Bout {
+            match_id: m.match_id,
+            players: m.players,
+            my_side: m.my_side,
+            ranked: m.ranked,
+            spectator: m.spectator,
+        };
+        portraits[0].meeting = self.cards_of(&bout, mx.room.as_deref()).map(Box::new);
         let setup = FightSetup {
             sim: ready.fight.online(),
             life: None,
@@ -4200,7 +4336,9 @@ impl OnlineScreen {
     /// Entering a server whose host chose the mechanics: say which they are,
     /// once, before anybody fights.
     fn tell_fight_rules(&mut self) {
-        let inside = matches!(self.state, State::Lobby | State::Room | State::Queue);
+        let inside = matches!(self.state, State::Lobby | State::Room | State::Queue)
+            // (before the search: a ranked match there asks for nothing)
+            || self.state == State::Arena;
         if !inside || self.dialog.is_some() || self.auto.is_some() {
             return;
         }
@@ -6388,6 +6526,9 @@ impl OnlineScreen {
             .then_some(GOOD_PING_MS);
         let rtt = self.server_ping();
         self.ranked = ranked;
+        if ranked && self.arena {
+            self.warm_usual();
+        }
         self.queue = None;
         self.quick_rooms = false;
         self.search += 1;
@@ -7974,6 +8115,7 @@ impl OnlineScreen {
         }
         match self.state {
             State::Queue => {
+                self.stop_warming();
                 let c = self.client.clone();
                 self.jobs
                     .push(Job::Done(Pending::spawn(move || c.leave_queue())));

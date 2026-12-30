@@ -1100,6 +1100,13 @@ impl Roster {
         }
     }
 
+    /// Open with the cursor on fighter `id` (one press away from the pick).
+    pub fn light(&mut self, id: &str) {
+        if let Some(i) = self.cells.iter().position(|c| c.manifest.id == id) {
+            self.show(i);
+        }
+    }
+
     /// Picks handed back by the stage select (manifest ids): locked again,
     /// no countdown; one more back changes just that fighter.
     pub fn restore(&mut self, picks: &Picks) {

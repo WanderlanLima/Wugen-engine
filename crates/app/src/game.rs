@@ -2502,8 +2502,7 @@ impl Shell {
     /// The fight `setup` describes, if it was loaded ahead on the versus
     /// screen (the same setup and settings), else loaded now.
     fn load_fight(&mut self, setup: &FightSetup, cfg: &Config) -> anyhow::Result<Match> {
-        if setup.net.is_none()
-            && let Some((key, loaded_with, _)) = &self.warm_fight
+        if let Some((key, loaded_with, _)) = &self.warm_fight
             && *key == warm_key(setup)
             && loaded_with == cfg
         {
@@ -2513,6 +2512,89 @@ impl Shell {
         }
         self.drop_warm_fight();
         Match::load(setup, &self.motif_dir, &self.data_dir, cfg)
+    }
+
+    /// The settings `setup` is played with. Online both sides must simulate
+    /// with the same ones.
+    fn fight_config(&self, setup: &FightSetup) -> Config {
+        match (&setup.net, &self.online_match) {
+            (Some(_), Some(om)) => {
+                let mut c = crate::online::match_config(&self.config, &om.rules);
+                om.fight.moves(&mut c.game);
+                c
+            }
+            _ => self.config.clone(),
+        }
+    }
+
+    /// The versus screen of an online fight is up: reach the other player and
+    /// read the files at the same time, away from this thread.
+    fn start_ahead(&mut self, setup: &FightSetup) {
+        crate::prepare::preload(setup, &self.data_dir);
+        crate::play::link_ahead(setup, &self.fight_config(setup));
+    }
+
+    /// ... and once both are done, put the fight together: its pictures go to
+    /// the GPU in what is left of the versus screen.
+    fn finish_ahead(&mut self) {
+        let Screen::Ui(u) = &self.screen else { return };
+        let Some(setup) = u.next_online().cloned() else {
+            return;
+        };
+        if self.warm_fight.is_some() || crate::play::linking(&setup) || crate::prepare::preloading()
+        {
+            return;
+        }
+        let cfg = self.fight_config(&setup);
+        let t = Instant::now();
+        match Match::load(&setup, &self.motif_dir, &self.data_dir, &cfg) {
+            Ok(m) => {
+                crate::timing::took("loading the online fight ahead", t.elapsed());
+                self.warm_fight = Some((warm_key(&setup), cfg, Box::new(m)));
+            }
+            Err(e) => {
+                log::error!("could not start the match: {e:#}");
+                self.transition(Transition::Title);
+            }
+        }
+    }
+
+    /// The cards' page of a match being arranged: the ONLINE screen under it
+    /// goes on, and says what came of it.
+    fn arrange_match(&mut self) {
+        let Screen::Ui(u) = &mut self.screen else {
+            return;
+        };
+        if !u.arranging() || u.leaving() {
+            return;
+        }
+        let (Some(mut o), Some(sys)) = (self.parked_online.take(), self.system.as_ref()) else {
+            return;
+        };
+        match o.brisk_tick() {
+            crate::online::Brisk::Wait => {
+                if u.has_cards() < o.cards_here()
+                    && let Some(m) = o.brisk_cards()
+                {
+                    u.set_cards(m);
+                }
+                if let Some(w) = o.brisk_wait(u.meeting_has()) {
+                    u.set_meeting(w, sys);
+                }
+                self.parked_online = Some(o);
+            }
+            crate::online::Brisk::Fight(setup, sides) => {
+                self.config.net.take_online(o.net());
+                self.saved.net.take_online(o.net());
+                self.online_match = o.started.take();
+                u.begin_fight((*setup).clone(), sides, sys);
+                self.start_ahead(&setup);
+            }
+            crate::online::Brisk::Back => {
+                self.screen = Screen::Online(o);
+                self.play_system_music("title");
+            }
+        }
     }
 
     /// Where a link leads, or the title and why it does not.
@@ -3055,7 +3137,7 @@ impl Shell {
                 self.lan_chosen(id(&setup.p1), colour, Some(stage));
             }
             Transition::OnlineFighter(id) => match self.parked_online.as_ref() {
-                Some(o) if o.hosts_stage() => {
+                Some(o) if o.hosts_stage() && !o.brisk() => {
                     let names = o.stage_names(&id);
                     let plan = crate::stagesel::StagePlan::online(id, o.arena_room(), names);
                     self.transition(Transition::StageSelect(Box::new(plan)));
@@ -3065,7 +3147,28 @@ impl Shell {
             },
             Transition::OnlinePicked(id, stage) => match self.parked_online.take() {
                 Some(mut o) => {
+                    let stage = stage.or_else(|| {
+                        let draws = o.brisk() && o.hosts_stage();
+                        draws.then(|| o.drawn_stage()).flatten()
+                    });
                     o.picked(&id, stage);
+                    // the cards from here to the fight, the ONLINE screen under them
+                    if o.brisk()
+                        && let Some(sys) = self.system.as_ref()
+                        && UiScreen::available(&self.motif_dir, UiKind::Meeting)
+                        && let Ok(u) = UiScreen::load_meeting(
+                            &self.motif_dir,
+                            &self.lib.root,
+                            sys,
+                            &self.config,
+                            &self.lib,
+                        )
+                    {
+                        self.parked_online = Some(o);
+                        self.screen = Screen::Ui(Box::new(u));
+                        self.play_system_music("vs");
+                        return;
+                    }
                     self.screen = Screen::Online(o);
                 }
                 None => self.transition(Transition::Online),
@@ -3103,6 +3206,9 @@ impl Shell {
                         if let Some(sys) = self.system.as_ref() {
                             let (name, fighter) = o.opponent();
                             u.set_online_foe(name, fighter, sys);
+                            if o.brisk() {
+                                u.light_fighter(&o.usual(), sys);
+                            }
                         }
                         self.parked_online = Some(o);
                         self.screen = Screen::Ui(Box::new(u));
@@ -3426,7 +3532,11 @@ impl Shell {
             Transition::Versus(setup, sides) => {
                 self.play_system_music("vs");
                 // load both fighters and the stage while the versus screen shows
-                crate::prepare::preload(&setup, &self.data_dir);
+                if matches!(setup.net, Some(crate::play::NetMode::Relay { .. })) {
+                    self.start_ahead(&setup);
+                } else {
+                    crate::prepare::preload(&setup, &self.data_dir);
+                }
                 // a local fight whose content is ready loads now: the versus
                 // screen's idle frames put its sprites on the GPU
                 // (`Match::prefetch`), so the first fight frame uploads nothing
@@ -3501,14 +3611,7 @@ impl Shell {
                 }
                 self.match_stats = Default::default();
                 // online: both sides must simulate with the same settings
-                let cfg = match (&setup.net, &self.online_match) {
-                    (Some(_), Some(om)) => {
-                        let mut c = crate::online::match_config(&self.config, &om.rules);
-                        om.fight.moves(&mut c.game);
-                        c
-                    }
-                    _ => self.config.clone(),
-                };
+                let cfg = self.fight_config(&setup);
                 crate::timing::fight_requested();
                 let load_start = Instant::now();
                 let loaded = self.load_fight(&setup, &cfg);
@@ -4021,8 +4124,12 @@ impl Shell {
         let mut advanced = true;
         let mut open_pause: Option<usize> = None;
         let mut edit_touch = false;
+        // the match a fighter is being picked for is gone
+        let mut lost = false;
         let mut run_end: Option<(bool, i32, i32)> = None;
         let mut result: Option<ResultCard> = None;
+        self.arrange_match();
+        self.finish_ahead();
         match &mut self.screen {
             Screen::Blank => {}
             Screen::Title(t) => {
@@ -4052,6 +4159,7 @@ impl Shell {
                     o.refresh_snapshot();
                     let (name, fighter) = o.opponent();
                     u.set_online_foe(name, fighter, sys);
+                    lost = o.lost_match();
                 }
                 if let Some(sys) = self.system.as_ref() {
                     u.set_devices(self.input.devices(), sys);
@@ -4436,6 +4544,13 @@ impl Shell {
         }
         if next.is_none() {
             self.live_options();
+        }
+        if lost
+            && next.is_none()
+            && let Some(o) = self.parked_online.take()
+        {
+            self.screen = Screen::Online(o);
+            self.play_system_music("title");
         }
         if let Some(t) = next {
             self.transition(t);

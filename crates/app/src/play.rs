@@ -1401,7 +1401,13 @@ impl Match {
                 server,
                 ticket,
                 websocket_only,
-            }) => Some(relay_session(server, ticket, *websocket_only, cfg)?.0),
+            }) => {
+                let link = match take_link(ticket.session) {
+                    Some(l) => l?,
+                    None => relay_link(server, ticket, *websocket_only, cfg)?,
+                };
+                Some(link.session(ticket)?)
+            }
             Some(NetMode::SyncTest) => Some(Netplay::synctest(7, &NetOptions::default())?),
             Some(NetMode::Stream(_)) | None => None,
         };
@@ -5460,12 +5466,83 @@ fn arena_ground_frac(at_rest: f32, zoom: f32) -> f32 {
     at_rest + (target - at_rest) * t
 }
 
-fn relay_session(
+/// Both players are on the relay and the path between them is measured: all
+/// that is left is the session itself (which stays on the game's thread).
+struct RelayLink {
+    socket: rugen_net::RelaySocket,
+    options: NetOptions,
+}
+
+impl RelayLink {
+    fn session(self, ticket: &rugen_net::online::SessionTicket) -> anyhow::Result<Netplay> {
+        Ok(if ticket.slot >= 2 {
+            Netplay::spectate(self.socket, &self.options)?
+        } else {
+            Netplay::relay(
+                self.socket,
+                ticket.slot as usize,
+                ticket.spectators,
+                &self.options,
+            )?
+        })
+    }
+}
+
+type Linking = std::thread::JoinHandle<anyhow::Result<RelayLink>>;
+
+/// The link being made while the versus screen shows, by session.
+static LINK: std::sync::Mutex<Option<(u32, Linking)>> = std::sync::Mutex::new(None);
+
+/// Reach the other player in the background (the versus screen of an online
+/// fight): [`Match::load`] takes the link instead of making one.
+pub fn link_ahead(setup: &FightSetup, cfg: &Config) {
+    let Some(NetMode::Relay {
+        server,
+        ticket,
+        websocket_only,
+    }) = setup.net.clone()
+    else {
+        return;
+    };
+    let (session, cfg) = (ticket.session, cfg.clone());
+    let made = std::thread::Builder::new()
+        .name("relay-link".into())
+        .spawn(move || {
+            let t = std::time::Instant::now();
+            let r = relay_link(&server, &ticket, websocket_only, &cfg);
+            crate::timing::took("reaching the other player", t.elapsed());
+            r
+        });
+    if let (Ok(h), Ok(mut l)) = (made, LINK.lock()) {
+        *l = Some((session, h));
+    }
+}
+
+/// Is `setup`'s link still being made? (No: made, failed, or never asked for.)
+pub fn linking(setup: &FightSetup) -> bool {
+    let Some(NetMode::Relay { ticket, .. }) = &setup.net else {
+        return false;
+    };
+    LINK.lock().is_ok_and(|l| {
+        l.as_ref()
+            .is_some_and(|(s, h)| *s == ticket.session && !h.is_finished())
+    })
+}
+
+fn take_link(session: u32) -> Option<anyhow::Result<RelayLink>> {
+    let (_, h) = LINK.lock().ok()?.take_if(|(s, _)| *s == session)?;
+    Some(
+        h.join()
+            .unwrap_or_else(|_| Err(anyhow::anyhow!("joining the relay session"))),
+    )
+}
+
+fn relay_link(
     server: &str,
     ticket: &rugen_net::online::SessionTicket,
     websocket_only: bool,
     cfg: &Config,
-) -> anyhow::Result<(Netplay, Option<u32>)> {
+) -> anyhow::Result<RelayLink> {
     use std::time::Duration;
     let base = rugen_net::online::base_url(server);
     let probe = if websocket_only {
@@ -5485,8 +5562,10 @@ fn relay_session(
             "netplay: spectating session {:08x} over {transport}",
             ticket.session
         );
-        let n = Netplay::spectate(socket, &NetOptions::default())?;
-        return Ok((n, None));
+        return Ok(RelayLink {
+            socket,
+            options: NetOptions::default(),
+        });
     }
     // players: gather direct candidates while the other player connects
     // (exchanged only when both allow direct connections)
@@ -5526,8 +5605,7 @@ fn relay_session(
         rtt.map_or(0, |r| r.jitter),
         o.input_delay
     );
-    let n = Netplay::relay(socket, ticket.slot as usize, ticket.spectators, &o)?;
-    Ok((n, rtt.map(|r| r.median)))
+    Ok(RelayLink { socket, options: o })
 }
 
 /// STUN servers for the direct path: the ticket's (`stun:` URLs next to

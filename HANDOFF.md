@@ -827,3 +827,16 @@ Pedido: a tela do servidor privado igual a uma imagem que o dono mandou, moldura
 - **Cores:** RANKED roxo, CÓDIGO rosa com a chave da referência. Efeito `trace` (shader): uma luz fraca corre pela borda do RANKED.
 - **Vida das ranqueadas:** era 5000, agora 1000, e o dono do servidor escolhe (Wugen Server 0.1.23, `patches/0017-ranked-life.patch`). Partida rápida continua em 5000. O jogo já obedecia às regras que o servidor manda, então jogos antigos também usam a vida nova. O log diz `online fight: ... life`.
 - **Conferido** com o rugen-server real: enquadrar com o mouse, usar, reabrir o jogo e ajustar, fundos, cartão grande, 1600x720 e 1280x720; duas ranqueadas de verdade (vida 1000 e 3500) e uma rápida (5000). Pinça só em teste automático. **Não conferido:** celular.
+
+## Ranqueada rápida nos servidores privados (30/12/2026)
+
+Pedido do dono: só escolher o lutador, esperar o outro, ver os cartões e lutar, sem demora.
+
+- **Fluxo** (`Mx.brisk`: ranked na Arena, fora do modo automático): a seleção abre no último lutador usado; escolher leva direto à página dos cartões (`UiKind::Meeting`), que fica até a luta. A tela ONLINE segue viva por baixo (`parked_online`, `Game::arrange_match`, `OnlineScreen::brisk_tick`). O cenário é sorteado entre os instalados de até 8 MB. O jogo confirma sozinho só se o servidor disser que é justo (`confirms_itself`); o resto volta à tela antiga, com MUDAR LUTADOR e SAIR. Voltar durante a espera também leva a ela.
+- **Cópia sem perguntar:** lutador que a regra não aceita vai como (ON) (`FightRules::copies_unasked`).
+- **Arquivos** (vale para toda partida online): o que é do catálogo vem do catálogo; a cópia (ON)/(EQ) do outro é montada aqui a partir do original (`Twin`, `Library::copy_of`) e só vale com a mesma impressão digital. Falhou: vem do servidor, como antes.
+- **Carregar junto:** a ligação com o outro jogador e a leitura dos arquivos acontecem atrás dos cartões (`play::link_ahead`, `Game::start_ahead` e `finish_ahead`).
+- **Oponente que sai** enquanto se escolhe: a seleção fecha e avisa.
+- **Servidor 0.1.24** (`patches/0018-quicker-ranked.patch`): fila mais aberta, `/v1/bring` (envio adiantado) e início sem as cópias no servidor quando os dois jogos dizem `checked`. Nesse caso quem confere o lutador do outro é cada jogo, e não o servidor. Fila mais aberta quer dizer oponente com ping ou pontos mais distantes.
+- **Medido** (dois jogos no mesmo aparelho, túnel de mentira, mesmos lutadores instalados): da entrada na fila à luta, 13 s; antes, 30 s só de fila e mais de 39 s depois dela sem começar.
+- **Conferido** com o rugen-server real: regra oficial e Livre, voltar, oponente que sai, partida rápida, jogo novo com servidor antigo e com jogo antigo. **Não conferido:** celular, túnel de verdade, regra Equilibrado, salas e torneio.

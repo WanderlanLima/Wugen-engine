@@ -241,6 +241,13 @@ impl OnlineClient {
         Ok(s)
     }
 
+    /// The fighter we are likely to pick goes up while an opponent is looked
+    /// for (servers before this answer that they do not know the route).
+    pub fn bring(&self, fingerprint: &str) -> OnlineResult<()> {
+        let b = self.with_key(json!({ "file": fingerprint }))?;
+        self.call("POST", "/v1/bring", Some(b)).map(drop)
+    }
+
     /// Keep our card on the server.
     pub fn set_card(&self, card: &Value) -> OnlineResult<()> {
         self.call(
@@ -594,7 +601,9 @@ impl OnlineClient {
 
     /// We hold every file of the match.
     pub fn ready(&self, id: u64, report: &ReadyReport) -> OnlineResult<MatchupView> {
-        let b = self.with_key(json!({ "ready": report }))?;
+        // `checked`: we analysed the files ourselves, so a server that does
+        // not need them has no reason to wait for its own copies
+        let b = self.with_key(json!({ "ready": report, "checked": true }))?;
         Self::decode(self.call("POST", &format!("/matchup/{id}/ready"), Some(b))?)
     }
 

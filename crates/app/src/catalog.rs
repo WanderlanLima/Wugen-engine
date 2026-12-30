@@ -358,6 +358,14 @@ pub fn start(lib: &Library) {
 
 /// Is this fighter one of the catalogue's, as it is there now? `Err`: there
 /// is no list to look in.
+/// The catalogue's file with this content, whatever its kind.
+pub fn by_fingerprint(fingerprint: &str) -> Option<Arc<Item>> {
+    let s = get()?.lock();
+    let mut all = s.items.iter();
+    all.find(|i| !i.fingerprint.is_empty() && i.fingerprint == fingerprint)
+        .cloned()
+}
+
 pub fn has(fingerprint: &str) -> Result<bool, ()> {
     get().ok_or(())?.has(fingerprint)
 }

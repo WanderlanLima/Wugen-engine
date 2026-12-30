@@ -658,6 +658,7 @@ pub fn resolve_pending(setup: &mut crate::play::FightSetup) -> bool {
 /// anything: [`rugen_sim::CharData::preload`] keeps them for the fight's
 /// own load. Pending entries are skipped (nothing to read yet).
 pub fn preload(setup: &crate::play::FightSetup, data_dir: &Path) {
+    PRELOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut chars: Vec<PathBuf> = vec![setup.p1.clone()];
     if setup.p2 != setup.p1 {
         chars.push(setup.p2.clone());
@@ -668,7 +669,7 @@ pub fn preload(setup: &crate::play::FightSetup, data_dir: &Path) {
     chars.retain(|p| pending_of(p).is_none() && !p.as_os_str().is_empty());
     let stage = setup.stage.clone().filter(|p| pending_of(p).is_none());
     let data_dir = data_dir.to_path_buf();
-    let _ = std::thread::Builder::new()
+    let started = std::thread::Builder::new()
         .name("preload".into())
         .spawn(move || {
             let t = Instant::now();
@@ -694,7 +695,19 @@ pub fn preload(setup: &crate::play::FightSetup, data_dir: &Path) {
                 "timing: preloading the fight took {} ms",
                 t.elapsed().as_millis()
             );
+            PRELOADS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         });
+    if started.is_err() {
+        PRELOADS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Preloads still reading (a panic in one keeps it counted: who waits must
+/// give up in the end).
+static PRELOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn preloading() -> bool {
+    PRELOADS.load(std::sync::atomic::Ordering::Relaxed) > 0
 }
 
 /// A placeholder manifest for a fighter or stage not prepared yet: its id

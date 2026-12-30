@@ -371,6 +371,23 @@ impl Library {
             .ok()
     }
 
+    /// Make at `out` (an `.rgc`) the copy another player's game makes of the
+    /// fighter `id` at `content`, whose fingerprint is `from`: the
+    /// fingerprint it came out with. A recipe always makes the same copy, so
+    /// it does not have to be sent to who has the original.
+    pub fn copy_of(
+        &self,
+        id: &str,
+        content: &Path,
+        from: &str,
+        balanced: Option<&Limits>,
+        out: &Path,
+    ) -> Result<String> {
+        let limits = balanced.map(|l| l.of_copies());
+        let (r, _) = recipe(id, from, content, limits.as_ref())?;
+        build(content, &r, out)
+    }
+
     /// Put a copy together in `cache/online/` and describe it. `want`: the
     /// fingerprint it must have.
     fn assemble(
