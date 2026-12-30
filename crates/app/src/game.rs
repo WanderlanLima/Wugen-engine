@@ -600,6 +600,7 @@ impl Shell {
         lib.keep_originals = config.content.keep_originals;
         crate::themes::init(&lib);
         crate::lang::load(&lib.assets, &config.interface.lang);
+        crate::cardframe::start(&lib.assets);
         // convert and verify what is new in chars/ and stages/ in the
         // background while the title shows (crate::prepare); menus show
         // what is not ready yet and wait only for a fighter that is picked

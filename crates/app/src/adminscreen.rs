@@ -446,6 +446,11 @@ pub fn picked(paths: Vec<PathBuf>) {
     *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(paths);
 }
 
+/// ... taken by the page that asked for it.
+pub fn take_picked() -> Option<Vec<PathBuf>> {
+    PICKED.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
+
 /// Open the device's file manager on files, or show its folders right here
 /// ([`picked`] follows both ways). Some phones have no manager that hands a
 /// folder over, so the game looks through them itself whenever it may read
@@ -474,17 +479,20 @@ fn open_manager(_lib: &Library, folder: bool) {
 }
 
 /// Let the owner choose a picture ([`picked`] follows). A computer has no
-/// gallery here: `WUGEN_ADMIN_PICTURE` stands in.
-fn open_pictures() {
+/// gallery here: `WUGEN_ADMIN_PICTURE` stands in (`false`: nothing does).
+pub fn open_pictures() -> bool {
     #[cfg(target_os = "android")]
-    crate::android::pick_picture();
+    {
+        crate::android::pick_picture();
+        true
+    }
     #[cfg(not(target_os = "android"))]
-    picked(
-        std::env::var_os("WUGEN_ADMIN_PICTURE")
-            .map(PathBuf::from)
-            .into_iter()
-            .collect(),
-    );
+    {
+        let file = std::env::var_os("WUGEN_ADMIN_PICTURE").map(PathBuf::from);
+        let any = file.is_some();
+        picked(file.into_iter().collect());
+        any
+    }
 }
 
 /// The same for a video (`WUGEN_ADMIN_VIDEO`).
@@ -599,7 +607,7 @@ impl Page {
     }
 
     pub fn moved(&mut self) -> bool {
-        let mut new = PICKED.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let mut new = take_picked();
         if let Some(f) = &mut self.framing {
             if new.is_some() {
                 (self.away, self.seen) = (false, 0);
@@ -1535,7 +1543,7 @@ impl Page {
                         opening: None,
                     });
                     self.away = true;
-                    open_pictures();
+                    let _ = open_pictures();
                 }
             }
             "video" if self.event.is_some() => {
@@ -1902,7 +1910,7 @@ impl Page {
             }
             "picture" if self.framing.is_some() => {
                 self.away = true;
-                open_pictures();
+                let _ = open_pictures();
             }
             "zoom" | "aside" | "high" => {
                 if let (Some(f), Ok(v)) = (&mut self.framing, arg.parse::<f32>()) {

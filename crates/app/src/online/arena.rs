@@ -4,6 +4,7 @@
 //! panel, and so does a theme without these pages.
 
 use super::*;
+use crate::playercard::{climb, tier_name};
 
 /// The node only a theme with the arena's pages has.
 const MARK: &str = "id = \"arena_ranked\"";
@@ -11,46 +12,12 @@ const MARK: &str = "id = \"arena_ranked\"";
 pub(super) const COVER: &str = "arena_cover";
 /// The colour of an arena whose host chose none.
 pub(super) const PLAIN: &str = "#1fa3b8";
-/// Where each division begins, the lowest first.
-const TIERS: [(&str, i32); 7] = [
-    ("TIN", 0),
-    ("BRONZE", 1000),
-    ("SILVER", 1200),
-    ("GOLD", 1400),
-    ("PLATINUM", 1600),
-    ("DIAMOND", 1800),
-    ("LEGEND", 2000),
-];
-
 pub(super) fn drawn_by(page: &str) -> bool {
     page.contains(MARK)
 }
 
-/// A division in the player's language; a word of the server's own stays.
-pub(super) fn tier_name(rank: &str) -> String {
-    match rank {
-        "TIN" => t("arena.tin"),
-        "BRONZE" => t("arena.bronze"),
-        "SILVER" => t("arena.silver"),
-        "GOLD" => t("arena.gold"),
-        "PLATINUM" => t("arena.platinum"),
-        "DIAMOND" => t("arena.diamond"),
-        "LEGEND" => t("arena.legend"),
-        other => other,
-    }
-    .to_string()
-}
-
-/// How far `rating` is into its division (0..100), and the next one with the
-/// points it takes.
-fn climb(rating: i32) -> (i32, Option<(&'static str, i32)>) {
-    let at = TIERS.iter().rposition(|t| rating >= t.1).unwrap_or(0);
-    let Some(&(next, to)) = TIERS.get(at + 1) else {
-        return (100, None);
-    };
-    let from = TIERS[at].1;
-    let pct = (rating - from).max(0) * 100 / (to - from);
-    (pct, Some((next, to - rating)))
+pub(super) fn season_name(s: &rugen_proto::Season) -> String {
+    tf("leaderboard.season_n", &[("n", &s.number)])
 }
 
 fn season_left(s: &rugen_proto::Season) -> String {
@@ -151,10 +118,7 @@ impl OnlineScreen {
     }
 
     pub(super) fn cover_read(&mut self, id: String, name: String, image: Option<MemImage>) {
-        match image {
-            Some(i) => self.mem.insert(COVER.into(), i),
-            None => self.mem.remove(COVER),
-        };
+        self.set_mem(COVER, image);
         self.cover = Some((id, name));
         // (another one may have been chosen meanwhile)
         self.fetch_cover();
@@ -287,6 +251,7 @@ impl OnlineScreen {
             .map(|(i, p)| {
                 json!({
                     "pos": format!("{}", i + 1),
+                    "medal": format!("ui/medal{}.webp", (i + 1).min(4)),
                     "name": p.name.to_uppercase(),
                     "rating": p.rating.to_string(),
                     "you": p.id == me.id,
@@ -313,6 +278,7 @@ impl OnlineScreen {
             "secret": if self.progress.as_ref().is_some_and(|p| p.recovery) { t("arena.new_code") } else { t("arena.protect") },
             "codes": self.has_codes(i) && !matches!(self.acct_state(i), AcctState::Anonymous),
             "pct": pct,
+            "plate": crate::cardframe::dyed(&me.rank, "ui/plate.webp"),
             "climb": match next {
                 _ if self.me.is_none() => String::new(),
                 Some((tier, n)) => tf("arena.points_to", &[("n", &n), ("tier", &tier_name(tier))]),
@@ -325,7 +291,7 @@ impl OnlineScreen {
             },
             "rooms": count(self.rooms.len(), "arena.n_open"),
             "live": count(live, "arena.n_live"),
-            "season": board.map_or(String::new(), |b| tf("leaderboard.season_n", &[("n", &b.season.number)])),
+            "season": board.map_or(String::new(), |b| season_name(&b.season)),
             "season_ends": board.map_or(String::new(), |b| season_left(&b.season)),
             "no_top": board.is_some() && top.is_empty(),
             "top": top,
@@ -343,6 +309,7 @@ impl OnlineScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::playercard::TIERS;
 
     #[test]
     fn the_divisions_are_the_servers() {

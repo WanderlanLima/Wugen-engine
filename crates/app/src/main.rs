@@ -66,6 +66,8 @@ mod bench;
 mod beyondgen;
 mod botfight;
 mod cardart;
+mod cardframe;
+mod cardimage;
 
 mod catalog;
 mod catalogitem;

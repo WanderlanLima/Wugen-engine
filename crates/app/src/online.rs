@@ -35,6 +35,7 @@
 
 mod arena;
 mod cardedit;
+mod cardphoto;
 mod quests;
 mod secret;
 
@@ -652,6 +653,12 @@ enum Job {
     /// ... and kept (as it was before).
     CardKept(Pending<()>, Card),
     Meeting(u64, Pending<[CardInfo; 2]>),
+    /// ... and the pictures on them.
+    Faces(u64, Pending<cardphoto::Faces>),
+    /// The picture on my card: its server and name there.
+    Photo((String, String), Pending<Option<MemImage>>),
+    PhotoOpened(Pending<MemImage>),
+    PhotoKept(String, Pending<String>),
     /// The search with that number ([`OnlineScreen::search`]).
     Queue(u32, Pending<(QueueStatus, bool)>),
     Board(Pending<Leaderboard>),
@@ -893,6 +900,10 @@ pub struct OnlineScreen {
     secret: secret::Secret,
     /// The cards of the match being prepared, with its id.
     meeting: Option<(u64, [CardInfo; 2])>,
+    faces: Option<(u64, cardphoto::Faces)>,
+    photo: cardphoto::Photo,
+    /// Which of the card's frames are on show.
+    frame_page: usize,
     /// The fighter on the arena's card.
     cover: Option<(String, String)>,
     /// Who we met most on the arena, and our wins in a row there.
@@ -960,6 +971,8 @@ pub struct OnlineScreen {
     want_select: bool,
     /// Card portraits (`mem:card_<fingerprint>`).
     mem: HashMap<String, MemImage>,
+    /// Textures of pictures in `mem` that changed.
+    stale: Vec<String>,
     auto: Option<OnlineAuto>,
     auto_joined: bool,
     /// Auto mode: leave the game (error, blocked) at this tick.
@@ -1451,6 +1464,10 @@ impl OnlineScreen {
             progress: None,
             secret: Default::default(),
             meeting: None,
+            faces: None,
+            photo: Default::default(),
+            frame_page: 0,
+            stale: Vec::new(),
             cover: None,
             rival: (None, 0),
             lives: Vec::new(),
@@ -8660,9 +8677,36 @@ impl OnlineScreen {
                 },
                 Job::Meeting(id, p) => match p.take() {
                     None => keep.push(j),
-                    Some(Ok(cards)) => self.meeting = Some((*id, cards)),
+                    Some(Ok(cards)) => {
+                        self.fetch_faces(*id, &cards);
+                        self.meeting = Some((*id, cards));
+                    }
                     // (a server without cards: the plain versus screen)
                     Some(Err(e)) => log::info!("online: cards: {e}"),
+                },
+                Job::Faces(id, p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(faces)) => self.faces = Some((*id, faces)),
+                    Some(Err(_)) => {}
+                },
+                Job::Photo(of, p) => match p.take() {
+                    None => keep.push(j),
+                    Some(Ok(img)) => {
+                        let of = of.clone();
+                        self.photo_read(of, img);
+                    }
+                    Some(Err(e)) => log::info!("online: my picture: {e}"),
+                },
+                Job::PhotoOpened(p) => match p.take() {
+                    None => keep.push(j),
+                    Some(img) => self.photo_opened(img),
+                },
+                Job::PhotoKept(server, p) => match p.take() {
+                    None => keep.push(j),
+                    Some(name) => {
+                        let server = server.clone();
+                        self.photo_sent(server, name);
+                    }
                 },
                 Job::Cover(p) => match p.take() {
                     None => keep.push(j),
@@ -9055,6 +9099,8 @@ impl OnlineScreen {
                 self.ui.set_focus(Some(&k));
             }
         }
+        self.photo_back();
+        self.drop_stale(r);
         let events = {
             let mut host = Host {
                 r,

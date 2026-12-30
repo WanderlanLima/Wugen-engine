@@ -251,6 +251,19 @@ impl OnlineClient {
         .map(drop)
     }
 
+    /// Put a picture on our card (empty: take it off): its name there.
+    pub fn set_card_image(&self, jpeg: &[u8]) -> OnlineResult<String> {
+        let hex: String = jpeg.iter().map(|b| format!("{b:02x}")).collect();
+        let b = self.with_key(json!({ "image": hex }))?;
+        let v = self.call("POST", "/v1/card/image", Some(b))?;
+        Ok(v["image"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// The picture on player `id`'s card.
+    pub fn card_image(&self, id: u64) -> OnlineResult<Vec<u8>> {
+        self.get_bytes(&format!("/v1/card/{id}/image"))
+    }
+
     /// Round trip of a tiny request (HTTP keep-alive aside, an upper bound).
     pub fn ping(&self) -> OnlineResult<u32> {
         let t = Instant::now();
@@ -1144,6 +1157,9 @@ pub struct CardInfo {
     pub streak: u32,
     /// 0: a server from before the levels.
     pub level: u32,
+    /// The name of the picture on it: empty without one, `None` from a
+    /// server that keeps none.
+    pub image: Option<String>,
 }
 
 /// Something to do in a day or a week, and how much is done.

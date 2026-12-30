@@ -803,3 +803,17 @@ Pedido: o servidor oficial fica como está; um servidor criado por jogador ganha
 - Servidor antigo: sem nível, prêmios bloqueados, e ESQUECI manda falar com o dono.
 - **Wugen Server de computador:** botão "Nova senha para um jogador". O app do Android ainda não tem.
 - **Conferido** com o rugen-server real e dois jogos: ranked com XP na volta, prêmios (com partidas postas no banco de teste), código errado e certo, 1600x720 e 1280x720, servidor antigo de mentira. **Não conferido:** celular, túnel, torneio, virada do dia com o jogo aberto.
+
+## Arena, etapa 4: visual novo, molduras por elo e imagem do jogador (29/12/2026)
+
+Pedido: a tela do servidor privado igual a uma imagem que o dono mandou, moldura do cartão que muda com o elo, imagem do jogador vista por todos, e molduras novas fáceis de lançar.
+
+- **Molduras** (`cardframe.rs`): uma pasta em `motif/cards/` por moldura, com `frame.webp` ou `.png`. O cinza vira o metal do elo, o azul-aço vira o segundo metal, outra cor fica (`dye`, tabela `METALS`). `silver.webp` ao lado substitui o desenho naquele elo. Pasta nova entra sozinha no editor, que pagina de 9 em 9. Guia: `motif/cards/README.md`; arquivos para desenhar: `docs/molduras/`.
+- **Chaves de imagem** novas nas telas: `card:<ELO>:<moldura>` (com `:s`, a miniatura, uma por quadro) e `tier:<ELO>:<arquivo do tema>` (arte cinza pintada; placa e botão).
+- **Arte:** `scripts/card_art/` desenha as molduras (`frames.py`) e os ícones da Arena (`icons.py`, para `strikescreens/art/`, que o `strikegen.rs` copia para o tema). Precisa de Pillow e do Chrome. As fontes do Strike ganharam a cor 22 (título RANKED).
+- **Imagem do jogador:** `cardimage.rs` (abrir, recortar em 618x576, JPEG) e `online/cardphoto.rs` (galeria, enquadrar, enviar, ler). Servidor: Wugen Server 0.1.22, `patches/0016-card-image.patch`. Só conta com usuário. O que vem do servidor só é decodificado com o tamanho certo e até 256 KB. No confronto as imagens vêm num pedido separado (`Job::Faces`): se atrasarem, o cartão sai com o lutador.
+- No computador não há galeria: o jogo manda escolher pelo celular, e a imagem aparece nos dois porque é da conta. `WUGEN_ADMIN_PICTURE` serve de galeria nos testes.
+- `set_mem` + `drop_stale` (`cardphoto.rs`): trocar uma imagem de `mem:` solta a textura antiga. Antes, trocar o lutador do cartão deixava a figura velha na tela.
+- Textos do cartão são dados reais: título, pontos que faltam, aproveitamento no ranked, número da conta, temporada.
+- Servidor sem o ajuste: tudo segue, e ESCOLHER IMAGEM avisa que o dono precisa atualizar.
+- **Conferido** com o rugen-server real: escolher, enquadrar, enviar e remover; dois jogos com a imagem no confronto; elos bronze, prata, diamante e lenda (pontos postos no banco de teste); moldura nova só com a pasta; imagem inválida; 1600x720 e 1280x720; servidor antigo de mentira. **Não conferido:** celular (a galeria do Android inclusive), túnel, tempo de carga num aparelho fraco.

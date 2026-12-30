@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::cardframe;
 use crate::lang::{t, tf};
+use crate::uiscreen::MemImage;
 
 /// Name, ground, accent.
 pub const COLORS: [(&str, &str, &str); 12] = [
@@ -27,6 +29,7 @@ pub const COLORS: [(&str, &str, &str); 12] = [
 pub const BACKS: [&str; 9] = [
     "rays", "stripes", "sun", "dots", "split", "burst", "bolts", "grid", "eclipse",
 ];
+/// The first ones; the rest are folders ([`cardframe::all`]).
 pub const FRAMES: [&str; 9] = [
     "simple", "gold", "corners", "accent", "bars", "steel", "blades", "storm", "crown",
 ];
@@ -96,7 +99,7 @@ impl Card {
     }
 
     pub fn frame(&self) -> usize {
-        place(FRAMES.into_iter(), &self.frame)
+        place(cardframe::all().iter().copied(), &self.frame)
     }
 
     pub fn title(&self) -> usize {
@@ -126,14 +129,69 @@ impl Card {
     }
 }
 
+/// Where each division begins, the lowest first.
+pub const TIERS: [(&str, i32); 7] = [
+    ("TIN", 0),
+    ("BRONZE", 1000),
+    ("SILVER", 1200),
+    ("GOLD", 1400),
+    ("PLATINUM", 1600),
+    ("DIAMOND", 1800),
+    ("LEGEND", 2000),
+];
+
+pub fn tier_name(rank: &str) -> String {
+    match rank {
+        "TIN" => t("arena.tin"),
+        "BRONZE" => t("arena.bronze"),
+        "SILVER" => t("arena.silver"),
+        "GOLD" => t("arena.gold"),
+        "PLATINUM" => t("arena.platinum"),
+        "DIAMOND" => t("arena.diamond"),
+        "LEGEND" => t("arena.legend"),
+        other => other,
+    }
+    .to_string()
+}
+
+/// How far `rating` is into its division (0..100), and the next one with the
+/// points it takes.
+pub fn climb(rating: i32) -> (i32, Option<(&'static str, i32)>) {
+    let at = TIERS.iter().rposition(|t| rating >= t.1).unwrap_or(0);
+    let Some(&(next, to)) = TIERS.get(at + 1) else {
+        return (100, None);
+    };
+    let from = TIERS[at].1;
+    let pct = (rating - from).max(0) * 100 / (to - from);
+    (pct, Some((next, to - rating)))
+}
+
+/// Out of five, for a level.
+fn stars(level: u32) -> u32 {
+    match level {
+        0 | 1 => 1,
+        2..=4 => 2,
+        5..=9 => 3,
+        10..=19 => 4,
+        _ => 5,
+    }
+}
+
 /// A card with whose it is.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     pub card: Card,
+    /// Its number on the server.
+    pub id: u64,
     pub name: String,
-    pub tier: String,
+    /// The server it is of.
+    pub place: String,
+    pub season: String,
+    /// The division, as the server calls it.
+    pub rank: String,
     pub rating: i32,
     pub wins: u32,
+    pub losses: u32,
     pub streak: u32,
     /// 0: the server has no levels.
     pub level: u32,
@@ -145,30 +203,55 @@ pub struct Meeting {
     pub sides: [Shown; 2],
     /// RANKED, or where the fight comes from.
     pub label: String,
+    /// The pictures the two put on their cards.
+    pub photos: [Option<MemImage>; 2],
     /// The matches between the two so far, as this device knows them.
     pub score: Option<[u32; 2]>,
 }
 
 impl Shown {
     /// The page's data; `art`: the picture's key and whether it fills its
-    /// rectangle (none: the player's initial stands in for it).
-    pub fn data(&self, art: Option<(&str, bool)>) -> Value {
+    /// rectangle (none: the player's initial stands in for it). `photo`: the
+    /// key of the player's own picture, which takes the fighter's place.
+    pub fn data(&self, art: Option<(&str, bool)>, photo: Option<&str>) -> Value {
         let (_, c1, c2) = COLORS[self.card.color()];
         let name = self.name.to_uppercase();
         let long = name.chars().count() > 9;
         let title = self.card.title_text();
+        let initial = name.chars().next().map(String::from);
+        let drawn = art.filter(|_| photo.is_none());
+        let tier = tier_name(&self.rank);
         json!({
             "c1": c1,
             "c2": c2,
             "back": { BACKS[self.card.back()]: true },
-            "frame": { FRAMES[self.card.frame()]: true },
+            "frame": cardframe::key(&self.rank, cardframe::all()[self.card.frame()]),
+            "plate_art": cardframe::dyed(&self.rank, "ui/plate.webp"),
+            "metal": cardframe::dyed(&self.rank, "ui/metal.webp"),
+            "photo": photo.is_some(),
+            "photo_art": photo.unwrap_or_default(),
+            "number": if self.id > 0 { format!("#{}", self.id) } else { String::new() },
+            "place": self.place.to_uppercase(),
+            "season": self.season,
+            "next": match climb(self.rating).1 {
+                Some((tier, n)) => tf("arena.next_step", &[("n", &n), ("tier", &tier_name(tier))]),
+                None => t("arena.highest_division").to_string(),
+            },
+            "rate": (self.wins * 100)
+                .checked_div(self.wins + self.losses)
+                .map_or(t("arena.no_fights").to_string(), |n| tf("arena.win_rate", &[("n", &n)])),
+            "head": if title.is_empty() { tf("arena.fighter_of", &[("tier", &tier)]) } else { title.to_string() },
+            "medal": if self.level > 0 { Some(self.level.to_string()) } else { initial.clone() },
+            "leveled": self.level > 0,
+            "level_tag": if self.level > 0 { tf("arena.level_short", &[("n", &"")]).trim().to_string() } else { String::new() },
+            "stars": format!("ui/stars{}.webp", stars(self.level)),
             "title": title,
-            "art": art.map_or("", |a| a.0),
-            "cutout": art.is_some_and(|a| !a.1),
-            "plate": art.is_some_and(|a| a.1),
-            "bare": art.is_none(),
-            "initial": name.chars().next().map(String::from),
-            "tier": self.tier,
+            "art": drawn.map_or("", |a| a.0),
+            "cutout": drawn.is_some_and(|a| !a.1),
+            "plate": drawn.is_some_and(|a| a.1),
+            "bare": drawn.is_none() && photo.is_none(),
+            "initial": initial,
+            "tier": tier,
             "level": if self.level > 0 { tf("arena.level_short", &[("n", &self.level)]) } else { String::new() },
             "name": name,
             "long": long,
@@ -216,10 +299,19 @@ mod tests {
             name: "wan".into(),
             ..Default::default()
         };
-        let d = s.data(Some(("mem:p1", true)));
+        let d = s.data(Some(("mem:p1", true)), None);
         assert_eq!((&d["plate"], &d["cutout"]), (&json!(true), &json!(false)));
         assert_eq!(d["back"], json!({"rays": true}));
         assert_eq!((&d["bare"], &d["name"]), (&json!(false), &json!("WAN")));
-        assert_eq!(s.data(None)["initial"], "W");
+        assert_eq!(s.data(None, None)["initial"], "W");
+        // the player's own picture takes the fighter's place
+        let d = s.data(Some(("mem:p1", false)), Some("mem:face1"));
+        for gone in ["plate", "cutout", "bare"] {
+            assert_eq!(d[gone], false, "{gone}");
+        }
+        assert_eq!(
+            (&d["photo"], &d["photo_art"]),
+            (&json!(true), &json!("mem:face1"))
+        );
     }
 }

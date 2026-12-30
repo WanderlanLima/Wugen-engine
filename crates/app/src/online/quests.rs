@@ -137,6 +137,7 @@ impl OnlineScreen {
     pub(super) fn quests_page(&self) -> Value {
         let p = self.progress.clone().unwrap_or_default();
         let color = |name: &str| crate::playercard::COLORS.iter().find(|c| c.0 == name);
+        let rank = self.me.as_ref().map_or("", |m| &m.rank);
         let prizes: serde_json::Map<String, Value> = p
             .prizes
             .iter()
@@ -158,6 +159,7 @@ impl OnlineScreen {
                         need => counts(need).to_string(),
                     },
                     "count": count,
+                    "art": if p.kind == "frame" { format!("{}:s", crate::cardframe::key(rank, &p.name)) } else { String::new() },
                     "title": if p.kind == "title" { card.title_text() } else { "" },
                     "c1": c.map(|c| c.1),
                     "c2": c.map(|c| c.2),

@@ -194,9 +194,7 @@ h = "100%"
 kind = "panel"
 w = 300.0
 h = 499.2
-color_from = "card1.c1"
-radius = 0
-cut = [0.01, 0.01, 0.01, 0.01]
+color = [0.0, 0.0, 0.0, 0.0]
 dock = "left"
 x = 120
 y = 44
@@ -206,877 +204,12 @@ ease = "back"
 
   [[node.children]]
   kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 12.0
-  color_from = "card1.c2"
-  alpha = 0.5
-  visible = "card1.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 42.0
-  color_from = "card1.c2"
-  alpha = 0.5
-  visible = "card1.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 72.0
-  color_from = "card1.c2"
-  alpha = 0.5
-  visible = "card1.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 102.0
-  color_from = "card1.c2"
-  alpha = 0.5
-  visible = "card1.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 132.0
-  color_from = "card1.c2"
-  alpha = 0.5
-  visible = "card1.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 162.0
-  color_from = "card1.c2"
-  alpha = 0.5
-  visible = "card1.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -30.0
-  y = 0
-  w = 51.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = 51.0
-  y = 0
-  w = 21.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = 126.0
-  y = 0
-  w = 72.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = 234.0
-  y = 0
-  w = 15.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = -3.0
-  y = 10.2
-  w = 306.0
-  h = 306.0
-  radius = 153.0
-  color_from = "card1.c2"
-  alpha = 0.22
-  visible = "card1.back.sun"
-
-  [[node.children]]
-  kind = "panel"
-  x = 30.0
-  y = 43.2
-  w = 240.0
-  h = 240.0
-  radius = 120.0
-  color_from = "card1.c2"
-  alpha = 0.62
-  visible = "card1.back.sun"
-
-  [[node.children]]
-  kind = "fx"
-  fx = "dots"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  color = [0.02, 0.02, 0.03, 0.5]
-  n = [18.0, 0.0, 0.8, 0.0]
-  speed = 0.0
-  visible = "card1.back.dots"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  cut = [234.0, 66.0, 0.0, 0.0]
-  visible = "card1.back.split"
-
-    [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 300.0
-    h = 499.2
-    color_from = "card1.c2"
-    alpha = 0.85
-
-  [[node.children]]
-  kind = "fx"
-  fx = "burst"
-  x = -150
-  y = -137
-  w = 600.0
-  h = 600.0
-  color = [1.0, 1.0, 1.0, 0.42]
-  color2 = [1.0, 1.0, 1.0, 0.0]
-  n = [26.0, 0.12, 0.012, 0.0]
-  blend = "add"
-  visible = "card1.back.burst"
-
-  [[node.children]]
-  kind = "panel"
-  x = 78.0
-  y = -25.0
-  w = 39.0
-  h = 209.7
-  skew = 48.0
-  color_from = "card1.c2"
-  alpha = 0.7
-  visible = "card1.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 48.0
-  y = 154.8
-  w = 90.0
-  h = 27.5
-  color_from = "card1.c2"
-  alpha = 0.7
-  visible = "card1.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 60.0
-  y = 154.8
-  w = 39.0
-  h = 229.6
-  skew = 48.0
-  color_from = "card1.c2"
-  alpha = 0.7
-  visible = "card1.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 204.0
-  y = -25.0
-  w = 39.0
-  h = 209.7
-  skew = 48.0
-  color_from = "card1.c2"
-  alpha = 0.7
-  visible = "card1.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 174.0
-  y = 154.8
-  w = 90.0
-  h = 27.5
-  color_from = "card1.c2"
-  alpha = 0.7
-  visible = "card1.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 186.0
-  y = 154.8
-  w = 39.0
-  h = 229.6
-  skew = 48.0
-  color_from = "card1.c2"
-  alpha = 0.7
-  visible = "card1.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 37.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 75.0
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 112.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 150.0
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 187.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 225.0
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 262.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 41.6
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 83.2
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 124.8
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 166.4
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 208.0
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 249.6
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 291.2
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 332.8
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 374.4
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 416.0
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 457.6
-  w = 300.0
-  h = 3.0
-  color_from = "card1.c2"
-  alpha = 0.55
-  visible = "card1.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = -21.0
-  y = -7.8
-  w = 342.0
-  h = 342.0
-  radius = 171.0
-  color_from = "card1.c2"
-  alpha = 0.25
-  visible = "card1.back.eclipse"
-
-  [[node.children]]
-  kind = "panel"
-  x = 6.0
-  y = 19.2
-  w = 288.0
-  h = 288.0
-  radius = 144.0
-  color_from = "card1.c2"
-  alpha = 0.9
-  visible = "card1.back.eclipse"
-
-  [[node.children]]
-  kind = "panel"
-  x = 33.0
-  y = 40.2
-  w = 264.0
-  h = 264.0
-  radius = 132.0
-  color = [0.02, 0.02, 0.035, 1.0]
-  visible = "card1.back.eclipse"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.initial}"
-  x = 0
-  y = 48.0
-  w = 300.0
-  h = 228.0
-  font = 3
-  scale = 6.0
-  bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-  align = "center"
-  visible = "card1.bare"
-
-  [[node.children]]
-  kind = "image"
-  visible = "card1.cutout"
-  image = "{card1.art}"
-  x = 7.2
-  y = 21.6
-  w = 285.6
-  h = 304.8
-  fit = "cover"
-  fit_y = 0.0
-
-  [[node.children]]
-  kind = "panel"
-  visible = "card1.plate"
-  x = 33.6
-  y = 55.2
-  w = 232.8
-  h = 259.2
-  color = [1.0, 1.0, 1.0, 0.95]
-  radius = 0
-
-  [[node.children]]
-  kind = "image"
-  visible = "card1.plate"
-  image = "{card1.art}"
-  x = 38.4
-  y = 60.0
-  w = 223.2
-  h = 254.4
-  fit = "cover"
-  fit_y = 0.06
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 316.8
-  w = 300.0
-  h = 182.4
-  color = [0.036, 0.033, 0.046, 1.0]
-  radius = 0
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 314.4
-  w = 300.0
-  h = 7.2
-  color_from = "card1.c2"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.tier}"
-  x = 24.0
-  y = 26.4
-  h = 33.6
-  pad = 12.0
-  scale = 1.2
-  skew = 4
-  bank = 15
-  color = [1.0, 0.84, 0.16, 1.0]
-  radius = 2
-  align = "center"
-  anchor = "tr"
-  font = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.level}"
-  x = 21.6
-  y = 26.4
-  h = 33.6
-  pad = 10.8
-  scale = 1.14
-  skew = 4
-  bank = 11
-  color = [0.03, 0.03, 0.04, 0.95]
-  radius = 2
-  align = "center"
-  font = 1
-  visible = "card1.level"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.title}"
-  x = 24.0
-  y = 328.8
-  w = 254.4
-  h = 26.4
-  font = 2
-  scale = 1.03
-  bank = 10
-  color = [0.0, 0.0, 0.0, 0.0]
-  ellipsis = true
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.name}"
-  x = 24.0
-  y = 352.8
-  w = 254.4
-  h = 45.6
-  font = 3
-  scale = 1.34
-  bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-  visible = "card1.short"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.name}"
-  x = 24.0
-  y = 352.8
-  w = 254.4
-  h = 45.6
-  font = 3
-  scale = 0.82
-  bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-  visible = "card1.long"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.wins}"
-  x = 24.0
-  y = 400.8
-  w = 84.0
-  h = 36.0
-  font = 1
-  scale = 1.74
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "@arena.wins"
-  x = 24.0
-  y = 438.0
-  w = 84.0
-  h = 24.0
-  font = 2
-  scale = 0.91
-  bank = 12
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.rating}"
-  x = 111.6
-  y = 400.8
-  w = 84.0
-  h = 36.0
-  font = 1
-  scale = 1.74
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "@arena.points"
-  x = 111.6
-  y = 438.0
-  w = 84.0
-  h = 24.0
-  font = 2
-  scale = 0.91
-  bank = 12
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "{card1.streak}"
-  x = 199.2
-  y = 400.8
-  w = 84.0
-  h = 36.0
-  font = 1
-  scale = 1.74
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "@arena.streak"
-  x = 199.2
-  y = 438.0
-  w = 84.0
-  h = 24.0
-  font = 2
-  scale = 0.91
-  bank = 12
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 6.0
-  border_color = [1.0, 1.0, 1.0, 0.94]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.simple"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 9.6
-  border_color = [1.0, 0.8, 0.2, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.gold"
-
-  [[node.children]]
-  kind = "panel"
-  x = 14.4
-  y = 14.4
-  w = 271.2
-  h = 470.4
-  border = 2.4
-  border_color = [1.0, 0.8, 0.2, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.gold"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 208.8
-  y = 0
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 289.2
-  y = 0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 488.4
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 408.0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 208.8
-  y = 488.4
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 289.2
-  y = 408.0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card1.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 10.8
-  color_from = "card1.c2"
-  visible = "card1.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 488.4
-  w = 300.0
-  h = 10.8
-  color_from = "card1.c2"
-  visible = "card1.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 10.8
-  h = 499.2
-  color_from = "card1.c2"
-  visible = "card1.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 289.2
-  y = 0
-  w = 10.8
-  h = 499.2
-  color_from = "card1.c2"
-  visible = "card1.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 10.8
-  y = 10.8
-  w = 278.4
-  h = 477.59999999999997
-  border = 2.4
-  border_color = [1.0, 1.0, 1.0, 0.9]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 24.0
-  color = [0.02, 0.02, 0.03, 1.0]
-  visible = "card1.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 24.0
-  w = 300.0
-  h = 3.6
-  color_from = "card1.c2"
-  visible = "card1.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 475.2
-  w = 300.0
-  h = 24.0
-  color = [0.02, 0.02, 0.03, 1.0]
-  visible = "card1.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 471.59999999999997
-  w = 300.0
-  h = 3.6
-  color_from = "card1.c2"
-  visible = "card1.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 12.0
-  border_color = [0.42, 0.46, 0.54, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.steel"
+  x = 3.6
+  y = 3.6
+  w = 292.8
+  h = 492.0
+  color_from = "card1.c1"
+  radius = 8.4
 
   [[node.children]]
   kind = "panel"
@@ -1084,313 +217,850 @@ ease = "back"
   y = 3.6
   w = 292.8
   h = 492.0
-  border = 3.6
-  border_color = [0.8, 0.84, 0.9, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.steel"
+  color = [0.02, 0.02, 0.04, 0.45]
+  color_to = [0.02, 0.02, 0.04, 0.92]
+  radius = 8.4
 
   [[node.children]]
   kind = "panel"
-  x = 0
-  y = 0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
+  x = 25.2
+  y = 94.8
+  w = 249.6
+  h = 232.8
+  color_from = "card1.c1"
+  cut = [0.01, 0.01, 0.01, 0.01]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 12.0
+    color_from = "card1.c2"
+    alpha = 0.5
+    visible = "card1.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 42.0
+    color_from = "card1.c2"
+    alpha = 0.5
+    visible = "card1.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 72.0
+    color_from = "card1.c2"
+    alpha = 0.5
+    visible = "card1.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 102.0
+    color_from = "card1.c2"
+    alpha = 0.5
+    visible = "card1.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 132.0
+    color_from = "card1.c2"
+    alpha = 0.5
+    visible = "card1.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 162.0
+    color_from = "card1.c2"
+    alpha = 0.5
+    visible = "card1.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -25.0
+    y = 0
+    w = 42.4
+    h = 232.8
+    skew = 84.9
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 42.4
+    y = 0
+    w = 17.5
+    h = 232.8
+    skew = 84.9
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 104.8
+    y = 0
+    w = 59.9
+    h = 232.8
+    skew = 84.9
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 194.7
+    y = 0
+    w = 12.5
+    h = 232.8
+    skew = 84.9
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -2.5
+    y = -16.9
+    w = 254.6
+    h = 254.6
+    radius = 127.3
+    color_from = "card1.c2"
+    alpha = 0.22
+    visible = "card1.back.sun"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 25.0
+    y = 10.6
+    w = 199.7
+    h = 199.7
+    radius = 99.8
+    color_from = "card1.c2"
+    alpha = 0.62
+    visible = "card1.back.sun"
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "dots"
+    x = 0
+    y = 0
+    w = 249.6
+    h = 232.8
+    color = [0.02, 0.02, 0.03, 0.5]
+    n = [14.399999999999999, 0.0, 0.8, 0.0]
+    speed = 0.0
+    visible = "card1.back.dots"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 249.6
+    h = 232.8
+    cut = [194.7, 54.9, 0.0, 0.0]
+    visible = "card1.back.split"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 249.6
+      h = 232.8
+      color_from = "card1.c2"
+      alpha = 0.85
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "burst"
+    x = -125
+    y = -139
+    w = 499.2
+    h = 499.2
+    color = [1.0, 1.0, 1.0, 0.42]
+    color2 = [1.0, 1.0, 1.0, 0.0]
+    n = [26.0, 0.12, 0.012, 0.0]
+    blend = "add"
+    visible = "card1.back.burst"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 64.9
+    y = -11.6
+    w = 32.4
+    h = 97.8
+    skew = 39.9
+    color_from = "card1.c2"
+    alpha = 0.7
+    visible = "card1.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 39.9
+    y = 72.2
+    w = 74.9
+    h = 12.8
+    color_from = "card1.c2"
+    alpha = 0.7
+    visible = "card1.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 49.9
+    y = 72.2
+    w = 32.4
+    h = 107.1
+    skew = 39.9
+    color_from = "card1.c2"
+    alpha = 0.7
+    visible = "card1.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 169.7
+    y = -11.6
+    w = 32.4
+    h = 97.8
+    skew = 39.9
+    color_from = "card1.c2"
+    alpha = 0.7
+    visible = "card1.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 144.8
+    y = 72.2
+    w = 74.9
+    h = 12.8
+    color_from = "card1.c2"
+    alpha = 0.7
+    visible = "card1.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 154.8
+    y = 72.2
+    w = 32.4
+    h = 107.1
+    skew = 39.9
+    color_from = "card1.c2"
+    alpha = 0.7
+    visible = "card1.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 31.2
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 62.4
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 93.6
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 124.8
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 156.0
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 187.2
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 218.4
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 19.4
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 38.8
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 58.2
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 77.6
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 97.0
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 116.4
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 135.8
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 155.2
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 174.6
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 194.0
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 213.4
+    w = 249.6
+    h = 2.4
+    color_from = "card1.c2"
+    alpha = 0.55
+    visible = "card1.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -17.5
+    y = -31.9
+    w = 284.5
+    h = 284.5
+    radius = 142.3
+    color_from = "card1.c2"
+    alpha = 0.25
+    visible = "card1.back.eclipse"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 5.0
+    y = -9.4
+    w = 239.6
+    h = 239.6
+    radius = 119.8
+    color_from = "card1.c2"
+    alpha = 0.9
+    visible = "card1.back.eclipse"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 27.5
+    y = 8.1
+    w = 219.6
+    h = 219.6
+    radius = 109.8
+    color = [0.02, 0.02, 0.035, 1.0]
+    visible = "card1.back.eclipse"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{card1.initial}"
+    x = 0
+    y = 24.0
+    w = 249.6
+    h = 180.0
+    font = 3
+    scale = 5.04
+    bank = 19
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+    align = "center"
+    visible = "card1.bare"
+
+    [[node.children.children]]
+    kind = "image"
+    visible = "card1.cutout"
+    image = "{card1.art}"
+    x = 4.8
+    y = 4.8
+    w = 240.0
+    h = 228.0
+    fit = "cover"
+    fit_y = 0.0
+
+    [[node.children.children]]
+    kind = "panel"
+    visible = "card1.plate"
+    x = 40.8
+    y = 14.4
+    w = 168.0
+    h = 211.2
+    color = [1.0, 1.0, 1.0, 0.95]
+    radius = 0
+
+    [[node.children.children]]
+    kind = "image"
+    visible = "card1.plate"
+    image = "{card1.art}"
+    x = 44.4
+    y = 18.0
+    w = 160.8
+    h = 204.0
+    fit = "cover"
+    fit_y = 0.06
+
+    [[node.children.children]]
+    kind = "image"
+    visible = "card1.photo"
+    image = "{card1.photo_art}"
+    x = 0
+    y = 0
+    w = 249.6
+    h = 232.8
+    fit = "cover"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 156.0
+    w = 249.6
+    h = 76.8
+    color = [0.02, 0.02, 0.04, 0.0]
+    color_to = [0.02, 0.02, 0.04, 0.7]
 
   [[node.children]]
-  kind = "panel"
-  x = 10.0
-  y = 10.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 268.8
-  y = 0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 278.8
-  y = 10.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 468.0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 10.0
-  y = 478.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 268.8
-  y = 468.0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 278.8
-  y = 478.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card1.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
+  kind = "image"
+  image = "{card1.frame}"
   x = 0
   y = 0
   w = 300.0
   h = 499.2
-  border = 6.0
-  border_color = [0.03, 0.03, 0.04, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.blades"
 
   [[node.children]]
-  kind = "panel"
-  x = -16.8
+  kind = "text"
+  text = "{card1.level_tag}"
+  x = 17.6
   y = 30.0
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
+  w = 48.0
+  h = 13.2
+  font = 1
+  scale = 0.67
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
 
   [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 30.0
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
+  kind = "text"
+  text = "{card1.medal}"
+  x = 15.2
+  y = 39.6
+  w = 52.8
+  h = 26.4
+  font = 1
+  scale = 1.44
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
 
   [[node.children]]
-  kind = "panel"
-  x = -16.8
-  y = 149.8
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
+  kind = "image"
+  visible = "card1.leveled"
+  image = "{card1.stars}"
+  x = 17.6
+  y = 63.6
+  w = 48.0
+  h = 10.8
 
   [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 149.8
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = -16.8
-  y = 269.6
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 269.6
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = -16.8
-  y = 389.4
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 389.4
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card1.c2"
-  visible = "card1.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = 7.2
-  y = 7.2
-  w = 285.6
-  h = 484.8
-  border = 6.0
-  border_color = [0.86, 0.95, 1.0, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  glow = [0.35, 0.65, 1.0, 0.95]
-  glow_w = 31.2
-  visible = "card1.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 18.0
-  y = 0.0
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card1.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 240.0
-  y = 0.0
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card1.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0.0
-  y = 389.4
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card1.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 258.0
-  y = 349.4
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card1.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 9.6
-  border_color = [1.0, 0.8, 0.2, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card1.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 97.2
-  y = 24.0
-  w = 105.6
-  h = 14.4
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card1.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 91.2
-  y = 4.8
-  w = 12.0
-  h = 24.0
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card1.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 117.6
-  y = 14.4
-  w = 12.0
-  h = 14.4
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card1.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 144.0
-  y = 0.0
-  w = 12.0
+  kind = "text"
+  text = "{card1.name}"
+  x = 78.0
+  y = 26.4
+  w = 144.0
   h = 28.8
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card1.frame.crown"
+  font = 3
+  scale = 1.1
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+  visible = "card1.short"
 
   [[node.children]]
-  kind = "panel"
-  x = 170.4
-  y = 14.4
-  w = 12.0
-  h = 14.4
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card1.frame.crown"
+  kind = "text"
+  text = "{card1.name}"
+  x = 78.0
+  y = 26.4
+  w = 144.0
+  h = 28.8
+  font = 3
+  scale = 0.72
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+  visible = "card1.long"
 
   [[node.children]]
-  kind = "panel"
-  x = 196.8
-  y = 4.8
-  w = 12.0
+  kind = "text"
+  text = "{card1.place}"
+  x = 79.2
+  y = 52.8
+  w = 141.6
+  h = 16.8
+  font = 2
+  scale = 0.79
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "image"
+  image = "{card1.plate_art}"
+  x = 219.6
+  y = 31.2
+  w = 78.0
+  h = 35.4
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.tier}"
+  x = 228.0
+  y = 37.2
+  w = 61.2
+  h = 22.8
+  font = 1
+  scale = 0.82
+  bank = 15
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.fighter}"
+  x = 69.6
+  y = 327.6
+  w = 160.8
+  h = 19.2
+  font = 1
+  scale = 0.84
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.head}"
+  x = 36.0
+  y = 351.6
+  w = 230.4
   h = 24.0
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card1.frame.crown"
+  font = 1
+  scale = 1.2
+  bank = 10
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.next}"
+  x = 36.0
+  y = 375.6
+  w = 232.8
+  h = 21.6
+  font = 2
+  scale = 0.79
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.rate}"
+  x = 36.0
+  y = 397.2
+  w = 230.4
+  h = 21.6
+  font = 2
+  scale = 0.86
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.points"
+  x = 28.8
+  y = 430.8
+  w = 98.4
+  h = 13.2
+  font = 2
+  scale = 0.65
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.rating}"
+  x = 28.8
+  y = 441.6
+  w = 98.4
+  h = 20.4
+  font = 1
+  scale = 1.2
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.wins"
+  x = 141.6
+  y = 430.8
+  w = 62.4
+  h = 13.2
+  font = 2
+  scale = 0.65
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.wins}"
+  x = 141.6
+  y = 441.6
+  w = 62.4
+  h = 20.4
+  font = 1
+  scale = 1.2
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.streak"
+  x = 207.6
+  y = 430.8
+  w = 62.4
+  h = 13.2
+  font = 2
+  scale = 0.65
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.streak}"
+  x = 207.6
+  y = 441.6
+  w = 62.4
+  h = 20.4
+  font = 1
+  scale = 1.2
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.number}"
+  x = 28.8
+  y = 463.8
+  w = 72.0
+  h = 15.6
+  font = 2
+  scale = 0.72
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.season}"
+  x = 78.0
+  y = 463.8
+  w = 144.0
+  h = 15.6
+  font = 2
+  scale = 0.72
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card1.tier}"
+  x = 199.2
+  y = 463.8
+  w = 72.0
+  h = 15.6
+  font = 2
+  scale = 0.72
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "right"
 
 [[node]]
 kind = "panel"
 w = 300.0
 h = 499.2
-color_from = "card2.c1"
-radius = 0
-cut = [0.01, 0.01, 0.01, 0.01]
+color = [0.0, 0.0, 0.0, 0.0]
 dock = "right"
 x = 860
 y = 44
@@ -1400,877 +1070,12 @@ ease = "back"
 
   [[node.children]]
   kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 12.0
-  color_from = "card2.c2"
-  alpha = 0.5
-  visible = "card2.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 42.0
-  color_from = "card2.c2"
-  alpha = 0.5
-  visible = "card2.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 72.0
-  color_from = "card2.c2"
-  alpha = 0.5
-  visible = "card2.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 102.0
-  color_from = "card2.c2"
-  alpha = 0.5
-  visible = "card2.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 132.0
-  color_from = "card2.c2"
-  alpha = 0.5
-  visible = "card2.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -170
-  y = 152.4
-  w = 640
-  h = 21.6
-  angle = 162.0
-  color_from = "card2.c2"
-  alpha = 0.5
-  visible = "card2.back.rays"
-
-  [[node.children]]
-  kind = "panel"
-  x = -30.0
-  y = 0
-  w = 51.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = 51.0
-  y = 0
-  w = 21.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = 126.0
-  y = 0
-  w = 72.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = 234.0
-  y = 0
-  w = 15.0
-  h = 499.2
-  skew = 102.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.stripes"
-
-  [[node.children]]
-  kind = "panel"
-  x = -3.0
-  y = 10.2
-  w = 306.0
-  h = 306.0
-  radius = 153.0
-  color_from = "card2.c2"
-  alpha = 0.22
-  visible = "card2.back.sun"
-
-  [[node.children]]
-  kind = "panel"
-  x = 30.0
-  y = 43.2
-  w = 240.0
-  h = 240.0
-  radius = 120.0
-  color_from = "card2.c2"
-  alpha = 0.62
-  visible = "card2.back.sun"
-
-  [[node.children]]
-  kind = "fx"
-  fx = "dots"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  color = [0.02, 0.02, 0.03, 0.5]
-  n = [18.0, 0.0, 0.8, 0.0]
-  speed = 0.0
-  visible = "card2.back.dots"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  cut = [234.0, 66.0, 0.0, 0.0]
-  visible = "card2.back.split"
-
-    [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 300.0
-    h = 499.2
-    color_from = "card2.c2"
-    alpha = 0.85
-
-  [[node.children]]
-  kind = "fx"
-  fx = "burst"
-  x = -150
-  y = -137
-  w = 600.0
-  h = 600.0
-  color = [1.0, 1.0, 1.0, 0.42]
-  color2 = [1.0, 1.0, 1.0, 0.0]
-  n = [26.0, 0.12, 0.012, 0.0]
-  blend = "add"
-  visible = "card2.back.burst"
-
-  [[node.children]]
-  kind = "panel"
-  x = 78.0
-  y = -25.0
-  w = 39.0
-  h = 209.7
-  skew = 48.0
-  color_from = "card2.c2"
-  alpha = 0.7
-  visible = "card2.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 48.0
-  y = 154.8
-  w = 90.0
-  h = 27.5
-  color_from = "card2.c2"
-  alpha = 0.7
-  visible = "card2.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 60.0
-  y = 154.8
-  w = 39.0
-  h = 229.6
-  skew = 48.0
-  color_from = "card2.c2"
-  alpha = 0.7
-  visible = "card2.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 204.0
-  y = -25.0
-  w = 39.0
-  h = 209.7
-  skew = 48.0
-  color_from = "card2.c2"
-  alpha = 0.7
-  visible = "card2.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 174.0
-  y = 154.8
-  w = 90.0
-  h = 27.5
-  color_from = "card2.c2"
-  alpha = 0.7
-  visible = "card2.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 186.0
-  y = 154.8
-  w = 39.0
-  h = 229.6
-  skew = 48.0
-  color_from = "card2.c2"
-  alpha = 0.7
-  visible = "card2.back.bolts"
-
-  [[node.children]]
-  kind = "panel"
-  x = 37.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 75.0
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 112.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 150.0
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 187.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 225.0
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 262.5
-  y = 0
-  w = 3.0
-  h = 499.2
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 41.6
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 83.2
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 124.8
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 166.4
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 208.0
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 249.6
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 291.2
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 332.8
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 374.4
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 416.0
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 457.6
-  w = 300.0
-  h = 3.0
-  color_from = "card2.c2"
-  alpha = 0.55
-  visible = "card2.back.grid"
-
-  [[node.children]]
-  kind = "panel"
-  x = -21.0
-  y = -7.8
-  w = 342.0
-  h = 342.0
-  radius = 171.0
-  color_from = "card2.c2"
-  alpha = 0.25
-  visible = "card2.back.eclipse"
-
-  [[node.children]]
-  kind = "panel"
-  x = 6.0
-  y = 19.2
-  w = 288.0
-  h = 288.0
-  radius = 144.0
-  color_from = "card2.c2"
-  alpha = 0.9
-  visible = "card2.back.eclipse"
-
-  [[node.children]]
-  kind = "panel"
-  x = 33.0
-  y = 40.2
-  w = 264.0
-  h = 264.0
-  radius = 132.0
-  color = [0.02, 0.02, 0.035, 1.0]
-  visible = "card2.back.eclipse"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.initial}"
-  x = 0
-  y = 48.0
-  w = 300.0
-  h = 228.0
-  font = 3
-  scale = 6.0
-  bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-  align = "center"
-  visible = "card2.bare"
-
-  [[node.children]]
-  kind = "image"
-  visible = "card2.cutout"
-  image = "{card2.art}"
-  x = 7.2
-  y = 21.6
-  w = 285.6
-  h = 304.8
-  fit = "cover"
-  fit_y = 0.0
-
-  [[node.children]]
-  kind = "panel"
-  visible = "card2.plate"
-  x = 33.6
-  y = 55.2
-  w = 232.8
-  h = 259.2
-  color = [1.0, 1.0, 1.0, 0.95]
-  radius = 0
-
-  [[node.children]]
-  kind = "image"
-  visible = "card2.plate"
-  image = "{card2.art}"
-  x = 38.4
-  y = 60.0
-  w = 223.2
-  h = 254.4
-  fit = "cover"
-  fit_y = 0.06
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 316.8
-  w = 300.0
-  h = 182.4
-  color = [0.036, 0.033, 0.046, 1.0]
-  radius = 0
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 314.4
-  w = 300.0
-  h = 7.2
-  color_from = "card2.c2"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.tier}"
-  x = 24.0
-  y = 26.4
-  h = 33.6
-  pad = 12.0
-  scale = 1.2
-  skew = 4
-  bank = 15
-  color = [1.0, 0.84, 0.16, 1.0]
-  radius = 2
-  align = "center"
-  anchor = "tr"
-  font = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.level}"
-  x = 21.6
-  y = 26.4
-  h = 33.6
-  pad = 10.8
-  scale = 1.14
-  skew = 4
-  bank = 11
-  color = [0.03, 0.03, 0.04, 0.95]
-  radius = 2
-  align = "center"
-  font = 1
-  visible = "card2.level"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.title}"
-  x = 24.0
-  y = 328.8
-  w = 254.4
-  h = 26.4
-  font = 2
-  scale = 1.03
-  bank = 10
-  color = [0.0, 0.0, 0.0, 0.0]
-  ellipsis = true
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.name}"
-  x = 24.0
-  y = 352.8
-  w = 254.4
-  h = 45.6
-  font = 3
-  scale = 1.34
-  bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-  visible = "card2.short"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.name}"
-  x = 24.0
-  y = 352.8
-  w = 254.4
-  h = 45.6
-  font = 3
-  scale = 0.82
-  bank = 19
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-  visible = "card2.long"
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.wins}"
-  x = 24.0
-  y = 400.8
-  w = 84.0
-  h = 36.0
-  font = 1
-  scale = 1.74
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "@arena.wins"
-  x = 24.0
-  y = 438.0
-  w = 84.0
-  h = 24.0
-  font = 2
-  scale = 0.91
-  bank = 12
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.rating}"
-  x = 111.6
-  y = 400.8
-  w = 84.0
-  h = 36.0
-  font = 1
-  scale = 1.74
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "@arena.points"
-  x = 111.6
-  y = 438.0
-  w = 84.0
-  h = 24.0
-  font = 2
-  scale = 0.91
-  bank = 12
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "{card2.streak}"
-  x = 199.2
-  y = 400.8
-  w = 84.0
-  h = 36.0
-  font = 1
-  scale = 1.74
-  bank = 11
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "text"
-  text = "@arena.streak"
-  x = 199.2
-  y = 438.0
-  w = 84.0
-  h = 24.0
-  font = 2
-  scale = 0.91
-  bank = 12
-  ellipsis = true
-  wrap = true
-  max_lines = 1
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 6.0
-  border_color = [1.0, 1.0, 1.0, 0.94]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.simple"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 9.6
-  border_color = [1.0, 0.8, 0.2, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.gold"
-
-  [[node.children]]
-  kind = "panel"
-  x = 14.4
-  y = 14.4
-  w = 271.2
-  h = 470.4
-  border = 2.4
-  border_color = [1.0, 0.8, 0.2, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.gold"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 208.8
-  y = 0
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 289.2
-  y = 0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 488.4
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 408.0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 208.8
-  y = 488.4
-  w = 91.2
-  h = 10.8
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 289.2
-  y = 408.0
-  w = 10.8
-  h = 91.2
-  color = [1.0, 1.0, 1.0, 1.0]
-  visible = "card2.frame.corners"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 10.8
-  color_from = "card2.c2"
-  visible = "card2.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 488.4
-  w = 300.0
-  h = 10.8
-  color_from = "card2.c2"
-  visible = "card2.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 10.8
-  h = 499.2
-  color_from = "card2.c2"
-  visible = "card2.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 289.2
-  y = 0
-  w = 10.8
-  h = 499.2
-  color_from = "card2.c2"
-  visible = "card2.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 10.8
-  y = 10.8
-  w = 278.4
-  h = 477.59999999999997
-  border = 2.4
-  border_color = [1.0, 1.0, 1.0, 0.9]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.accent"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 24.0
-  color = [0.02, 0.02, 0.03, 1.0]
-  visible = "card2.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 24.0
-  w = 300.0
-  h = 3.6
-  color_from = "card2.c2"
-  visible = "card2.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 475.2
-  w = 300.0
-  h = 24.0
-  color = [0.02, 0.02, 0.03, 1.0]
-  visible = "card2.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 471.59999999999997
-  w = 300.0
-  h = 3.6
-  color_from = "card2.c2"
-  visible = "card2.frame.bars"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 12.0
-  border_color = [0.42, 0.46, 0.54, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.steel"
+  x = 3.6
+  y = 3.6
+  w = 292.8
+  h = 492.0
+  color_from = "card2.c1"
+  radius = 8.4
 
   [[node.children]]
   kind = "panel"
@@ -2278,305 +1083,844 @@ ease = "back"
   y = 3.6
   w = 292.8
   h = 492.0
-  border = 3.6
-  border_color = [0.8, 0.84, 0.9, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.steel"
+  color = [0.02, 0.02, 0.04, 0.45]
+  color_to = [0.02, 0.02, 0.04, 0.92]
+  radius = 8.4
 
   [[node.children]]
   kind = "panel"
-  x = 0
-  y = 0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
+  x = 25.2
+  y = 94.8
+  w = 249.6
+  h = 232.8
+  color_from = "card2.c1"
+  cut = [0.01, 0.01, 0.01, 0.01]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 12.0
+    color_from = "card2.c2"
+    alpha = 0.5
+    visible = "card2.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 42.0
+    color_from = "card2.c2"
+    alpha = 0.5
+    visible = "card2.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 72.0
+    color_from = "card2.c2"
+    alpha = 0.5
+    visible = "card2.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 102.0
+    color_from = "card2.c2"
+    alpha = 0.5
+    visible = "card2.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 132.0
+    color_from = "card2.c2"
+    alpha = 0.5
+    visible = "card2.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -63
+    y = 101.8
+    w = 375
+    h = 17.3
+    angle = 162.0
+    color_from = "card2.c2"
+    alpha = 0.5
+    visible = "card2.back.rays"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -25.0
+    y = 0
+    w = 42.4
+    h = 232.8
+    skew = 84.9
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 42.4
+    y = 0
+    w = 17.5
+    h = 232.8
+    skew = 84.9
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 104.8
+    y = 0
+    w = 59.9
+    h = 232.8
+    skew = 84.9
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 194.7
+    y = 0
+    w = 12.5
+    h = 232.8
+    skew = 84.9
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.stripes"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -2.5
+    y = -16.9
+    w = 254.6
+    h = 254.6
+    radius = 127.3
+    color_from = "card2.c2"
+    alpha = 0.22
+    visible = "card2.back.sun"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 25.0
+    y = 10.6
+    w = 199.7
+    h = 199.7
+    radius = 99.8
+    color_from = "card2.c2"
+    alpha = 0.62
+    visible = "card2.back.sun"
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "dots"
+    x = 0
+    y = 0
+    w = 249.6
+    h = 232.8
+    color = [0.02, 0.02, 0.03, 0.5]
+    n = [14.399999999999999, 0.0, 0.8, 0.0]
+    speed = 0.0
+    visible = "card2.back.dots"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 249.6
+    h = 232.8
+    cut = [194.7, 54.9, 0.0, 0.0]
+    visible = "card2.back.split"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = 249.6
+      h = 232.8
+      color_from = "card2.c2"
+      alpha = 0.85
+
+    [[node.children.children]]
+    kind = "fx"
+    fx = "burst"
+    x = -125
+    y = -139
+    w = 499.2
+    h = 499.2
+    color = [1.0, 1.0, 1.0, 0.42]
+    color2 = [1.0, 1.0, 1.0, 0.0]
+    n = [26.0, 0.12, 0.012, 0.0]
+    blend = "add"
+    visible = "card2.back.burst"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 64.9
+    y = -11.6
+    w = 32.4
+    h = 97.8
+    skew = 39.9
+    color_from = "card2.c2"
+    alpha = 0.7
+    visible = "card2.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 39.9
+    y = 72.2
+    w = 74.9
+    h = 12.8
+    color_from = "card2.c2"
+    alpha = 0.7
+    visible = "card2.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 49.9
+    y = 72.2
+    w = 32.4
+    h = 107.1
+    skew = 39.9
+    color_from = "card2.c2"
+    alpha = 0.7
+    visible = "card2.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 169.7
+    y = -11.6
+    w = 32.4
+    h = 97.8
+    skew = 39.9
+    color_from = "card2.c2"
+    alpha = 0.7
+    visible = "card2.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 144.8
+    y = 72.2
+    w = 74.9
+    h = 12.8
+    color_from = "card2.c2"
+    alpha = 0.7
+    visible = "card2.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 154.8
+    y = 72.2
+    w = 32.4
+    h = 107.1
+    skew = 39.9
+    color_from = "card2.c2"
+    alpha = 0.7
+    visible = "card2.back.bolts"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 31.2
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 62.4
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 93.6
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 124.8
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 156.0
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 187.2
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 218.4
+    y = 0
+    w = 2.4
+    h = 232.8
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 19.4
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 38.8
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 58.2
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 77.6
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 97.0
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 116.4
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 135.8
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 155.2
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 174.6
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 194.0
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 213.4
+    w = 249.6
+    h = 2.4
+    color_from = "card2.c2"
+    alpha = 0.55
+    visible = "card2.back.grid"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -17.5
+    y = -31.9
+    w = 284.5
+    h = 284.5
+    radius = 142.3
+    color_from = "card2.c2"
+    alpha = 0.25
+    visible = "card2.back.eclipse"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 5.0
+    y = -9.4
+    w = 239.6
+    h = 239.6
+    radius = 119.8
+    color_from = "card2.c2"
+    alpha = 0.9
+    visible = "card2.back.eclipse"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 27.5
+    y = 8.1
+    w = 219.6
+    h = 219.6
+    radius = 109.8
+    color = [0.02, 0.02, 0.035, 1.0]
+    visible = "card2.back.eclipse"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{card2.initial}"
+    x = 0
+    y = 24.0
+    w = 249.6
+    h = 180.0
+    font = 3
+    scale = 5.04
+    bank = 19
+    ellipsis = true
+    wrap = true
+    max_lines = 1
+    align = "center"
+    visible = "card2.bare"
+
+    [[node.children.children]]
+    kind = "image"
+    visible = "card2.cutout"
+    image = "{card2.art}"
+    x = 4.8
+    y = 4.8
+    w = 240.0
+    h = 228.0
+    fit = "cover"
+    fit_y = 0.0
+
+    [[node.children.children]]
+    kind = "panel"
+    visible = "card2.plate"
+    x = 40.8
+    y = 14.4
+    w = 168.0
+    h = 211.2
+    color = [1.0, 1.0, 1.0, 0.95]
+    radius = 0
+
+    [[node.children.children]]
+    kind = "image"
+    visible = "card2.plate"
+    image = "{card2.art}"
+    x = 44.4
+    y = 18.0
+    w = 160.8
+    h = 204.0
+    fit = "cover"
+    fit_y = 0.06
+
+    [[node.children.children]]
+    kind = "image"
+    visible = "card2.photo"
+    image = "{card2.photo_art}"
+    x = 0
+    y = 0
+    w = 249.6
+    h = 232.8
+    fit = "cover"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 156.0
+    w = 249.6
+    h = 76.8
+    color = [0.02, 0.02, 0.04, 0.0]
+    color_to = [0.02, 0.02, 0.04, 0.7]
 
   [[node.children]]
-  kind = "panel"
-  x = 10.0
-  y = 10.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 268.8
-  y = 0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 278.8
-  y = 10.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 468.0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 10.0
-  y = 478.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 268.8
-  y = 468.0
-  w = 31.2
-  h = 31.2
-  color = [0.8, 0.84, 0.9, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
-  x = 278.8
-  y = 478.0
-  w = 11.2
-  h = 11.2
-  color = [0.42, 0.46, 0.54, 1.0]
-  radius = 0
-  visible = "card2.frame.steel"
-
-  [[node.children]]
-  kind = "panel"
+  kind = "image"
+  image = "{card2.frame}"
   x = 0
   y = 0
   w = 300.0
   h = 499.2
-  border = 6.0
-  border_color = [0.03, 0.03, 0.04, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.blades"
 
   [[node.children]]
-  kind = "panel"
-  x = -16.8
+  kind = "text"
+  text = "{card2.level_tag}"
+  x = 17.6
   y = 30.0
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
+  w = 48.0
+  h = 13.2
+  font = 1
+  scale = 0.67
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
 
   [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 30.0
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
+  kind = "text"
+  text = "{card2.medal}"
+  x = 15.2
+  y = 39.6
+  w = 52.8
+  h = 26.4
+  font = 1
+  scale = 1.44
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
 
   [[node.children]]
-  kind = "panel"
-  x = -16.8
-  y = 149.8
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
+  kind = "image"
+  visible = "card2.leveled"
+  image = "{card2.stars}"
+  x = 17.6
+  y = 63.6
+  w = 48.0
+  h = 10.8
 
   [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 149.8
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = -16.8
-  y = 269.6
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 269.6
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = -16.8
-  y = 389.4
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = 288.0
-  y = 389.4
-  w = 28.8
-  h = 76.8
-  skew = 21.6
-  color_from = "card2.c2"
-  visible = "card2.frame.blades"
-
-  [[node.children]]
-  kind = "panel"
-  x = 7.2
-  y = 7.2
-  w = 285.6
-  h = 484.8
-  border = 6.0
-  border_color = [0.86, 0.95, 1.0, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  glow = [0.35, 0.65, 1.0, 0.95]
-  glow_w = 31.2
-  visible = "card2.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 18.0
-  y = 0.0
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card2.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 240.0
-  y = 0.0
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card2.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0.0
-  y = 389.4
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card2.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 258.0
-  y = 349.4
-  w = 12.0
-  h = 96.0
-  skew = 31.2
-  color = [0.86, 0.95, 1.0, 0.95]
-  visible = "card2.frame.storm"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 300.0
-  h = 499.2
-  border = 9.6
-  border_color = [1.0, 0.8, 0.2, 1.0]
-  color = [0.0, 0.0, 0.0, 0.0]
-  visible = "card2.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 97.2
-  y = 24.0
-  w = 105.6
-  h = 14.4
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card2.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 91.2
-  y = 4.8
-  w = 12.0
-  h = 24.0
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card2.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 117.6
-  y = 14.4
-  w = 12.0
-  h = 14.4
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card2.frame.crown"
-
-  [[node.children]]
-  kind = "panel"
-  x = 144.0
-  y = 0.0
-  w = 12.0
+  kind = "text"
+  text = "{card2.name}"
+  x = 78.0
+  y = 26.4
+  w = 144.0
   h = 28.8
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card2.frame.crown"
+  font = 3
+  scale = 1.1
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+  visible = "card2.short"
 
   [[node.children]]
-  kind = "panel"
-  x = 170.4
-  y = 14.4
-  w = 12.0
-  h = 14.4
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card2.frame.crown"
+  kind = "text"
+  text = "{card2.name}"
+  x = 78.0
+  y = 26.4
+  w = 144.0
+  h = 28.8
+  font = 3
+  scale = 0.72
+  bank = 19
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+  visible = "card2.long"
 
   [[node.children]]
-  kind = "panel"
-  x = 196.8
-  y = 4.8
-  w = 12.0
+  kind = "text"
+  text = "{card2.place}"
+  x = 79.2
+  y = 52.8
+  w = 141.6
+  h = 16.8
+  font = 2
+  scale = 0.79
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "image"
+  image = "{card2.plate_art}"
+  x = 219.6
+  y = 31.2
+  w = 78.0
+  h = 35.4
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.tier}"
+  x = 228.0
+  y = 37.2
+  w = 61.2
+  h = 22.8
+  font = 1
+  scale = 0.82
+  bank = 15
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.fighter}"
+  x = 69.6
+  y = 327.6
+  w = 160.8
+  h = 19.2
+  font = 1
+  scale = 0.84
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.head}"
+  x = 36.0
+  y = 351.6
+  w = 230.4
   h = 24.0
-  color = [1.0, 0.8, 0.2, 1.0]
-  radius = 0
-  visible = "card2.frame.crown"
+  font = 1
+  scale = 1.2
+  bank = 10
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.next}"
+  x = 36.0
+  y = 375.6
+  w = 232.8
+  h = 21.6
+  font = 2
+  scale = 0.79
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.rate}"
+  x = 36.0
+  y = 397.2
+  w = 230.4
+  h = 21.6
+  font = 2
+  scale = 0.86
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.points"
+  x = 28.8
+  y = 430.8
+  w = 98.4
+  h = 13.2
+  font = 2
+  scale = 0.65
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.rating}"
+  x = 28.8
+  y = 441.6
+  w = 98.4
+  h = 20.4
+  font = 1
+  scale = 1.2
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.wins"
+  x = 141.6
+  y = 430.8
+  w = 62.4
+  h = 13.2
+  font = 2
+  scale = 0.65
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.wins}"
+  x = 141.6
+  y = 441.6
+  w = 62.4
+  h = 20.4
+  font = 1
+  scale = 1.2
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "@arena.streak"
+  x = 207.6
+  y = 430.8
+  w = 62.4
+  h = 13.2
+  font = 2
+  scale = 0.65
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.streak}"
+  x = 207.6
+  y = 441.6
+  w = 62.4
+  h = 20.4
+  font = 1
+  scale = 1.2
+  bank = 11
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.number}"
+  x = 28.8
+  y = 463.8
+  w = 72.0
+  h = 15.6
+  font = 2
+  scale = 0.72
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.season}"
+  x = 78.0
+  y = 463.8
+  w = 144.0
+  h = 15.6
+  font = 2
+  scale = 0.72
+  bank = 14
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "center"
+
+  [[node.children]]
+  kind = "text"
+  text = "{card2.tier}"
+  x = 199.2
+  y = 463.8
+  w = 72.0
+  h = 15.6
+  font = 2
+  scale = 0.72
+  bank = 12
+  ellipsis = true
+  wrap = true
+  max_lines = 1
+  align = "right"
 
 [[node]]
 kind = "text"

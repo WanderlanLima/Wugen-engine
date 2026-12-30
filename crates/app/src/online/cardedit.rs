@@ -3,7 +3,10 @@
 
 use super::arena::COVER;
 use super::*;
-use crate::playercard::{BACKS, COLORS, FRAMES, Meeting, Shown, TITLES};
+use crate::playercard::{BACKS, COLORS, Meeting, Shown, TITLES};
+
+/// Frames beside each other on the page.
+const FRAME_ROW: usize = 9;
 
 fn parse(v: &Value) -> Card {
     serde_json::from_value(v.clone()).unwrap_or_default()
@@ -33,6 +36,7 @@ impl OnlineScreen {
             return;
         }
         self.card_here = None;
+        self.photo_of_here();
         let (c, id) = (self.client.clone(), self.my_id());
         self.jobs
             .push(Job::Card(Pending::spawn(move || c.card(id))));
@@ -44,6 +48,7 @@ impl OnlineScreen {
         }
         self.card_here = Some(true);
         self.rival.1 = c.streak;
+        self.photo_named(c.image.as_deref());
         // (one on its way to the server is newer)
         if !self.jobs.iter().any(|j| matches!(j, Job::CardKept(..))) {
             self.card = parse(&c.card);
@@ -74,6 +79,7 @@ impl OnlineScreen {
         match self.card_here {
             Some(true) => {
                 self.state = State::Card;
+                self.frame_page = self.card.frame() / FRAME_ROW;
                 self.pending_focus_key = Some("card_done".into());
             }
             Some(false) => self.notice(t("arena.no_cards"), t("arena.no_cards_body")),
@@ -87,6 +93,7 @@ impl OnlineScreen {
 
     /// Back to the arena; what changed goes to the server.
     pub(super) fn card_done(&mut self) {
+        self.photo_keep();
         if self.card != self.card_kept {
             let was = std::mem::replace(&mut self.card_kept, self.card.clone());
             let (c, card) = (self.client.clone(), json!(self.card));
@@ -118,6 +125,11 @@ impl OnlineScreen {
         }
         match kind {
             "done" => self.card_done(),
+            "photo" => self.photo_action(name),
+            "frames" => {
+                let pages = crate::cardframe::all().len().div_ceil(FRAME_ROW);
+                self.frame_page = step(self.frame_page, pages, name);
+            }
             "color" => self.card.color = name.into(),
             "back" => self.card.back = name.into(),
             "frame" => self.card.frame = name.into(),
@@ -144,30 +156,56 @@ impl OnlineScreen {
         let me = self.me.clone().unwrap_or_default();
         let shown = Shown {
             card: self.card.clone(),
+            id: me.id,
             name: self.my_name(),
-            tier: self.tier(&me.rank),
+            place: self.row_name(self.sel),
+            season: self.season_now(),
+            rank: me.rank.clone(),
             rating: me.rating,
             wins: me.wins,
+            losses: me.losses,
             streak: self.rival.1,
             level: self.progress.as_ref().map_or(0, |p| p.level),
         };
         let art = self.mem.get(COVER).map(crate::cardart::fills);
         let key = format!("mem:{COVER}");
-        shown.data(art.map(|fills| (key.as_str(), fills)))
+        let photo = self.photo_key();
+        let mut d = shown.data(art.map(|fills| (key.as_str(), fills)), photo.as_deref());
+        d["fighter"] = json!(self.card_fighter());
+        d
+    }
+
+    /// The name of the fighter on the card.
+    fn card_fighter(&self) -> String {
+        let id = self.card_char();
+        match &self.cover {
+            Some((of, name)) if *of == id && !name.is_empty() => name.to_uppercase(),
+            _ => id.replace('_', " ").to_uppercase(),
+        }
+    }
+
+    fn season_now(&self) -> String {
+        let board = self.board.as_ref().filter(|b| !b.finished);
+        board.map_or(String::new(), |b| arena::season_name(&b.season))
     }
 
     pub(super) fn card_page(&self) -> Value {
-        let id = self.card_char();
-        let fighter = match &self.cover {
-            Some((of, name)) if *of == id && !name.is_empty() => name.clone(),
-            _ => id.replace('_', " "),
-        };
         let title = self.card.title_text();
         let (_, c1, c2) = COLORS[self.card.color()];
         let looks = |kind: &str, all: &[&str], now: usize| -> Vec<Value> {
             let one = |(i, n): (usize, &&str)| json!({ "name": n, "on": i == now, *n: true, "locked": self.locked(kind, n).is_some() });
             all.iter().enumerate().map(one).collect()
         };
+        let all = crate::cardframe::all();
+        let rank = &self.me.as_ref().map_or("", |m| &m.rank);
+        let mut frames = looks("frame", all, self.card.frame());
+        frames.drain(..self.frame_page * FRAME_ROW);
+        frames.truncate(FRAME_ROW);
+        for f in &mut frames {
+            let name = f["name"].as_str().unwrap_or_default();
+            f["art"] = json!(format!("{}:s", crate::cardframe::key(rank, name)));
+            f["here"] = json!(true);
+        }
         let color = self.card.color();
         let colors: Vec<Value> = COLORS
             .iter()
@@ -178,11 +216,14 @@ impl OnlineScreen {
             "card": self.my_card(),
             "c1": c1,
             "c2": c2,
-            "fighter": fighter.to_uppercase(),
+            "fighter": self.card_fighter(),
             "title": if title.is_empty() { t("arena.t_none") } else { title },
             "colors": colors,
             "backs": looks("back", &BACKS, self.card.back()),
-            "frames": looks("frame", &FRAMES, self.card.frame()),
+            "frames": frames,
+            "more_frames": all.len() > FRAME_ROW,
+            "frame_page": format!("{}/{}", self.frame_page + 1, all.len().div_ceil(FRAME_ROW)),
+            "photo": self.photo_json(),
         })
     }
 
@@ -190,6 +231,7 @@ impl OnlineScreen {
     /// server has none, and neither do others than Wugen Server's.
     pub(super) fn fetch_meeting(&mut self, id: u64, players: [u64; 2]) {
         self.meeting = None;
+        self.faces = None;
         if self.trust_of(&self.client.server).is_official() || players.contains(&0) {
             return;
         }
@@ -204,9 +246,13 @@ impl OnlineScreen {
         let (_, cards) = self.meeting.as_ref().filter(|c| c.0 == m.match_id)?;
         let sides = cards.clone().map(|c| Shown {
             card: parse(&c.card),
-            tier: arena::tier_name(&c.profile.rank),
+            id: c.profile.id,
+            place: m.server_name.clone(),
+            season: self.season_now(),
+            rank: c.profile.rank,
             rating: c.profile.rating,
             wins: c.profile.wins,
+            losses: c.profile.losses,
             streak: c.streak,
             level: c.level,
             name: c.profile.name,
@@ -227,8 +273,10 @@ impl OnlineScreen {
             (_, Some(code)) => format!("{} {code}", t("arena.room")),
             _ => t("online.quick_match").to_string(),
         };
+        let faces = self.faces.as_ref().filter(|f| f.0 == m.match_id);
         Some(Meeting {
             sides,
+            photos: faces.map(|f| f.1.clone()).unwrap_or_default(),
             label,
             score,
         })

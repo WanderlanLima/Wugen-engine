@@ -32,7 +32,7 @@ const BODY: &str = "BarlowSemiCondensed-SemiBold.ttf";
 const INK: [u8; 4] = [9, 8, 12, 245];
 
 /// The font banks, in the order every smooth theme uses (Clash's README).
-const LOOKS: [Look; 23] = [
+const LOOKS: [Look; 24] = [
     // 0-7: over the fight: white, warm, carmine, orange, yellow, blue, soft
     Look::plain([255, 255, 255]).outlined(INK, 2.4),
     Look::plain([255, 236, 238]).outlined(INK, 2.4),
@@ -64,6 +64,10 @@ const LOOKS: [Look; 23] = [
     Look::plain([255, 224, 58]).outlined(INK, 3.0),
     // 21: carmine on light
     Look::plain([204, 12, 50]),
+    // 22: the arena's RANKED, light above and carmine below
+    Look::plain([255, 226, 222])
+        .to([240, 60, 80])
+        .outlined([92, 8, 22, 255], 2.0),
     // the last one is the white the icons are coloured from
     Look::plain([255, 255, 255]),
 ];
@@ -224,6 +228,119 @@ fn with_arena(page: &str) -> anyhow::Result<String> {
     Ok(format!("{}{arena}\n{}", &page[..at], &page[at..]))
 }
 
+/// The arena's pictures (drawn smooth). `plate` and `metal` are grey: a page
+/// asks for them in the metal of a division ([`crate::cardframe`]).
+const ART: [(&str, &[u8]); 27] = [
+    (
+        "chev_l@2x.webp",
+        include_bytes!("strikescreens/art/chev_l@2x.webp"),
+    ),
+    (
+        "chev_r@2x.webp",
+        include_bytes!("strikescreens/art/chev_r@2x.webp"),
+    ),
+    (
+        "ground@2x.webp",
+        include_bytes!("strikescreens/art/ground@2x.webp"),
+    ),
+    (
+        "ic_clock@2x.webp",
+        include_bytes!("strikescreens/art/ic_clock@2x.webp"),
+    ),
+    (
+        "ic_code@2x.webp",
+        include_bytes!("strikescreens/art/ic_code@2x.webp"),
+    ),
+    (
+        "ic_cup@2x.webp",
+        include_bytes!("strikescreens/art/ic_cup@2x.webp"),
+    ),
+    (
+        "ic_quick@2x.webp",
+        include_bytes!("strikescreens/art/ic_quick@2x.webp"),
+    ),
+    (
+        "ic_room@2x.webp",
+        include_bytes!("strikescreens/art/ic_room@2x.webp"),
+    ),
+    (
+        "ic_rooms@2x.webp",
+        include_bytes!("strikescreens/art/ic_rooms@2x.webp"),
+    ),
+    (
+        "ic_shield@2x.webp",
+        include_bytes!("strikescreens/art/ic_shield@2x.webp"),
+    ),
+    (
+        "ic_watch@2x.webp",
+        include_bytes!("strikescreens/art/ic_watch@2x.webp"),
+    ),
+    (
+        "marker@2x.webp",
+        include_bytes!("strikescreens/art/marker@2x.webp"),
+    ),
+    (
+        "medal1@2x.webp",
+        include_bytes!("strikescreens/art/medal1@2x.webp"),
+    ),
+    (
+        "medal2@2x.webp",
+        include_bytes!("strikescreens/art/medal2@2x.webp"),
+    ),
+    (
+        "medal3@2x.webp",
+        include_bytes!("strikescreens/art/medal3@2x.webp"),
+    ),
+    (
+        "medal4@2x.webp",
+        include_bytes!("strikescreens/art/medal4@2x.webp"),
+    ),
+    (
+        "metal@2x.webp",
+        include_bytes!("strikescreens/art/metal@2x.webp"),
+    ),
+    (
+        "plate@2x.webp",
+        include_bytes!("strikescreens/art/plate@2x.webp"),
+    ),
+    (
+        "ranked_l@2x.webp",
+        include_bytes!("strikescreens/art/ranked_l@2x.webp"),
+    ),
+    (
+        "ranked_r@2x.webp",
+        include_bytes!("strikescreens/art/ranked_r@2x.webp"),
+    ),
+    (
+        "rhomb@2x.webp",
+        include_bytes!("strikescreens/art/rhomb@2x.webp"),
+    ),
+    (
+        "sparks@2x.webp",
+        include_bytes!("strikescreens/art/sparks@2x.webp"),
+    ),
+    (
+        "stars1@2x.webp",
+        include_bytes!("strikescreens/art/stars1@2x.webp"),
+    ),
+    (
+        "stars2@2x.webp",
+        include_bytes!("strikescreens/art/stars2@2x.webp"),
+    ),
+    (
+        "stars3@2x.webp",
+        include_bytes!("strikescreens/art/stars3@2x.webp"),
+    ),
+    (
+        "stars4@2x.webp",
+        include_bytes!("strikescreens/art/stars4@2x.webp"),
+    ),
+    (
+        "stars5@2x.webp",
+        include_bytes!("strikescreens/art/stars5@2x.webp"),
+    ),
+];
+
 /// The sprites of `system.def`: what shows when a screen is missing.
 fn screenpack(font: &FontRef<'_>) -> Sff {
     let mut sff = Sff {
@@ -287,6 +404,9 @@ pub fn generate(flat: &Path, out: &Path) -> anyhow::Result<()> {
     std::fs::write(out.join("pad.toml"), include_str!("strikescreens/pad.toml"))?;
     for (name, text) in SCREENS {
         std::fs::write(ui.join(name), text)?;
+    }
+    for (name, art) in ART {
+        std::fs::write(ui.join(name), art)?;
     }
     for (name, ink) in from_ink() {
         let page = crate::clashskin::restyle(ink, "[0.94, 0.34, 0.3, 0.7]");

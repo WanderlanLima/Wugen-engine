@@ -926,6 +926,12 @@ impl UiScreen {
             _ => sys.versus.time.max(60),
         };
         s.meeting = meeting;
+        for i in 0..2 {
+            let m = s.meeting.as_mut().filter(|_| kind == UiKind::Meeting);
+            if let Some(p) = m.and_then(|m| m.photos[i].take()) {
+                s.mem.insert(format!("face{}", i + 1), p);
+            }
+        }
         s.versus = Some((setup, time));
         s.refresh_data(sys);
         Ok(s)
@@ -1863,7 +1869,12 @@ impl UiScreen {
                     let art = format!("mem:p{}", i + 1);
                     let has = self.mem.contains_key(&art[4..]);
                     let m = self.meeting.as_ref()?;
-                    Some(m.sides[i].data(has.then_some((art.as_str(), self.plates[i]))))
+                    let face = format!("mem:face{}", i + 1);
+                    let photo = self.mem.contains_key(&face[4..]).then_some(&*face);
+                    let mut d =
+                        m.sides[i].data(has.then_some((art.as_str(), self.plates[i])), photo);
+                    d["fighter"] = json!(name(i + 1).to_uppercase());
+                    Some(d)
                 };
                 let meeting = self.meeting.as_ref().map(|m| {
                     json!({
@@ -4100,19 +4111,49 @@ impl Host<'_> {
         if key.starts_with("stagethumb:") {
             return None;
         }
+        // (the small ones come one by one)
+        if key
+            .strip_prefix("card:")
+            .is_some_and(|s| !crate::cardframe::may_load(s))
+        {
+            return None;
+        }
         let loaded: Cached = if let Some(name) = key.strip_prefix("mem:") {
             self.mem
                 .and_then(|m| m.get(name))
                 .filter(|(w, h, _)| *w > 0 && *h > 0)
                 .map(|(w, h, rgba)| {
                     // (the owner's pictures are no pixel art)
-                    let tex = if [*w, *h] == crate::cardart::SIZE {
+                    let smooth = [crate::cardart::SIZE, crate::cardimage::SIZE];
+                    let tex = if smooth.contains(&[*w, *h]) {
                         self.r.add_smooth(*w, *h, rgba)
                     } else {
                         self.r.add_rgba(*w, *h, rgba)
                     };
                     (tex, *w, *h, None)
                 })
+        } else if let Some(spec) = key.strip_prefix("card:") {
+            match crate::cardframe::load(spec) {
+                Ok((w, h, rgba)) => Some((self.r.add_smooth(w, h, &rgba), w, h, None)),
+                Err(e) => {
+                    log::warn!("card frame {spec}: {e:#}");
+                    None
+                }
+            }
+        } else if let Some((rank, file)) = key.strip_prefix("tier:").and_then(|s| s.split_once(':'))
+        {
+            let (path, _) = art_file(self.motif, file);
+            match load_image(&path) {
+                Ok((w, h, mut rgba)) => {
+                    crate::cardframe::dye(&mut rgba, rank);
+                    let tex = self.r.add_smooth(w, h, &rgba);
+                    Some((tex, w.div_ceil(2), h.div_ceil(2), None))
+                }
+                Err(e) => {
+                    log::warn!("ui asset {file}: {e}");
+                    None
+                }
+            }
         } else if let Some(spec) = key.strip_prefix("sff:") {
             let mut it = spec
                 .split(',')
