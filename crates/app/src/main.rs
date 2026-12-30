@@ -116,6 +116,7 @@ mod mouse;
 mod movecheck;
 mod music;
 mod official;
+mod offline_only;
 mod online;
 mod options;
 mod outbox;

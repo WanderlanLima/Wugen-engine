@@ -591,7 +591,7 @@ impl Worker {
             .find_char(char_id)
             .ok_or_else(|| tf("matchup.is_not_installed", &[("name", &char_id)]))?;
         if rugen_content::is_extra(&entry.id) {
-            return Err(t("select.extras_offline_only").into());
+            return Err(crate::offline_only::why());
         }
         if self.fight.as_ref().is_some_and(FightRules::catalog_only) {
             crate::catalog::wait_list(&self.lib);
@@ -622,6 +622,10 @@ impl Worker {
                 ],
             )
         })?;
+        // (the same one, put among the others under any name)
+        if crate::offline_only::is_here(&self.lib, &decl.fingerprint) {
+            return Err(crate::offline_only::why());
+        }
         let card = m.card.as_ref().map(|c| dir.join(c));
         let mut out = vec![(decl, dir, m)];
         let p1 = self.view.as_ref().is_none_or(|v| v.side == 1);
@@ -756,6 +760,19 @@ impl Worker {
             self.fatal(msg.to_lowercase());
             return;
         }
+        // theirs is refused before we confirm, or a byte of it comes (a copy
+        // of one: once it is here)
+        let settled = v.phase == "sync" || (self.brisk && v.phase == "confirm");
+        if settled && !self.ready_sent && v.side <= 2 {
+            let theirs = v.fighters[usize::from(v.side == 1)].as_ref();
+            let out = |c: &rugen_proto::FighterCard| {
+                rugen_content::is_extra(&c.decl.id) || crate::offline_only::is(&c.decl.fingerprint)
+            };
+            if theirs.is_some_and(out) {
+                self.refuse_offline_only();
+                return;
+            }
+        }
         if self.brisk
             && confirms_itself(&v)
             && self
@@ -857,6 +874,13 @@ impl Worker {
         if !self.know_rules() {
             return;
         }
+        if !self.ready_sent && v.side <= 2 {
+            let other = fp(usize::from(v.side == 1));
+            if crate::offline_only::is_here(&self.lib, &other) {
+                self.refuse_offline_only();
+                return;
+            }
+        }
         let rules = self.fight.clone().unwrap_or_default();
         if !self.ready_sent && rules.catalog_only() && v.side <= 2 {
             let other = fp(usize::from(v.side == 1));
@@ -950,6 +974,13 @@ impl Worker {
                 None => self.fatal(t("matchup.synced_files_vanished").into()),
             }
         }
+    }
+
+    /// The opponent brought a fighter that only plays offline.
+    fn refuse_offline_only(&mut self) {
+        log::warn!("matchup {}: theirs only plays offline", self.id);
+        let _ = self.client.leave_matchup(self.id);
+        self.fatal(crate::offline_only::why());
     }
 
     fn spawn_download(

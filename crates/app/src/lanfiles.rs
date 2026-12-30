@@ -260,6 +260,9 @@ fn take_theirs(
     progress: &Progress,
     stop: &AtomicBool,
 ) -> std::io::Result<(PathBuf, &'static [u8])> {
+    if crate::offline_only::is_here(lib, &pick.fingerprint) {
+        return Err(std::io::Error::other("it only plays offline"));
+    }
     if let Some(def) = lib.def_for_fingerprint(&pick.fingerprint) {
         return Ok((def, b"have\n"));
     }

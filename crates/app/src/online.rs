@@ -1591,6 +1591,7 @@ impl OnlineScreen {
                 .unwrap_or_else(|| t("online.your_ip").into()),
         };
         official::init(&lib.cache_dir());
+        crate::offline_only::refresh(lib);
         // the owner may have registered another since the game was opened
         if let Some(c) = crate::catalog::get() {
             c.renew(crate::catalog::STALE);

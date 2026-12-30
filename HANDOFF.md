@@ -858,4 +858,15 @@ em `catalogscreen.rs` e `adminscreen.rs`): apagar o nome não sai dela, o que se
 digita depois procura lá dentro. Sai-se pelo botão JUMP FORCE da seleção (ou
 TODOS nos outros temas), por uma aba ou Voltar no CATÁLOGO, por SAIR DA LISTA no
 Modo Adm. No CATÁLOGO não há BAIXAR TUDO (dezenas de GB); no Modo Adm é só para
-ver, porque os arquivos não são do Wugen-conteudo. O bloqueio no online ainda falta.
+ver, porque os arquivos não são do Wugen-conteudo.
+
+**Bloqueio no online (30/12/2026, terceira parte):** `offline_only.rs`. Quem é
+da lista é reconhecido pelo começo da impressão digital, com qualquer nome:
+`offline_only.txt` vai no jogo e um mais novo vem do release `lista` ao abrir o
+ONLINE (`WUGEN_OFFLINE_ONLY` troca o endereço). Recusa em toda partida com outra
+pessoa: a própria escolha (`prepare_pick`), a do adversário antes de confirmar e
+de baixar (`advance`; a cópia ON/EQ, quando chega) e a rede local (`lan.rs`,
+`lanfiles.rs`). O que é do catálogo nunca é recusado. Limites: personagem editado
+tem outra impressão (só a regra `catalog` o barra) e duas versões antigas do jogo
+entre si não recusam. Conferido com o rugen-server real na regra Livre. A lista
+está com 1613 personagens.
