@@ -181,6 +181,7 @@ pub fn resolve_def(
         let found = if stage {
             lib.stages()
                 .into_iter()
+                .chain(lib.stages3d())
                 .find(|e| e.id.eq_ignore_ascii_case(id))
                 .and_then(|e| lib.prepare_stage(&e).ok())
         } else {

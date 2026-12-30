@@ -319,6 +319,25 @@ pub struct Library {
 /// searched for.
 pub const EXTRA: &str = "jf-";
 
+/// Is the scenery of this stage def a 3D model (`[BGdef] model`)?
+pub fn def_is_3d(def: &Path) -> bool {
+    vfs::read(def).is_ok_and(|b| {
+        String::from_utf8_lossy(&b).lines().any(|l| {
+            let l = l.split(';').next().unwrap_or("");
+            l.split_once('=').is_some_and(|(k, v)| {
+                k.trim().eq_ignore_ascii_case("model") && !v.trim().is_empty()
+            })
+        })
+    })
+}
+
+/// [`def_is_3d`] of a stage's content file or folder.
+fn entry_is_3d(source: &Path) -> bool {
+    vfs::read_dir(source).iter().any(|(name, dir)| {
+        !dir && name.to_ascii_lowercase().ends_with(".def") && def_is_3d(&source.join(name))
+    })
+}
+
 pub fn is_extra(id: &str) -> bool {
     id.get(..EXTRA.len())
         .is_some_and(|p| p.eq_ignore_ascii_case(EXTRA))
@@ -398,6 +417,10 @@ impl Library {
     }
     pub fn stages_dir(&self) -> PathBuf {
         self.root.join("stages")
+    }
+    /// The 3D stages, apart from the rest: only what can draw them reads it.
+    pub fn stages3d_dir(&self) -> PathBuf {
+        self.root.join("stages3d")
     }
     /// `data/` next to the content (a player's own MUGEN data), else the
     /// one the release ships with the assets (`/usr/share/rugen/data` for a
@@ -615,6 +638,37 @@ impl Library {
         }
         out.sort_by_key(|a| a.id.to_ascii_lowercase());
         out
+    }
+
+    /// The stages of [`Self::stages3d_dir`].
+    pub fn stages3d(&self) -> Vec<Entry> {
+        Self::scan(&self.stages3d_dir(), "rgs")
+    }
+
+    /// Move the 3D stages found in `stages/` to their own folder. Nothing is
+    /// ever written over: one whose name is taken there stays.
+    pub fn part_stages(&self) {
+        for e in Self::scan(&self.stages_dir(), "rgs") {
+            if !matches!(e.kind, Kind::Content | Kind::Dir) || !entry_is_3d(&e.source) {
+                continue;
+            }
+            let Some(name) = e.source.file_name() else {
+                continue;
+            };
+            let to = self.stages3d_dir().join(name);
+            if to.exists() {
+                log::warn!("{}: already in stages3d/, left where it is", e.id);
+                continue;
+            }
+            match fs::create_dir_all(self.stages3d_dir()).and_then(|()| fs::rename(&e.source, &to))
+            {
+                Ok(()) => {
+                    vfs::forget(&e.source);
+                    log::info!("{}: a 3D stage, moved to stages3d/", e.id);
+                }
+                Err(err) => log::warn!("{}: not moved to stages3d/: {err}", e.id),
+            }
+        }
     }
 
     /// Stage used when nothing else is picked: the built-in `training`, else
@@ -981,6 +1035,7 @@ impl Library {
     /// game's background preparation): call before any conversion starts.
     pub fn tidy(&self) {
         self.drop_copies();
+        self.part_stages();
         self.sweep_legacy();
     }
 

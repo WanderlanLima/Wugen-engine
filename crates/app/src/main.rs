@@ -148,6 +148,7 @@ mod showcase;
 mod smooth;
 mod sprites;
 mod stage;
+mod stage3d;
 mod stagegen;
 mod stagesel;
 mod storyboard;
@@ -482,6 +483,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                     let entry = lib
                         .stages()
                         .into_iter()
+                        .chain(lib.stages3d())
                         .find(|e| e.id.eq_ignore_ascii_case(&s))
                         .ok_or_else(|| anyhow::anyhow!("stage {s:?} not found"))?;
                     let (dir, m) = lib.prepare_stage(&entry)?;

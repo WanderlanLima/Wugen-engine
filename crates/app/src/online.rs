@@ -3070,9 +3070,18 @@ impl OnlineScreen {
         const LIGHT: u64 = 8 << 20;
         let all = self.lib.stages();
         let size = |e: &rugen_content::Entry| std::fs::metadata(&e.source).map_or(0, |m| m.len());
+        // (the game's own are on both devices: nothing to send)
+        let own = self.lib.assets.join("motif").join("stages");
+        let suits = |e: &rugen_content::Entry| {
+            crate::prepare::ready_stage(&self.lib, e).is_none_or(|(d, m)| {
+                let def = m.def_path(&d);
+                !crate::stagesel::def_is_arena(&def) && !rugen_content::def_is_3d(&def)
+            })
+        };
         let light: Vec<_> = all
             .iter()
-            .filter(|e| e.source.is_file() && size(e) <= LIGHT)
+            .filter(|e| e.source.starts_with(&own) || e.source.is_file() && size(e) <= LIGHT)
+            .filter(|e| suits(e))
             .collect();
         let from = if light.is_empty() {
             all.iter().collect()

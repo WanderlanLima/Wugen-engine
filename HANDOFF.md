@@ -870,3 +870,18 @@ de baixar (`advance`; a cópia ON/EQ, quando chega) e a rede local (`lan.rs`,
 tem outra impressão (só a regra `catalog` o barra) e duas versões antigas do jogo
 entre si não recusam. Conferido com o rugen-server real na regra Livre. A lista
 está com 1613 personagens.
+
+## Mapas 3D separados (30/12/2026)
+
+Os mapas 3D do catálogo (87, `[BGdef] model`) só têm fundo no `modo-3d`; aqui
+apareciam como uma cor lisa, e a ranqueada rápida os sorteava.
+
+- **Pasta própria:** `stages3d/`. Ao abrir, `Library::part_stages` leva para lá os
+  que acha em `stages/` (nunca escreve por cima). Aqui ninguém lista essa pasta;
+  só um replay ou `--stage` a procura pelo nome. O `modo-3d` lê as duas.
+- **Listas:** o CATÁLOGO e a escolha de cenário não oferecem os 3D (`stage3d.rs`
+  tem os ids; o que está no aparelho é visto pelo def). No Modo Adm continuam.
+- **Sorteio da ranqueada** (`drawn_stage`): 2D, sem `[Arena]`, até 8 MB, mais os
+  cenários que vêm com o jogo.
+- **Adversário com mapa 3D:** a luta é a mesma, e o fundo desenhado é o Ink Dojo
+  (`StageVisual::for_fight`, só imagem).

@@ -183,6 +183,20 @@ impl Default for Framing {
     }
 }
 
+impl BgView {
+    /// The same view for a stage with `unit` units in one of the fight's.
+    fn in_units(&self, unit: f32) -> Self {
+        Self {
+            pos: self.pos.map(|v| v * unit),
+            screen: self.screen.map(|v| v * unit),
+            ground_level: self.ground_level * unit,
+            shake_y: self.shake_y * unit,
+            k: self.k / unit,
+            ..*self
+        }
+    }
+}
+
 impl Framing {
     /// Distance (stage units, at zoom 1) from the top of a screen
     /// `screen_h` tall to the ground line. The stage's width always fills
@@ -317,6 +331,8 @@ pub struct StageVisual {
     pub resetbg: bool,
     /// The round the elements were last reset for.
     round: i32,
+    /// Units of this stage per unit of the fight's: 1, but for a stand-in.
+    unit: f32,
     /// Offsets (stage units) of the hazard platforms, by platform index.
     platform_offsets: Vec<(usize, [f32; 2])>,
     /// Every sprite the elements show is on the GPU ([`StageVisual::warm`]).
@@ -348,6 +364,38 @@ fn flag(s: &Section, k: &str) -> Option<bool> {
 impl StageVisual {
     pub fn load(def_path: &Path) -> anyhow::Result<Self> {
         Self::load_prefixed(def_path, "bg", None)
+    }
+
+    /// The scenery of a fight. A 3D stage (an opponent's, a replay's) cannot
+    /// be drawn here: one of the game's own stands in for it, in the picture
+    /// only.
+    pub fn for_fight(def_path: &Path, motif: &Path) -> anyhow::Result<Self> {
+        if rugen_content::def_is_3d(def_path) {
+            let own = motif.ancestors().find_map(|d| {
+                let p = d.join("stages/ink_dojo/ink_dojo.def");
+                p.is_file().then_some(p)
+            });
+            if let Some(own) = own {
+                log::info!("{}: a 3D stage, not drawn here", def_path.display());
+                let width = rugen_sim::Stage::from_def(&Def::open(def_path)?).width;
+                let mut sv = Self::load(&own)?;
+                sv.unit = sv.localcoord[0] / width.max(1.0);
+                return Ok(sv);
+            }
+        }
+        Self::load(def_path)
+    }
+
+    /// [`Self::framing`] in the fight's units.
+    pub fn fight_framing(&self) -> Framing {
+        let (f, u) = (self.framing, 1.0 / self.unit);
+        Framing {
+            zoffset: f.zoffset * u,
+            height: f.height * u,
+            cut_high: f.cut_high * u,
+            cut_low: f.cut_low.map(|c| c * u),
+            overdraw_low: f.overdraw_low * u,
+        }
     }
 
     /// Load `[<prefix>def]` + `[<prefix> ...]` sections. `default_sff` is used
@@ -473,6 +521,7 @@ impl StageVisual {
             time: 0,
             resetbg: info.and_then(|s| flag(s, "resetbg")).unwrap_or(true),
             round: 0,
+            unit: 1.0,
             platform_offsets: Vec::new(),
         };
         sv.reset();
@@ -1145,6 +1194,7 @@ impl StageVisual {
 
     /// Draw the elements of `layer` as seen through `view`.
     pub fn draw_bg(&mut self, r: &mut Renderer, layer: i32, view: &BgView, tint: Tint) {
+        let view = &view.in_units(self.unit);
         let mut quads = std::mem::take(&mut self.quad_buf);
         for idx in 0..self.elems.len() {
             let e = &self.elems[idx];
@@ -1668,6 +1718,7 @@ mod tests {
             time: 0,
             resetbg: true,
             round: 0,
+            unit: 1.0,
             platform_offsets: Vec::new(),
         };
         let d = Def::parse(text);
@@ -1814,6 +1865,29 @@ mod tests {
         let mut sv2 = visual("[BG b]\ntype = normal\nspriteno = 0,0\nsin.y = 10,40,90\n");
         sv2.step();
         assert!((sv2.elems[0].bga.offset[1] - 10.0).abs() < 1e-3);
+    }
+
+    /// A stand-in shows as much of the fight as its own stage would.
+    #[test]
+    fn a_stand_in_fills_the_same_screen() {
+        let mut sv = visual("[a]");
+        sv.unit = 0.25;
+        // a 1280-wide stage's view: the ground at the same place of the screen
+        let ground = sv.fight_framing().ground_level(576.0);
+        assert!((ground - sv.framing.ground_level(144.0) * 4.0).abs() < 1e-3);
+        let wide = BgView {
+            pos: [400.0, -80.0],
+            screen: [1280.0, 576.0],
+            ground_level: ground,
+            k: 0.5,
+            ..view([0.0, 0.0], 2.0)
+        };
+        let v = wide.in_units(sv.unit);
+        assert_eq!(
+            (v.pos, v.screen, v.k),
+            ([100.0, -20.0], [320.0, 144.0], 2.0)
+        );
+        assert_eq!(v.screen[0] * v.k, wide.screen[0] * wide.k);
     }
 
     /// The ground line on screens shorter and taller than the stage.

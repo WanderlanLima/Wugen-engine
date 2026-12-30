@@ -1264,7 +1264,7 @@ impl Match {
         let visual = setup
             .stage
             .as_ref()
-            .and_then(|p| match crate::stage::StageVisual::load(p) {
+            .and_then(|p| match crate::stage::StageVisual::for_fight(p, motif) {
                 Ok(v) => Some(v),
                 Err(e) => {
                     log::warn!("stage background not loaded: {e:#}");
@@ -4114,7 +4114,7 @@ impl Match {
                 height: stage_h,
                 ..Default::default()
             },
-            |sv| sv.framing,
+            |sv| sv.fight_framing(),
         );
         // arena stages lift the ground toward two thirds of the screen as
         // the camera pulls back, so the pit below shows as well as the sky

@@ -157,6 +157,8 @@ pub fn load_stages(lib: &Library, mode: Mode) -> Vec<StageItem> {
             }
         }
     }
+    // (one converted since the game opened is moved out the next time)
+    stages.retain(|s| !s.def().is_some_and(|d| rugen_content::def_is_3d(&d)));
     if mode == Mode::Arena {
         stages.retain(StageItem::is_arena);
         if stages.is_empty() {

@@ -157,10 +157,16 @@ impl Item {
             .unwrap_or_default();
         root.join(match self.kind {
             Kind::Char => "chars",
+            Kind::Stage if crate::stage3d::known(&self.id) => "stages3d",
             Kind::Stage => "stages",
             Kind::Music => "music",
         })
         .join(format!("{}.{ext}", self.id))
+    }
+
+    /// A 3D stage: nothing here draws one, so nothing offers it.
+    pub fn is_3d(&self) -> bool {
+        self.kind == Kind::Stage && crate::stage3d::known(&self.id)
     }
 
     /// Its name, as the project's owner wants it.
@@ -739,7 +745,7 @@ impl Catalog {
                 };
                 if here.contains(&words(&i.id)) {
                     installed.insert((i.kind, i.id.clone()));
-                } else if i.kind != Kind::Music {
+                } else if i.kind != Kind::Music && !i.is_3d() {
                     missing.push(i.clone());
                 }
             }
