@@ -230,6 +230,8 @@ impl Shown {
             "metal": cardframe::dyed(&self.rank, "ui/metal.webp"),
             "photo": photo.is_some(),
             "photo_art": photo.unwrap_or_default(),
+            // (all of it; the picture being framed says which part)
+            "photo_crop": "",
             "number": if self.id > 0 { format!("#{}", self.id) } else { String::new() },
             "place": self.place.to_uppercase(),
             "season": self.season,

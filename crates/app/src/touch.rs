@@ -476,6 +476,8 @@ pub enum MenuAct {
     /// down there, moved that far, lifted.
     Grab(f32, f32),
     Pull(f32, f32),
+    /// A second finger came down there too: how many times further apart.
+    Pinch(f32),
     Release,
     Back,
     Import,
@@ -508,6 +510,8 @@ pub struct Gesture {
     free: bool,
     /// The own button it came down on (drawn pressed, acts on release).
     corner: Option<MenuAct>,
+    /// Where another finger is, while `free`.
+    second: Option<(u64, (f32, f32))>,
 }
 
 /// Which menu shows: their free spots differ.
@@ -580,7 +584,35 @@ impl Gesture {
                     out.push(MenuAct::Hover(f.x, f.y));
                 }
             }
-            Phase::Down => {}
+            Phase::Down => {
+                if self.free && self.second.is_none() {
+                    self.second = Some((f.id, (f.x, f.y)));
+                    self.dragging = true;
+                }
+            }
+            Phase::Move if self.second.is_some() => {
+                let (Some(t), Some((id, other))) = (self.finger.as_mut(), self.second.as_mut())
+                else {
+                    return out;
+                };
+                let apart = |a: (f32, f32), b: (f32, f32)| libm::hypotf(a.0 - b.0, a.1 - b.1);
+                let was = apart(t.last, *other);
+                let moved = if t.id == f.id {
+                    &mut t.last
+                } else if *id == f.id {
+                    &mut *other
+                } else {
+                    return out;
+                };
+                // (the point between the two moves half as far)
+                let by = ((f.x - moved.0) / 2.0, (f.y - moved.1) / 2.0);
+                *moved = (f.x, f.y);
+                out.push(MenuAct::Pull(by.0, by.1));
+                let now = apart(t.last, *other);
+                if was > 0.02 * h && now > 0.02 * h {
+                    out.push(MenuAct::Pinch(now / was));
+                }
+            }
             Phase::Move => {
                 let Some(t) = self.finger.as_mut().filter(|t| t.id == f.id) else {
                     return out;
@@ -611,6 +643,21 @@ impl Gesture {
                 }
             }
             Phase::Up | Phase::Cancel => {
+                if self.second.is_some_and(|s| s.0 == f.id) {
+                    self.second = None;
+                    return out;
+                }
+                // the one that stays goes on alone
+                if let Some(t) = self.finger.as_mut().filter(|t| t.id == f.id)
+                    && let Some((id, at)) = self.second.take()
+                {
+                    *t = Drag {
+                        id,
+                        from: at,
+                        last: at,
+                    };
+                    return out;
+                }
                 if self.finger.is_none_or(|t| t.id != f.id) {
                     return out;
                 }
@@ -1356,6 +1403,25 @@ mod tests {
             g.event(at(Phase::Up, 900.0, 600.0), W, H, Menu::Other)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn two_fingers_pinch_what_follows_them() {
+        let mut g = Gesture::default();
+        let mut go = |id: u64, phase: Phase, x: f32, y: f32| {
+            g.down(true);
+            g.event(Finger { id, phase, x, y }, 1600.0, 720.0, Menu::Other)
+        };
+        go(1, Phase::Down, 400.0, 400.0);
+        assert_eq!(go(2, Phase::Down, 500.0, 400.0), []);
+        assert_eq!(
+            go(2, Phase::Move, 600.0, 400.0),
+            [MenuAct::Pull(50.0, 0.0), MenuAct::Pinch(2.0)]
+        );
+        // the first lifts: the other goes on, and lifting it is no tap
+        assert_eq!(go(1, Phase::Up, 400.0, 400.0), []);
+        assert_eq!(go(2, Phase::Move, 610.0, 400.0), [MenuAct::Pull(10.0, 0.0)]);
+        assert_eq!(go(2, Phase::Up, 610.0, 400.0), [MenuAct::Release]);
     }
 
     #[test]

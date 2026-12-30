@@ -38,27 +38,43 @@ pub fn open(path: &Path) -> anyhow::Result<MemImage> {
 /// What the card shows of `img`. What is clear in it gets the dark behind.
 pub fn framed(img: &MemImage, frame: &Frame) -> MemImage {
     let mut out = cut(img, frame.part_of([img.0, img.1], SIZE), SIZE);
-    for p in out.2.chunks_exact_mut(4) {
+    solid(&mut out);
+    out
+}
+
+/// Clear parts get the dark behind them: a JPEG has none.
+fn solid(img: &mut MemImage) {
+    for p in img.2.chunks_exact_mut(4) {
         let a = u32::from(p[3]);
         for (c, under) in p.iter_mut().zip([14, 16, 26, 255]) {
             *c = ((u32::from(*c) * a + under * (255 - a)) / 255) as u8;
         }
         p[3] = 255;
     }
-    out
+}
+
+fn jpeg_of(img: &MemImage, quality: u8) -> anyhow::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    jpeg_encoder::Encoder::new(&mut out, quality).encode(
+        &img.2,
+        img.0 as u16,
+        img.1 as u16,
+        jpeg_encoder::ColorType::Rgba,
+    )?;
+    Ok(out)
+}
+
+/// The whole picture, kept on the device to frame it again.
+pub fn whole(img: &MemImage) -> anyhow::Result<Vec<u8>> {
+    let mut img = img.clone();
+    solid(&mut img);
+    jpeg_of(&img, 90)
 }
 
 /// `img` as a server keeps it.
 pub fn encode(img: &MemImage) -> anyhow::Result<Vec<u8>> {
-    use jpeg_encoder::{ColorType, Encoder};
     for quality in [88, 75, 55, 30] {
-        let mut out = Vec::new();
-        Encoder::new(&mut out, quality).encode(
-            &img.2,
-            img.0 as u16,
-            img.1 as u16,
-            ColorType::Rgba,
-        )?;
+        let out = jpeg_of(img, quality)?;
         if out.len() <= MAX {
             return Ok(out);
         }

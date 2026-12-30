@@ -180,6 +180,7 @@ impl OnlineScreen {
                 self.open_form(kind);
             }
             "card" => self.open_card(),
+            "big" => self.card_big = !self.card_big,
             // an account without a name: the door gives it one
             "claim" => {
                 let i = self.sel;
@@ -271,6 +272,7 @@ impl OnlineScreen {
             "online": self.servers.get(i).and_then(|r| r.info.as_ref())
                 .map_or(String::new(), |i| tn(i.online, "online.player_online", "online.online")),
             "card": self.my_card(),
+            "big": self.card_big,
             "guest": matches!(self.acct_state(i), AcctState::Anonymous),
             "named": !matches!(self.acct_state(i), AcctState::Anonymous),
             "tier": tier,

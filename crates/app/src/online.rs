@@ -36,6 +36,7 @@
 mod arena;
 mod cardedit;
 mod cardphoto;
+pub use cardphoto::PHOTO;
 mod quests;
 mod secret;
 
@@ -904,6 +905,8 @@ pub struct OnlineScreen {
     photo: cardphoto::Photo,
     /// Which of the card's frames are on show.
     frame_page: usize,
+    /// My card fills the arena's page.
+    card_big: bool,
     /// The fighter on the arena's card.
     cover: Option<(String, String)>,
     /// Who we met most on the arena, and our wins in a row there.
@@ -1467,6 +1470,7 @@ impl OnlineScreen {
             faces: None,
             photo: Default::default(),
             frame_page: 0,
+            card_big: false,
             stale: Vec::new(),
             cover: None,
             rival: (None, 0),
@@ -6334,16 +6338,27 @@ impl OnlineScreen {
 
     pub fn mouse(&mut self, ev: MouseEvent) {
         match ev {
-            MouseEvent::Move(x, y) => self.mouse_px = Some((x, y)),
+            MouseEvent::Move(x, y) => {
+                let was = self.mouse_px.replace((x, y));
+                self.photo_mouse(was, (x, y));
+            }
             MouseEvent::Left => {
                 self.mouse_px = None;
                 self.ui.mouse_move(None);
             }
             MouseEvent::Button(true) if self.after_fight.is_some() => self.tapped = true,
-            MouseEvent::Button(down) => self.ui.mouse_button(down),
+            MouseEvent::Button(down) => {
+                self.photo_press(down);
+                self.ui.mouse_button(down);
+            }
+            MouseEvent::Wheel(lines) if self.photo_zoom(1.0 + 0.06 * lines) => {}
             MouseEvent::Wheel(lines) => self.ui.mouse_wheel(lines),
-            // (its screens have no scroller of the kind)
-            MouseEvent::Grab(..) | MouseEvent::Pull(..) | MouseEvent::Release => {}
+            // (only the picture being framed follows the finger)
+            MouseEvent::Pull(x, y) => self.photo_drag(x, y),
+            MouseEvent::Pinch(k) => {
+                self.photo_zoom(k);
+            }
+            MouseEvent::Grab(..) | MouseEvent::Release => {}
         }
     }
 
@@ -7869,6 +7884,12 @@ impl OnlineScreen {
             if self.state == State::AddServer {
                 self.state = State::Servers;
             }
+            return;
+        }
+        if std::mem::take(&mut self.card_big) {
+            return;
+        }
+        if self.state == State::Card && self.photo_left() {
             return;
         }
         if self.toast.as_ref().is_some_and(|t| t.error) {

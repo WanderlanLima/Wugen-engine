@@ -384,6 +384,26 @@ fn veil(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, n: vec4<f32>) -> vec4<f32>
     return vec4<f32>(a, smoothstep(n.x, max(n.y, n.x + 0.001), p.y) * ends);
 }
 
+// Two lights running along a box's rim, over a faint line that breathes. n:
+// the box's radius, the line's width in units, turns a second, how far inside
+// of the box the rim is.
+fn trace(uv: vec2<f32>, size: vec2<f32>, a: vec3<f32>, b: vec3<f32>, t: f32, n: vec4<f32>) -> vec4<f32> {
+    let half = size * 0.5 - vec2<f32>(n.w);
+    let p = uv - size * 0.5;
+    let d = abs(box_dist(p, half, n.x)) / max(n.y, 0.1);
+    let line = exp(-d * d) + 0.25 * exp(-d * 0.9);
+    // how far around: along the top, down, back, up
+    let q = clamp(p, -half, half);
+    let flat = half.y - abs(q.y) < half.x - abs(q.x);
+    let across = select(half.x * 3.0 + half.y * 2.0 - q.x, q.x + half.x, q.y < 0.0);
+    let down = select(half.x * 4.0 + half.y * 3.0 - q.y, half.x * 2.0 + half.y + q.y, q.x > 0.0);
+    let s = select(down, across, flat) / (4.0 * (half.x + half.y));
+    let behind = fract((t * n.z - s) * 2.0);
+    let light = exp(-behind * 9.0) + exp(-(1.0 - behind) * 70.0);
+    let rest = 0.10 + 0.05 * sin(t * 1.3);
+    return vec4<f32>(mix(b, a, clamp(light, 0.0, 1.0)), line * (rest + light));
+}
+
 @fragment
 fn fs_fx(in: VsOut) -> @location(0) vec4<f32> {
     let size = max(vec2<f32>(f32(in.rect.x), f32(in.rect.y)) / 4.0, vec2<f32>(0.25));
@@ -411,6 +431,8 @@ fn fs_fx(in: VsOut) -> @location(0) vec4<f32> {
         c = rift(in.uv, size, a, b, t, n);
     } else if (kind == 9u) {
         c = strike(in.uv, size, a, b, t, n);
+    } else if (kind == 10u) {
+        c = trace(in.uv, size, a, b, t, n);
     } else if (kind == 7u) {
         c = veil(in.uv, size, a, n);
     } else {

@@ -817,3 +817,13 @@ Pedido: a tela do servidor privado igual a uma imagem que o dono mandou, moldura
 - Textos do cartão são dados reais: título, pontos que faltam, aproveitamento no ranked, número da conta, temporada.
 - Servidor sem o ajuste: tudo segue, e ESCOLHER IMAGEM avisa que o dono precisa atualizar.
 - **Conferido** com o rugen-server real: escolher, enquadrar, enviar e remover; dois jogos com a imagem no confronto; elos bronze, prata, diamante e lenda (pontos postos no banco de teste); moldura nova só com a pasta; imagem inválida; 1600x720 e 1280x720; servidor antigo de mentira. **Não conferido:** celular (a galeria do Android inclusive), túnel, tempo de carga num aparelho fraco.
+
+## Arena, etapa 5: ajustes pedidos pelo dono (30/12/2026)
+
+- **Imagem do cartão** ocupa a janela inteira, sem desenho atrás nem sombra. O FUNDO escolhido no cartão (cor e desenho) agora é o fundo das telas do servidor: Arena, MEU CARTÃO e DESAFIOS (`GROUND` em `arena.toml`).
+- **Enquadrar** virou uma página (`arena.photo.framing`): arrastar com o dedo, dois dedos ou - e + para o zoom, CENTRALIZAR, e o cartão ao lado mostra como fica. A imagem inteira fica na memória e a tela desenha só o pedaço (`crop`); o recorte só é feito em USAR. AJUSTAR reabre a imagem original, guardada no aparelho (`cartao-foto.jpg` e `.json`); em outro aparelho, reabre a que está no servidor.
+- **Dois dedos:** `touch.rs` ganhou `MenuAct::Pinch`, só onde algo segue o dedo (`glides_at`). `VIEW` em `cardphoto.rs` tem de bater com o quadro em `arena.toml`.
+- **Tocar no cartão** o mostra grande (`card_big`); tocar de novo ou voltar fecha. Editar é só pelo botão.
+- **Cores:** RANKED roxo, CÓDIGO rosa com a chave da referência. Efeito `trace` (shader): uma luz fraca corre pela borda do RANKED.
+- **Vida das ranqueadas:** era 5000, agora 1000, e o dono do servidor escolhe (Wugen Server 0.1.23, `patches/0017-ranked-life.patch`). Partida rápida continua em 5000. O jogo já obedecia às regras que o servidor manda, então jogos antigos também usam a vida nova. O log diz `online fight: ... life`.
+- **Conferido** com o rugen-server real: enquadrar com o mouse, usar, reabrir o jogo e ajustar, fundos, cartão grande, 1600x720 e 1280x720; duas ranqueadas de verdade (vida 1000 e 3500) e uma rápida (5000). Pinça só em teste automático. **Não conferido:** celular.

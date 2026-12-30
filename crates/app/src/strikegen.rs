@@ -64,10 +64,10 @@ const LOOKS: [Look; 24] = [
     Look::plain([255, 224, 58]).outlined(INK, 3.0),
     // 21: carmine on light
     Look::plain([204, 12, 50]),
-    // 22: the arena's RANKED, light above and carmine below
-    Look::plain([255, 226, 222])
-        .to([240, 60, 80])
-        .outlined([92, 8, 22, 255], 2.0),
+    // 22: the arena's RANKED, light above and violet below
+    Look::plain([246, 238, 255])
+        .to([176, 104, 255])
+        .outlined([44, 12, 92, 255], 2.0),
     // the last one is the white the icons are coloured from
     Look::plain([255, 255, 255]),
 ];

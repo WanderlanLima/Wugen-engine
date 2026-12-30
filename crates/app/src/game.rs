@@ -802,7 +802,11 @@ impl Shell {
 
     /// A scroller that follows the finger is at this spot of the screen.
     fn glides_at(&self, x: f32, y: f32) -> bool {
-        matches!(&self.screen, Screen::Ui(u) if u.glides_at(x, y))
+        match &self.screen {
+            Screen::Ui(u) => u.glides_at(x, y),
+            Screen::Online(o) => o.glides_at(x, y),
+            _ => false,
+        }
     }
 
     /// Fingers drive the on-screen pad here; elsewhere they tap the menus.
@@ -864,6 +868,7 @@ impl Shell {
                 MenuAct::Wheel(lines) => self.mouse_wheel(lines),
                 MenuAct::Grab(x, y) => self.mouse_to_screen(MouseEvent::Grab(x, y)),
                 MenuAct::Pull(x, y) => self.mouse_to_screen(MouseEvent::Pull(x, y)),
+                MenuAct::Pinch(k) => self.mouse_to_screen(MouseEvent::Pinch(k)),
                 MenuAct::Release => self.mouse_to_screen(MouseEvent::Release),
                 MenuAct::Back => self.escape(),
                 // Android keeps chars/ and stages/ out of most apps' reach
@@ -3558,6 +3563,11 @@ impl Shell {
                         }
                         if setup.net.is_some() {
                             m.ranked = self.online_match.as_ref().map(|om| om.ranked);
+                            log::info!(
+                                "online fight: ranked {:?}, life {:?}",
+                                m.ranked,
+                                [0, 1].map(|i| m.world.players[i].life_max)
+                            );
                         }
                         // the training lab: local TRAINING matches only
                         if crate::training::applies(&setup) {

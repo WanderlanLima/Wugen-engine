@@ -409,6 +409,8 @@ pub enum MouseEvent {
     /// A finger on a scroller that follows it: down, moved by, lifted.
     Grab(f32, f32),
     Pull(f32, f32),
+    /// Two fingers there: how many times further apart they are.
+    Pinch(f32),
     Release,
 }
 
@@ -2905,6 +2907,7 @@ impl UiScreen {
                 let (x, y) = rugen_ui::window_to_virtual(self.window, x, y);
                 self.ui.grab(x, y);
             }
+            MouseEvent::Pinch(_) => {}
             MouseEvent::Pull(x, y) => {
                 let from = rugen_ui::window_to_virtual(self.window, 0.0, 0.0);
                 let to = rugen_ui::window_to_virtual(self.window, x, y);
@@ -4125,7 +4128,8 @@ impl Host<'_> {
                 .map(|(w, h, rgba)| {
                     // (the owner's pictures are no pixel art)
                     let smooth = [crate::cardart::SIZE, crate::cardimage::SIZE];
-                    let tex = if smooth.contains(&[*w, *h]) {
+                    let photo = name == crate::online::PHOTO;
+                    let tex = if photo || smooth.contains(&[*w, *h]) {
                         self.r.add_smooth(*w, *h, rgba)
                     } else {
                         self.r.add_rgba(*w, *h, rgba)
@@ -4385,6 +4389,7 @@ impl Painter for Host<'_> {
             "veil" => Effect::Veil,
             "rift" => Effect::Rift,
             "strike" => Effect::Strike,
+            "trace" => Effect::Trace,
             _ => return,
         };
         let frame = self.frame(dst, fx.skew, clip);

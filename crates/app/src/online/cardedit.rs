@@ -172,6 +172,7 @@ impl OnlineScreen {
         let photo = self.photo_key();
         let mut d = shown.data(art.map(|fills| (key.as_str(), fills)), photo.as_deref());
         d["fighter"] = json!(self.card_fighter());
+        d["photo_crop"] = json!(self.photo_crop());
         d
     }
 

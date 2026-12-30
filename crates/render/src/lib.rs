@@ -355,6 +355,8 @@ pub enum Effect {
     Rift,
     /// A graphite ground under a leaning beam: `[where, lean, strength, lines]`.
     Strike,
+    /// Lights running along a rim: `[radius, width, turns a second, inset]`.
+    Trace,
 }
 
 /// An [`Effect`] and its look.
@@ -1713,6 +1715,7 @@ impl Renderer {
             Effect::Veil => 7,
             Effect::Rift => 8,
             Effect::Strike => 9,
+            Effect::Trace => 10,
         };
         let look = [x.a, [x.b[0], x.b[1], x.b[2], x.time], x.n];
         let rect = [units(size[0]), units(size[1]), kind, u16::from(x.add)];
