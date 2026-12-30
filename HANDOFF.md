@@ -840,3 +840,14 @@ Pedido do dono: só escolher o lutador, esperar o outro, ver os cartões e lutar
 - **Servidor 0.1.24** (`patches/0018-quicker-ranked.patch`): fila mais aberta, `/v1/bring` (envio adiantado) e início sem as cópias no servidor quando os dois jogos dizem `checked`. Nesse caso quem confere o lutador do outro é cada jogo, e não o servidor. Fila mais aberta quer dizer oponente com ping ou pontos mais distantes.
 - **Medido** (dois jogos no mesmo aparelho, túnel de mentira, mesmos lutadores instalados): da entrada na fila à luta, 13 s; antes, 30 s só de fila e mais de 39 s depois dela sem começar.
 - **Conferido** com o rugen-server real: regra oficial e Livre, voltar, oponente que sai, partida rápida, jogo novo com servidor antigo e com jogo antigo. **Não conferido:** celular, túnel de verdade, regra Equilibrado, salas e torneio.
+
+## Busca "jump force" (30/12/2026)
+
+Digitar "jump force" (ou "jump force zoro") na busca da seleção mostra só os
+personagens do repositório Wugen-Jump-Force. Só nos modos offline: ficam fora
+do online, da rede local e dos sorteios da CPU. Vêm em zip e viram `.rgc` em
+`jumpforce/`, com id `jf-...`. A lista é `jumpforce.json`, no release `lista`
+daquele repositório (`WUGEN_EXTRAS` troca o endereço para testar).
+
+Falta: publicar a lista (depois do teste dos 1616, `testar.yml` de lá) e o
+bloqueio no online por impressão digital, para quem puser o arquivo em `chars/`.

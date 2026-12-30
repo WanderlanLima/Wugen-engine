@@ -1017,21 +1017,27 @@ impl Catalog {
     }
 
     /// The archive at `part` becomes the content file `target`.
-    fn convert(&self, part: &Path, target: &Path) -> anyhow::Result<()> {
-        let zip = target.with_file_name(format!(
-            ".{}.zip",
-            target.file_stem().unwrap_or_default().to_string_lossy()
-        ));
-        let out = zip.with_extension("rgc");
-        std::fs::rename(part, &zip)?;
+    fn convert(&self, item: &Item, part: &Path, target: &Path) -> anyhow::Result<()> {
+        let tmp = self.lib.cache_dir().join("tmp").join(&item.id);
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp)?;
+        // (under its own name: it helps to find the fighter's def)
+        let zip = tmp.join(&item.file);
+        // beside its place, hidden: the last move is within one folder
+        let out = part.with_extension("made");
         let kind = rugen_formats::rgc::Kind::Char;
-        let made = rugen_content::convert::convert_path(&zip, &out, kind, &self.lib.data_dir())
-            .map_err(|e| anyhow::anyhow!("{e}"))
+        let made = std::fs::rename(part, &zip)
+            .map_err(anyhow::Error::from)
+            .and_then(|()| {
+                let data = self.lib.data_dir();
+                rugen_content::convert::convert_path_in(&zip, &out, kind, &data, &tmp)
+                    .map_err(|e| anyhow::anyhow!("{e}"))
+            })
             .and_then(|_| {
                 rugen_formats::vfs::forget(&out);
                 Ok(std::fs::rename(&out, target)?)
             });
-        let _ = std::fs::remove_file(&zip);
+        let _ = std::fs::remove_dir_all(&tmp);
         let _ = std::fs::remove_file(&out);
         made
     }
@@ -1057,7 +1063,7 @@ impl Catalog {
         .and_then(|sha| {
             anyhow::ensure!(sha == item.sha256, "not the file the catalogue names");
             if item.apart() && item.file.to_ascii_lowercase().ends_with(".zip") {
-                self.convert(&part, &target)?;
+                self.convert(item, &part, &target)?;
             } else {
                 std::fs::rename(&part, &target)?;
             }
