@@ -47,6 +47,8 @@ pub struct TouchCfg {
     pub scale: f32,
     /// How solid the controls are drawn, 0.1..1.
     pub opacity: f32,
+    /// An arena's buttons flash and glow (`touch::hud3d`).
+    pub effects: bool,
     /// Controls the player moved, resized or hid, by name (`stick`, `a`,
     /// ... `start`, `tag`); the others keep their default place.
     pub places: std::collections::BTreeMap<String, TouchPlace>,
@@ -129,6 +131,7 @@ impl Default for TouchCfg {
             pad: true,
             scale: 1.0,
             opacity: 0.5,
+            effects: true,
             places: Default::default(),
             macros: Vec::new(),
         }

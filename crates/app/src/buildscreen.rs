@@ -463,6 +463,10 @@ pub struct BuildPage {
     at: usize,
 }
 
+/// The page is away: every move of a fighter has its place on the buttons now
+/// ([`rugen_sim::pad`]), and what it will offer next are items and passives.
+const OPEN: bool = false;
+
 /// Does a fight like `setup` begin with this page? (Once: the builds are in
 /// it from then on.)
 pub fn wanted(setup: &FightSetup, training_free: bool) -> bool {
@@ -471,7 +475,7 @@ pub fn wanted(setup: &FightSetup, training_free: bool) -> bool {
         Some(Mode::Training) => training_free,
         _ => setup.sim.free || setup.sim.brawl,
     };
-    arena && setup.net.is_none() && setup.sim.builds.is_none() && !players(setup).is_empty()
+    OPEN && arena && setup.net.is_none() && setup.sim.builds.is_none() && !players(setup).is_empty()
 }
 
 /// The sides somebody plays.

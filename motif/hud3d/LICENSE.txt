@@ -1,0 +1,6 @@
+Buttons and effects of the arenas' touch pad, made for Wugen (KS Nexus HUD).
+
+btn_transformar_*: the dragon is "spiked-dragon-head" from game-icons.net
+(authors: https://game-icons.net/about.html#authors), CC BY 3.0
+(https://creativecommons.org/licenses/by/3.0/); colour, outline and background
+were changed.

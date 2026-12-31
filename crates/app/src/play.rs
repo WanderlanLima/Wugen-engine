@@ -1242,6 +1242,8 @@ pub struct Match {
     fighter_zoom: crate::config::FighterZoom,
     /// Buttons are drawn over the right of the picture ([`ASIDE`]).
     pub on_glass: bool,
+    /// What glows behind the first side's fighter while it charges.
+    pub aura: Option<crate::touch::Aura>,
     /// How far the arena is moved to the left now (shares of the width).
     aside: f32,
     stage_visual: Option<crate::stage::StageVisual>,
@@ -1595,6 +1597,8 @@ impl Match {
             }
         };
         world.combat = combat.into();
+        // (their TAG jumps: the items drawn by lot went off by themselves)
+        world.combat.items &= !(setup.sim.free || setup.sim.brawl);
         world.depth.on = setup.sim.depth && setup.net.is_none();
         world.free = rugen_sim::free::Free::new(setup.sim.free && setup.net.is_none());
         if (setup.sim.brawl || setup.sim.free) && setup.net.is_none() {
@@ -1745,6 +1749,7 @@ impl Match {
             view_in: cfg.camera.view_in.unwrap_or(cfg.camera.zoom_in),
             fighter_zoom: cfg.video.fighter_zoom,
             on_glass: false,
+            aura: None,
             aside: 0.0,
             stage_visual: visual,
             lifebar,
@@ -3372,6 +3377,12 @@ impl Match {
             .collect()
     }
 
+    /// The box of the first side's fighter, as [`bodies`](Self::bodies).
+    pub fn body(&self) -> Option<[f32; 4]> {
+        let ([x, y], top, half) = self.player_view(self.world.side_leader(0).unwrap_or(0))?;
+        Some([x - half, top, x + half, y])
+    }
+
     /// Where player `i` stands on screen (drawing coordinates of
     /// [`render`](Self::render)): its feet and the top of its hurt boxes.
     fn player_view(&self, i: usize) -> Option<([f32; 2], f32, f32)> {
@@ -4495,6 +4506,7 @@ impl Match {
             };
             self.draw_floor_fx(r, &items, ground - cam_y, shadow, false);
         }
+        let glows = self.world.side_leader(0).or(Some(0));
         for it in &items {
             let frame = &it.frame;
             let origin = [it.pos[0], ground + it.lift + it.pos[1] - cam_y];
@@ -4524,6 +4536,19 @@ impl Match {
                 let body = it.who.0 == 'P'
                     && it.blend == Blend::Alpha
                     && self.world.players[it.who.1].helper_index == 0;
+                if body
+                    && glows == Some(it.who.1)
+                    && let (Some(a), Some([x0, y0, x1, y1])) = (self.aura, self.body())
+                {
+                    let side = (y1 - y0) * crate::touch::AURA_SIDE;
+                    let cell = a.src[2] as f32;
+                    let axis = crate::touch::AURA_FEET.map(|v| v * cell);
+                    let mut g = Draw::new(a.tex, None, [(x0 + x1) / 2.0, y1], axis);
+                    g.scale = [side / cell; 2];
+                    g.src = Some(a.src);
+                    g.color = [1.0, 1.0, 1.0, a.alpha];
+                    r.draw(g);
+                }
                 if body
                     && close.is_some()
                     && let Some((away, a)) = self.fx.ghosts(it.who.1, fx_unit)
