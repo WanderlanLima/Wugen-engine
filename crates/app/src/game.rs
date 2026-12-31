@@ -4120,7 +4120,16 @@ impl Shell {
             self.macro_sequences(),
         );
         let macros = &self.config.touch.macros;
-        let mask = self.touch.macros.tick(macros, right, sequences);
+        let mut mask = self.touch.macros.tick(macros, right, sequences);
+        // an arena's letters: what the fingers on them came to
+        if self.touch_pad
+            && self.touch.arena.is_some()
+            && let Some((w, h)) = self.gpu.as_ref().map(|g| g.renderer.size())
+        {
+            let l = self.touch.layout(w as f32, h as f32, &self.config.touch);
+            mask |= self.touch.pad.tick(&l);
+            self.input.set_touch(self.touch.pad.mask(&l));
+        }
         self.input.set_touch_macro(mask);
         let mut raw = self.input.raw();
         // the pad's editor covers the screen: nothing reaches it
@@ -4722,7 +4731,11 @@ impl Shell {
                 self.debug_view = Some((cam, rect));
                 du.render(r, sys)
             }
-            (Screen::Match(m), _) => m.render(r),
+            (Screen::Match(m), _) => {
+                // (as of the last picture)
+                m.aura = self.touch.aura.filter(|_| self.touch.arena.is_some());
+                m.render(r)
+            }
             _ => (
                 rugen_render::Camera {
                     screen: [320.0, 240.0],
@@ -4760,6 +4773,14 @@ impl Shell {
                     _ => Vec::new(),
                 };
                 crate::touch::to_glass(r, &cam, &mut self.touch.under);
+                let mut body: Vec<_> = match &self.screen {
+                    Screen::Match(m) if self.touch.arena.is_some() => {
+                        m.body().into_iter().collect()
+                    }
+                    _ => Vec::new(),
+                };
+                crate::touch::to_glass(r, &cam, &mut body);
+                self.touch.body = body.pop();
                 self.touch.draw_pad(r, &cam, cfg, sequences);
             }
         }

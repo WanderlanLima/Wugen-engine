@@ -778,6 +778,32 @@ do dono fica só no aplicativo publicado, então o Modo Adm publica por ele. O
 de teste não procura atualização, e o link de convite `rugen:` abre o
 publicado.
 
+### HUD novo das arenas (31/12/2026)
+
+Pedido do dono, com desenho e prompt feitos em outra IA (pasta `Hud 3d` no
+Download do celular). Duas etapas; a 1 está feita e muda o que está em "Builds
+nas arenas", logo abaixo (GOLPE, botões 1 a 3 e editor de combo saíram).
+
+1. **Feita.** Pad `app/src/touch/hud3d.rs`, imagens em `motif/hud3d` (webp
+   menores que os originais, por memória; o dragão pede crédito, `LICENSE.txt`).
+   - A, B e C: tocar = golpe; deslizar para a esquerda = especial para trás,
+     direita = para a frente (sempre na tela, sem olhar o lado do lutador);
+     segurar 5 ticks dá o golpe e abre as opções; voltar ao meio cancela.
+   - Para a luta vai como botões: letra, Z + letra (frente), Z + Y + letra
+     (trás). `pad.rs`: `MOVES` = 6, espera de cada um (`COOL`) mantida.
+   - KI vira ULT cheio; precisa soltar e tocar de novo.
+   - Ki só enche batendo, apanhando, carregando ou com item
+     (`World::arena_earns` barra o resto que os arquivos do lutador dão).
+   - Os itens sorteados ficam desligados nas arenas (`play.rs`).
+   - EFEITOS DOS BOTÕES 3D nas opções (`[touch] effects`).
+   - A tela da build não abre (`buildscreen::OPEN`); a luta usa todos os golpes
+     e nenhum bônus.
+2. **Falta.** Tela da build com 2 itens (dos 19, menos os que dependem de
+   sistema desligado) e 1 passiva: força, resistência, agilidade, foco, energia
+   (os `Bonus` de hoje), vampiro, fúria, último fôlego. Dois botões de item no
+   HUD. Reescrever `buildscreen.rs` e tirar o que ficou de combo
+   (`Build::chain`, `trial::chain`).
+
 ### Builds nas arenas (Free Arena e Arena Brawl), 28/12/2026
 
 Ideia do dono, no estilo do Smash Legends. Quatro etapas; a 1 está feita.

@@ -1034,7 +1034,7 @@ impl World {
         }
         if let Some(c) = &def.poweradd {
             let v = self.eval(i, c).to_i();
-            self.power_add(i, v);
+            self.power_own(i, v);
         }
         true
     }
@@ -1091,6 +1091,13 @@ impl World {
             p.root
         } else {
             i
+        }
+    }
+
+    /// Power a rule of the fighter's own files gives or takes.
+    fn power_own(&mut self, i: usize, v: i32) {
+        if v < 0 || self.arena_earns(i) {
+            self.power_add(i, v);
         }
     }
 
@@ -3513,7 +3520,7 @@ impl World {
                 let p2d = if p2d > 0.0 { p2d } else { 1.5 };
                 if let Some(c) = poweradd {
                     let v = self.eval(i, c).to_i();
-                    self.power_add(i, v);
+                    self.power_own(i, v);
                 }
                 let uh = unhittable.as_ref().is_none_or(|c| self.eval(i, c).to_b());
                 if let Some((fx, codes)) = sound
@@ -3745,14 +3752,15 @@ impl World {
             }
             Sctrl::PowerAdd { value } => {
                 let v = self.eval(i, value).to_i();
-                self.power_add(i, v);
+                self.power_own(i, v);
             }
             Sctrl::PowerSet { value } => {
                 let v = self.eval(i, value).to_i();
                 let owner = self.power_owner(i);
-                let paid = self.pad_paid(owner);
+                let (paid, earns) = (self.pad_paid(owner), self.arena_earns(i));
                 let p = &mut self.players[owner];
                 let v = if paid { v.max(p.power) } else { v };
+                let v = if earns { v } else { v.min(p.power) };
                 p.power = v.clamp(0, p.power_max);
                 let side = p.team as usize;
                 self.share_power(side);

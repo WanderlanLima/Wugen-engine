@@ -98,22 +98,21 @@ fn begins(range: &World, k: usize) -> bool {
 /// The two of them before move `k`, and its button; `hurt`: some moves wait
 /// until their fighter has lost life.
 fn ready(range: &World, k: usize, apart: f32, hurt: bool) -> (World, Buttons) {
-    let mut build = Build::auto(&crate::skills::read(&range.data[range.players[0].data]));
+    let build = Build::auto(&crate::skills::read(&range.data[range.players[0].data]));
     let ult = build.ultimate == Some(k as u8);
-    if !ult {
-        build.put(k as u8);
-    }
     let mut w = near(range, apart, build);
     w.players[0].power = if ult { w.players[0].power_max } else { 0 };
     if hurt {
         w.players[0].life = w.players[0].life_max * LOW / 100;
     }
-    // (each move has its button: [`Build::choices`])
-    let on = |slot: usize| !ult && Build::choices(slot).contains(&k);
+    // (each letter has two: [`crate::pad`])
+    let on = |letter: usize| !ult && k / 2 == letter;
     let press = Buttons {
-        b: on(0),
-        c: on(1),
-        z: on(2),
+        a: on(0),
+        b: on(1),
+        c: on(2),
+        z: !ult,
+        y: !ult && k % 2 == 1,
         s: ult,
         ..Default::default()
     };

@@ -20,10 +20,12 @@
 use std::path::Path;
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
-use rugen_render::{Camera, Draw, Effect, Frame, Fx, Light, Renderer, Shape, TextureId};
+use rugen_render::{Camera, Draw, Frame, Light, Renderer, Shape, TextureId};
 
 use crate::config::{TouchCfg, TouchMacro, TouchPlace};
-use crate::lang::t;
+mod hud3d;
+use hud3d::{ARENA, FORM as ARENA_FORM, START as ARENA_START};
+pub use hud3d::{AURA_FEET, AURA_SIDE, Aura};
 
 /// The touch controls are part of this run.
 pub fn enabled() -> bool {
@@ -92,123 +94,8 @@ pub const MAX_MACROS: usize = 12;
 /// Steps a macro holds.
 pub const MAX_STEPS: usize = 8;
 
-/// The buttons of a Free Arena and an Arena Brawl ([`rugen_sim::pad`]):
-/// what they press (bits as `Buttons`), their words, and where they sit from
-/// the bottom right corner (of the pad's unit).
-const ARENA: [(u16, &str, [f32; 3]); 9] = [
-    (1 << 4, "special.hit", [0.17, 0.19, 0.125]),
-    (1 << 7, "special.dash", [0.44, 0.105, 0.08]),
-    (1 << 8, "special.guard", [0.63, 0.105, 0.075]),
-    (1 << 12, "special.jump", [0.095, 0.415, 0.085]),
-    (1 << 5, "1", [0.565, 0.29, 0.082]),
-    (1 << 6, "2", [0.385, 0.315, 0.082]),
-    (1 << 9, "3", [0.285, 0.485, 0.082]),
-    (1 << 10, "ULT", [0.485, 0.5, 0.095]),
-    // (guard and ultimate; far enough from the others that a finger left on
-    // it presses none of them once it is gone)
-    (1 << 8 | 1 << 10, "special.form", [0.13, 0.68, 0.1]),
-];
-/// Where its moves begin, the ultimate, and the other form, which is there
-/// only while the fighter is ready for it.
-const ARENA_SKILLS: usize = 4;
-const ARENA_ULT: usize = 7;
-const ARENA_FORM: usize = 8;
 /// How much of itself a button gives up over a fighter.
 const GIVE: f32 = 0.7;
-
-/// The signs on an arena's buttons, by place in [`ARENA`]: shapes in a box
-/// from -1 to 1, y down; one inside another is a hole.
-type Sign = &'static [&'static [[f32; 2]]];
-const FIST: Sign = &[
-    &[[-0.86, -0.6], [-0.48, -0.6], [-0.48, 0.0], [-0.86, 0.0]],
-    &[[-0.43, -0.74], [-0.05, -0.74], [-0.05, 0.0], [-0.43, 0.0]],
-    &[[0.0, -0.74], [0.38, -0.74], [0.38, 0.0], [0.0, 0.0]],
-    &[[0.43, -0.6], [0.8, -0.6], [0.8, 0.0], [0.43, 0.0]],
-    &[[-0.86, 0.07], [0.42, 0.07], [0.42, 0.4], [-0.78, 0.4]],
-    &[
-        [0.49, 0.07],
-        [0.8, 0.07],
-        [0.8, 0.45],
-        [0.55, 0.85],
-        [-0.45, 0.85],
-        [-0.68, 0.48],
-        [0.49, 0.48],
-    ],
-];
-const RUSH: Sign = &[
-    &[
-        [0.0, -0.7],
-        [0.36, -0.7],
-        [0.95, 0.0],
-        [0.36, 0.7],
-        [0.0, 0.7],
-        [0.56, 0.0],
-    ],
-    &[
-        [-0.75, -0.7],
-        [-0.39, -0.7],
-        [0.2, 0.0],
-        [-0.39, 0.7],
-        [-0.75, 0.7],
-        [-0.19, 0.0],
-    ],
-];
-const SHIELD: Sign = &[
-    &[
-        [0.0, -0.92],
-        [0.76, -0.62],
-        [0.76, 0.05],
-        [0.46, 0.56],
-        [0.0, 0.92],
-        [-0.46, 0.56],
-        [-0.76, 0.05],
-        [-0.76, -0.62],
-    ],
-    &[
-        [0.0, -0.64],
-        [0.0, 0.62],
-        [-0.29, 0.38],
-        [-0.52, 0.0],
-        [-0.52, -0.44],
-    ],
-];
-const LEAP: Sign = &[
-    &[
-        [0.0, -0.9],
-        [0.74, -0.16],
-        [0.74, 0.24],
-        [0.0, -0.46],
-        [-0.74, 0.24],
-        [-0.74, -0.16],
-    ],
-    &[
-        [0.0, -0.22],
-        [0.74, 0.52],
-        [0.74, 0.92],
-        [0.0, 0.22],
-        [-0.74, 0.92],
-        [-0.74, 0.52],
-    ],
-];
-const BOLT: Sign = &[&[
-    [0.3, -0.96],
-    [-0.62, 0.14],
-    [-0.08, 0.14],
-    [-0.3, 0.96],
-    [0.62, -0.22],
-    [0.08, -0.22],
-]];
-const SIGNS: [Option<Sign>; ARENA.len()] = [
-    Some(FIST),
-    Some(RUSH),
-    Some(SHIELD),
-    Some(LEAP),
-    None,
-    None,
-    None,
-    None,
-    Some(BOLT),
-];
 
 /// The names of a macro's buttons, by slot. Directions are relative (slot 2
 /// is back, 3 forward); START only pauses, so no macro has it.
@@ -381,6 +268,8 @@ pub struct Layout {
     arena: Option<[Option<Disc>; ARENA.len()]>,
     /// A finger on the picture turns the camera.
     look: bool,
+    /// A pixel of a screen 1080 high, in this one's.
+    unit: f32,
     /// The player moved the stick: it answers around itself, not in the
     /// whole lower left.
     stick_moved: bool,
@@ -431,6 +320,7 @@ impl Layout {
             macros: Vec::new(),
             arena: None,
             look: false,
+            unit: u / 1080.0,
             stick_moved: false,
             w,
             h,
@@ -484,24 +374,16 @@ impl Layout {
         self
     }
 
-    /// An arena's pad: a button for each of the fighter's moves.
+    /// An arena's pad ([`hud3d`]).
     pub fn with_arena(mut self, view: Option<&rugen_sim::pad::PadView>, scale: f32) -> Self {
         let Some(view) = view else {
             return self;
         };
-        let u = self.h.min(self.w * 0.5625) * scale.clamp(0.6, 1.5);
+        self.unit = hud3d::unit(&self, scale);
         self.macros.clear();
+        let (w, h, unit) = (self.w, self.h, self.unit);
         self.arena = Some(std::array::from_fn(|i| {
-            let [x, y, r] = ARENA[i].2.map(|v| v * u);
-            let has = match i {
-                ARENA_FORM => view.form,
-                _ => i < ARENA_SKILLS || ready(view, i).is_some(),
-            };
-            has.then_some(Disc {
-                x: self.w - x,
-                y: self.h - y,
-                r,
-            })
+            (i != ARENA_FORM || view.form).then(|| hud3d::disc_of(i, w, h, unit))
         }));
         self
     }
@@ -541,23 +423,37 @@ impl Layout {
         b
     }
 
+    /// The button of an arena under a finger, or START: the nearest.
+    fn arena_at(&self, x: f32, y: f32) -> Option<usize> {
+        let arena = self.arena.as_ref()?;
+        let start = BUTTONS.iter().position(|b| b.1 == "START")?;
+        let own = arena.iter().enumerate().filter_map(|(i, d)| {
+            let d = d.as_ref()?;
+            Some((hud3d::reaches(d, x, y, self.unit)?, i))
+        });
+        let d = &self.buttons[start];
+        let far = d.dist(x, y) / d.r;
+        own.chain((far <= REACH).then_some((far, ARENA_START)))
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, i)| i)
+    }
+
+    /// What button `i` of an arena presses, while it is there.
+    fn arena_bits(&self, i: usize) -> u16 {
+        let there = |i: usize| self.arena.as_ref().is_some_and(|a| a[i].is_some());
+        match ARENA.get(i) {
+            Some(b) if there(i) => b.bits,
+            Some(_) => 0,
+            None => crate::input::START_BIT,
+        }
+    }
+
     fn button_bits(&self, x: f32, y: f32) -> u16 {
         if self.macro_at(x, y).is_some() {
             return 0;
         }
-        if let Some(arena) = &self.arena {
-            let start = BUTTONS.iter().position(|b| b.1 == "START");
-            let start = start.map(|i| (self.buttons[i], 1u16 << BUTTONS[i].0));
-            // one finger, one button: the nearest
-            return arena
-                .iter()
-                .zip(ARENA)
-                .filter_map(|(d, (bits, ..))| Some(((*d)?, bits)))
-                .chain(start)
-                .map(|(d, bits)| (d.dist(x, y) / d.r, bits))
-                .filter(|(k, _)| *k <= REACH)
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .map_or(0, |(_, bits)| bits);
+        if self.arena.is_some() {
+            return self.arena_at(x, y).map_or(0, |i| self.arena_bits(i));
         }
         let mut b = 0;
         for (i, (d, (slot, _))) in self.buttons.iter().zip(BUTTONS).enumerate() {
@@ -601,6 +497,10 @@ struct Held {
     stick: bool,
     /// Turning an arena's camera: how far it has gone.
     look: Option<f32>,
+    /// The button of an arena it came down on, which it keeps, and what it
+    /// does on a letter.
+    button: Option<usize>,
+    swipe: Option<hud3d::Swipe>,
     x: f32,
     y: f32,
 }
@@ -615,6 +515,8 @@ pub struct Pad {
     turned: [f32; 2],
     tapped: Option<std::time::Instant>,
     twice: bool,
+    /// An arena's: what its letters send to the fight.
+    presses: hud3d::Presses,
 }
 
 /// Two taps on the picture this close together put the camera back.
@@ -625,15 +527,21 @@ impl Pad {
         match f.phase {
             Phase::Down => {
                 self.fingers.retain(|h| h.id != f.id);
+                let button = l.arena_at(f.x, f.y);
                 self.fingers.push(Held {
                     id: f.id,
                     stick: l.stick_area(f.x, f.y),
                     look: l.look_area(f.x, f.y).then_some(0.0),
+                    button,
+                    swipe: button
+                        .filter(|i| *i < 3)
+                        .map(|i| hud3d::Swipe::new(i, f.x, f.y)),
                     x: f.x,
                     y: f.y,
                 });
             }
             Phase::Move => {
+                self.swipes(f.id, f.phase, f.x, f.y, l.unit);
                 if let Some(h) = self.fingers.iter_mut().find(|h| h.id == f.id) {
                     if let Some(far) = &mut h.look {
                         let (dx, dy) = (f.x - h.x, f.y - h.y);
@@ -645,6 +553,9 @@ impl Pad {
                 }
             }
             Phase::Up | Phase::Cancel => {
+                if f.phase == Phase::Up {
+                    self.swipes(f.id, f.phase, f.x, f.y, l.unit);
+                }
                 let was = self.fingers.iter().find(|h| h.id == f.id);
                 let still = was.and_then(|h| h.look).is_some_and(|d| d < l.h * DRAG);
                 if still && f.phase == Phase::Up {
@@ -669,15 +580,18 @@ impl Pad {
 
     /// Raw mask of everything held (bits as in `input::InputState`).
     pub fn mask(&self, l: &Layout) -> u16 {
-        self.fingers.iter().fold(0, |b, h| {
-            b | if h.look.is_some() {
+        let all = self.fingers.iter().fold(0, |b, h| {
+            b | if h.look.is_some() || h.swipe.is_some() {
                 0
             } else if h.stick {
                 l.stick_bits(h.x, h.y)
+            } else if l.arena.is_some() {
+                h.button.map_or(0, |i| l.arena_bits(i))
             } else {
                 l.button_bits(h.x, h.y)
             }
-        })
+        });
+        all & !self.presses.hides()
     }
 
     /// The macros held (bit per macro).
@@ -923,33 +837,6 @@ impl Skin {
 struct Art {
     disc: TextureId,
     labels: std::collections::HashMap<String, (TextureId, (u32, u32))>,
-    signs: [Option<TextureId>; ARENA.len()],
-}
-
-/// Since when an arena's buttons are as they are, for what moves on them.
-#[derive(Clone, Copy, Debug, Default)]
-struct Since {
-    /// What was on show last.
-    view: rugen_sim::pad::PadView,
-    /// When each came to be ready (seconds of [`Touch::clock`]).
-    ready: [Option<f32>; ARENA.len()],
-}
-
-impl Since {
-    fn see(&mut self, view: &rugen_sim::pad::PadView, now: f32) {
-        let is = |v: &rugen_sim::pad::PadView, i: usize| match i {
-            ARENA_FORM => v.form,
-            _ => ready(v, i).is_some_and(|p| p >= 1.0),
-        };
-        for i in 0..ARENA.len() {
-            match (is(&self.view, i), is(view, i)) {
-                (false, true) => self.ready[i] = Some(now),
-                (_, false) => self.ready[i] = None,
-                _ => {}
-            }
-        }
-        self.view = *view;
-    }
 }
 
 impl Art {
@@ -994,7 +881,13 @@ pub struct Touch {
     /// How far each has given way, the stick last (0..=1), and when that was last seen to.
     given: [f32; ARENA.len() + 1],
     given_at: f32,
-    since: Since,
+    hud: hud3d::Hud,
+    /// Where the pictures are.
+    motif: Option<std::path::PathBuf>,
+    /// The box of the player's own fighter (window pixels), and the aura for
+    /// the fight to draw behind it.
+    pub body: Option<[f32; 4]>,
+    pub aura: Option<Aura>,
     began: Option<std::time::Instant>,
     art: Option<Art>,
     skin: Option<Skin>,
@@ -1011,13 +904,13 @@ impl Touch {
     /// Take on the look of the theme `motif`.
     pub fn dress(&mut self, motif: &Path) {
         self.skin = Skin::load(motif);
+        self.motif = Some(motif.to_path_buf());
     }
 
     fn art(&mut self, r: &mut Renderer) -> &mut Art {
         self.art.get_or_insert_with(|| Art {
             disc: r.add_rgba(DISC, DISC, &disc_image()),
             labels: Default::default(),
-            signs: Default::default(),
         })
     }
 
@@ -1036,29 +929,9 @@ impl Touch {
             .with_look(self.look)
     }
 
-    /// The pad of a Free Arena or an Arena Brawl: the dash shows how many
-    /// are left and how far the next one is, a move how much of its wait is
-    /// over, the ultimate how full its bar is.
-    fn draw_arena(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg, l: &Layout) {
-        let view = self.arena.unwrap_or_default();
-        let mask = self.pad.mask(l);
-        let lit: Vec<u16> = self
-            .pad
-            .fingers
-            .iter()
-            .filter(|h| !h.stick && h.look.is_none())
-            .map(|h| l.button_bits(h.x, h.y))
-            .collect();
-        let (kx, ky) = self.pad.knob(l);
-        let knob = Disc {
-            x: kx,
-            y: ky,
-            r: l.stick.r * 0.45,
-        };
-        let began = self.began.get_or_insert_with(std::time::Instant::now);
-        let now = began.elapsed().as_secs_f32();
-        self.since.see(&view, now);
-        let (skin, since) = (self.skin, self.since);
+    /// How far each of an arena's buttons, and the stick, gives way to a
+    /// fighter under it.
+    fn gives(&mut self, l: &Layout, now: f32) -> [f32; ARENA.len() + 1] {
         let step = ((now - self.given_at) * 6.0).clamp(0.0, 1.0);
         self.given_at = now;
         let none = [None; ARENA.len()];
@@ -1075,101 +948,7 @@ impl Touch {
             let to = f32::from(d.as_ref().is_some_and(over));
             *given += (to - *given).clamp(-step, step);
         }
-        let given = self.given;
-        let art = self.art(r);
-        let mark = r.vertex_mark();
-        let glass = glass(r);
-        let at_rest = |a: f32| if skin.is_some() { solid(a) } else { a };
-        let rest = at_rest(cfg.opacity_of("stick").clamp(0.1, 1.0));
-        let rest = rest * (1.0 - GIVE * given[ARENA.len()]);
-        match &skin {
-            Some(skin) => stick(r, skin, l.stick, knob, mask, rest),
-            None => {
-                disc(r, &glass, art, l.stick, rest * 0.6, "");
-                disc(r, &glass, art, knob, rest, "");
-            }
-        }
-        let start = BUTTONS.iter().position(|b| b.1 == "START").unwrap_or(0);
-        let start = (
-            l.buttons[start],
-            1u16 << BUTTONS[start].0,
-            "START",
-            usize::MAX,
-        );
-        let arena = l.arena.iter().flatten().zip(ARENA).enumerate();
-        let arena = arena.filter_map(|(i, (d, (bits, word, _)))| Some(((*d)?, bits, word, i)));
-        for (d, bits, word, i) in arena.chain([start]) {
-            let on = lit.contains(&bits);
-            let name = if word.contains('.') { t(word) } else { word };
-            let part = ready(&view, i);
-            let waits = part.is_some_and(|p| p < 1.0);
-            let empty = waits || word == "special.dash" && view.charges == 0;
-            let own = if i == usize::MAX { "start" } else { "a" };
-            let a = at_rest(cfg.opacity_of(own).clamp(0.1, 1.0));
-            let a = if on || i == ARENA_FORM {
-                1.0
-            } else {
-                a * (1.0 - GIVE * given.get(i).copied().unwrap_or(0.0))
-            };
-            // (another form asks to be seen)
-            let age = since.ready.get(i).copied().flatten().map(|t| now - t);
-            let d = match age {
-                Some(age) if i == ARENA_FORM => Disc {
-                    r: d.r * beat(age),
-                    ..d
-                },
-                _ => d,
-            };
-            match &skin {
-                Some(skin) if i < ARENA.len() => {
-                    let look = Look {
-                        i,
-                        on,
-                        empty,
-                        part,
-                        age,
-                        left: i
-                            .checked_sub(ARENA_SKILLS)
-                            .and_then(|k| view.left.get(k).copied())
-                            .unwrap_or(0),
-                        name,
-                    };
-                    button(r, art, skin, d, a, &look);
-                }
-                Some(skin) => toned(r, art, skin, &skin.others, d, a, on, name),
-                None => {
-                    let a = if empty && !on { a * 0.5 } else { a };
-                    disc(r, &glass, art, d, a, name);
-                    if let Some(part) = part {
-                        around(r, d, part, [1.0, 0.85, 0.2, 1.0]);
-                    }
-                }
-            }
-            if word == "special.dash" {
-                let most = usize::from(rugen_sim::pad::DASHES);
-                let (wide, thick) = (d.r * 0.42, d.r * 0.17);
-                for k in 0..most {
-                    let x = d.x + (k as f32 - (most as f32 - 1.0) / 2.0) * d.r * 0.5;
-                    let y = d.y - d.r * 0.98;
-                    let full = match k.cmp(&usize::from(view.charges)) {
-                        std::cmp::Ordering::Less => 1.0,
-                        std::cmp::Ordering::Equal => view.filling,
-                        std::cmp::Ordering::Greater => 0.0,
-                    };
-                    plate(r, (x, y), wide, thick, [0.0, 0.0, 0.0, 0.75]);
-                    if full > 0.05 {
-                        let c = if full < 1.0 {
-                            [1.0, 1.0, 1.0, 0.45]
-                        } else {
-                            [1.0, 0.85, 0.2, 1.0]
-                        };
-                        let x = x - wide * (1.0 - full) / 2.0;
-                        plate(r, (x, y), wide * full, thick * 0.7, c);
-                    }
-                }
-            }
-        }
-        place(r, cam, mark);
+        self.given
     }
 
     /// Draw the fight pad over the frame queued for `cam`. `sequences` as
@@ -1425,226 +1204,6 @@ fn bar(r: &mut Renderer, at: (f32, f32), len: f32, thick: f32, angle: f32, color
     r.shape(&boxed(at, len, thick, angle), &look);
 }
 
-/// How ready button `i` of [`ARENA`] is, if it is a move the fighter has.
-fn ready(view: &rugen_sim::pad::PadView, i: usize) -> Option<f32> {
-    if i == ARENA_ULT {
-        return view.ultimate;
-    }
-    let k = i.checked_sub(ARENA_SKILLS)?;
-    view.skills.get(k).copied().flatten()
-}
-
-/// A ring round a button, closed clockwise from the top as `part` goes to 1,
-/// where it takes the colour `done`.
-fn around(r: &mut Renderer, d: Disc, part: f32, done: [f32; 4]) {
-    const STEPS: usize = 40;
-    let (at, thick) = (d.r * 1.05, d.r * 0.1);
-    // (each a little over the next)
-    let long = std::f32::consts::TAU * at / STEPS as f32 + thick * 0.6;
-    let full = part >= 1.0;
-    for k in 0..STEPS {
-        let on = (k as f32) < part * STEPS as f32;
-        let a = std::f32::consts::TAU * (k as f32 + 0.5) / STEPS as f32;
-        let (x, y) = (d.x + libm::sinf(a) * at, d.y - libm::cosf(a) * at);
-        let color = match (on, full) {
-            (true, true) => done,
-            (true, false) => [1.0, 1.0, 1.0, 0.85],
-            _ => continue,
-        };
-        // (a shape turns the other way round)
-        bar(r, (x, y), long, thick, -a.to_degrees(), color);
-    }
-}
-
-/// A leaning box, as the theme's own.
-fn plate(r: &mut Renderer, at: (f32, f32), w: f32, h: f32, color: [f32; 4]) {
-    let look = Shape {
-        fill: [color; 2],
-        ..Default::default()
-    };
-    let lean = Frame {
-        skew: h * 0.32,
-        ..boxed(at, w, h, 0.0)
-    };
-    r.shape(&lean, &look);
-}
-
-/// The size of the button of another form `age` seconds after it came: it
-/// springs up and then beats.
-fn beat(age: f32) -> f32 {
-    let up = (age / 0.28).clamp(0.0, 1.0);
-    let spring = up + libm::sinf(up * std::f32::consts::PI) * 0.35;
-    spring * (1.0 + 0.075 * libm::sinf(age * 8.5))
-}
-
-/// How one of an arena's buttons is.
-struct Look<'a> {
-    /// Its place in [`ARENA`].
-    i: usize,
-    on: bool,
-    /// It would do nothing now.
-    empty: bool,
-    part: Option<f32>,
-    /// Seconds since it was ready.
-    age: Option<f32>,
-    /// Ticks of its wait.
-    left: i32,
-    name: &'a str,
-}
-
-/// One of an arena's buttons in a theme's look: a body in the colour of its
-/// kind with a sign or a number, its word on a leaning plate, and what is left
-/// of its wait.
-fn button(r: &mut Renderer, art: &mut Art, skin: &Skin, d: Disc, alpha: f32, l: &Look) {
-    let gold = Tone {
-        rim: [1.0, 0.85, 0.2, 1.0],
-        ..skin.others
-    };
-    let tone = match l.i {
-        0 => skin.punches,
-        ARENA_SKILLS..ARENA_ULT => skin.kicks,
-        ARENA_ULT => gold,
-        ARENA_FORM => Tone {
-            rim: [1.0, 1.0, 1.0, 1.0],
-            ..skin.punches
-        },
-        _ => skin.stick,
-    };
-    let plain = (1..ARENA_SKILLS).contains(&l.i);
-    let size = d.r * 2.0;
-    // what moves behind it
-    let mut fx = |effect: Effect, k: f32, a: [f32; 4], b: [f32; 4], time: f32, n: [f32; 4]| {
-        let fx = Fx {
-            effect,
-            a,
-            b: [b[0], b[1], b[2]],
-            time,
-            n,
-            add: true,
-        };
-        r.fx(&boxed((d.x, d.y), size * k, size * k, 0.0), &fx);
-    };
-    let age = l.age.unwrap_or(9.0);
-    if l.i == ARENA_FORM {
-        let blue = skin.kicks.rim;
-        fx(
-            Effect::Burst,
-            2.5,
-            gold.rim,
-            tone.lit[1],
-            age,
-            [18.0, 0.18, 0.12, 0.0],
-        );
-        for late in [0.0, 0.5] {
-            let run = (age / 1.1 + late) % 1.0;
-            fx(Effect::Ring, 2.6, [1.0; 4], blue, 0.0, [run, 0.0, 0.0, 0.0]);
-        }
-    } else if l.i == ARENA_ULT && l.age.is_some() {
-        let a = [gold.rim[0], gold.rim[1], gold.rim[2], 0.55];
-        fx(
-            Effect::Burst,
-            1.9,
-            a,
-            gold.lit[1],
-            age,
-            [14.0, 0.24, 0.06, 0.0],
-        );
-    }
-    if l.part.is_some() && age < 0.6 {
-        fx(
-            Effect::Ring,
-            2.2,
-            tone.rim,
-            tone.rim,
-            0.0,
-            [age / 0.6, 0.0, 0.0, 0.0],
-        );
-    }
-    let dark = |c: [f32; 4], k: f32| [c[0] * k, c[1] * k, c[2] * k, c[3]];
-    let fill = match (l.on, l.empty || plain) {
-        (true, _) => tone.lit,
-        (_, true) => skin.face,
-        _ => [dark(tone.lit[0], 0.92), dark(tone.lit[1], 0.5)],
-    };
-    let calls = l.i >= ARENA_ULT && l.age.is_some();
-    let look = Shape {
-        radius: d.r,
-        fill: fill.map(|c| faded(c, alpha)),
-        edge: faded(if l.on { tone.ink } else { tone.rim }, alpha),
-        edge_w: (d.r * 0.07).max(1.5),
-        light: Light::Top,
-        glow: if l.on || calls { tone.rim } else { [0.0; 4] },
-        glow_w: d.r
-            * if calls {
-                0.4 + 0.15 * libm::sinf(age * 5.0)
-            } else {
-                0.5
-            },
-        ..Default::default()
-    };
-    r.shape(&boxed((d.x, d.y), size, size, 0.0), &look);
-    // a thin line inside the rim
-    let inner = Shape {
-        radius: d.r * 0.86,
-        edge: faded(tone.ink, alpha * 0.22),
-        edge_w: (d.r * 0.025).max(1.0),
-        ..Default::default()
-    };
-    r.shape(&boxed((d.x, d.y), size * 0.86, size * 0.86, 0.0), &inner);
-    let ink = faded(tone.ink, if l.empty { alpha * 0.5 } else { alpha });
-    if let Some(sign) = SIGNS[l.i] {
-        let tex =
-            *art.signs[l.i].get_or_insert_with(|| r.add_rgba(SIGN_PX, SIGN_PX, &sign_image(sign)));
-        let k = d.r * 1.02 / SIGN_PX as f32;
-        let from = glass(r);
-        let at = (d.x, d.y - d.r * 0.16);
-        sprite(r, &from, tex, (SIGN_PX, SIGN_PX), at, k, ink);
-        word(
-            r,
-            art,
-            (d.x, d.y + d.r * 0.62),
-            d.r,
-            l.name,
-            tone.rim,
-            alpha,
-        );
-    } else if l.i == ARENA_ULT {
-        write(r, art, (d.x, d.y), [1.45, 0.72], d.r, l.name, ink);
-        if l.empty {
-            // held, it charges
-            word(
-                r,
-                art,
-                (d.x, d.y + d.r * 0.62),
-                d.r * 0.8,
-                "KI",
-                tone.rim,
-                alpha,
-            );
-        }
-    } else if l.empty {
-        // the seconds that are left, and which button it is
-        let left = ((l.left + 59) / 60).to_string();
-        write(
-            r,
-            art,
-            (d.x, d.y),
-            [1.2, 0.95],
-            d.r,
-            &left,
-            faded(tone.ink, alpha),
-        );
-        let at = (d.x - d.r * 0.74, d.y - d.r * 0.74);
-        plate(r, at, d.r * 0.62, d.r * 0.58, faded(tone.lit[1], alpha));
-        write(r, art, at, [0.5, 0.42], d.r, l.name, faded(tone.ink, alpha));
-    } else {
-        write(r, art, (d.x, d.y), [1.2, 1.1], d.r, l.name, ink);
-    }
-    if let Some(part) = l.part.filter(|p| *p < 1.0 || l.i == ARENA_ULT) {
-        around(r, d, part, gold.rim);
-    }
-}
-
 /// `text` at most `w` by `h` (of `unit`) around a point.
 fn write(
     r: &mut Renderer,
@@ -1661,56 +1220,6 @@ fn write(
     let k = (unit * h / size.1 as f32).min(unit * w / size.0 as f32);
     let from = glass(r);
     sprite(r, &from, tex, size, at, k, color);
-}
-
-/// A word on a dark leaning plate with a coloured foot.
-fn word(
-    r: &mut Renderer,
-    art: &mut Art,
-    (x, y): (f32, f32),
-    unit: f32,
-    text: &str,
-    foot: [f32; 4],
-    alpha: f32,
-) {
-    let long = text.chars().count().clamp(2, 11) as f32;
-    let (w, h) = (unit * (0.45 + 0.17 * long), unit * 0.44);
-    plate(r, (x, y), w, h, [0.02, 0.02, 0.03, 0.9 * alpha]);
-    let line = h * 0.12;
-    plate(r, (x, y + h / 2.0), w, line, faded(foot, alpha));
-    let room = [w / unit - 0.22, 0.27];
-    write(r, art, (x, y), room, unit, text, [1.0, 1.0, 1.0, alpha]);
-}
-
-const SIGN_PX: u32 = 160;
-
-fn sign_image(sign: Sign) -> Vec<u8> {
-    // even-odd: a line to the left crosses the shape's sides
-    let inside = |x: f32, y: f32| {
-        let sides = sign.iter().flat_map(|p| {
-            let next = p.iter().cycle().skip(1);
-            p.iter().zip(next)
-        });
-        let hits = sides.filter(|(a, b)| {
-            (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]
-        });
-        hits.count() % 2 == 1
-    };
-    const N: u32 = 4;
-    let unit = |p: u32, n: u32| ((p * N + n) as f32 + 0.5) / (SIGN_PX * N) as f32 * 2.0 - 1.0;
-    let mut out = Vec::with_capacity((SIGN_PX * SIGN_PX * 4) as usize);
-    for y in 0..SIGN_PX {
-        for x in 0..SIGN_PX {
-            let all = (0..N * N).filter(|n| {
-                let v = unit(y, n / N);
-                // (leaning a little, as the theme's letters)
-                inside((unit(x, n % N) + v * 0.12) * 1.1, v * 1.02)
-            });
-            let a = all.count() as u32 * 255 / (N * N);
-            out.extend([255, 255, 255, a as u8]);
-        }
-    }
-    out
 }
 
 /// The alpha of a control in a theme's look: thin colours need more than
@@ -1999,25 +1508,29 @@ mod tests {
         }
     }
 
-    /// An arena's: on the glass, off the stick and each other, one a finger.
+    /// An arena's: on the glass, off the stick and each other, one a finger
+    /// that keeps it.
     #[test]
     fn an_arenas_buttons_press_themselves() {
-        let view = rugen_sim::pad::PadView {
-            skills: [Some(1.0); 3],
-            ultimate: Some(0.5),
-            form: true,
+        let with = |form| rugen_sim::pad::PadView {
+            form,
             ..Default::default()
         };
         for (w, h) in [(W, H), (1280.0, 720.0), (2560.0, 1600.0), (2176.0, 1812.0)] {
             for scale in [0.6, 1.0] {
-                let l = Layout::new(w, h, scale).with_arena(Some(&view), scale);
+                let l = Layout::new(w, h, scale).with_arena(Some(&with(true)), scale);
                 let mut all: Vec<Disc> = l.arena.unwrap().into_iter().flatten().collect();
                 assert_eq!(all.len(), ARENA.len());
-                for (d, (bits, word, _)) in all.iter().zip(ARENA) {
-                    assert!(d.x + d.r <= w && d.y + d.r <= h, "{word}");
+                for (i, (d, b)) in all.iter().zip(&ARENA).enumerate() {
+                    assert!(d.x + d.r <= w && d.y + d.r <= h, "{i}");
+                    assert_eq!(l.arena_at(d.x, d.y), Some(i), "{i} {w}x{h}");
                     let mut p = Pad::default();
                     p.event(f(1, Phase::Down, d.x, d.y), &l);
-                    assert_eq!(p.mask(&l), bits, "{word} {w}x{h}");
+                    // (a letter waits to see what the finger does)
+                    let want = if i < 3 { 0 } else { b.bits };
+                    assert_eq!(p.mask(&l), want, "{i} {w}x{h}");
+                    p.event(f(1, Phase::Move, d.x - d.r * 3.0, d.y), &l);
+                    assert_eq!(p.mask(&l), want, "{i} keeps its finger");
                 }
                 all.extend([l.stick, l.buttons[7]]);
                 for (i, a) in all.iter().enumerate() {
@@ -2028,34 +1541,18 @@ mod tests {
             }
         }
         // the other form comes and goes; a finger left there presses nothing
-        let mut view = view;
-        view.form = false;
-        for (w, h) in [(W, H), (2176.0, 1812.0)] {
-            let with = |form| {
-                let v = rugen_sim::pad::PadView { form, ..view };
-                Layout::new(w, h, 1.0).with_arena(Some(&v), 1.0)
-            };
-            let d = with(true).arena.unwrap()[ARENA_FORM].unwrap();
-            let mut p = Pad::default();
-            p.event(
-                f(1, Phase::Down, d.x - d.r * 0.5, d.y + d.r * 0.5),
-                &with(true),
-            );
-            assert_eq!(p.mask(&with(true)), 1 << 8 | 1 << 10);
-            assert_eq!(p.mask(&with(false)), 0);
-        }
-        // a move the fighter lacks has no button
-        view.skills[1] = None;
-        let l = Layout::new(W, H, 1.0).with_arena(Some(&view), 1.0);
-        assert!(l.arena.unwrap()[ARENA_SKILLS + 1].is_none());
+        let of = |form| Layout::new(W, H, 1.0).with_arena(Some(&with(form)), 1.0);
+        let d = of(true).arena.unwrap()[ARENA_FORM].unwrap();
+        let mut p = Pad::default();
+        p.event(f(1, Phase::Down, d.x, d.y), &of(true));
+        assert_eq!(p.mask(&of(true)), 1 << 8 | 1 << 10);
+        assert_eq!(p.mask(&of(false)), 0);
+        assert_eq!(of(false).arena_at(d.x, d.y), None);
     }
 
     #[test]
     fn a_finger_on_the_picture_turns_the_camera() {
-        let view = rugen_sim::pad::PadView {
-            skills: [Some(Default::default()); 3],
-            ..Default::default()
-        };
+        let view = rugen_sim::pad::PadView::default();
         let of = |look| {
             let l = Layout::new(W, H, 1.0).with_arena(Some(&view), 1.0);
             l.with_look(look)

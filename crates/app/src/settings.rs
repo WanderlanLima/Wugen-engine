@@ -709,6 +709,13 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                     percent(c.touch.opacity),
                     t("touchpad.opacity_help"),
                 ));
+                rows.push(row(
+                    "touch_effects",
+                    t("touchpad.effects"),
+                    on_off(c.touch.effects),
+                    String::new(),
+                    t("touchpad.effects_help"),
+                ));
             }
             rows.push(row(
                 "keys1",
@@ -1365,6 +1372,7 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
             };
         }
         "touch_pad" => c.touch.pad = !c.touch.pad,
+        "touch_effects" => c.touch.effects = !c.touch.effects,
         "touch_opacity" => c
             .touch
             .set_opacity(step(c.touch.opacity, 0.1 * d, 0.1, 1.0)),
@@ -1525,6 +1533,7 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         }
         "ai" => c.game.ai_level = (i as i32).clamp(1, 8),
         "touch_pad" => c.touch.pad = on,
+        "touch_effects" => c.touch.effects = on,
         "touch_opacity" => c.touch.set_opacity(snap(0.1, 1.0, 0.1)),
         "fullscreen" => c.video.fullscreen = on,
         "air_dash" => c.game.air_dash = on,

@@ -3,16 +3,19 @@
 //!
 //! | button | does |
 //! |--------|------|
-//! | A | a blow; pressed on (or held) the chain of its build |
-//! | B C Z | the three moves of its build ([`crate::skills::Build`]) |
-//! | S | the ultimate, with a full power bar; else it charges while held |
+//! | A B C | a blow, one for each press |
+//! | Z with A B C | the move of that letter forward: specials 1 and 3, super 1 |
+//! | Z Y with A B C | the one back: specials 2 and 4, super 2 |
+//! | S | the ultimate, with a full power bar; else it charges while held (and
+//!   has to be pressed again once it is full) |
 //! | X | a dash where the stick points: three charges that fill again |
 //! | Y | guards while held, from any side; with A, a throw |
 //! | Y S | another form, when the fighter has one and is ready for it |
 //! | TAG | jumps (and flies); in a blow that touched, out of it into a jump |
 //!
-//! A move of the build asks for no power and takes none: it has a wait of its
-//! own ([`COOL`]). The ultimate takes the whole bar. The computer's fighters
+//! A move asks for no power and takes none: it has a wait of its own
+//! ([`COOL`]). The ultimate takes the whole bar, which only fills by hitting,
+//! being hit and charging ([`World::arena_earns`]). The computer's fighters
 //! begin the same moves by the same controllers, and keep the same rules.
 //! Whatever else a move needs (the ground, the air) stays the fighter's own.
 
@@ -20,7 +23,7 @@ use crate::free::Walker;
 use crate::hit::MoveContact;
 use crate::input::Buttons;
 use crate::sctrl::Sctrl;
-use crate::skills::{BLOWS, Bonus, Build, PICKS, PLAIN, SPECIALS, Skills};
+use crate::skills::{Bonus, Build, PLAIN, SPECIALS, SUPERS, Skills};
 use crate::world::World;
 use rugen_cns::state::{MoveType, StateType};
 use std::sync::Arc;
@@ -48,8 +51,10 @@ pub const FOCUS: i32 = 85;
 pub const ENERGY: i32 = 120;
 /// Ticks an empty bar takes to fill, at most, while a player charges.
 const FILL: i32 = 270;
-/// `want` and `on` of the ultimate; the others are the picks, from 0.
-const ULT: u8 = PICKS as u8;
+/// Moves on the buttons: all but the ultimate, by their place in [`Skills`].
+pub const MOVES: usize = SPECIALS + SUPERS;
+/// `want` and `on` of the ultimate; the others are the moves, from 0.
+const ULT: u8 = MOVES as u8;
 /// `want` of another form, and how long that waits for the ground.
 const FORM: u8 = ULT + 1;
 const FORM_KEEP: i32 = 45;
@@ -62,16 +67,10 @@ const FORM_BACK: usize = 4;
 const FORM_ON: usize = 2;
 /// Ticks a press waits for its turn.
 const KEEP: i32 = 12;
-/// A held blow comes again after this many ticks, and is held for so many.
-const AGAIN: i32 = 7;
+/// A press of a blow is held for so many ticks, and in the middle of another
+/// blow made again this often while it counts ([`KEEP`]).
 const TAP: i32 = 2;
-/// A blow that has not gone on to the next of its build by now belongs to a
-/// fighter whose chain goes another way: it gets the other buttons too, when
-/// its player did not choose them.
-const LATE: i32 = 34;
-/// Ticks the last blow gets to land before the move that ends a chain (it
-/// comes at once when it did; the blows of a helper cannot tell).
-const LAST: i32 = 18;
+const AGAIN: i32 = 4;
 /// Two taps of the stick the same way this close together run for as long as
 /// it is held; it may pass its middle for so long on the way to another.
 const TWICE: i32 = 26;
@@ -119,7 +118,7 @@ pub(crate) struct Pad {
     want: u8,
     want_time: i32,
     on: u8,
-    cool: [i32; PICKS],
+    cool: [i32; MOVES],
     /// The ultimate's button is held to charge; the power that began with,
     /// and the ticks it was at it.
     fill: bool,
@@ -129,12 +128,11 @@ pub(crate) struct Pad {
     form: i32,
     /// A jump asked for in the middle of a blow, and how long that counts.
     leap: i32,
-    /// The blow to send next (a, b, c), the attack seen last, how often the
-    /// next one was tried, and the press being made.
+    /// The blows of this chain so far; the one pressed (a, b, c) and how long
+    /// that still counts.
     chain: u8,
-    tries: u8,
+    blow: u8,
     tap: i32,
-    wait: i32,
     /// Stepping in: how near to come (stage units) and ticks left.
     lunge: f32,
     pub(crate) lunge_time: i32,
@@ -168,16 +166,15 @@ impl Default for Pad {
             want: 0,
             want_time: 0,
             on: 0,
-            cool: [0; PICKS],
+            cool: [0; MOVES],
             fill: false,
             fill_from: 0,
             fill_time: 0,
             form: 0,
             leap: 0,
             chain: 0,
-            tries: 0,
+            blow: 0,
             tap: 0,
-            wait: 0,
             lunge: 0.0,
             lunge_time: 0,
             rising: false,
@@ -256,11 +253,14 @@ pub struct PadView {
     pub charges: u8,
     /// How much of the next charge is there, 0 to 1.
     pub filling: f32,
-    /// The moves of its build: how much of the wait is over (1: ready).
-    pub skills: [Option<f32>; PICKS],
+    /// Its moves: how much of the wait is over (1: ready).
+    pub skills: [Option<f32>; MOVES],
     /// What is left of each wait, in ticks.
-    pub left: [i32; PICKS],
-    /// How full the bar of its ultimate is (1: ready).
+    pub left: [i32; MOVES],
+    /// How full its power bar is, and whether it is being charged.
+    pub power: f32,
+    pub charging: bool,
+    /// The same of the bar for its ultimate (1: ready), if it has one.
     pub ultimate: Option<f32>,
     /// It could change its form now.
     pub form: bool,
@@ -277,20 +277,28 @@ impl World {
             return None;
         }
         let w = self.walker(i).pad;
-        let (_, build) = self.pad_build(i);
+        let (skills, build) = self.pad_build(i);
         let p = &self.players[self.power_owner(i)];
         let bar = p.power as f32 / p.power_max.max(1) as f32;
         Some(PadView {
             charges: w.charges,
             filling: w.refill as f32 / refill_of(build.bonus) as f32,
             skills: std::array::from_fn(|k| {
-                let most = cool_of(build.skills[k]?, build.bonus);
-                Some(1.0 - w.cool[k] as f32 / most as f32)
+                let most = cool_of(k as u8, build.bonus);
+                Self::pad_has(&skills, &build, k as u8)
+                    .then(|| 1.0 - w.cool[k] as f32 / most as f32)
             }),
             left: w.cool,
+            power: bar,
+            charging: w.fill,
             ultimate: build.ultimate.map(|_| bar),
             form: w.form > 0,
         })
+    }
+
+    /// Is move `k` on a button of its own? (Not the one that is its ultimate.)
+    fn pad_has(skills: &Skills, build: &Build, k: u8) -> bool {
+        k < ULT && skills[usize::from(k)].is_some() && Some(k) != build.ultimate
     }
 
     fn pad_build(&mut self, i: usize) -> (Arc<Skills>, Build) {
@@ -304,11 +312,11 @@ impl World {
 
     /// The move of [`Skills`] one of its buttons began and `i` is still at.
     pub(crate) fn pad_move(&mut self, i: usize) -> Option<u8> {
-        let slot = self.walker(i).pad.on.checked_sub(1)?;
-        let build = self.pad_build(i).1;
-        match build.skills.get(usize::from(slot)) {
-            Some(k) => *k,
-            None => build.ultimate,
+        let k = self.walker(i).pad.on.checked_sub(1)?;
+        if k == ULT {
+            self.pad_build(i).1.ultimate
+        } else {
+            Some(k)
         }
     }
 
@@ -329,6 +337,19 @@ impl World {
         } else {
             v
         }
+    }
+
+    /// May a rule of `i`'s own files fill the bar now? Only while it hits, is
+    /// hit or charges (a blow in the air, a stance or a taunt gives nothing).
+    pub(crate) fn arena_earns(&self, i: usize) -> bool {
+        let earns = |i: usize| {
+            let p = &self.players[i];
+            p.move_type == MoveType::H
+                || matches!(p.mctype, MoveContact::Hit | MoveContact::Guarded)
+                || (p.move_type == MoveType::I && !p.ctrl)
+        };
+        let p = &self.players[i];
+        !self.arena_keys() || earns(i) || (p.helper_index > 0 && earns(p.root))
     }
 
     /// Is the power bar of `i` full?
@@ -395,18 +416,16 @@ impl World {
                 .as_ref()
                 .is_some_and(|s| s.states.contains(&no))
         };
-        let picks = || (0..ULT).zip(build.skills).chain([(ULT, build.ultimate)]);
         let asked = !ai && door && pad.want_time > 0 && pad.want <= ULT;
         let slot = if asked {
             // (its button says which, whatever its files call the state)
             Some(pad.want)
         } else {
-            picks()
-                .find(|(_, k)| k.is_some_and(is))
-                .map(|(slot, _)| slot)
+            (0..ULT)
+                .find(|&k| Self::pad_has(&skills, &build, k) && is(k))
+                .or_else(|| build.ultimate.filter(|&k| is(k)).map(|_| ULT))
         };
         let Some(slot) = slot else {
-            // one it did not take along
             return !(0..skills.len()).any(|k| is(k as u8));
         };
         if pad.on == slot + 1 {
@@ -425,7 +444,7 @@ impl World {
             if pad.cool[k] > 0 {
                 return false;
             }
-            pad.cool[k] = build.skills[k].map_or(0, |k| cool_of(k, build.bonus));
+            pad.cool[k] = cool_of(slot, build.bonus);
         }
         (pad.on, pad.want_time) = (slot + 1, 0);
         self.walker_mut(i).pad = pad;
@@ -442,7 +461,7 @@ impl World {
         }
         let pad = &mut self.walker_mut(i).pad;
         pad.chain = if from { pad.chain.saturating_add(1) } else { 1 };
-        pad.tries = 0;
+        pad.tap = 0;
     }
 
     /// Does controller `c` wait for a button?
@@ -474,8 +493,8 @@ impl World {
         d.max(1)
     }
 
-    /// Damage `d` of a blow by `c`: the ones a player added to the chain do
-    /// less and less.
+    /// Damage `d` of a blow by `c`: from the fourth of a chain on they do less
+    /// and less.
     fn arena_worn(&self, c: usize, d: i32) -> i32 {
         let p = &self.players[c];
         let i = if p.helper_index > 0 { p.root } else { c };
@@ -638,7 +657,6 @@ impl World {
     /// Read a player's buttons; what is left in `b` is for its commands
     /// (and TAG for the jump).
     pub(crate) fn pad_read(&mut self, i: usize, w: &mut Walker, b: &mut Buttons) {
-        let chain = self.pad_build(i).1.chain;
         let full = self.pad_full(i);
         let power = self.players[self.power_owner(i)].power;
         let p = &self.players[i];
@@ -660,19 +678,28 @@ impl World {
         if !blow {
             pad.chain = 0;
         }
-        (b.s, pad.fill) = (false, pad.fill && now.s);
+        // (a full bar ends the charge: the ultimate asks for a new press)
+        (b.s, pad.fill) = (false, pad.fill && now.s && !full);
         let new = |now: bool, before: bool| now && !before;
-        let of = |b: Buttons| [b.b, b.c, b.z, b.s];
-        let (on, before) = (of(now), of(was));
-        if let Some(k) = (0..on.len()).find(|&k| new(on[k], before[k])) {
-            if k as u8 == ULT && now.y && pad.form > 0 {
+        let letters = |b: Buttons| [b.a, b.b, b.c];
+        let (on, before) = (letters(now), letters(was));
+        // (a guard held on goes on after the move)
+        let guard = now.y && !now.z;
+        if new(now.s, was.s) {
+            if now.y && pad.form > 0 {
                 (pad.want, pad.want_time) = (FORM, FORM_KEEP);
                 (pad.tap, pad.leap) = (0, 0);
-            } else if k as u8 == ULT && !full {
+            } else if !full {
                 (pad.fill, pad.fill_from, pad.fill_time) = (true, power, 0);
             } else {
-                (pad.want, pad.want_time) = (k as u8, KEEP);
-                (pad.tap, pad.guard) = (0, false);
+                (pad.want, pad.want_time, pad.tap) = (ULT, KEEP, 0);
+            }
+        } else if let Some(k) = (0..on.len()).find(|&k| new(on[k], before[k])) {
+            if now.z {
+                (pad.want, pad.want_time) = (k as u8 * 2 + u8::from(now.y), KEEP);
+                pad.tap = 0;
+            } else if !guard {
+                (pad.blow, pad.tap) = (k as u8, KEEP);
             }
         }
         // (some charge a while at each press: held, it is pressed again)
@@ -685,8 +712,8 @@ impl World {
             return;
         }
         // (a blow out of the guard is a throw)
-        b.y = now.y && now.a;
-        pad.guard = now.y && !now.a;
+        b.y = guard && now.a;
+        pad.guard = guard && !now.a;
         if b.y {
             return;
         }
@@ -696,34 +723,16 @@ impl World {
             (b.l, b.r) = (!right, right);
             return;
         }
-        pad.wait = (pad.wait - 1).max(0);
-        let next = chain.get(usize::from(pad.chain)).copied().flatten();
-        // (after its last blow it starts again, once that is over)
-        let goes = next.is_some() && pad.want_time <= 0;
-        if goes && now.a && (!was.a || pad.wait == 0) && pad.tap == 0 {
-            (pad.tap, pad.wait) = (TAP, AGAIN);
-            pad.tries = pad.tries.saturating_add(1);
-            // (its last may be a move on a button, when that is ready)
-            if let Some(slot) = next.and_then(|k| k.checked_sub(BLOWS)) {
-                pad.tap = 0;
-                let hit = p.mctype != MoveContact::None || p.state_time > LAST;
-                if pad.cool[usize::from(slot)] == 0 && hit {
-                    (pad.want, pad.want_time) = (slot, KEEP);
-                }
-            }
-        }
-        if pad.tap > 0 {
+        if pad.tap > 0 && !(p.hit_pause_time > 0 || p.pause_bool) {
+            // (one press, one blow: [`World::pad_links`] ends it)
+            let age = KEEP - pad.tap;
             pad.tap -= 1;
-            // (a fighter whose chain goes another way gets the others too)
-            let own = next.unwrap_or(0);
-            let k = match pad.tries {
-                n if blow && chain == PLAIN && p.state_time > LATE => (own + 1 + n % 2) % 3,
-                _ => own,
-            };
-            match k {
-                0 => b.a = true,
-                1 => b.b = true,
-                _ => b.c = true,
+            if age < TAP || (blow && age % AGAIN < TAP) {
+                match pad.blow {
+                    0 => b.a = true,
+                    1 => b.b = true,
+                    _ => b.c = true,
+                }
             }
         }
     }
@@ -765,9 +774,11 @@ impl World {
         }
         let (skills, build) = self.pad_build(i);
         let k = usize::from(pad.want);
-        let (pick, ready) = match build.skills.get(k) {
-            Some(s) => (*s, pad.cool[k] == 0),
-            None => (build.ultimate, self.pad_full(i)),
+        let (pick, ready) = if pad.want == ULT {
+            (build.ultimate, self.pad_full(i))
+        } else {
+            let has = Self::pad_has(&skills, &build, pad.want);
+            (has.then_some(pad.want), pad.cool[k] == 0)
         };
         let skill = pick.and_then(|k| skills[usize::from(k)].as_ref());
         let p = &mut self.players[i];
@@ -1154,12 +1165,16 @@ mod tests {
     fn each_move_has_its_button_and_asks_for_no_power() {
         let Some(w) = world(false) else { return };
         let full = w.players[0].power_max;
-        for (keys, states) in [("b", 1000..1010), ("c", 1010..1020), ("z", 3000..3050)] {
+        let skills = w.clone().pad_skills(0);
+        for (keys, k) in [("za", 0), ("zya", 1), ("zb", 2), ("zyb", 3), ("zc", 4)] {
+            let Some(states) = skills[k].as_ref().map(|s| &s.states) else {
+                continue;
+            };
             for stick in ["", "U", "L"] {
                 let no = begins(&w, &format!("{keys}{stick}"), 0);
                 assert!(
                     no.first().is_some_and(|n| states.contains(n)),
-                    "{keys} {no:?}"
+                    "{keys} {no:?} {states:?}"
                 );
             }
         }
@@ -1176,11 +1191,11 @@ mod tests {
     fn a_move_waits_and_an_ultimate_takes_the_bar() {
         let Some(mut w) = world(false) else { return };
         w.players[0].power = 1500;
-        run(&mut w, 2, "z");
+        run(&mut w, 2, "zc");
         run(&mut w, 2, "");
         assert_eq!(w.players[0].state_no, 3000);
         assert!(w.players[0].power >= 1500, "it is free");
-        assert_eq!(w.pad_view(0).unwrap().skills[2], Some(0.0));
+        assert_eq!(w.pad_view(0).unwrap().skills[4], Some(0.0));
         assert_eq!(w.pad_view(0).unwrap().skills[0], Some(1.0));
         for _ in 0..600 {
             run(&mut w, 1, "");
@@ -1191,7 +1206,7 @@ mod tests {
         // not yet, however often it is asked for
         let mut waited = 0;
         while w.players[0].state_no != 3000 && waited < 2000 {
-            run(&mut w, 1, if waited % 4 < 2 { "z" } else { "" });
+            run(&mut w, 1, if waited % 4 < 2 { "zc" } else { "" });
             waited += 1;
         }
         assert!((COOL[1] - 5..COOL[1] + 10).contains(&waited), "{waited}");
@@ -1218,7 +1233,8 @@ mod tests {
         assert!(!begin(&mut w, 1000), "it waits");
         assert!(begin(&mut w, 1010));
         assert!(begin(&mut w, 200), "a blow is no move");
-        assert!(!begin(&mut w, 1020), "one it did not take along");
+        w.walker_mut(1).pad.on = 0;
+        assert!(begin(&mut w, 1020), "it has them all");
         w.players[1].power = 0;
         assert!(!begin(&mut w, 3050));
         w.players[1].power = w.players[1].power_max;
@@ -1230,23 +1246,37 @@ mod tests {
     }
 
     #[test]
-    fn a_players_build_is_on_the_buttons() {
+    fn a_full_bar_waits_for_a_new_press() {
         let Some(mut w) = world(false) else { return };
-        let auto = w.pad_build(0).1;
-        let mut own = auto;
-        own.put(1);
-        assert!(own != auto && own.fits(&w.pad_skills(0)));
-        w.free.builds[0] = Some(own);
-        let no = begins(&w, "b", 0);
-        assert!(
-            no.first().is_some_and(|n| (1020..1030).contains(n)),
-            "{no:?}"
-        );
-        assert_eq!(w.pad_build(1).1, auto, "the other keeps its own");
-        // one it cannot take is not taken
-        own.skills = [Some(0), Some(0), None];
-        w.free.builds[0] = Some(own);
-        assert_eq!(w.pad_build(0).1, auto);
+        w.players[0].power = w.players[0].power_max - 1;
+        run(&mut w, 4, "s");
+        w.players[0].power = w.players[0].power_max;
+        for _ in 0..60 {
+            run(&mut w, 1, "s");
+            assert!(w.players[0].state_no < 3000, "held on");
+        }
+        assert!(!w.pad_view(0).unwrap().charging);
+        run(&mut w, 60, "");
+        run(&mut w, 3, "s");
+        assert!(w.players[0].state_no >= 3050);
+    }
+
+    #[test]
+    fn a_bar_fills_by_blows_and_charging_only() {
+        let Some(mut w) = world(false) else { return };
+        let p = &mut w.players[0];
+        (p.move_type, p.mctype, p.ctrl) = (MoveType::A, MoveContact::None, false);
+        assert!(!w.arena_earns(0), "a blow in the air");
+        w.players[0].mctype = MoveContact::Hit;
+        assert!(w.arena_earns(0));
+        (w.players[0].mctype, w.players[0].move_type) = (MoveContact::None, MoveType::H);
+        assert!(w.arena_earns(0));
+        w.players[0].move_type = MoveType::I;
+        assert!(w.arena_earns(0), "it charges");
+        w.players[0].ctrl = true;
+        assert!(!w.arena_earns(0), "it stands");
+        w.free.keys = false;
+        assert!(w.arena_earns(0), "elsewhere its own rules");
     }
 
     /// One with another form: state 700, and 701 leads back.
@@ -1331,40 +1361,63 @@ mod tests {
         let mut b = keys("ya");
         w.pad_read(0, &mut pad, &mut b);
         assert!(!pad.pad.guard && b.y && !b.a && !b.l && !b.r);
+        // back and a letter is a move, not one of them
+        let mut b = keys("");
+        w.pad_read(0, &mut pad, &mut b);
+        let mut b = keys("zya");
+        w.pad_read(0, &mut pad, &mut b);
+        assert!(!pad.pad.guard && !b.y && !b.a);
+        assert_eq!((pad.pad.want, pad.pad.want_time), (1, KEEP));
     }
 
+    /// Every press is one blow, whatever its letter and however long it is.
     #[test]
-    fn a_chain_is_the_builds() {
+    fn a_press_is_one_blow() {
+        for (k, key) in ["a", "b", "c"].into_iter().enumerate() {
+            // (his c is no blow)
+            for held in [1, 3, 90].into_iter().filter(|_| k < 2) {
+                let Some(mut w) = world(false) else { return };
+                let (mut blows, mut was) = (0, 0);
+                for t in 0..90 {
+                    run(&mut w, 1, if t < held { key } else { "" });
+                    let p = &w.players[0];
+                    let on = (200..1000).contains(&p.state_no) && !p.ctrl;
+                    let no = if on { p.state_no } else { 0 };
+                    blows += i32::from(no != 0 && no != was);
+                    was = no;
+                }
+                assert_eq!(blows, 1, "{key} {held}");
+            }
+            // which of them went to the fighter
+            let Some(mut w) = world(false) else { return };
+            let (mut pad, mut b) = (w.walker(0), keys(key));
+            w.pad_read(0, &mut pad, &mut b);
+            assert_eq!([b.a, b.b, b.c], std::array::from_fn(|n| n == k));
+        }
+    }
+
+    /// Pressed a little early, in the middle of a blow, it still counts; the
+    /// next blow ends that.
+    #[test]
+    fn a_blow_pressed_early_is_kept() {
         let Some(mut w) = world(false) else { return };
         let mut pad = w.walker(0);
-        let sent = |w: &mut World, pad: &mut Walker, chain: u8| {
-            w.players[0].move_type = MoveType::A;
-            (w.players[0].state_no, w.players[0].state_time) = (200, 5);
-            w.players[0].ctrl = false;
-            pad.pad.chain = chain;
-            (pad.pad.tap, pad.pad.wait, pad.pad.held) = (0, 0, 0);
-            let mut b = keys("a");
-            w.pad_read(0, pad, &mut b);
-            (b.a, b.b, b.c)
-        };
-        for k in 0..3 {
-            assert_eq!(sent(&mut w, &mut pad, k), (true, false, false));
+        let p = &mut w.players[0];
+        (p.move_type, p.state_no, p.ctrl) = (MoveType::A, 200, false);
+        let mut sent = 0;
+        for t in 0..KEEP + 6 {
+            let mut b = keys(if t == 0 { "b" } else { "" });
+            w.pad_read(0, &mut pad, &mut b);
+            sent += i32::from(b.b);
         }
-        assert_eq!(sent(&mut w, &mut pad, 3), (false, false, false), "over");
-        // one's own, and a move on a button at its end
-        let mut own = w.pad_build(0).1;
-        assert!(own.link(1, 1) && own.link(2, 2) && own.link(3, BLOWS + 1));
-        w.free.builds[0] = Some(own);
-        assert_eq!(sent(&mut w, &mut pad, 1), (false, true, false));
-        assert_eq!(sent(&mut w, &mut pad, 2), (false, false, true));
-        assert_eq!(sent(&mut w, &mut pad, 3), (false, false, false));
-        assert_eq!(pad.pad.want_time, 0, "the last blow lands first");
-        w.players[0].mctype = MoveContact::Hit;
-        sent(&mut w, &mut pad, 3);
-        assert_eq!((pad.pad.want, pad.pad.want_time), (1, KEEP));
-        (pad.pad.want_time, pad.pad.cool[1]) = (0, 60);
-        sent(&mut w, &mut pad, 3);
-        assert_eq!(pad.pad.want_time, 0, "it waits still");
+        assert_eq!(sent, KEEP / AGAIN * TAP);
+        let mut b = keys("");
+        w.pad_read(0, &mut pad, &mut b);
+        let mut b = keys("b");
+        w.pad_read(0, &mut pad, &mut b);
+        *w.walker_mut(0) = pad;
+        w.pad_links(0, 210);
+        assert_eq!(w.walker(0).pad.tap, 0);
     }
 
     #[test]
@@ -1510,23 +1563,6 @@ mod tests {
         assert!(w.free_spot(0).z - from < 70.0 * w.depth_unit());
         run(&mut w, REFILL as usize * 3, "");
         assert_eq!(w.walker(0).pad.charges, DASHES);
-    }
-
-    #[test]
-    fn a_held_blow_keeps_coming() {
-        let Some(mut w) = world(false) else { return };
-        w.free_put(0, 0.0, 0.0);
-        w.free_put(1, 35.0 * w.depth_unit(), 0.0);
-        let life = w.players[1].life;
-        let mut blows = 0;
-        let mut was = 0;
-        for _ in 0..120 {
-            run(&mut w, 1, "a");
-            let p = &w.players[0];
-            blows += i32::from(p.move_type == MoveType::A && p.state_no != was);
-            was = p.state_no;
-        }
-        assert!(blows >= 2 && w.players[1].life < life, "{blows}");
     }
 
     /// Where a fighter is on a phone's screen around the aim: its middle,
