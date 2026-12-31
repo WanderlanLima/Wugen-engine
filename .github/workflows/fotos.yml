@@ -56,8 +56,16 @@ jobs:
             n1=$1; q=$2; shift 2
             env WUGEN_OLHO=1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$q RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR "$@" timeout 600 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $X --window 800x360 --frames $(( ${q##*,} + 10 )) --shot $F/$n1.png > $F/$n1.log 2>&1 || echo "$n1 saiu com $?"
           }
-          WUGEN_DIAG=1 X= timeout 300 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl --frames 5 > d.log 2>&1 || true
-          grep -a DIAG d.log > $F/diag.txt; wc -l $F/diag.txt
+          export -f um; export n R F
+          P=2000,2300,2600,2900,3200,3500,3800,4100,4400,4700,5000,5400
+          L=2000,2500,3000,3500,4000,4500,5000,5500,6000,6600,7200,8000
+          printf '%s\n' "passeio0 $P WUGEN_ROBO=0 WUGEN_QUIETO=1 X=" "passeio1 $P WUGEN_ROBO=45 X=--ai=8" "passeio2 $P WUGEN_ROBO=90 WUGEN_QUIETO=1 X=" "passeio3 $P WUGEN_ROBO=135 X=--ai=8" "luta1 $L X=--watch=--seed=3" "luta2 $L X=--watch=--seed=8" > /tmp/lista
+          rodar() { set -- $1; X=$(echo "${@: -1}" | sed 's/^X=//; s/=/ /g'); export X; set -- "${@:1:$#-1}"; um "$@"; }
+          export -f rodar
+          xargs -P 4 -d '\n' -I{} bash -c 'rodar "{}"' < /tmp/lista
+          cd $F; grep -aE 'MAPA|ROBO|CHEGOU|DESISTIU|PRESO|OLHO|panick|ERROR|stuck' *.log | cut -c1-260 > resumo.txt; wc -l resumo.txt
+          for k in passeio luta; do montage $(ls $k*-*.png | sort -V) -tile 6x -geometry 320x144+1+1 -background black $n-$k.jpg || true; done
+          rm -f *.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "foto-${{ strategy.job-index }}", path: fotos}
