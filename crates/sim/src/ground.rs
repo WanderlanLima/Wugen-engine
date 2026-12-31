@@ -380,14 +380,14 @@ fn extent(tris: impl Iterator<Item = [[f32; 3]; 3]>, u: f32) -> Option<[usize; 4
 
 /// Where a fight that began at `home` may go: all of the circle `round`
 /// cells about it, and past that wherever the floor goes on, over its hills
-/// up to its walls, its big holes and its end (`seen` cells before it toward
+/// up to its walls, its big holes and its end (`front` cells before it toward
 /// the camera). `h` in 320x240 units; `bare`: nothing at all is drawn in a
 /// cell.
 fn fence(
     h: &[f32],
     [w, d]: [usize; 2],
     home: usize,
-    [round, seen]: [f32; 2],
+    [round, front]: [f32; 2],
     bare: impl Fn(usize) -> bool,
 ) -> Vec<Shut> {
     let n = w * d;
@@ -436,7 +436,7 @@ fn fence(
         }
     }
     let by = (LYING / CELL) as usize;
-    let front = seen as usize;
+    let front = front as usize;
     let near = |c: usize| {
         let (x, z) = place(c);
         x < by || z < by || x + by >= w || z + front >= d
