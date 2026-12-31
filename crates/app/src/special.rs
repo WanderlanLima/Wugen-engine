@@ -12,8 +12,8 @@ use crate::lang::{t, tf};
 /// arcade ladder.
 fn ways(arena: &str, input: &crate::config::Input) -> Value {
     let brawl = arena == "brawl";
-    json!([
-        {
+    let mut out = vec![
+        json!({
             "id": "one",
             "icon": "versus",
             "title": t("special.one"),
@@ -26,20 +26,74 @@ fn ways(arena: &str, input: &crate::config::Input) -> Value {
                 t("special.arena_keys").to_string()
             },
             "action": format!("mode:{arena}"),
-        },
-        {
+        }),
+        json!({
             "id": "arcade",
             "icon": "arcade",
             "title": if brawl { t("special.brawl_arcade") } else { t("special.free_arcade") },
             "desc": tf("special.arcade_desc", &[("n", &crate::challenge::LADDER)]),
             "note": t("special.arcade_note"),
             "action": format!("mode:{arena}_arcade"),
-        },
-    ])
+        }),
+    ];
+    if brawl {
+        out.push(json!({
+            "id": "rules",
+            "icon": "mechanics",
+            "title": t("special.rules"),
+            "desc": t("special.rules_desc"),
+            "note": t("special.rules_note"),
+            "action": "arena:rules",
+        }));
+    }
+    Value::Array(out)
+}
+
+/// The switches of an Arena Brawl ([`crate::config::GameCfg::brawl_rule`]).
+pub const RULES: [&str; 5] = ["fly", "clash", "launch", "fast", "elements"];
+
+/// Their page (`rules` is open): one row each.
+pub fn rules(game: &crate::config::GameCfg, page: &str) -> Value {
+    if page != "rules" {
+        return json!([]);
+    }
+    let mut game = game.clone();
+    let texts = [
+        ("star", t("special.rule_fly"), t("special.rule_fly_desc")),
+        (
+            "versus",
+            t("special.rule_clash"),
+            t("special.rule_clash_desc"),
+        ),
+        (
+            "arena",
+            t("special.rule_launch"),
+            t("special.rule_launch_desc"),
+        ),
+        ("bolt", t("special.rule_fast"), t("special.rule_fast_desc")),
+        (
+            "challenge",
+            t("special.rule_elements"),
+            t("special.rule_elements_desc"),
+        ),
+    ];
+    let row = |(id, (icon, title, desc)): (&str, (&str, &str, &str))| {
+        let on = game.brawl_rule(id).is_some_and(|b| *b);
+        json!({
+            "id": id, "icon": icon, "title": title, "desc": desc,
+            "on": on, "off": !on,
+            "note": if on { t("common.on") } else { t("common.off") },
+            "action": format!("rule:{id}"),
+        })
+    };
+    RULES.into_iter().zip(texts).map(row).collect()
 }
 
 /// The cards in order, or the ways to fight in `arena`; an ARENA its owner took out of the menu is not here.
 pub fn cards(input: &crate::config::Input, arena: &str) -> Value {
+    if arena == "rules" {
+        return json!([]);
+    }
     if !arena.is_empty() {
         return ways(arena, input);
     }

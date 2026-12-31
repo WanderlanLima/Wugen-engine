@@ -83,6 +83,7 @@ mod cupscreen;
 mod debugger;
 mod deck;
 mod dojogen;
+mod elements;
 mod events;
 mod fieldfont;
 mod fightfx;

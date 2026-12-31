@@ -4474,6 +4474,7 @@ impl Match {
         }
         if let Some(sv) = stage_visual.as_ref().filter(|_| !no_bg) {
             self.draw_floor_fx(r, &items, ground - cam_y, sv.reflection, true);
+            crate::elements::draw(&self.world, r, ground - cam_y);
             let shadow = crate::stage::FloorFx {
                 soft: sv.shadow.soft || free.is_some(),
                 ..sv.shadow

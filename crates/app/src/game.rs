@@ -1292,6 +1292,24 @@ impl Shell {
             self.reload_motif();
             self.reopen_options();
         }
+        // an Arena Brawl's switches are kept as they are pressed
+        if let Screen::Ui(u) = &mut self.screen
+            && u.kind == UiKind::Special
+            && std::mem::take(&mut u.dirty)
+        {
+            for id in crate::special::RULES {
+                let mut to = u.config.game.clone();
+                let on = to.brawl_rule(id).is_some_and(|b| *b);
+                for c in [&mut self.config.game, &mut self.saved.game] {
+                    if let Some(b) = c.brawl_rule(id) {
+                        *b = on;
+                    }
+                }
+            }
+            if let Err(e) = self.saved.save(&self.lib.root) {
+                log::warn!("the arena's switches not saved: {e}");
+            }
+        }
         self.settings_request();
         self.track_unsaved();
     }
@@ -4354,6 +4372,7 @@ impl Shell {
             Screen::Match(m) => {
                 let game = &self.config.game;
                 (m.feel.still, m.feel.soft) = (game.arena_still, game.arena_soft);
+                m.feel.wild = game.wild();
                 // START, Esc or a pad's Select/Back opens the pause menu in
                 // local matches (S is the fighters' button: power charge, taunts)
                 // START ending a training recording does nothing else

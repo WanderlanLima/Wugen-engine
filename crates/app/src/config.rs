@@ -297,6 +297,12 @@ pub struct GameCfg {
     /// (`rugen_sim::free::Feel`).
     pub arena_still: bool,
     pub arena_soft: bool,
+    /// Arena Brawl's switches (`rugen_sim::free::Wild`), on SPECIAL's page.
+    pub brawl_fly: bool,
+    pub brawl_clash: bool,
+    pub brawl_launch: bool,
+    pub brawl_fast: bool,
+    pub brawl_elements: bool,
     /// Ikemen's dizzy (stun) in offline fights (`rugen_sim::stun`).
     pub dizzy: bool,
     /// Ikemen's guard break in offline fights.
@@ -411,6 +417,28 @@ pub const LIFE_DEFAULT: i32 = 1000;
 const OLD_LIFE_DEFAULT: i32 = 5000;
 
 impl GameCfg {
+    pub fn wild(&self) -> rugen_sim::free::Wild {
+        rugen_sim::free::Wild {
+            fly: self.brawl_fly,
+            clash: self.brawl_clash,
+            launch: self.brawl_launch,
+            fast: self.brawl_fast,
+            elements: self.brawl_elements,
+        }
+    }
+
+    /// The switch of an Arena Brawl called `id`.
+    pub fn brawl_rule(&mut self, id: &str) -> Option<&mut bool> {
+        Some(match id {
+            "fly" => &mut self.brawl_fly,
+            "clash" => &mut self.brawl_clash,
+            "launch" => &mut self.brawl_launch,
+            "fast" => &mut self.brawl_fast,
+            "elements" => &mut self.brawl_elements,
+            _ => return None,
+        })
+    }
+
     /// A file from before the default of 1000: the old one it still holds
     /// becomes the new one, once.
     fn migrate_life(&mut self) {
@@ -440,6 +468,11 @@ impl Default for GameCfg {
             fast_fall: false,
             arena_still: false,
             arena_soft: false,
+            brawl_fly: true,
+            brawl_clash: true,
+            brawl_launch: true,
+            brawl_fast: true,
+            brawl_elements: true,
             dizzy: true,
             guard_break: true,
             just_defend: true,

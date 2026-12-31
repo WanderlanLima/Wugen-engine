@@ -1,0 +1,188 @@
+//! An Arena Brawl's burning, frozen and crackling ground
+//! ([`rugen_sim::elements`]), drawn under the fighters.
+
+use rugen_render::{Blend, Quad, Renderer, Tint};
+use rugen_sim::elements::{Element, Patch};
+use rugen_sim::world::World;
+use std::f32::consts::TAU;
+
+/// Corners of a disc's edge.
+const SIDES: usize = 12;
+/// It comes up and goes away in so many ticks.
+const COMES: f32 = 8.0;
+const GOES: f32 = 60.0;
+
+/// A number from 0 to 1 that is always the same for `n`.
+fn chance(n: u32) -> f32 {
+    let n = n.wrapping_mul(0x9e37_79b9) ^ 0x5bd1_e995;
+    let n = (n ^ (n >> 15)).wrapping_mul(0x85eb_ca6b);
+    ((n ^ (n >> 13)) & 0xffff) as f32 / 65535.0
+}
+
+struct Pen<'a> {
+    w: &'a World,
+    r: &'a mut Renderer,
+    /// Where the floor's 0 is on the screen.
+    floor: f32,
+}
+
+impl Pen<'_> {
+    /// A place on the patch's ground, `up` over it.
+    fn at(&self, q: &Patch, [x, z]: [f32; 2], up: f32) -> [f32; 2] {
+        let [x, lift, ..] = self
+            .w
+            .free_point([q.at[0] + x * q.r, q.at[1] + z * q.r, q.at[2] + up]);
+        [x, self.floor + lift]
+    }
+
+    fn quad(&mut self, corners: [[f32; 2]; 4], color: [f32; 4], glows: bool) {
+        self.r.draw_quad(&Quad {
+            tex: self.r.white(),
+            pal: None,
+            corners,
+            color,
+            tint: Tint::default(),
+            blend: if glows {
+                Blend::Add { src: 255, dst: 255 }
+            } else {
+                Blend::Alpha
+            },
+            clip: None,
+            strips: 1,
+        });
+    }
+
+    /// A disc of `size` (1 = the patch), its edge uneven by the patch's own
+    /// chance.
+    fn disc(&mut self, q: &Patch, seed: u32, size: f32, color: [f32; 4], glows: bool) {
+        let mid = self.at(q, [0.0; 2], 0.0);
+        let edge = |k: usize| {
+            let k = k % SIDES;
+            let a = k as f32 / SIDES as f32 * TAU;
+            let far = size * (0.82 + 0.18 * chance(seed + k as u32));
+            [a.cos() * far, a.sin() * far]
+        };
+        // (two sides a quad: no fold in the middle)
+        for k in (0..SIDES).step_by(2) {
+            let p = [0, 1, 2].map(|n| self.at(q, edge(k + n), 0.0));
+            self.quad([mid, p[0], p[1], p[2]], color, glows);
+        }
+    }
+
+    /// A thin line on the ground.
+    fn line(&mut self, a: [f32; 2], b: [f32; 2], wide: f32, color: [f32; 4], glows: bool) {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-3);
+        let (nx, ny) = (-dy / l * wide, dx / l * wide);
+        let corners = [
+            [a[0] + nx, a[1] + ny],
+            [b[0] + nx, b[1] + ny],
+            [b[0] - nx, b[1] - ny],
+            [a[0] - nx, a[1] - ny],
+        ];
+        self.quad(corners, color, glows);
+    }
+}
+
+/// Every patch, the ones that glow after the others.
+pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
+    if w.patches().is_empty() {
+        return;
+    }
+    let u = w.depth_unit();
+    let mut pen = Pen { w, r, floor };
+    let seed = |q: &Patch| (q.at[0] as i32 as u32).wrapping_mul(31) ^ (q.at[1] as i32 as u32);
+    let shown = |q: &Patch| {
+        (q.age as f32 / COMES)
+            .min(q.left as f32 / GOES)
+            .clamp(0.0, 1.0)
+    };
+    for q in w.patches() {
+        let (s, a) = (seed(q), shown(q));
+        match q.kind {
+            Element::Fire => {
+                pen.disc(q, s, 1.0, [0.10, 0.04, 0.02, 0.45 * a], false);
+                pen.disc(q, s + 50, 0.72, [0.07, 0.02, 0.01, 0.45 * a], false);
+            }
+            Element::Ice => {
+                pen.disc(q, s, 1.0, [0.55, 0.82, 0.98, 0.42 * a], false);
+                pen.disc(q, s + 50, 0.78, [0.82, 0.95, 1.0, 0.40 * a], false);
+                for k in 0..5 {
+                    // cracks from the middle
+                    let t = (k as f32 + chance(s + 80 + k)) / 5.0 * TAU;
+                    let (p, m) = (
+                        pen.at(q, [t.cos() * 0.8, t.sin() * 0.8], 0.0),
+                        pen.at(q, [t.cos() * 0.15, t.sin() * 0.15], 0.0),
+                    );
+                    pen.line(m, p, 0.5 * u, [1.0, 1.0, 1.0, 0.65 * a], false);
+                }
+            }
+            Element::Shock => pen.disc(q, s, 0.95, [0.10, 0.10, 0.28, 0.40 * a], false),
+        }
+    }
+    for q in w.patches() {
+        let (s, a) = (seed(q), shown(q));
+        match q.kind {
+            Element::Fire => {
+                let beat = (q.age as f32 * 0.25).sin() * 0.05;
+                pen.disc(
+                    q,
+                    s + 50,
+                    0.7,
+                    [0.75 * a, (0.22 + beat) * a, 0.02, 1.0],
+                    true,
+                );
+                let n = (q.r / (6.0 * u)).clamp(4.0, 9.0) as u32;
+                for k in 0..n {
+                    // a flame rises, thins and begins again somewhere else
+                    let clock = q.age as u32 + (chance(s + k) * 26.0) as u32;
+                    let (life, t) = (clock / 26, (clock % 26) as f32 / 26.0);
+                    let place = s ^ life.wrapping_mul(97).wrapping_add(k * 13);
+                    let (turn, far) = (chance(place) * TAU, chance(place + 1).sqrt() * 0.8);
+                    let on = [turn.cos() * far, turn.sin() * far];
+                    let tall = (10.0 + 12.0 * chance(place + 2)) * u;
+                    let foot = pen.at(q, on, tall * t * 0.7);
+                    let tip = pen.at(q, on, tall * (0.5 + t));
+                    let wide = 3.2 * u * (1.0 - t);
+                    let mid = [foot[0], foot[1] + (tip[1] - foot[1]) * 0.35];
+                    let c = (1.0 - t) * a;
+                    let body = [foot, [mid[0] - wide, mid[1]], tip, [mid[0] + wide, mid[1]]];
+                    pen.quad(body, [0.95 * c, 0.42 * c, 0.06 * c, 1.0], true);
+                    let core = body.map(|p| [mid[0] + (p[0] - mid[0]) * 0.5, p[1]]);
+                    pen.quad(core, [0.5 * c, 0.4 * c, 0.1 * c, 1.0], true);
+                }
+            }
+            Element::Ice => {}
+            Element::Shock => {
+                pen.disc(q, s, 0.8, [0.05 * a, 0.10 * a, 0.30 * a, 1.0], true);
+                for k in 0..4u32 {
+                    // a bolt over the ground, another one every few ticks
+                    let n = s ^ (q.age as u32 / 4).wrapping_mul(131).wrapping_add(k * 17);
+                    if chance(n) < 0.3 {
+                        continue;
+                    }
+                    let turn = chance(n + 1) * TAU;
+                    let mut last = pen.at(q, [turn.cos() * 0.9, turn.sin() * 0.9], 0.0);
+                    for j in 1..5u32 {
+                        let t = 0.9 - 0.4 * j as f32;
+                        let off = (chance(n + 1 + j) - 0.5) * 0.6;
+                        let on = [
+                            turn.cos() * t - turn.sin() * off,
+                            turn.sin() * t + turn.cos() * off,
+                        ];
+                        let next = pen.at(q, on, 3.0 * u * chance(n + 9 + j));
+                        pen.line(last, next, 1.3 * u, [0.1 * a, 0.25 * a, 0.7 * a, 1.0], true);
+                        pen.line(
+                            last,
+                            next,
+                            0.45 * u,
+                            [0.8 * a, 0.85 * a, 0.5 * a, 1.0],
+                            true,
+                        );
+                        last = next;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -169,6 +169,37 @@ pub struct Feel {
     /// An attack turns to the enemy only a little, and one out of a run, a
     /// dash or flight goes on the way it went.
     pub soft: bool,
+    /// What an Arena Brawl allows.
+    pub wild: Wild,
+}
+
+/// The switches of an Arena Brawl (BEYOND's `toggles`). The default is what
+/// it was before there were any: recordings of then play on.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Wild {
+    pub fly: bool,
+    /// Attacks that meet cancel each other.
+    pub clash: bool,
+    /// Big blows throw far, spike, and walls stop who is thrown.
+    pub launch: bool,
+    /// Faster walks and runs, higher jumps.
+    pub fast: bool,
+    /// Blows set the ground on fire, freeze or electrify it
+    /// ([`crate::elements`]).
+    pub elements: bool,
+}
+
+impl Default for Wild {
+    fn default() -> Self {
+        Self {
+            fly: true,
+            clash: true,
+            launch: true,
+            fast: true,
+            elements: false,
+        }
+    }
 }
 
 impl Feel {
@@ -221,6 +252,7 @@ pub struct Free {
     shots: Vec<Spot>,
     pub cam: Cam,
     pub feel: Feel,
+    pub(crate) elements: crate::elements::Elements,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -792,6 +824,7 @@ impl World {
             return;
         }
         self.brawl_step();
+        self.elements_step();
         for i in 0..self.players.len() {
             let p = &self.players[i];
             if p.removed || p.pause_bool || p.hit_pause_time > 0 || p.helper_index > 0 {
@@ -963,6 +996,7 @@ impl World {
         }
         self.brawl_steer(i, [line.x, line.z]);
         self.pad_carry(i);
+        self.elements_slip(i, [line.x, line.z]);
         // what it made starts on its line, or on its enemy's place
         let enemy = self.nearest_enemy(i).map(|e| Spot {
             ang: line.ang,

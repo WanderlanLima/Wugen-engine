@@ -972,6 +972,24 @@ em OPÇÕES › GAMEPLAY e no painel EXIBIÇÃO do Treino. O padrão não mudou.
 Em `b621471`: sim 234, app 378 e render 4 passaram. O computador voando atrás
 do inimigo está programado, mas não foi visto numa foto nem tem teste próprio.
 
+### Mecânicas e elementos do Arena Brawl (31/12/2026)
+
+Pedido do dono, a partir do BEYOND 1.0.9 (`toggles` em `ArenaFree.lua`, `vxIgnite`,
+`vxFreeze`, `vxElectrify` no motor).
+
+- SPECIAL › ARENA BRAWL › MECÂNICAS: voo, choque de golpes, arremessos, velocidade
+  e elementos, todos ligados. `GameCfg::brawl_*`, `sim/src/free.rs` `Wild` (dentro
+  de `Feel`, então o replay guarda; replays antigos ficam sem elementos). Só o tema
+  Strike tem a página. Nunca no online.
+- `sim/src/elements.rs`: ajudante ou projétil cuja caixa de ataque chega perto do
+  chão deixa uma mancha. Fogo 360 ticks, 6 de vida a cada 10 (nunca o último ponto,
+  poupa o time de quem fez); gelo 600, escorrega (0,88) para todos; eletricidade
+  300, anda a 60 % (no BEYOND é só visual).
+- O elemento vem do nome do lutador (`KNOWN`) ou das cores do desenho (`tell`). Pela
+  cor o BEYOND só acha fogo; aqui também amarelo e azul forte = eletricidade, azul
+  claro = gelo. É palpite: se errar com um lutador, pôr o nome dele em `KNOWN`.
+- Desenho: `app/src/elements.rs`.
+
 ### Arcade nas arenas 3D (29/12/2026)
 
 - Em ESPECIAIS, FREE ARENA e ARENA BRAWL abrem uma escolha: CONTRA A CPU ou

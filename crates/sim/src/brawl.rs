@@ -155,6 +155,8 @@ pub(crate) struct Bout {
     /// The last place it got away from, and ticks since.
     spot: [f32; 2],
     stuck: i32,
+    /// How far it went last tick ([`crate::elements`]).
+    pub slide: [f32; 2],
 }
 
 impl Bout {
@@ -182,6 +184,11 @@ impl Free {
 impl World {
     pub fn in_brawl(&self) -> bool {
         self.free.brawl && self.in_free()
+    }
+
+    /// An Arena Brawl with its fast moves on?
+    fn swift(&self) -> bool {
+        self.in_brawl() && self.free.feel.wild.fast
     }
 
     /// Is `i` flying?
@@ -382,7 +389,10 @@ impl World {
         }
         let up = -p.pos[1] * self.local_scale(i) > OFF * self.depth_unit();
         if p.state_type == StateType::A && p.ctrl && p.move_type == MoveType::I {
-            w.bout.want |= press && up && self.players[self.power_owner(i)].power > 0;
+            w.bout.want |= press
+                && up
+                && self.free.feel.wild.fly
+                && self.players[self.power_owner(i)].power > 0;
             return true;
         }
         false
@@ -448,20 +458,26 @@ impl World {
         if !p.ctrl {
             return false;
         }
-        let power = self.players[self.power_owner(i)].power;
+        let flies = self.may_fly(i);
+        let hop = if self.swift() { HOP } else { LOW_HOP };
         let far_up = (up_there && higher > 50.0) || (wall && w.bout.over > CLIMB * u);
         if airborne {
             // near the top of the jump
-            w.bout.want = far_up && power > 200 && p.vel[1] > -1.0;
+            w.bout.want = far_up && flies && p.vel[1] > -1.0;
             return false;
         }
-        if wall && w.bout.over > HOP * u && power <= 200 && w.keep <= 0 && w.bout.way.is_none() {
+        if wall && w.bout.over > hop * u && !flies && w.keep <= 0 && w.bout.way.is_none() {
             // no power to fly
             self.brawl_along(w);
             return false;
         }
         (wall || (up_there && higher > 50.0 && self.rng.below(40) == 0))
             && p.state_type == StateType::S
+    }
+
+    /// The computer flies with some power to spare.
+    fn may_fly(&self, i: usize) -> bool {
+        self.free.feel.wild.fly && self.players[self.power_owner(i)].power > 200
     }
 
     /// Along a wall for a while.
@@ -520,10 +536,11 @@ impl World {
         w.bout.look -= 1;
         if w.bout.look <= 0 || w.bout.way.is_some_and(|q| off(q) < 20.0 * u) {
             let brawl = self.in_brawl();
-            let flies = w.bout.fly || self.players[self.power_owner(i)].power > 200;
+            let flies = w.bout.fly || self.may_fly(i);
             let climb = match (brawl, flies) {
                 (true, true) => f32::MAX,
-                (true, false) => HOP * u,
+                (true, false) if self.swift() => HOP * u,
+                (true, false) => LOW_HOP * u,
                 _ => LOW_WAY * u,
             };
             w.bout.look = WAY;
@@ -594,7 +611,7 @@ impl World {
                 w.bout.bounced = false;
             }
             let fell = std::mem::take(&mut w.bout.fell);
-            let want = std::mem::take(&mut w.bout.want);
+            let want = std::mem::take(&mut w.bout.want) && self.free.feel.wild.fly;
             // (some throws let go of who they held without giving it back)
             if p.state_no == 0
                 && !p.ctrl
@@ -610,6 +627,7 @@ impl World {
             }
             let p = &self.players[i];
             let ends = !p.alive() || self.round.round_state() != 2;
+            let swift = self.swift();
             let [jump, pull] = self.spring(i);
             let s = self.local_scale(i);
             *self.walker_mut(i) = w;
@@ -618,7 +636,7 @@ impl World {
                 self.change_state(i, 50, None, None);
             }
             if w.bout.fly {
-                self.fly_step(i, ends, jump * s);
+                self.fly_step(i, ends || !self.free.feel.wild.fly, jump * s);
                 continue;
             }
             // (a throw may hold its enemy in a state that is no hit)
@@ -657,7 +675,7 @@ impl World {
                 // (it goes on as the jump went)
                 (w.bout.flown, w.bout.climb) = (0, 0.0);
                 w.bout.glide = w.bout.air.take().unwrap_or_default();
-            } else if self.free.brawl && jumping && (40..200).contains(&p.state_no) {
+            } else if swift && jumping && (40..200).contains(&p.state_no) {
                 p.vel[1] -= pull * (1.0 - 1.0 / JUMP);
             }
         }
@@ -718,7 +736,7 @@ impl World {
 
     /// How much further what `i` does now takes it.
     pub(crate) fn brawl_pace(&self, i: usize) -> f32 {
-        if !self.in_brawl() || self.players[i].move_type != MoveType::I {
+        if !self.swift() || self.players[i].move_type != MoveType::I {
             return 1.0;
         }
         match self.players[i].state_no {
@@ -733,14 +751,14 @@ impl World {
     /// nor as fast as a dash.
     pub(crate) fn brawl_run(&self, own: f32, walk: f32) -> f32 {
         let least = self.brawl_walk(walk) * 2.0;
-        let own = own * if self.in_brawl() { RUN } else { 1.0 };
+        let own = own * if self.swift() { RUN } else { 1.0 };
         let most = crate::pad::DASH_SPEED * self.depth_unit() * 0.85;
         own.max(least).min(most)
     }
 
     /// The walk's speed on the floor.
     pub(crate) fn brawl_walk(&self, speed: f32) -> f32 {
-        speed * if self.in_brawl() { WALK } else { 1.0 }
+        speed * if self.swift() { WALK } else { 1.0 }
     }
 
     /// Show picture `t` ticks into `no`, by a clock of its own (the state
@@ -797,7 +815,13 @@ impl World {
             return false;
         }
         let along = w.stick != [0.0; 2] && w.bout.lift == 0;
-        let speed = walk * FLY * if along { FLY_ALONG } else { 1.0 };
+        let speed = walk
+            * FLY
+            * if along && self.swift() {
+                FLY_ALONG
+            } else {
+                1.0
+            };
         for (v, to) in w.bout.glide.iter_mut().zip(w.stick) {
             *v += (to * speed - *v) * GLIDE;
         }
@@ -882,7 +906,7 @@ impl World {
             .into_iter()
             .find(|v| *v >= 0.5 * s)
             .unwrap_or(2.4 * self.depth_unit())
-            * LEAP;
+            * if self.swift() { LEAP } else { 1.0 };
         let to = w.stick.map(|v| v * speed);
         let steers = w.stick != [0.0; 2];
         if w.bout.leap {
@@ -1025,7 +1049,13 @@ impl World {
             if airborne && !hurt && over <= ledge * u && p.move_type == MoveType::I {
                 let up = libm::sqrtf(2.0 * pull * (over + 6.0 * u) / s);
                 p.vel[1] = p.vel[1].min(-up);
-            } else if airborne && hurt && !w.bout.bounced && long >= WALL * u && !edge {
+            } else if airborne
+                && hurt
+                && (!self.free.brawl || self.free.feel.wild.launch)
+                && !w.bout.bounced
+                && long >= WALL * u
+                && !edge
+            {
                 // it stops there and falls
                 w.bout.bounced = true;
                 p.vel[0] = 0.0;
@@ -1093,7 +1123,7 @@ impl World {
 
     /// `c` just hit `g`: a big blow throws it far, one from above down.
     pub(crate) fn brawl_hit(&mut self, c: usize, g: usize) {
-        if !self.in_brawl() || self.players[g].helper_index > 0 {
+        if !self.in_brawl() || !self.free.feel.wild.launch || self.players[g].helper_index > 0 {
             return;
         }
         let u = self.depth_unit();
@@ -1725,5 +1755,72 @@ mod tests {
             Some(w.deep_checksum())
         };
         assert_eq!(play(), play());
+    }
+
+    /// Fire takes life from the other side only and never the last of it;
+    /// on ice a walk slides on; electricity slows it.
+    #[test]
+    fn the_ground_burns_freezes_and_crackles() {
+        use crate::elements::Element;
+        let go = |kind: Option<Element>, team: usize| {
+            let mut w = world()?;
+            w.free.feel.wild.elements = true;
+            stand(&mut w, 0, 0.0, 0.0);
+            stand(&mut w, 1, 0.0, -400.0);
+            if let Some(kind) = kind {
+                w.mark(kind, [0.0, 0.0, 0.0], 60.0, team);
+            }
+            let life = w.players[0].life;
+            run(&mut w, 8, "D");
+            let walked = w.free_spot(0).z;
+            run(&mut w, 8, "");
+            let slid = w.free_spot(0).z - walked;
+            run(&mut w, 24, "");
+            Some((walked, slid, life - w.players[0].life))
+        };
+        let Some((walked, slid, lost)) = go(None, 0) else {
+            return;
+        };
+        assert!(walked > 5.0 && lost == 0, "{walked} {lost}");
+        let (_, _, burnt) = go(Some(Element::Fire), 1).unwrap();
+        assert!((12..=24).contains(&burnt), "{burnt}");
+        assert_eq!(go(Some(Element::Fire), 0).unwrap().2, 0);
+        let ice = go(Some(Element::Ice), 0).unwrap();
+        assert!(
+            ice.0 < walked && ice.1 > slid + 1.0 && ice.2 == 0,
+            "{ice:?}"
+        );
+        let shock = go(Some(Element::Shock), 1).unwrap();
+        assert!(shock.0 < walked * 0.8 && shock.2 == 0, "{shock:?}");
+    }
+
+    /// Each switch of [`crate::free::Wild`] takes its own thing away.
+    #[test]
+    fn the_switches_of_a_brawl() {
+        let Some(mut w) = world() else { return };
+        let walks = |w: &mut World| {
+            stand(w, 0, 0.0, 0.0);
+            stand(w, 1, 0.0, -400.0);
+            run(w, 10, "D");
+            let z = w.free_spot(0).z;
+            run(w, 20, "");
+            z
+        };
+        let fast = walks(&mut w);
+        w.free.feel.wild.fast = false;
+        let slow = walks(&mut w);
+        assert!(slow > 1.0 && slow < fast * 0.8, "{slow} {fast}");
+        w.free.feel.wild.fly = false;
+        w.players[0].power = 3000;
+        for s in ["t", "", "", "", "", "", "", "", "t", "t", ""] {
+            run(&mut w, 2, s);
+            assert!(!w.flies(0));
+        }
+        // whoever flies when it is switched off comes down
+        w.free.feel.wild.fly = true;
+        w.walker_mut(0).bout.fly = true;
+        w.free.feel.wild.fly = false;
+        run(&mut w, 2, "");
+        assert!(!w.flies(0));
     }
 }

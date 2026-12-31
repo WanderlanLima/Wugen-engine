@@ -2333,6 +2333,8 @@ impl UiScreen {
             }),
             UiKind::Special => json!({
                 "cards": crate::special::cards(&self.config.input, self.special),
+                "rules": crate::special::rules(&self.config.game, self.special),
+                "pick": if self.special == "rules" { t("special.rules") } else { t("special.pick") },
                 "profile": self.profile_json(),
                 "keys": self.keys_json(),
                 "version": env!("CARGO_PKG_VERSION"),
@@ -2840,7 +2842,7 @@ impl UiScreen {
             // from an arena's ways to fight back to the modes
             UiKind::Special if !self.special.is_empty() => {
                 sfx(sys.title.cancel_snd);
-                self.special = "";
+                self.special = if self.special == "rules" { "brawl" } else { "" };
                 self.refresh_data(sys);
                 None
             }
@@ -3328,7 +3330,19 @@ impl UiScreen {
         let arg2 = parts.next().unwrap_or("");
         match head {
             "arena" if self.kind == UiKind::Special => {
-                self.special = if arg == "brawl" { "brawl" } else { "free" };
+                self.special = match arg {
+                    "brawl" => "brawl",
+                    "rules" => "rules",
+                    _ => "free",
+                };
+                self.refresh_data(sys);
+                None
+            }
+            "rule" if self.kind == UiKind::Special => {
+                if let Some(on) = self.config.game.brawl_rule(arg) {
+                    *on = !*on;
+                    self.dirty = true;
+                }
                 self.refresh_data(sys);
                 None
             }

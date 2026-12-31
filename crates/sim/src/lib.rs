@@ -21,6 +21,7 @@ pub mod collision;
 pub mod command;
 pub mod context;
 pub mod depth;
+pub mod elements;
 pub mod explod;
 pub mod free;
 pub mod fx;
