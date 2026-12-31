@@ -11,7 +11,7 @@
 //! ([`crate::play::SimRules::painted`]).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use rugen_content::Library;
@@ -119,7 +119,7 @@ fn of_panel(p: &Panel) -> All {
     some.map(|(k, f)| (k.clone(), f.paint.clone())).collect()
 }
 
-fn read(file: &PathBuf) -> Option<All> {
+fn read(file: &Path) -> Option<All> {
     let text = std::fs::read_to_string(file).ok()?;
     match serde_json::from_str(&text) {
         Ok(a) => Some(a),
@@ -172,7 +172,7 @@ pub fn start(lib: &Library) {
 
 /// What is said of the fighters of `w`; `None`: nothing.
 pub fn of_world(w: &World) -> Option<Painted> {
-    let own = HERE.get().and_then(read);
+    let own = HERE.get().and_then(|f| read(f));
     let all = own.unwrap_or_else(|| of_panel(&crate::panel::get()));
     let mut out = Painted::default();
     for (slot, d) in out.iter_mut().zip(&w.data) {
