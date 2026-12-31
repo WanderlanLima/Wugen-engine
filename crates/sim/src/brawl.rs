@@ -1066,6 +1066,9 @@ struct Olho {
     deep: [f32; 8],
     still: [(i32, [f32; 2]); 8],
     told: bool,
+    went: [f32; 8],
+    back: [f32; 8],
+    thrown: [f32; 8],
 }
 static ROBO: std::sync::Mutex<Option<Robo>> = std::sync::Mutex::new(None);
 static OLHO: std::sync::Mutex<Option<Olho>> = std::sync::Mutex::new(None);
@@ -1088,7 +1091,7 @@ impl World {
 
     pub(crate) fn robo(&mut self) -> Option<crate::input::Buttons> {
         let a: f32 = std::env::var("WUGEN_ROBO").ok()?.parse().ok()?;
-        if !self.in_brawl() {
+        if !self.in_free() {
             return None;
         }
         if self.round.round_state() != 2 {
@@ -1203,7 +1206,7 @@ impl World {
     }
 
     pub(crate) fn vigia(&mut self) {
-        if !self.in_brawl() || self.round.round_state() != 2 || std::env::var("WUGEN_OLHO").is_err()
+        if !self.in_free() || self.round.round_state() != 2 || std::env::var("WUGEN_OLHO").is_err()
         {
             return;
         }
@@ -1284,6 +1287,52 @@ impl World {
             }
             if up > 260.0 {
                 say(&mut o.last, "ALTO", i, tag.clone());
+            }
+            if let Some(w) = o.at.get(now.len())
+                && who.len() > 1
+            {
+                let e = if i == who[0] { who[1] } else { who[0] };
+                let foe = self.free_spot(e);
+                let (dx, dz) = (foe.x / u - v[0], foe.z / u - v[1]);
+                let d = libm::hypotf(dx, dz).max(1.0);
+                let m = libm::hypotf(v[0] - w[0], v[1] - w[1]);
+                let near = ((v[0] - w[0]) * dx + (v[1] - w[1]) * dz) / d;
+                let free = p.move_type == MoveType::H
+                    && p.bind.is_none()
+                    && self.free.scene == 0
+                    && p.hit_pause_time <= 0
+                    && p.ghv.hitshaketime <= 0;
+                if free {
+                    o.thrown[i] += m;
+                    o.back[i] = (o.back[i] + near).max(0.0);
+                    if d > 150.0 && o.back[i] > 40.0 && m < 60.0 {
+                        say(
+                            &mut o.last,
+                            "VOLTA",
+                            i,
+                            format!("{:.0} a {d:.0} {tag}", o.back[i]),
+                        );
+                    }
+                    if o.went[i] > 6.0
+                        && m < 0.5
+                        && (p.vel[0] * self.local_scale(i) / u).abs() > 3.0
+                    {
+                        let wall = self.walker(i).bout.blocked > 0;
+                        let kind = if wall { "BATEU" } else { "PAREDE" };
+                        say(
+                            &mut o.last,
+                            kind,
+                            i,
+                            format!("vinha a {:.0} a {d:.0} {tag}", o.went[i]),
+                        );
+                    }
+                } else if p.move_type != MoveType::H {
+                    if o.thrown[i] > 250.0 {
+                        eprintln!("OLHO VOOU {f} l{i} {:.0} a {d:.0} {tag}", o.thrown[i]);
+                    }
+                    (o.back[i], o.thrown[i]) = (0.0, 0.0);
+                }
+                o.went[i] = if free { m } else { 0.0 };
             }
             if let Some(w) = o.at.get(now.len()) {
                 let m = libm::hypotf(v[0] - w[0], v[1] - w[1]);

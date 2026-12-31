@@ -23,6 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        modo: [brawl, livre]
         mapa:
           - "BT3_CityRuinsNight https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_CityRuinsNight-55479e9d.rgs"
           - "BT3_DesertEvening https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_DesertEvening-2d377f68.rgs"
@@ -42,29 +43,33 @@ jobs:
           - "Bleach_SokyokuHill https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/Bleach_SokyokuHill-13880565.rgs"
           - "StrangeDimension https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/StrangeDimension-ba92b634.rgs"
           - "MKDALostTomb https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/MKDALostTomb-0c2df463.rgs"
+        include:
+          - {modo: livre, mapa: "mbskyhigh https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/mbskyhigh-e5b42cf6.rgs"}
+          - {modo: livre, mapa: "UltimeciaCastleBridge https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/UltimeciaCastleBridge-18a25206.rgs"}
     steps:
       - uses: actions/download-artifact@v4
         with: {name: raiz, path: raiz}
       - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libasound2t64 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
       - name: Fotografar
         run: |
-          set -- ${{ matrix.mapa }}; n=$1; chmod +x raiz/rugen; mkdir -p raiz/chars raiz/stages fotos
+          M=${{ matrix.modo == 'brawl' && '--brawl' || '' }}; export M; set -- ${{ matrix.mapa }}; n=$1; chmod +x raiz/rugen; mkdir -p raiz/chars raiz/stages fotos
           curl -sSfL -o raiz/stages/$n.rgs $2
-          for c in Bardock-796af090 Minato-a62b7488; do curl -sSfL -o raiz/chars/${c%%-*}.rgc https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/$c.rgc; done
+          for c in Bardock-796af090 Minato-a62b7488 Kenshin-cfb61b2e; do curl -sSfL -o raiz/chars/${c%%-*}.rgc https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/$c.rgc; done
           R=$PWD/raiz; F=$PWD/fotos; cd raiz
           um() {
             n1=$1; q=$2; shift 2
-            env WUGEN_OLHO=1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$q RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR "$@" timeout 600 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $X --window 800x360 --frames $(( ${q##*,} + 10 )) --shot $F/$n1.png > $F/$n1.log 2>&1 || echo "$n1 saiu com $?"
+            for v in "$@"; do case $v in QUEM=*) export "$v";; esac; done
+            env WUGEN_OLHO=1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$q RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR "$@" timeout 600 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play ${QUEM:-Bardock} Minato --stage $n --root $R --free $M $X --window 800x360 --frames $(( ${q##*,} + 10 )) --shot $F/$n1.png > $F/$n1.log 2>&1 || echo "$n1 saiu com $?"
           }
           export -f um; export n R F
           P=2000,2300,2600,2900,3200,3500,3800,4100,4400,4700,5000,5400
           L=2000,2500,3000,3500,4000,4500,5000,5500,6000,6600,7200,8000
-          printf '%s\n' "passeio0 $P WUGEN_ROBO=0 WUGEN_QUIETO=1 X=" "passeio1 $P WUGEN_ROBO=45 X=--ai=8" "passeio2 $P WUGEN_ROBO=90 WUGEN_QUIETO=1 X=" "passeio3 $P WUGEN_ROBO=135 X=--ai=8" "luta1 $L X=--watch=--seed=3" "luta2 $L X=--watch=--seed=8" > /tmp/lista
+          printf '%s\n' "passeio0 $P WUGEN_ROBO=0 WUGEN_QUIETO=1 X=" "passeio1 $P WUGEN_ROBO=45 X=--ai=8" "passeio2 $P WUGEN_ROBO=90 WUGEN_QUIETO=1 X=" "passeio3 $P WUGEN_ROBO=135 X=--ai=8" "luta1 $L X=--watch=--seed=3" "luta2 $L QUEM=Kenshin X=--watch=--seed=8" > /tmp/lista
           rodar() { set -- $1; X=$(echo "${@: -1}" | sed 's/^X=//; s/=/ /g'); export X; set -- "${@:1:$#-1}"; um "$@"; }
           export -f rodar
           xargs -P 4 -d '\n' -I{} bash -c 'rodar "{}"' < /tmp/lista
           cd $F; grep -aE 'MAPA|ROBO|CHEGOU|DESISTIU|PRESO|OLHO|panick|ERROR|stuck' *.log | cut -c1-260 > resumo.txt; wc -l resumo.txt
-          for k in passeio luta; do montage $(ls $k*-*.png | sort -V) -tile 6x -geometry 320x144+1+1 -background black $n-$k.jpg || true; done
+          for k in passeio luta; do montage $(ls $k*-*.png | sort -V) -tile 6x -geometry 320x144+1+1 -background black $n-${{ matrix.modo }}-$k.jpg || true; done
           rm -f *.png
       - uses: actions/upload-artifact@v4
         if: always()
