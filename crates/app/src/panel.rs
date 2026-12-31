@@ -371,7 +371,6 @@ fn kept(lib: &Library) -> PathBuf {
 pub fn read_kept(lib: &Library) {
     crate::cardart::start(lib);
     crate::showcase::start(lib);
-    crate::paint::start(lib);
     if let Ok(text) = std::fs::read_to_string(kept(lib)) {
         match open(&text, crate::admin::own_key(lib).as_ref()) {
             Ok(p) => set(p),
