@@ -1303,7 +1303,8 @@ mod tests {
         for t in 0..200 {
             let p = &w.players[0];
             let blow = (200..1000).contains(&p.state_no) && !p.ctrl;
-            let slide = blow && p.state_time == 1 && !asked;
+            // (its button is up again)
+            let slide = blow && p.state_time == 5 && !asked;
             asked |= slide;
             run(
                 &mut w,
