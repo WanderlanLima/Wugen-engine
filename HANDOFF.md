@@ -925,9 +925,15 @@ Sim 240 e app 379 testes passaram. Os botões podem cobrir o inimigo à direita.
   (`scene.wgsl`, `gone`; `SceneView::open`), nos dois modos de arena.
 - Botões e direcional de toque ficam transparentes sobre um lutador
   (`touch.rs`, `under`/`given`; `Match::bodies`).
-- Free Arena: a luta segue num piso plano, mas tudo é desenhado na altura do
-  chão do mapa (`free.rs`, `relief`), e as paredes não passam do piso nem de
-  640 de largura (`ACROSS`), o que a câmera consegue mostrar.
+- Free Arena: desde 31/12/2026 usa o mesmo chão da Arena Brawl (`ground.rs`,
+  `brawl_ground`): mapa inteiro, câmera aberta, seta para o inimigo e computador
+  que contorna paredes. Só a Brawl voa, pula mais alto e arremessa mais longe
+  (`in_brawl`); o que é do chão pergunta `in_free`.
+- Nada invisível segura ninguém (31/12/2026). Muitos golpes jogam a vítima "até a
+  borda da tela" (`BackEdgeBodyDist`) e o estado seguinte a devolve. Para eles a
+  borda chega a 600 de onde o estado começou (`FLING`, `brawl_edges`), sem parar
+  ninguém, e `brawl_onward` não deixa a vítima voltar. Numa parede de verdade
+  ela para e cai, sem quicar.
 - Fotografados com roteiro: Free Arena 20 mapas, Arena Brawl 18. Falta o dono
   jogar. O pedaço branco do RockyArea, junto ao morro, foi corrigido.
 - Fotografar com no máximo duas lutas por vez: três e quatro derrubaram a
