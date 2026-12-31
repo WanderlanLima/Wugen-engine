@@ -63,6 +63,12 @@ const BOUNCE: f32 = 0.6;
 const POP: f32 = 0.5;
 /// A jump against a ledge this much over the feet gets up on it.
 const CLIMB: f32 = 45.0;
+/// Out of a valley without power to fly: a ledge this much over them.
+const OUT: f32 = 140.0;
+/// The computer jumps up on what is no higher than this, and looks for its
+/// way again after so many ticks.
+const HOP: f32 = 130.0;
+const WAY: i32 = 20;
 /// Fighters keep this far from a wall.
 const BODY: f32 = 8.0;
 /// How far off a wall is seen along a fighter's line.
@@ -124,6 +130,10 @@ pub(crate) struct Bout {
     /// ticks until that can happen again.
     shove: [f32; 2],
     dazed: i32,
+    /// The computer: where it goes first to get round a wall, and ticks
+    /// until it looks again.
+    way: Option<[f32; 2]>,
+    look: i32,
 }
 
 impl Free {
@@ -350,7 +360,7 @@ impl World {
             w.bout.want = far_up && power > 200 && p.vel[1] > -1.0;
             return false;
         }
-        if wall && w.bout.over > CLIMB * u && power <= 200 && w.keep <= 0 {
+        if wall && w.bout.over > HOP * u && power <= 200 && w.keep <= 0 && w.bout.way.is_none() {
             // no power to fly: along the wall for a while
             let side = if self.rng.below(2) == 0 { 1.0 } else { -1.0 };
             let [x, z] = w.stick;
@@ -360,6 +370,40 @@ impl World {
         }
         (wall || (up_there && higher > 50.0 && self.rng.below(40) == 0))
             && p.state_type == StateType::S
+    }
+
+    /// The computer's way to `e` when a wall is between them.
+    pub(crate) fn brawl_way(&self, i: usize, e: usize, w: &mut Walker) -> Option<[f32; 2]> {
+        let g = self.free.ground.as_ref().filter(|_| self.in_brawl())?;
+        let u = self.depth_unit();
+        let (at, to) = (self.free_spot(i), self.free_spot(e));
+        let (at, to) = ([at.x, at.z], [to.x, to.z]);
+        let off = |q: [f32; 2]| libm::hypotf(q[0] - at[0], q[1] - at[1]);
+        w.bout.look -= 1;
+        if w.bout.look <= 0 || w.bout.way.is_some_and(|q| off(q) < 20.0 * u) {
+            let flies = w.bout.fly || self.players[self.power_owner(i)].power > 200;
+            let climb = if flies { f32::MAX } else { HOP * u };
+            w.bout.look = WAY;
+            w.bout.way = (!g.clear(at, to, climb))
+                .then(|| g.way(at, to, climb))
+                .flatten();
+        }
+        let q = w.bout.way?;
+        let far = off(q);
+        (far > u).then(|| [(q[0] - at[0]) / far, (q[1] - at[1]) / far])
+    }
+
+    /// One that was falling when a blow put it in a state for the ground,
+    /// or one far under the floor: nothing else stops it there.
+    fn brawl_sinks(&mut self, i: usize) {
+        let deep = OFF * 10.0 * self.depth_unit() / self.local_scale(i);
+        let p = &mut self.players[i];
+        // (the common states of a fall go under it a little by themselves)
+        let stands = matches!(p.state_type, StateType::S | StateType::C)
+            && !(5000..5300).contains(&p.state_no);
+        if p.bind.is_none() && p.vel[1] > 0.0 && p.pos[1] > if stands { 0.0 } else { deep } {
+            (p.pos[1], p.old_pos[1], p.vel[1]) = (0.0, 0.0, 0.0);
+        }
     }
 
     /// Before the states run.
@@ -418,6 +462,9 @@ impl World {
             if w.bout.fly {
                 self.fly_step(i, ends, jump * s);
                 continue;
+            }
+            if hurt && self.free.scene <= 0 {
+                self.brawl_sinks(i);
             }
             // put on its feet in the middle of a fall (FIGHT does that): nothing
             // would stop it at the floor
@@ -806,8 +853,11 @@ impl World {
             (w.bout.blocked, w.bout.over) = (12, over);
             let [jump, pull] = self.spring(i);
             let edge = self.outside([to[0] + dx, to[1] + dz]);
+            let home = self.ground_at(self.brawl_home()).unwrap_or(0.0);
+            let low = w.y < home - CLIMB * u;
             let p = &mut self.players[i];
-            if airborne && !hurt && over <= CLIMB * u && p.move_type == MoveType::I {
+            let ledge = if low { OUT } else { CLIMB };
+            if airborne && !hurt && over <= ledge * u && p.move_type == MoveType::I {
                 let up = libm::sqrtf(2.0 * pull * (over + 6.0 * u) / s);
                 p.vel[1] = p.vel[1].min(-up);
             } else if airborne && hurt && !w.bout.bounced && long >= WALL * u && !edge {
@@ -1131,6 +1181,59 @@ mod tests {
             let p = &w.players[0];
             assert_eq!((p.pos[1], p.vel[1]), (0.0, 0.0), "{no} from {y}");
             assert!(p.ctrl, "{no} from {y}");
+        }
+    }
+
+    /// Hit while it falls, by a blow with a state of its own for the ground.
+    #[test]
+    fn nobody_sinks_into_the_floor() {
+        let Some(mut w) = world() else { return };
+        for (kind, most) in [(StateType::S, 9.0), (StateType::A, 90.0)] {
+            w.change_state(0, 0, None, Some(false));
+            let p = &mut w.players[0];
+            (p.pos[1], p.old_pos[1]) = (-5.0, -5.0);
+            for _ in 0..100 {
+                let p = &mut w.players[0];
+                (p.move_type, p.state_type) = (MoveType::H, kind);
+                p.vel[1] = 5.0;
+                p.pos[1] += 5.0;
+                w.brawl_step();
+                assert!(w.players[0].pos[1] < most, "{}", w.players[0].pos[1]);
+            }
+            w.players[0].pos[1] = 0.0;
+        }
+    }
+
+    /// A wall nobody flies over is between them.
+    #[test]
+    fn the_computer_goes_round_a_wall() {
+        let quad = |a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]| [[a, b, c], [a, c, d]];
+        let flat = |x: f32, z: f32, y: f32| quad([-x, y, -z], [-x, y, z], [x, y, z], [x, y, -z]);
+        let mut t = flat(1000.0, 1000.0, 0.0).to_vec();
+        t.extend(flat(30.0, 400.0, 700.0));
+        for x in [-30.0, 30.0] {
+            t.extend(quad(
+                [x, 0.0, -400.0],
+                [x, 0.0, 400.0],
+                [x, 700.0, 400.0],
+                [x, 700.0, -400.0],
+            ));
+        }
+        for power in [0, 3000] {
+            let Some(mut w) = world() else { return };
+            let g = Ground::read(t.clone().into_iter(), 1.0).expect("a floor");
+            // (the start's circle is off the wall)
+            w.free.ground = Some(Arc::new(g));
+            stand(&mut w, 0, -250.0, 0.0);
+            stand(&mut w, 1, 250.0, 0.0);
+            let came = (0..1500).any(|_| {
+                w.players[0].life = w.players[0].life_max;
+                let p = &mut w.players[1];
+                (p.ai_level, p.power) = (8, power);
+                run(&mut w, 1, "");
+                w.free_spot(1).x < -60.0
+            });
+            assert!(came, "power {power}: {:?}", w.free_spot(1));
         }
     }
 
