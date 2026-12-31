@@ -43,16 +43,16 @@ jobs:
           def tap(t,k,n=3): ev(t,'down',k); ev(t+n,'up',k)
           def hold(t,k,dx): ev(t,'down',k); ev(t+45,'move',k,dx); ev(t+70,'up',k,dx)
           def flick(t,k,dx): ev(t,'down',k); ev(t+3,'move',k,dx); ev(t+8,'up',k,dx)
-          tap(900,'a'); hold(1000,'a',-50); flick(1300,'a',50); hold(1600,'b',50); flick(1900,'b',-50)
-          hold(2200,'c',50); flick(2500,'c',-50)
-          ev(2800,'down','ki'); ev(3500,'up','ki'); tap(3530,'ki'); tap(3900,'dash'); tap(3930,'dash')
-          ev(3960,'down','guard'); ev(4000,'up','guard'); tap(4030,'jump')
-          for t in (4100,4115,4130): tap(t,'a')
+          for t in (1880,1960,1975,1990,2005): tap(t,'a')
+          tap(2150,'b'); tap(2250,'c'); hold(2350,'a',-50); hold(2650,'a',50); hold(2950,'b',50); flick(3250,'b',-50)
+          flick(3500,'c',50); hold(3800,'c',50); flick(3950,'c',-50)
+          ev(4300,'down','ki'); ev(4900,'up','ki'); tap(4930,'ki'); tap(5400,'dash'); tap(5430,'dash')
+          ev(5460,'down','guard'); ev(5500,'up','guard'); tap(5530,'jump')
           print(",".join(o))
           P
           )
-          env RUGEN_HARNESS_FAST=1 RUGEN_HARNESS_TOUCH="$T" RUGEN_HARNESS_SHOTS=850,908,1035,1062,1078,1130,1640,1665,2240,2262,2275,2860,3000,3480,3515,3536,3560,3600,3935,3990 \
-            timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" ./rugen play $a $b --stage BT3_Plains --root $R --free ${3:-} --seed 3 --window 1280x576 --frames 4200 --shot $F/luta.png > $F/luta.log 2>&1 || echo "luta saiu $?"
+          env RUGEN_HARNESS_FAST=1 RUGEN_HARNESS_TOUCH="$T" RUGEN_HARNESS_SHOTS=1884,1980,2153,2385,2410,2424,2440,2685,2985,3254,3508,3835,4330,4400,4600,4895,4925,4934,4990,5480 \
+            timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" ./rugen play $a $b --stage BT3_Plains --root $R --free ${3:-} --seed 3 --ai 0 --window 1280x576 --frames 5600 --shot $F/luta.png > $F/luta.log 2>&1 || echo "luta saiu $?"
           cd $F; grep -ahE 'panick|ERROR|WARN' *.log | sort -u | head -20; grep -aho 'MARCA.*' luta.log
           for f in *.png; do convert $f -quality 82 ${f%.png}.jpg; done; rm -f *.png
       - uses: actions/upload-artifact@v4
