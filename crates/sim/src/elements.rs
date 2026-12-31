@@ -133,8 +133,12 @@ fn known(name: &str) -> Option<Element> {
 /// Counts what a picture's colours are.
 #[derive(Default)]
 struct Hues {
+    seen: u32,
+    dark: u32,
     all: u32,
     hot: u32,
+    /// Of the hot and the yellow ones, what is no plain red.
+    flame: u32,
     yellow: u32,
     pale: u32,
     deep: u32,
@@ -144,6 +148,8 @@ impl Hues {
     fn add(&mut self, [r, g, b]: [u8; 3]) {
         let [r, g, b] = [r, g, b].map(|v| f32::from(v) / 255.0);
         let (top, low) = (r.max(g).max(b), r.min(g).min(b));
+        self.seen += 1;
+        self.dark += u32::from(top < 0.2);
         let d = top - low;
         // greys, whites and blacks say nothing
         if top < 0.3 || d < 0.12 {
@@ -159,12 +165,13 @@ impl Hues {
             };
         let sat = d / top;
         let warm = !(70.0..345.0).contains(&hue);
-        if sat < 0.35 && warm {
+        if sat < 0.5 && warm {
             // (skin and cloth)
             return;
         }
         self.all += 1;
         if warm {
+            self.flame += u32::from((15.0..70.0).contains(&hue));
             if (40.0..70.0).contains(&hue) {
                 self.yellow += 1;
             } else {
@@ -180,12 +187,16 @@ impl Hues {
     }
 
     /// Fire is red and orange, with some yellow; electricity is yellow or a
-    /// strong blue; ice is a light one.
+    /// strong blue; ice is a light one. A drawing with black outlines is
+    /// somebody or something, not an effect.
     fn tell(&self) -> Option<Element> {
         let most = |n: u32| n * 10 >= self.all * 6;
-        if self.all < 16 {
+        if self.all < 16 || self.dark * 8 >= self.seen {
             None
-        } else if most(self.hot) || (self.hot * 4 >= self.all && most(self.hot + self.yellow)) {
+        } else if self.hot * 4 >= self.all
+            && self.flame * 3 >= self.all
+            && most(self.hot + self.yellow)
+        {
             Some(Element::Fire)
         } else if most(self.yellow) {
             Some(Element::Shock)
@@ -200,9 +211,9 @@ impl Hues {
 }
 
 /// What the pictures seem to be made of.
-fn tell<'a>(sff: &Sff, sprites: impl Iterator<Item = &'a Sprite>) -> Option<Element> {
+fn tell<'a>(sff: &Sff, sprites: impl Iterator<Item = (&'a Sprite, bool)>) -> Option<Element> {
     let mut hues = Hues::default();
-    for s in sprites {
+    for (s, glows) in sprites {
         // (a thousand points of it are enough)
         match s.decoded().as_ref() {
             Pixels::Indexed(px) => {
@@ -224,6 +235,10 @@ fn tell<'a>(sff: &Sff, sprites: impl Iterator<Item = &'a Sprite>) -> Option<Elem
                 }
             }
             Pixels::Packed(_) => {}
+        }
+        // (black is nothing in one that is added to what is behind it)
+        if glows {
+            hues.dark = 0;
         }
     }
     hues.tell()
@@ -274,7 +289,8 @@ impl World {
                 let shown = |k: usize| {
                     let f = frames.get(k)?;
                     let key = (u16::try_from(f.group).ok()?, u16::try_from(f.number).ok()?);
-                    data.sff.get(key.0, key.1)
+                    let glows = f.blend != rugen_formats::air::Blend::None;
+                    data.sff.get(key.0, key.1).map(|s| (s, glows))
                 };
                 // its beginning, middle and end
                 let n = frames.len();
@@ -474,6 +490,9 @@ mod tests {
         );
         assert_eq!(of(&[(deep, 40), (pale, 10)]), Some(Element::Shock));
         assert_eq!(of(&[(white, 90), (red, 5)]), None);
+        // the red of a blade, and an orange suit with its outlines
+        assert_eq!(of(&[(red, 80), (white, 20)]), None);
+        assert_eq!(of(&[(orange, 60), ([10, 10, 10], 20)]), None);
         assert_eq!(of(&[([60, 200, 60], 50)]), None);
     }
 

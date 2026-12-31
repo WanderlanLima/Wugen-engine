@@ -987,7 +987,7 @@ Pedido do dono, a partir do BEYOND 1.0.9 (`toggles` em `ArenaFree.lua`, `vxIgnit
   300, anda a 60 % (no BEYOND é só visual).
 - O elemento vem do nome do lutador (`KNOWN`) ou das cores do desenho (`tell`). Pela
   cor o BEYOND só acha fogo; aqui também amarelo e azul forte = eletricidade, azul
-  claro = gelo. É palpite: se errar com um lutador, pôr o nome dele em `KNOWN`.
+  claro = gelo; desenho com contorno preto é corpo e não conta. É palpite: se errar com um lutador, pôr o nome dele em `KNOWN`.
 - Desenho: `app/src/elements.rs`.
 
 ### Arcade nas arenas 3D (29/12/2026)
