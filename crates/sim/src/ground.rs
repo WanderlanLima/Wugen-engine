@@ -27,6 +27,9 @@ const ROUND: [f32; 2] = [240.0, 560.0];
 const UNEVEN: f32 = 420.0;
 /// Kept free along its edge.
 const LYING: f32 = 32.0;
+/// And this much toward the camera of the last that is read: it looks at the
+/// floor in front of the fighters too, and a stage may well have no more.
+const SEEN: f32 = 300.0;
 /// Past the circle, ground this much over the start is a mountain: a wall.
 const HIGH: f32 = 170.0;
 /// A hole of fewer cells is a crack in the floor, not the end of it.
@@ -398,9 +401,10 @@ fn fence(
         }
     }
     let by = (LYING / CELL) as usize;
+    let seen = (SEEN / CELL) as usize;
     let near = |c: usize| {
         let (x, z) = place(c);
-        x < by || z < by || x + by >= w || z + by >= d
+        x < by || z < by || x + by >= w || z + seen >= d
     };
     let mut edge: Vec<usize> = (0..n).filter(|&c| end[c]).collect();
     for _ in 0..by {
@@ -649,6 +653,13 @@ mod tests {
             assert!(g.span[0] >= -1580.0 * u && g.span[0] < -1540.0 * u);
             assert!(g.span[1] <= 1208.0 * u && g.span[3] <= 676.0 * u);
         }
+    }
+
+    #[test]
+    fn there_is_floor_to_see_in_front_of_the_fight() {
+        let g = Ground::read(square([0.0, 0.0], 3000.0, 0.0).into_iter(), 1.0).expect("a floor");
+        assert!(g.open([0.0, 1150.0]) && g.ends([0.0, 1250.0]));
+        assert!(g.open([0.0, -1650.0]) && g.open([1950.0, 0.0]));
     }
 
     #[test]
