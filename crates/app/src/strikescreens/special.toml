@@ -1,7 +1,7 @@
 # Strike: SPECIAL. Coordinates are 1280x720.
 # Title menu, SPECIAL, fighter select, stage: a band for each mode, room for four.
 # Up / down choose, A / Enter starts its fighter select, B / Esc goes back.
-# Data: cards[] {id icon title desc note action}, profile, keys, hint.
+# Data: cards[] {id icon title desc note action}, rules[], pick, profile, keys, hint.
 background = [0.04, 0.04, 0.048, 1.0]
 exit_time = 14
 focus_time = 5
@@ -73,7 +73,7 @@ enter_time = 16
 
 [[node]]
 kind = "text"
-text = "@special.pick"
+text = "{pick}"
 font = 2
 scale = 0.9
 bank = 12
@@ -231,6 +231,175 @@ enter_time = 16
       wrap = true
       line_h = 23
       max_lines = 2
+
+# ---- an Arena Brawl's switches (rules[] {id icon title desc note on off action})
+[[node]]
+kind = "vbox"
+id = "rules"
+x = 48
+y = 98
+w = 1200
+h = 540
+gap = 14
+items = "rules"
+stagger = 4
+enter = "left"
+enter_time = 16
+
+  [[node.children]]
+  kind = "button"
+  id = "rule"
+  w = 1184
+  h = 92
+  on_press = "{item.action}"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 8
+    y = 8
+    w = 1184
+    h = 92
+    skew = 30
+    color = [0.15, 0.33, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 1184
+    h = 92
+    skew = 30
+    color = [0.098, 0.098, 0.112, 0.97]
+    color_to = [0.04, 0.04, 0.048, 0.94]
+    across = true
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.16]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 1184
+    h = 92
+    skew = 30
+    color = [0.93, 0.09, 0.25, 1.0]
+    color_to = [0.16, 0.02, 0.05, 1.0]
+    across = true
+    border = 2.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 130
+    h = 92
+    skew = 30
+    color = [0.185, 0.185, 0.205, 1.0]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = 130
+    h = 92
+    skew = 30
+    color = [1.0, 1.0, 1.0, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.icon}"
+    x = 42
+    y = 22
+    w = 48
+    h = 48
+    color = [1.0, 0.31, 0.4, 1.0]
+    when = "blur"
+
+    [[node.children.children]]
+    kind = "icon"
+    glyph = "{item.icon}"
+    x = 40
+    y = 20
+    w = 52
+    h = 52
+    color = [0.93, 0.09, 0.25, 1.0]
+    when = "focus"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.title}"
+    x = 168
+    y = 4
+    w = 700
+    h = 42
+    font = 3
+    scale = 1.5
+    bank = 19
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{item.desc}"
+    font = 2
+    scale = 0.94
+    bank = 9
+    x = 170
+    y = 44
+    w = 740
+    h = 46
+    wrap = true
+    line_h = 21
+    max_lines = 2
+    ellipsis = true
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 940
+    y = 20
+    w = 190
+    h = 52
+    skew = 10
+    color = [1.0, 1.0, 1.0, 1.0]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.35]
+    visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.note}"
+      font = 1
+      scale = 1.8
+      bank = 15
+      w = 190
+      h = 52
+      align = "center"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 940
+    y = 20
+    w = 190
+    h = 52
+    skew = 10
+    color = [0.04, 0.04, 0.048, 0.9]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.35]
+    visible = "item.off"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.note}"
+      font = 1
+      scale = 1.8
+      bank = 12
+      w = 190
+      h = 52
+      align = "center"
 
 # ---- key hints
 [[node]]
