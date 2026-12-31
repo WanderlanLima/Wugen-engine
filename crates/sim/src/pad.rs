@@ -1369,11 +1369,9 @@ mod tests {
     fn a_season_does_not_undo_a_move_that_holds() {
         let Some(mut w) = world(false) else { return };
         w.perks.season.kind = 4;
-        let blow = crate::hit::HitDef::default();
-        let hold = crate::hit::HitDef {
-            p2stateno: 1505,
-            ..Default::default()
-        };
+        let blow = crate::collision::eval_hitdef(&mut w, 0, &Default::default());
+        let mut hold = blow.clone();
+        hold.p2stateno = 1505;
         assert!(w.clone().arts_absorb(0, 1, &blow, true).is_some());
         assert_eq!(w.clone().arts_absorb(0, 1, &hold, true), None);
         w.free = Free::default();
