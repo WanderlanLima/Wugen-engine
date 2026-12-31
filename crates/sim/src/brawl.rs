@@ -355,7 +355,32 @@ impl World {
         }
         if !self.free.placed {
             self.free.placed = true;
-            let [hx, hz] = self.brawl_home();
+            let [mut hx, mut hz] = self.brawl_home();
+            if let Some(d) = std::env::var("WUGEN_EDGE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+            {
+                let u = self.depth_unit();
+                let (sn, cs) = (libm::sinf(d.to_radians()), libm::cosf(d.to_radians()));
+                let mut n = 0.0;
+                while self
+                    .ground_at([hx + cs * (n + 8.0) * u, hz + sn * (n + 8.0) * u])
+                    .is_some()
+                {
+                    n += 8.0;
+                }
+                let k = (n - 40.0f32).max(0.0) * u;
+                (hx, hz) = (hx + cs * k, hz + sn * k);
+                let end = self
+                    .free
+                    .ground
+                    .as_ref()
+                    .is_some_and(|g| g.ends([hx + cs * 60.0 * u, hz + sn * 60.0 * u]));
+                eprintln!(
+                    "BORDA {d} a {n} fim {end} vao {:?}",
+                    self.brawl_walls().map(|v| (v / u) as i32)
+                );
+            }
             for i in 0..self.players.len() {
                 let at = self.free_spot(i);
                 let mut to = [hx + at.x * APART, hz + at.z];
