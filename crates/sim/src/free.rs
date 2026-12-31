@@ -62,7 +62,7 @@ const ZOOM: (f32, f32) = (0.36, 1.0);
 /// a phone's buttons take a part of the picture), how fast it pulls back.
 const STILL_PITCH: [f32; 2] = [24.0 * PI / 180.0, 35.0 * PI / 180.0];
 const STILL_YAW: [f32; 2] = [0.0, PI / 4.0];
-const STILL_ZOOM: [(f32, f32); 2] = [(0.36, 1.0), (0.3, 0.45)];
+const STILL_ZOOM: [(f32, f32); 2] = [(0.36, 1.0), (0.24, 0.42)];
 const STILL_BACK: f32 = 0.12;
 /// The least and the most the player may tilt it to, and the share of the
 /// way it turns there a tick.
@@ -72,7 +72,16 @@ const STILL_TURN: f32 = 0.35;
 const SOFT: f32 = PI / 9.0;
 /// An Arena Brawl's is steeper, more so to look over a hill, and further.
 const HIGH: [f32; 4] = [22.0, 30.0, 40.0, 55.0];
-const WIDE: (f32, f32) = (0.3, 0.56);
+const WIDE: (f32, f32) = (0.24, 0.46);
+/// Who is too far for one picture there is left out of it until it would take
+/// only this share of it; the one who is alone is seen from this far, and the
+/// camera goes from the one view to the other in so many ticks, slower.
+const BACK_IN: f32 = 0.8;
+const ALONE: f32 = 0.34;
+const PARTS: i32 = 40;
+const PART_GLIDE: f32 = 0.5;
+/// The computer runs after an enemy further than this, until so near.
+const CHASE: [f32; 2] = [280.0, 150.0];
 /// How far down the feet may show there: less than elsewhere, a phone has
 /// its buttons at the bottom.
 const ROOM: f32 = 22.0;
@@ -230,6 +239,9 @@ pub struct Cam {
     pub y: f32,
     pub pitch: f32,
     placed: bool,
+    /// How many are left out of the picture, and ticks since that changed.
+    lost: usize,
+    parts: i32,
 }
 
 impl Default for Cam {
@@ -243,6 +255,8 @@ impl Default for Cam {
             y: 0.0,
             pitch: PITCH,
             placed: false,
+            lost: 0,
+            parts: 0,
         }
     }
 }
@@ -312,7 +326,8 @@ impl Cam {
         let most = 1.0 + GLIDE_ZOOM;
         self.zoom = self.zoom.clamp(was.zoom / most, was.zoom * most);
         let (dx, dz) = (self.x - was.x, self.z - was.z);
-        let (d, most) = (libm::sqrtf(dx * dx + dz * dz), GLIDE[1] * u / was.zoom);
+        let k = if self.parts > 0 { PART_GLIDE } else { 1.0 };
+        let (d, most) = (libm::sqrtf(dx * dx + dz * dz), GLIDE[1] * k * u / was.zoom);
         if d > most {
             (self.x, self.z) = (was.x + dx / d * most, was.z + dz / d * most);
         }
@@ -504,7 +519,7 @@ impl World {
     }
 
     /// How far `j` is from `i` (stage units).
-    pub(crate) fn free_dist(&self, i: usize, j: usize) -> f32 {
+    pub fn free_dist(&self, i: usize, j: usize) -> f32 {
         let [a, s] = self.free_rel(i, j);
         libm::sqrtf(a * a + s * s)
     }
@@ -661,6 +676,16 @@ impl World {
         if ai && let Some(to) = self.free_cpu(i, &mut w) {
             across = to[0] * right[0] + to[1] * right[1];
             along = to[0] * near[0] + to[1] * near[1];
+            let far = self.nearest_enemy(i).map_or(0.0, |e| self.free_dist(i, e));
+            let far = far / self.depth_unit();
+            let runs = far > CHASE[0] || (w.pad.run > 0 && far > CHASE[1]);
+            w.pad.run = if runs && self.in_brawl() {
+                w.pad.run + 1
+            } else {
+                0
+            };
+        } else if ai {
+            w.pad.run = 0;
         }
         if !crouch && !(keys && w.pad.guard) {
             w.stick = unit([
@@ -1358,7 +1383,7 @@ impl World {
             let off = wrap(STILL_YAW[kind] + feel.turn - cam.yaw);
             let k = if cam.placed { STILL_TURN } else { 1.0 };
             cam.yaw = wrap(cam.yaw + off * k);
-        } else if let (Some(&a), false) = (who.first(), still)
+        } else if let (Some(&a), false) = (who.first(), still || cam.lost > 0)
             && let Some(b) = self.nearest_enemy(a)
             && self.free_dist(a, b) > 40.0 * u
         {
@@ -1374,7 +1399,7 @@ impl World {
         }
         let (s, c) = (libm::sinf(cam.yaw), libm::cosf(cam.yaw));
         // everybody's feet and height
-        let seen: Vec<([f32; 3], f32)> = who
+        let mut seen: Vec<([f32; 3], f32)> = who
             .iter()
             .map(|&i| {
                 let (at, k) = (self.free_spot(i), self.local_scale(i));
@@ -1390,6 +1415,19 @@ impl World {
                 )
             })
             .collect();
+        cam.parts = (cam.parts - 1).max(0);
+        let whole = who.len();
+        if self.in_brawl() {
+            let least = if feel.still { STILL_ZOOM[1].0 } else { WIDE.0 };
+            let shows = self.fit_in(&who, &seen, &cam, least);
+            let mut k = shows.iter();
+            who.retain(|_| *k.next().unwrap_or(&true));
+            let mut k = shows.iter();
+            seen.retain(|_| *k.next().unwrap_or(&true));
+            if cam.lost != whole - who.len() {
+                (cam.lost, cam.parts) = (whole - who.len(), PARTS);
+            }
+        }
         if scene {
             let was = cam;
             let floor = self.drawn_floor(self.free.scene_by);
@@ -1437,12 +1475,17 @@ impl World {
             } else {
                 (PITCH, ZOOM)
             };
+            let near = if who.len() == 1 && whole > 1 {
+                range.1.min(ALONE)
+            } else {
+                range.1
+            };
             let mut best = Cam {
                 x: to[0],
                 z: to[1],
                 pitch,
                 y: low,
-                zoom: range.1,
+                zoom: near,
                 up: 0.0,
                 ..cam
             };
@@ -1465,17 +1508,81 @@ impl World {
             cam.fit(&seen, u, late, range.0, 0.985);
             cam.chase(&seen, u, LATE);
             // too much for one picture: the player first
-            let main = who.iter().position(|&i| self.players[i].ai_level == 0);
-            cam.slide(&seen[main.unwrap_or(0)..][..1], u, late);
+            let main = self.followed(&who);
+            cam.slide(&seen[main..][..1], u, late);
             let was = self.free.cam;
             if was.placed {
                 cam.glide(&was, u);
                 // (nobody is left behind for it, the player least of all)
-                cam.hurry(&seen, main.unwrap_or(0), u);
+                cam.hurry(&seen, main, u);
             }
         }
         self.free.cam = cam;
         (self.cam_x, self.cam_y, self.cam_zoom) = (cam.x, 0.0, 1.0);
+    }
+
+    /// Whom the camera follows: the player, else the first there is.
+    fn followed(&self, who: &[usize]) -> usize {
+        let own = who.iter().position(|&i| self.players[i].ai_level == 0);
+        own.unwrap_or(0)
+    }
+
+    /// Who of `who` (`seen`: their feet and height) shows in one picture with
+    /// the one that is followed, the nearest first, from as far as `least`.
+    fn fit_in(&self, who: &[usize], seen: &[([f32; 3], f32)], cam: &Cam, least: f32) -> Vec<bool> {
+        let u = self.depth_unit();
+        let main = self.followed(who);
+        let mut shows = vec![false; who.len()];
+        if who.is_empty() {
+            return shows;
+        }
+        shows[main] = true;
+        let mut rest: Vec<usize> = (0..who.len()).filter(|&k| k != main).collect();
+        let far = |k: usize| self.free_dist(who[main], who[k]);
+        rest.sort_by(|&a, &b| far(a).total_cmp(&far(b)));
+        let share = if cam.lost > 0 { BACK_IN } else { 1.0 };
+        for k in rest {
+            shows[k] = true;
+            let all: Vec<_> = (0..who.len())
+                .filter(|&k| shows[k])
+                .map(|k| seen[k])
+                .collect();
+            let mid = |f: fn(&[f32; 3]) -> f32| {
+                let (lo, hi) = all.iter().fold((f32::MAX, f32::MIN), |(lo, hi), (at, _)| {
+                    (lo.min(f(at)), hi.max(f(at)))
+                });
+                (lo + hi) / 2.0
+            };
+            let from = Cam {
+                x: mid(|p| p[0]),
+                z: mid(|p| p[1]),
+                zoom: least,
+                ..*cam
+            };
+            let [l, r, top, foot] = from.frame(&all, u);
+            if r - l > SIDE * 2.0 * share || foot - top > (ABOVE + ROOM) * share {
+                shows[k] = false;
+                break;
+            }
+        }
+        shows
+    }
+
+    /// The fighter an arena's camera stays with; the others may be out of the
+    /// picture.
+    pub fn free_main(&self) -> Option<usize> {
+        let who: Vec<usize> = (0..self.players.len())
+            .filter(|&i| {
+                let p = &self.players[i];
+                !p.removed && !p.standby && p.helper_index == 0 && p.player_type
+            })
+            .collect();
+        who.get(self.followed(&who)).copied()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn free_shown(&self) -> Vec<usize> {
+        (0..self.players.len() - self.free.cam.lost).collect()
     }
 
     /// How steep the camera looks so that no hill hides the fighters.
@@ -1530,6 +1637,8 @@ impl World {
                 let far = away - near * libm::cosf(cam.pitch);
                 [far, self.drawn_floor(i) - self.flight(i)]
             })
+            // (nobody behind the camera)
+            .filter(|[far, _]| *far > away * 0.2)
             .min_by(|a, b| a[0].total_cmp(&b[0]));
         let mut who = [None; 4];
         let shown = (0..self.players.len()).filter(|&i| {

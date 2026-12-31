@@ -24,10 +24,24 @@ jobs:
       fail-fast: false
       matrix:
         mapa:
+          - "BT3_CityRuinsNight https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_CityRuinsNight-55479e9d.rgs"
+          - "BT3_DesertEvening https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_DesertEvening-2d377f68.rgs"
+          - "BT3_DestroyedNamek https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_DestroyedNamek-665dbeeb.rgs"
+          - "TrenoBattleArena https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/TrenoBattleArena-2a7d17cd.rgs"
+          - "BleachSR_KarakuraRooftops https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BleachSR_KarakuraRooftops-1acf25bf.rgs"
+          - "ub_herostadium https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/ub_herostadium-0e0abe71.rgs"
+          - "BleachSR_DesertPillars https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BleachSR_DesertPillars-2b51cf7a.rgs"
+          - "BT3_TimeChamber https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_TimeChamber-7ed34fb8.rgs"
           - "BT3_MuscleTower https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_MuscleTower-9ff5060e.rgs"
+          - "Dream https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/Dream-a85c7547.rgs"
+          - "BT3_Plains https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_Plains-ecd81804.rgs"
+          - "BT3_PlanetVegeta https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_PlanetVegeta-4d21fd54.rgs"
           - "BT3_RockyArea https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_RockyArea-91ff0ca0.rgs"
           - "BT3_SacredWorldKai https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_SacredWorldKai-f049939f.rgs"
           - "BT3_SatanCity https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_SatanCity-b9b651cb.rgs"
+          - "Bleach_SokyokuHill https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/Bleach_SokyokuHill-13880565.rgs"
+          - "StrangeDimension https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/StrangeDimension-ba92b634.rgs"
+          - "MKDALostTomb https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/MKDALostTomb-0c2df463.rgs"
     steps:
       - uses: actions/download-artifact@v4
         with: {name: raiz, path: raiz}
@@ -39,14 +53,13 @@ jobs:
           for c in Bardock-796af090 Minato-a62b7488; do curl -sSfL -o raiz/chars/${c%%-*}.rgc https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/$c.rgc; done
           R=$PWD/raiz; F=$PWD/fotos; cd raiz
           um() {
-            WUGEN_EDGE=$1 RUST_LOG=info RUGEN_HARNESS_SHOTS=330,520,800 RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR timeout 240 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl --watch --seed $1 --window 800x360 --frames 810 --shot $F/$1.png > $F/$1.log 2>&1 || echo "$1 saiu com $?"
-            grep -aE 'BORDA|panick|ERROR' $F/$1.log | sort -u | head -5
+            [ "$2" = longe ] && export WUGEN_FAR=1
+            WUGEN_EDGE=$1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$3 RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR timeout 240 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $4 --seed $1 --window 800x360 --frames $(( ${3##*,} + 10 )) --shot $F/$2$1.png > $F/$2$1.log 2>&1 || echo "$1 $2 saiu com $?"
           }
           export -f um; export n R F
-          um 0; printf '%s\n' 45 90 135 180 225 270 315 | xargs -P 2 -I{} bash -c 'um {}'
-          cd $F; ls | head -40
-          montage $(ls *-*.png | sort -V) -tile 6x -geometry 400x180+2+2 -background black $n.jpg || true
-          tail -5 0.log
+          { printf '%s borda 520\n' 0 45 90 135 180 225 270 315; printf '%s longe 420,700,1000,1300 --ai=8\n' 20 200; } | xargs -P 4 -L 1 bash -c 'um $0 $1 $2 "${3/=/ }"'
+          cd $F; grep -ahE 'BORDA|stage ground|panick|ERROR' *.log | sort -u | head -30; grep -a PASSO longe*.log | head -40
+          montage $(ls borda*-*.png | sort -V) $(ls longe*-*.png | sort -V) -tile 4x -geometry 600x270+2+2 -background black $n.jpg || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "foto-${{ strategy.job-index }}", path: fotos}

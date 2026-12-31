@@ -4168,6 +4168,81 @@ impl Match {
         }
     }
 
+    /// An Arena Brawl's floor is wider than the picture: an arrow by its edge
+    /// for everybody who is out of it, and how far away that is.
+    fn draw_whereabouts(
+        &self,
+        r: &mut Renderer,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        size: [f32; 2],
+    ) {
+        let w = &self.world;
+        if !w.in_brawl() || w.round.round_state() != 2 || w.free_scene_on() {
+            return;
+        }
+        let Some(main) = w.free_main() else { return };
+        let origin = hud(0.0, 0.0);
+        for (i, p) in w.players.iter().enumerate() {
+            let there = !p.removed && !p.standby && p.helper_index == 0 && p.player_type;
+            if i == main || !there || !p.alive() {
+                continue;
+            }
+            let Some((feet, top, _)) = self.player_view(i) else {
+                continue;
+            };
+            let at = [feet[0], (feet[1] + top) / 2.0];
+            let at = [0, 1].map(|k| (at[k] - origin[k]) / u);
+            let floor = w.free_spot(i);
+            let [x, _, _, near] = w.free_point([floor.x, floor.z, floor.y]);
+            let Some((tip, way)) = whereabouts(at, [x - w.cam_x, near], size) else {
+                continue;
+            };
+            let far = w.free_dist(main, i) / w.depth_unit();
+            let k = size[1] * 0.05 * (1.25 - far / 4000.0).clamp(0.8, 1.2);
+            let ink = [0.04, 0.04, 0.06, 0.9];
+            let color = if p.team == w.players[main].team {
+                [0.35, 0.8, 1.0, 1.0]
+            } else {
+                [1.0, 0.27, 0.2, 1.0]
+            };
+            let tex = r.white();
+            // along the way it points, and to its side
+            let spot = |along: f32, side: f32| {
+                hud(
+                    tip[0] + way[0] * along * k - way[1] * side * k,
+                    tip[1] + way[1] * along * k + way[0] * side * k,
+                )
+            };
+            let mut arrow = |g: f32, color: [f32; 4]| {
+                let (point, notch) = (spot(1.0 + g * 1.6, 0.0), spot(-0.45 - g, 0.0));
+                for side in [-1.0, 1.0] {
+                    let back = spot(-0.9 - g, side * (0.8 + g * 1.2));
+                    r.draw_quad(&rugen_render::Quad {
+                        tex,
+                        pal: None,
+                        corners: [point, back, notch, notch],
+                        color,
+                        tint: Tint::default(),
+                        blend: Blend::Alpha,
+                        clip: None,
+                        strips: 1,
+                    });
+                }
+            };
+            arrow(0.18, ink);
+            arrow(0.0, color);
+            let px = size[1] / 240.0;
+            let mid = [
+                tip[0] - way[0] * k * 2.0,
+                tip[1] - way[1] * k * 2.0 - 2.5 * px,
+            ];
+            let far = format!("{:.0} M", (far / 20.0).max(1.0));
+            draw_text(r, &far, hud(mid[0] + px, mid[1] + px), px * u, ink);
+            draw_text(r, &far, hud(mid[0], mid[1]), px * u, [1.0; 4]);
+        }
+    }
+
     /// The debugger's selected player: a bar over its head and its name.
     fn draw_debug_marker(&self, r: &mut Renderer, u: f32) {
         let Some(d) = self.debugger.as_ref() else {
@@ -4492,6 +4567,9 @@ impl Match {
             }
         }
         self.fx.draw(r, floor, fx_unit);
+        if !self.hud_hidden && !no_bars {
+            self.draw_whereabouts(r, &hud, u, [screen_w, screen_h]);
+        }
         self.draw_debug_marker(r, u);
         self.draw_hazards(r, ground, cam_y, cam_x, screen_w * u);
         self.draw_arena_items(r, ground, cam_y);
@@ -5448,6 +5526,45 @@ fn tutorial_layout(inks: &[[f32; 3]; 3]) -> TutorialLayout {
 const ANNOUNCE_TICKS: i32 = 90;
 /// Call-outs a side shows at once.
 const CALL_OUTS: usize = 3;
+
+/// Where the arrow to somebody drawn `at` stands on a screen of `size`, and
+/// the way it points; `None` when it shows. `to`: how far right of and how
+/// much nearer than what the camera looks at it is.
+fn whereabouts(at: [f32; 2], to: [f32; 2], [w, h]: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+    if (0.0..=w).contains(&at[0]) && (0.0..=h).contains(&at[1]) {
+        return None;
+    }
+    // (the floor is seen from low: near and far count for less)
+    let way = [to[0], to[1] * 0.5];
+    let long = way[0].hypot(way[1]).max(0.001);
+    let way = way.map(|v| v / long);
+    // from the middle as far as the bars and the pad's buttons leave free
+    let free = |[x, y]: [f32; 2]| {
+        let (x, y) = (x / w, y / h);
+        let sides = if y > 0.4 { 0.24..=0.66 } else { 0.07..=0.93 };
+        (0.27..=0.82).contains(&y) && sides.contains(&x)
+    };
+    let mid = [w * 0.5, h * 0.38];
+    let spot = |t: f32| [mid[0] + way[0] * t, mid[1] + way[1] * t];
+    let step = h * 0.01;
+    let n = (1..200).take_while(|n| free(spot(*n as f32 * step))).last();
+    Some((spot(n.unwrap_or(0) as f32 * step), way))
+}
+
+#[cfg(test)]
+#[test]
+fn an_arrow_points_to_who_is_out_of_the_picture() {
+    let size = [320.0, 144.0];
+    let at = |at, to| whereabouts(at, to, size);
+    assert_eq!(at([10.0, 100.0], [-150.0, 0.0]), None);
+    let (l, way) = at([-90.0, 100.0], [-250.0, 0.0]).expect("left");
+    assert!(l[0] < 40.0 && way == [-1.0, 0.0], "{l:?}");
+    let (r, _) = at([400.0, 100.0], [250.0, 0.0]).expect("right");
+    assert!(r[0] > 280.0, "{r:?}");
+    let (up, _) = at([160.0, -40.0], [0.0, -900.0]).expect("far");
+    let (down, way) = at([160.0, 900.0], [0.0, 900.0]).expect("near");
+    assert!(up[1] < 45.0 && down[1] > 105.0 && way == [0.0, 1.0]);
+}
 
 pub(crate) fn draw_text(r: &mut Renderer, text: &str, center: [f32; 2], px: f32, color: [f32; 4]) {
     let w = text.chars().count() as f32 * 4.0 * px;
