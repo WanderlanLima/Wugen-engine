@@ -797,6 +797,28 @@ impl World {
             self.walker_mut(i).bout.last = Some(now);
             return;
         }
+        if i == 0 && (1888..1935).contains(&self.frame) {
+            let p = &self.players[0];
+            eprintln!(
+                "DIAG {} st {} t {} {:?} {:?} {:?} ctrl {} pos {:?} vel {:?} w.y {} fly {} leap {} air {:?} blk {} {} dash {}",
+                self.frame,
+                p.state_no,
+                p.state_time,
+                p.state_type,
+                p.move_type,
+                p.physics,
+                p.ctrl,
+                p.pos,
+                p.vel,
+                self.walker(0).y,
+                self.walker(0).bout.fly,
+                self.walker(0).bout.leap,
+                self.walker(0).bout.air,
+                self.walker(0).bout.blocked,
+                self.walker(0).bout.over,
+                self.walker(0).pad.dash
+            );
+        }
         let mut w = self.walker(i);
         let Some(from) = w.bout.last else {
             w.bout.last = Some(now);

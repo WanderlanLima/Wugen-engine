@@ -24,12 +24,8 @@ jobs:
       fail-fast: false
       matrix:
         mapa:
-          - "BT3_CityRuinsNight https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_CityRuinsNight-55479e9d.rgs"
-          - "BT3_Plains https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_Plains-ecd81804.rgs"
           - "BT3_PlanetVegeta https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_PlanetVegeta-4d21fd54.rgs"
           - "BT3_SatanCity https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_SatanCity-b9b651cb.rgs"
-          - "Bleach_SokyokuHill https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/Bleach_SokyokuHill-13880565.rgs"
-          - "MKDALostTomb https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/MKDALostTomb-0c2df463.rgs"
     steps:
       - uses: actions/download-artifact@v4
         with: {name: raiz, path: raiz}
@@ -45,7 +41,7 @@ jobs:
             WUGEN_EDGE=$1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$3 RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR timeout 240 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $4 --seed $1 --window 800x360 --frames $(( ${3##*,} + 10 )) --shot $F/$2$1.png > $F/$2$1.log 2>&1 || echo "$1 $2 saiu com $?"
           }
           export -f um; export n R F
-          printf '%s longe 1300,1500,1800,2100,2400,2700,3000,3600 --ai=8\n' 45 135 200 290 | xargs -P 4 -L 1 bash -c 'um $0 $1 $2 "${3/=/ }"'
+          printf '%s longe 1880,1900,1910,1920,1930,1940,1950,1960 --ai=8\n' 45 135 200 290 | xargs -P 4 -L 1 bash -c 'um $0 $1 $2 "${3/=/ }"'
           cd $F; grep -ahE 'BORDA|stage ground|panick|ERROR' *.log | sort -u | head -30; grep -a PASSO longe*.log | sed -E "s,Cam.*zoom:,zoom,; s, up:.*lost:, fora," | head -70
           montage $(ls longe*-*.png | sort -V) -tile 4x -geometry 600x270+2+2 -background black $n.jpg || true
       - uses: actions/upload-artifact@v4
