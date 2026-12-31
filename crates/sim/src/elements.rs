@@ -219,7 +219,7 @@ fn named(name: &str) -> Option<Element> {
     };
     WORDS
         .iter()
-        .find(|(_, all)| all.iter().any(|w| says(w)))
+        .find(|(_, all)| all.iter().any(says))
         .map(|(e, _)| *e)
 }
 
