@@ -419,6 +419,16 @@ impl World {
                 self.fly_step(i, ends, jump * s);
                 continue;
             }
+            // put on its feet in the middle of a fall (FIGHT does that): nothing
+            // would stop it at the floor
+            let p = &mut self.players[i];
+            if !hurt && p.ctrl && p.state_type != StateType::A && p.bind.is_none() {
+                if p.pos[1] > 0.0 {
+                    (p.pos[1], p.old_pos[1], p.vel[1]) = (0.0, 0.0, 0.0);
+                } else if p.state_no == 0 && p.pos[1] < 0.0 && p.vel[1] > 0.0 {
+                    self.change_state(i, 50, None, None);
+                }
+            }
             let p = &mut self.players[i];
             let jumping = p.state_type == StateType::A
                 && !hurt
@@ -1110,6 +1120,20 @@ mod tests {
 
     /// The whole floor is there to go to, however far the enemy is; who is
     /// hit goes no further than ever.
+    #[test]
+    fn a_fall_cut_short_still_lands() {
+        let Some(mut w) = world() else { return };
+        for (no, y) in [(0, -200.0), (20, -40.0), (0, 30.0)] {
+            w.change_state(0, no, None, Some(true));
+            let p = &mut w.players[0];
+            (p.pos[1], p.old_pos[1], p.vel[1]) = (y, y, 7.9);
+            run(&mut w, 120, "");
+            let p = &w.players[0];
+            assert_eq!((p.pos[1], p.vel[1]), (0.0, 0.0), "{no} from {y}");
+            assert!(p.ctrl, "{no} from {y}");
+        }
+    }
+
     #[test]
     fn one_who_is_free_goes_as_far_as_the_floor_does() {
         let wide = |x: f32, z: f32| [x * 1500.0, 0.0, z * 1500.0];
