@@ -793,6 +793,10 @@ nas arenas", logo abaixo (GOLPE, botões 1 a 3 e editor de combo saíram).
      cancela). Antes o golpe saía ao segurar e atrasava 70 de 81 deslizes do dono.
    - Especial pedido no meio de um golpe espera ele acabar; e o especial segue o
      inimigo até soltar o golpe (`World::pad_follow`; não na mira SUAVE).
+     Medido com 60 lutadores e alvo andando de lado, de perto: Brawl 126 -> 309
+     de 420 golpes acertam, Free Arena 213 -> 337.
+   - A casca do inverno e do bônus de armadura não anula mais, nas arenas, quem
+     agarra (`arts_absorb`): anulava ULT inteiro.
    - Para a luta vai como botões: letra, Z + letra (frente), Z + Y + letra
      (trás). `pad.rs`: `MOVES` = 6, espera de cada um (`COOL`) mantida.
    - KI vira ULT cheio; precisa soltar e tocar de novo.

@@ -1762,7 +1762,13 @@ impl World {
             && self.players[g].move_type != MoveType::H
         {
             if throw || (body && hd.p2stateno >= 0) {
-                return Some(0);
+                // (in an arena, moves that take hold are most of a fighter's
+                // buttons and its ultimate: a season must not undo them)
+                return if a.armor <= 0 && self.in_free() {
+                    None
+                } else {
+                    Some(0)
+                };
             }
             let d = collision::compute_damage(self, g, c, hd.damage, hd.kill, true);
             let share = shell.unwrap_or_else(|| self.perk_soft(g));

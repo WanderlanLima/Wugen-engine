@@ -1364,6 +1364,22 @@ mod tests {
         }
     }
 
+    /// Winter is an armour for both: it takes blows, not a move that holds.
+    #[test]
+    fn a_season_does_not_undo_a_move_that_holds() {
+        let Some(mut w) = world(false) else { return };
+        w.perks.season.kind = 4;
+        let blow = crate::hit::HitDef::default();
+        let hold = crate::hit::HitDef {
+            p2stateno: 1505,
+            ..Default::default()
+        };
+        assert!(w.clone().arts_absorb(0, 1, &blow, true).is_some());
+        assert_eq!(w.clone().arts_absorb(0, 1, &hold, true), None);
+        w.free = Free::default();
+        assert_eq!(w.arts_absorb(0, 1, &hold, true), Some(0), "elsewhere");
+    }
+
     #[test]
     fn a_full_bar_waits_for_a_new_press() {
         let Some(mut w) = world(false) else { return };
