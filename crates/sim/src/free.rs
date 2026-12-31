@@ -460,7 +460,7 @@ impl Free {
 }
 
 /// `a` within half a turn of 0.
-fn wrap(a: f32) -> f32 {
+pub(crate) fn wrap(a: f32) -> f32 {
     let t = libm::fmodf(a, 2.0 * PI);
     if t > PI {
         t - 2.0 * PI
@@ -834,6 +834,7 @@ impl World {
                 continue;
             }
             self.pad_step(i);
+            self.pad_follow(i);
             let p = &self.players[i];
             let (no, time) = (p.state_no, p.state_time);
             let mut w = self.walker(i);
