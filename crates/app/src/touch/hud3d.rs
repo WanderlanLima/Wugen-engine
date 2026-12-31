@@ -678,10 +678,11 @@ impl Touch {
             let mut d = place_of(i);
             d.r *= 1.0 - 0.06 * hud.pressed[i];
             let mut a = solid * dim;
-            if !on {
+            let ult = i == KI && is_full(&view);
+            // (the ultimate asks to be seen)
+            if !on && !ult {
                 a *= 1.0 - super::GIVE * given[i];
             }
-            let ult = i == KI && is_full(&view);
             if ult && let Some(at) = hud.full {
                 d.r *= 1.18 - 0.18 * ((now - at) / 0.3).clamp(0.0, 1.0);
             }
