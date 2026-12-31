@@ -536,7 +536,7 @@ impl World {
         self.walker_mut(i).pad = pad;
     }
 
-    fn pad_skills(&mut self, i: usize) -> Arc<Skills> {
+    pub(crate) fn pad_skills(&mut self, i: usize) -> Arc<Skills> {
         let d = self.players[i].data;
         if let Some((_, s)) = self.free.skills.iter().find(|(k, _)| *k == d) {
             return s.clone();
