@@ -4680,10 +4680,10 @@ impl Shell {
         }
         let menu = self.touch_menu();
         self.sync_fight();
-        if let Screen::Match(m) = &self.screen {
+        if let Screen::Match(m) = &mut self.screen {
             static LAST: std::sync::Mutex<(i32, bool)> = std::sync::Mutex::new((-1, false));
-            let p = &m.world.players[0];
             let v = m.world.pad_view(0).unwrap_or_default();
+            let p = &m.world.players[0];
             let mut last = LAST.lock().unwrap();
             if *last != (p.state_no, v.charging) {
                 *last = (p.state_no, v.charging);
