@@ -62,7 +62,7 @@ const ZOOM: (f32, f32) = (0.36, 1.0);
 /// a phone's buttons take a part of the picture), how fast it pulls back.
 const STILL_PITCH: [f32; 2] = [24.0 * PI / 180.0, 35.0 * PI / 180.0];
 const STILL_YAW: [f32; 2] = [0.0, PI / 4.0];
-const STILL_ZOOM: [(f32, f32); 2] = [(0.36, 1.0), (0.24, 0.42)];
+const STILL_ZOOM: [(f32, f32); 2] = [(0.36, 1.0), (0.24, 0.38)];
 const STILL_BACK: f32 = 0.12;
 /// The least and the most the player may tilt it to, and the share of the
 /// way it turns there a tick.
@@ -72,12 +72,12 @@ const STILL_TURN: f32 = 0.35;
 const SOFT: f32 = PI / 9.0;
 /// An Arena Brawl's is steeper, more so to look over a hill, and further.
 const HIGH: [f32; 4] = [22.0, 30.0, 40.0, 55.0];
-const WIDE: (f32, f32) = (0.24, 0.46);
+const WIDE: (f32, f32) = (0.24, 0.4);
 /// Who is too far for one picture there is left out of it until it would take
 /// only this share of it; the one who is alone is seen from this far, and the
 /// camera goes from the one view to the other in so many ticks, slower.
 const BACK_IN: f32 = 0.8;
-const ALONE: f32 = 0.34;
+const ALONE: f32 = 0.32;
 const PARTS: i32 = 40;
 const PART_GLIDE: f32 = 0.5;
 /// The computer runs after an enemy further than this, until so near.
