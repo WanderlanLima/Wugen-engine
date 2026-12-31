@@ -526,7 +526,7 @@ fn spring(t: f32) -> f32 {
 fn arc(r: &mut Renderer, d: Disc, [at, thick]: [f32; 2], [from, to]: [f32; 2], color: [f32; 4]) {
     let turn = std::f32::consts::TAU;
     let (at, thick) = (d.r * at, d.r * thick);
-    let steps = ((to - from).abs() * 48.0).ceil().max(1.0);
+    let steps = libm::ceilf((to - from).abs() * 48.0).max(1.0);
     let long = turn * at * (to - from).abs() / steps + thick * 0.5;
     for k in 0..steps as usize {
         let a = turn * (from + (to - from) * (k as f32 + 0.5) / steps);
@@ -715,7 +715,7 @@ impl Touch {
                 disc(r, &glass, art, d, a, word);
             }
             match i {
-                0..LETTERS => {
+                i if i < LETTERS => {
                     // what each side still waits for
                     for (side, color, way) in [
                         (Side::Back, COLOURS[0], -1.0),
