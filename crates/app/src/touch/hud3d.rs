@@ -19,12 +19,14 @@ use crate::config::TouchCfg;
 use crate::lang::t;
 use crate::uiscreen::MemImage;
 
-/// A finger that comes down this far from a letter's own spot aims at one of
-/// its moves; one that stays within `STILL` for `WAIT` ticks holds it. (All
-/// lengths are pixels of a screen 1080 high.)
+/// A finger that goes this far to a side does the move there at once; one
+/// that stayed within `STILL` for `WAIT` ticks sees the two of them first, and
+/// does the one it leaves from. (All lengths are pixels of a screen 1080
+/// high.) The blow comes as the finger leaves: never before a move, which
+/// would have to wait for it.
 const SLIDE: f32 = 40.0;
 const STILL: f32 = 12.0;
-const WAIT: u32 = 5;
+const WAIT: u32 = 12;
 /// A finger counts for a button this far beyond its rim.
 const REACH: f32 = 10.0;
 /// Ticks a press lasts for the fight, and is let go of before the next.
@@ -125,7 +127,7 @@ impl Side {
 enum Step {
     /// It may still be a tap, or a slide.
     New,
-    /// The blow is done and the moves are on show.
+    /// The moves are on show.
     Held,
     Aims(Option<Side>),
     /// Nothing more comes of it.
@@ -229,6 +231,7 @@ impl super::Pad {
         let (dx, dy) = (x - s.from[0], y - s.from[1]);
         let side =
             (dx.abs() >= SLIDE * unit).then_some(if dx < 0.0 { Side::Back } else { Side::Forward });
+        let quick = s.step == Step::New;
         s.step = match s.step {
             Step::New | Step::Held if !busy && side.is_some() && dx.abs() > dy.abs() => {
                 Step::Aims(side)
@@ -236,10 +239,14 @@ impl super::Pad {
             Step::Aims(_) => Step::Aims(side),
             step => step,
         };
-        if phase == Phase::Up {
+        if quick && let Step::Aims(Some(side)) = s.step {
+            s.step = Step::Over;
+            let letter = s.letter;
+            self.presses.send(Did::Move(letter, side));
+        } else if phase == Phase::Up {
             let (letter, step) = (s.letter, s.step);
             match step {
-                Step::New => self.presses.send(Did::Blow(letter)),
+                Step::New | Step::Held => self.presses.send(Did::Blow(letter)),
                 Step::Aims(Some(side)) => self.presses.send(Did::Move(letter, side)),
                 _ => {}
             }
@@ -255,13 +262,9 @@ impl super::Pad {
             };
             s.age += 1;
             let far = libm::hypotf(h.x - s.from[0], h.y - s.from[1]);
-            if s.step == Step::New && s.age >= WAIT && far <= STILL * l.unit {
-                s.step = if self.others_open(h.id) {
-                    Step::Over
-                } else {
-                    Step::Held
-                };
-                self.presses.send(Did::Blow(s.letter));
+            let still = s.step == Step::New && s.age >= WAIT && far <= STILL * l.unit;
+            if still && !self.others_open(h.id) {
+                s.step = Step::Held;
             }
             self.fingers[k].swipe = Some(s);
         }
@@ -843,13 +846,17 @@ mod tests {
     }
 
     #[test]
-    fn a_finger_that_stays_blows_once_and_may_still_slide() {
+    fn a_finger_that_stays_sees_the_moves_and_blows_as_it_leaves() {
         let l = layout();
         let d = disc_of(0, W, H, l.unit);
         let mut p = Pad::default();
         p.event(f(1, Phase::Down, d.x, d.y), &l);
-        assert_eq!(sent(&mut p, &l, 120), [1 << 4]);
+        assert_eq!(sent(&mut p, &l, 120), [0u16; 0]);
         assert_eq!(p.opened(), Some((0, None)));
+        p.event(f(1, Phase::Up, d.x, d.y), &l);
+        assert_eq!(sent(&mut p, &l, 60), [1 << 4]);
+        p.event(f(1, Phase::Down, d.x, d.y), &l);
+        assert_eq!(sent(&mut p, &l, 30), [0u16; 0]);
         p.event(f(1, Phase::Move, d.x + 60.0, d.y), &l);
         assert_eq!(p.opened(), Some((0, Some(Side::Forward))));
         p.event(f(1, Phase::Move, d.x - 60.0, d.y), &l);
@@ -859,14 +866,21 @@ mod tests {
         p.event(f(1, Phase::Up, d.x + 10.0, d.y), &l);
         assert_eq!(sent(&mut p, &l, 60), [0u16; 0]);
         assert_eq!(p.opened(), None);
-        // held and slid: the move, and no second blow
+        // held and slid: the move, and no blow before it
         p.event(f(1, Phase::Down, d.x, d.y), &l);
-        assert_eq!(sent(&mut p, &l, 30), [1 << 4]);
+        assert_eq!(sent(&mut p, &l, 30), [0u16; 0]);
         p.event(f(1, Phase::Move, d.x - 60.0, d.y), &l);
         p.event(f(1, Phase::Up, d.x - 60.0, d.y), &l);
         assert_eq!(sent(&mut p, &l, 30), [1 << 4 | Z | Y]);
+        // a quick one does not wait for the finger to leave
+        p.event(f(1, Phase::Down, d.x, d.y), &l);
+        p.event(f(1, Phase::Move, d.x + 60.0, d.y), &l);
+        assert_eq!(sent(&mut p, &l, 30), [1 << 4 | Z]);
+        p.event(f(1, Phase::Up, d.x + 60.0, d.y), &l);
+        assert_eq!(sent(&mut p, &l, 30), [0u16; 0]);
         // taken away by the system
         p.event(f(1, Phase::Down, d.x, d.y), &l);
+        sent(&mut p, &l, 30);
         p.event(f(1, Phase::Move, d.x - 60.0, d.y), &l);
         p.event(f(1, Phase::Cancel, d.x - 60.0, d.y), &l);
         assert_eq!(sent(&mut p, &l, 30), [0u16; 0]);

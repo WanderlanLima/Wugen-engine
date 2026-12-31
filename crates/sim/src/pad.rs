@@ -67,6 +67,10 @@ const FORM_BACK: usize = 4;
 const FORM_ON: usize = 2;
 /// Ticks a press waits for its turn.
 const KEEP: i32 = 12;
+/// How far a move that has not struck yet turns after its enemy in a tick,
+/// and how far to the side it still follows it.
+const FOLLOW: f32 = std::f32::consts::PI / 60.0;
+const FOLLOWED: f32 = std::f32::consts::PI * 0.6;
 /// A press of a blow is held for so many ticks, and in the middle of another
 /// blow made again this often while it counts ([`KEEP`]).
 const TAP: i32 = 2;
@@ -787,7 +791,9 @@ impl World {
         };
         let skill = pick.and_then(|k| skills[usize::from(k)].as_ref());
         let p = &mut self.players[i];
-        let hold = p.hit_pause_time > 0 || p.pause_bool;
+        // (one asked for in the middle of a blow comes when that is over)
+        let blow = (200..1000).contains(&p.state_no) && !p.ctrl && p.move_type != MoveType::H;
+        let hold = blow || p.hit_pause_time > 0 || p.pause_bool;
         if let Some(s) = skill.filter(|_| ready) {
             p.cmds.force(&s.command, 1);
         }
@@ -1028,6 +1034,46 @@ impl World {
         }
     }
 
+    /// A move whose blow has yet to come out keeps its enemy in front: some
+    /// take a second to begin, and on a floor to walk about on nobody waits in
+    /// line for them. What was thrown goes its own way.
+    pub(crate) fn pad_follow(&mut self, i: usize) {
+        let p = &self.players[i];
+        if !self.pad_rules(i)
+            || p.ai_level > 0
+            || self.free.feel.soft
+            || self.free.scene != 0
+            || self.walker(i).pad.on == 0
+            || !matches!(p.move_type, MoveType::I | MoveType::A)
+            || p.mctype != MoveContact::None
+            || p.bind.is_some()
+        {
+            return;
+        }
+        let struck = |w: &World, k: usize| !crate::collision::clsn_world(w, k, 1).is_empty();
+        let thrown = self.players.iter().enumerate().any(|(k, h)| {
+            !h.removed
+                && h.helper_index > 0
+                && h.root == i
+                && h.move_type == MoveType::A
+                && struck(self, k)
+        });
+        if thrown || struck(self, i) || self.projs.iter().any(|s| s.owner == i) {
+            return;
+        }
+        let Some(e) = self.nearest_enemy(i).filter(|e| {
+            let foe = &self.players[*e];
+            foe.alive() && self.free_dist(i, *e) > 8.0 * self.depth_unit()
+        }) else {
+            return;
+        };
+        let now = self.heading(i);
+        let d = crate::free::wrap(self.toward(i, e) - now);
+        if d.abs() <= FOLLOWED {
+            self.face(i, now + d.clamp(-FOLLOW, FOLLOW));
+        }
+    }
+
     /// The step of such a blow; never over an edge or through a wall.
     fn pad_step_in(&mut self, i: usize) {
         let w = self.walker(i).pad;
@@ -1248,6 +1294,73 @@ mod tests {
         // a fight with the usual buttons has none of this
         w.free.keys = false;
         assert!(begin(&mut w, 1000) && begin(&mut w, 1000));
+    }
+
+    #[test]
+    fn a_move_asked_for_in_a_blow_comes_after_it() {
+        let Some(mut w) = world(false) else { return };
+        let mut asked = false;
+        for t in 0..200 {
+            let p = &w.players[0];
+            let blow = (200..1000).contains(&p.state_no) && !p.ctrl;
+            let slide = blow && p.state_time == 1 && !asked;
+            asked |= slide;
+            run(
+                &mut w,
+                1,
+                if t < 2 {
+                    "a"
+                } else if slide {
+                    "za"
+                } else {
+                    ""
+                },
+            );
+            if asked && w.players[0].state_no >= 1000 {
+                return;
+            }
+        }
+        panic!("lost: asked {asked}");
+    }
+
+    #[test]
+    fn a_move_follows_its_enemy_until_it_strikes() {
+        let Some(mut w) = world(true) else { return };
+        let u = w.depth_unit();
+        let off = |w: &World| {
+            crate::free::wrap(w.toward(0, 1) - w.heading(0)).abs() * 180.0 / std::f32::consts::PI
+        };
+        let set = |w: &mut World| {
+            let at = w.free_spot(0);
+            w.free_put(1, at.x + 90.0 * u, at.z + 60.0 * u);
+            w.walker_mut(0).ang = 0.0;
+            w.players[0].facing = 1.0;
+            w.walker_mut(0).pad.on = 1;
+            let p = &mut w.players[0];
+            (p.move_type, p.ctrl, p.mctype) = (MoveType::I, false, MoveContact::None);
+        };
+        set(&mut w);
+        let began = off(&w);
+        assert!(began > 30.0, "{began}");
+        for _ in 0..5 {
+            w.pad_follow(0);
+        }
+        assert!((off(&w) - (began - 15.0)).abs() < 0.5, "{}", off(&w));
+        for _ in 0..30 {
+            w.pad_follow(0);
+        }
+        assert!(off(&w) < 0.5);
+        // not once it touched, nor out of a move, nor the computer's
+        for k in 0..3 {
+            set(&mut w);
+            match k {
+                0 => w.players[0].mctype = MoveContact::Hit,
+                1 => w.walker_mut(0).pad.on = 0,
+                _ => w.players[0].ai_level = 5,
+            }
+            w.pad_follow(0);
+            assert!((off(&w) - began).abs() < 0.01, "{k}");
+        }
     }
 
     #[test]

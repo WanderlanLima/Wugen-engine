@@ -788,7 +788,11 @@ nas arenas", logo abaixo (GOLPE, botões 1 a 3 e editor de combo saíram).
    menores que os originais, por memória; o dragão pede crédito, `LICENSE.txt`).
    - A, B e C: tocar = golpe; deslizar para a esquerda = especial para trás,
      direita = para a frente (sempre na tela, sem olhar o lado do lutador);
-     segurar 5 ticks dá o golpe e abre as opções; voltar ao meio cancela.
+     o golpe sai quando o dedo solta; deslize rápido solta o especial na hora;
+     parado 12 ticks abre as opções (aí solta ao levantar; voltar ao meio
+     cancela). Antes o golpe saía ao segurar e atrasava 70 de 81 deslizes do dono.
+   - Especial pedido no meio de um golpe espera ele acabar; e o especial segue o
+     inimigo até soltar o golpe (`World::pad_follow`; não na mira SUAVE).
    - Para a luta vai como botões: letra, Z + letra (frente), Z + Y + letra
      (trás). `pad.rs`: `MOVES` = 6, espera de cada um (`COOL`) mantida.
    - KI vira ULT cheio; precisa soltar e tocar de novo.
