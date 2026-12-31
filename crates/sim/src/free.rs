@@ -725,6 +725,11 @@ impl World {
         // a run or a jump goes where the stick points
         let p = &self.players[i];
         let runs = (100..=106).contains(&p.state_no) && p.move_type == MoveType::I;
+        // (the computer lets go of a run into a wall: it cannot jump out of one)
+        if ai && runs && w.bout.stopped() {
+            (b.r, b.l) = (false, false);
+            return b;
+        }
         // (41 is BEYOND JUMP's jump out of a blow)
         let leaps =
             matches!(p.state_no, 40 | 41) || (jump && p.ctrl && p.state_type == StateType::S);
