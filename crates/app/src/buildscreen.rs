@@ -272,7 +272,7 @@ impl BuildPage {
         let (name, does) = match side.about {
             Some(About::Item(n)) => (
                 t(&format!("items.{n}")).to_string(),
-                t(&format!("build.item_{n}")).to_string(),
+                t(&format!("build_items.{n}")).to_string(),
             ),
             Some(About::Bonus(b)) => {
                 let (name, does) = bonus_name(b);
@@ -384,7 +384,7 @@ mod tests {
     fn every_item_has_a_name_a_picture_and_a_word() {
         let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
         for n in ITEMS {
-            for key in [format!("items.{n}"), format!("build.item_{n}")] {
+            for key in [format!("items.{n}"), format!("build_items.{n}")] {
                 assert!(!t(&key).is_empty() && t(&key) != key, "{key}");
             }
             crate::uiscreen::load_image(&motif.join(item_pic(n))).expect("its picture");

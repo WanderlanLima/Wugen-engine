@@ -2108,6 +2108,8 @@ mod tests {
             assert!(far < 60.0, "{turn}: {far}");
             assert_eq!(w.near_enemy(0), Some(1));
             assert_eq!(w.players[1].move_type, MoveType::H);
+            // (its state is on from the next tick)
+            run(&mut w, 2, "");
             w.arts_burst(0, 1);
             let life = w.players[1].life;
             run(&mut w, 40, "");
