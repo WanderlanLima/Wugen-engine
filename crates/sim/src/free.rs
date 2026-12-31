@@ -1185,6 +1185,9 @@ impl World {
         if far <= STANCE {
             return None;
         }
+        if self.brawl_stuck(i, w) {
+            return Some(w.goal);
+        }
         if let Some(to) = self.brawl_way(i, e, w) {
             return Some(to);
         }
