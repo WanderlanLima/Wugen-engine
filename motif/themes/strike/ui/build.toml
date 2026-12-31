@@ -356,10 +356,10 @@ enter_time = 14
     w = 183
     h = 57
     font = 2
-    scale = 0.66
+    scale = 0.78
     bank = 9
     wrap = true
-    line_h = 18
+    line_h = 19
     max_lines = 3
 
 [[node]]

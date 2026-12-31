@@ -470,11 +470,12 @@ impl World {
     pub(crate) fn item_view(&self, i: usize) -> [Option<crate::pad::ItemView>; 2] {
         let k = self.perks.get(i);
         let kit = self.pad_build(i).items;
+        let on = self.round.round_state() == 2;
         std::array::from_fn(|n| {
             kit[n].map(|id| crate::pad::ItemView {
                 id,
                 left: k.item_left[n],
-                ready: k.item_left[n] && self.item_foe(i, id).is_some(),
+                ready: on && k.item_left[n] && self.item_foe(i, id).is_some(),
             })
         })
     }
