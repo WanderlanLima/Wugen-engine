@@ -3533,6 +3533,18 @@ impl UiScreen {
                 return go.map(out);
             }
         }
+        if self.kind == UiKind::Admin
+            && let Ok(all) = std::env::var("WUGEN_ACTS")
+        {
+            for one in all.split(';').filter_map(|x| x.split_once('=')) {
+                if one.0.parse() == Ok(self.ticks) {
+                    log::info!("ACT {}", one.1);
+                    if let Some(t) = self.act(&format!("adm:{}", one.1), sys) {
+                        return Some(t);
+                    }
+                }
+            }
+        }
         if self.ticks % crate::buildscreen::EVERY == 0
             && let Some(p) = self.admin.as_mut()
         {

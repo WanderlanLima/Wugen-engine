@@ -617,6 +617,7 @@ impl World {
             Element::Laser => SCORCHES,
         };
         let new = self.lay(kind, at, r, team, left);
+        if new && self.players.len() > 1 { log::info!("MARCA {team} {kind:?}"); }
         if new && kind == Element::Laser {
             // (the same place and moment always say the same)
             let n = at[0].to_bits() ^ at[1].to_bits().rotate_left(13);

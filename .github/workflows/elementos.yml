@@ -1,0 +1,61 @@
+name: Elementos
+on:
+  push:
+    branches: [fotos-elementos]
+concurrency: {group: elementos, cancel-in-progress: true}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
+      - run: cargo build --locked --release -p rugen
+      - run: reference/fetch.sh mugen && scripts/stage-data.sh && mkdir raiz && cp -r motif raiz/ && cp -r dist/pkgdata raiz/data && cp target/release/rugen .github/adm/fakegh.py raiz/
+      - uses: actions/upload-artifact@v4
+        with: {name: raiz, path: raiz, retention-days: 1, compression-level: 1}
+  regras:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: elementos-adm}
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: reference/fetch.sh mugen && cargo test --release -p rugen-sim --no-fail-fast
+  foto:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        dupla: ["Todoroki-1939c606 Goku-162fd39f 914163217", "Goku-162fd39f Zenitsu-1509d69b 913963661"]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: raiz, path: raiz}
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libasound2t64 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
+      - name: Fotografar
+        run: |
+          set -- ${{ matrix.dupla }}; a=${1%%-*}; b=${2%%-*}; U=https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo
+          chmod +x raiz/rugen; mkdir -p raiz/chars raiz/stages fotos; R=$PWD/raiz; F=$PWD/fotos
+          curl -sSfL -o raiz/chars/$a.rgc $U/$1.rgc; curl -sSfL -o raiz/chars/$b.rgc $U/$2.rgc
+          curl -sSfL -o raiz/stages/BT3_Plains.rgs $U/BT3_Plains-ecd81804.rgs; curl -sSfL -o cat.json $U/catalog.json
+          python3 raiz/fakegh.py cat.json 8099 $a,$b,BT3_Plains > $F/gh.log 2>&1 &
+          python3 -c "open('raiz/admin.key','w').write('k'*30)"
+          cd raiz; export RUGEN_TOUCH=1 LANGUAGE=pt_BR RUST_LOG=info
+          t() { echo "$1:down:1:$2:$3,$(( $1 + 5 )):up:1:$2:$3"; }
+          env WUGEN_ADMIN_API=http://127.0.0.1:8099 WUGEN_CATALOG=http://127.0.0.1:8099/catalog.json WUGEN_PANEL= \
+            WUGEN_ACTS="600=tab:0;660=sel:$3/$a;700=sheet:2;820=paint" \
+            RUGEN_HARNESS_TOUCH="$(t 3000 828 197),$(t 3600 1157 407),$(t 4300 828 279),$(t 4500 1005 503),$(t 5100 828 115),$(t 5200 1157 359),$(t 5900 1157 503)" \
+            RUGEN_HARNESS_SHOTS=690,810,1200,1800,2400,2950,3300,3500,3700,4000,4100,4200,4400,4800,4900,5000,5150,5500,5700,5950 \
+            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" ./rugen --root $R --open admin --window 1280x720 --frames 6100 --shot $F/adm.png > $F/adm.log 2>&1 || echo "adm saiu $?"
+          cat elementos.json | tee $F/elementos.json
+          env RUGEN_HARNESS_SHOTS=1600,1900,2200,2500,2800,3100,3400,3700,4000,4300 RUGEN_HARNESS_FAST=6 timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" ./rugen play $a $b --stage BT3_Plains --root $R --free --brawl --watch --seed 3 --window 1280x576 --frames 4310 --shot $F/luta.png > $F/luta.log 2>&1 || echo "luta saiu $?"
+          cd $F; grep -ahE 'panick|ERROR|ACT' *.log | sort -u | head; grep -ahoE 'MARCA.*' luta.log | sort | uniq -c
+          for f in *.png; do convert $f -quality 82 ${f%.png}.jpg; done; rm -f *.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "elem-${{ strategy.job-index }}", path: fotos}
