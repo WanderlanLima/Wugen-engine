@@ -276,9 +276,15 @@ impl Ground {
         let round = round - LYING * u;
         let front = from[1] + size[1] as f32 * cell;
         let seen = if front > VAST * u { SEEN } else { LYING };
-        let shut = fence(&h, size, home, [round / cell, seen / CELL], |c| {
-            of(c).iter().all(|b| b.hi < BOTTOM)
+        let mut shut = fence(&h, size, home, [round / cell, seen / CELL], |c| {
+            of(c).is_empty()
         });
+        // (the drop beside a roof: no wall, but nothing is kept off its edge)
+        for c in (0..n).filter(|&c| h[c].is_nan() && shut[c] == Shut::Wall) {
+            if of(c).iter().all(|b| b.hi < BOTTOM) {
+                shut[c] = Shut::End;
+            }
+        }
         let mut span = [usize::MAX, 0, usize::MAX, 0];
         for c in (0..n).filter(|&c| shut[c] == Shut::Open) {
             let (x, z) = (c % size[0], c / size[0]);
@@ -520,7 +526,8 @@ fn extent(tris: impl Iterator<Item = [[f32; 3]; 3]>, u: f32) -> Option<[usize; 4
 /// Where a fight that began at `home` may go: all of the circle `round`
 /// cells about it, and past that wherever the floor goes on, over its hills
 /// and into its valleys, up to its walls, its big holes and its end (`front`
-/// cells before it toward the camera). `bare`: a cell has nothing to land on.
+/// cells before it toward the camera). `bare`: nothing at all is drawn in
+/// a cell.
 fn fence(
     h: &[f32],
     [w, d]: [usize; 2],
@@ -843,7 +850,7 @@ mod tests {
                 assert!(g.open([x * u, 0.0]), "{x}");
             }
             assert_eq!(g.at([1100.0 * u, 0.0]), Some(-150.0 * u));
-            assert!(g.ends([-890.0 * u, 0.0]) && g.ends([-1100.0 * u, 0.0]));
+            assert!(g.open([-890.0 * u, 0.0]) && g.ends([-1100.0 * u, 0.0]));
         }
     }
 
