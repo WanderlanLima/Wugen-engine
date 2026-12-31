@@ -2410,7 +2410,7 @@ impl Page {
         if self.checking.is_some() {
             "CONFERIR GOLPES".into()
         } else if let Some(p) = &self.painting {
-            format!("ELEMENTOS DE {}", p.name.to_uppercase())
+            p.name.to_uppercase()
         } else if self.trying.is_some() {
             "TESTAR LUTA".into()
         } else if !self.tuning.is_empty() {
