@@ -68,7 +68,7 @@ impl RoundConfig {
 
 /// Ticks in one state after which an intro is taken for stuck (30 s; the
 /// longest whole intro of the 493 BEYOND JUMP fighters lasts 19 s).
-const INTRO_STUCK: i32 = 30 * 60;
+const INTRO_STUCK: i32 = 5;
 
 /// Ticks from ROUND n to FIGHT after the first round, at least
 /// ([`crate::stun::Combat::round_ready`]): nobody plays an intro there, so
