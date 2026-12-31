@@ -843,6 +843,8 @@ mod tests {
         t.extend(strip(900.0, 1300.0, -150.0));
         t.extend(strip(1300.0, 1800.0, 0.0));
         t.extend(strip(-1400.0, -900.0, -500.0));
+        // (so that the drop is not the end of the model)
+        t.extend(strip(-1800.0, -1400.0, 0.0));
         for u in [1.0, 4.0] {
             let tris = t.iter().map(|t| t.map(|p| p.map(|v| v * u)));
             let g = Ground::read(tris, u).expect("a floor");
