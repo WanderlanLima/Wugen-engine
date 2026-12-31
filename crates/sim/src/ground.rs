@@ -21,12 +21,16 @@ const BOTTOM: f32 = -160.0;
 pub const STEP: f32 = 12.0;
 /// The room a body takes over the floor.
 const BODY: f32 = 50.0;
-/// The fight keeps to a circle about its start, this wide at least and at
-/// most: past the floor's end a stage has holes, edges and nothing to see.
+/// The circle about the start that is all open, this wide at least and at
+/// most. Past it the floor is looked at place by place ([`Ground::fence`]).
 const ROUND: [f32; 2] = [240.0, 560.0];
 const UNEVEN: f32 = 420.0;
 /// Kept free along its edge.
 const LYING: f32 = 32.0;
+/// Past the circle, ground this much over the start is a mountain: a wall.
+const HIGH: f32 = 170.0;
+/// A hole of fewer cells is a crack in the floor, not the end of it.
+const CRACK: usize = 100;
 /// So far under the start it is a hole.
 const PIT: f32 = 60.0;
 /// A surface steeper than this (its normal's y) is a wall's side.
@@ -46,6 +50,19 @@ pub struct Ground {
     pub home: [f32; 2],
     /// How far from there the floor goes on all round (stage units).
     pub round: f32,
+    /// Where an Arena Brawl does not go, cell by cell, and the first and
+    /// last places it does.
+    shut: Vec<Shut>,
+    pub span: [f32; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shut {
+    Open,
+    /// Something is there to be seen.
+    Wall,
+    /// The floor ends, or is about to.
+    End,
 }
 
 impl std::fmt::Debug for Ground {
@@ -247,6 +264,20 @@ impl Ground {
         let round = (least..=most).take_while(|&r| ring(r)).last();
         // (broken ground all over: its walls and holes do)
         let round = round.unwrap_or((UNEVEN / CELL) as usize) as f32 * cell;
+        // (a body lying down stays on it whole)
+        let round = round - LYING * u;
+        let shut = fence(&h, size, home, round / cell, |c| of(c).is_empty());
+        let mut span = [usize::MAX, 0, usize::MAX, 0];
+        for c in (0..n).filter(|&c| shut[c] == Shut::Open) {
+            let (x, z) = (c % size[0], c / size[0]);
+            span = [
+                span[0].min(x),
+                span[1].max(x + 1),
+                span[2].min(z),
+                span[3].max(z + 1),
+            ];
+        }
+        let span = [0, 1, 2, 3].map(|k| from[k / 2] + span[k] as f32 * cell);
         for v in &mut h {
             *v *= u;
         }
@@ -257,9 +288,30 @@ impl Ground {
             h,
             walls,
             home: place(home),
-            // (a body lying down stays on it whole)
-            round: round - LYING * u,
+            round,
+            shut,
+            span,
         })
+    }
+
+    fn shut(&self, [x, z]: [f32; 2]) -> Shut {
+        let x = libm::floorf((x - self.from[0]) / self.cell);
+        let z = libm::floorf((z - self.from[1]) / self.cell);
+        let [w, d] = self.size;
+        if x < 0.0 || z < 0.0 || x >= w as f32 || z >= d as f32 {
+            return Shut::End;
+        }
+        self.shut[z as usize * w + x as usize]
+    }
+
+    /// Does an Arena Brawl go there?
+    pub fn open(&self, at: [f32; 2]) -> bool {
+        self.shut(at) == Shut::Open
+    }
+
+    /// Does the floor end there, with no wall to be seen?
+    pub fn ends(&self, at: [f32; 2]) -> bool {
+        self.shut(at) == Shut::End
     }
 
     fn cell(&self, x: i32, z: i32) -> Option<f32> {
@@ -287,6 +339,120 @@ impl Ground {
         let b = near(0, 1) * (1.0 - tx) + near(1, 1) * tx;
         Some(a * (1.0 - tz) + b * tz)
     }
+}
+
+/// Where a fight that began at `home` may go: all of the circle `round`
+/// cells about it, and past that wherever the floor goes on, up to its
+/// mountains, its big holes and its end. `h` in 320x240 units; `bare`:
+/// nothing at all is drawn in a cell.
+fn fence(
+    h: &[f32],
+    [w, d]: [usize; 2],
+    home: usize,
+    round: f32,
+    bare: impl Fn(usize) -> bool,
+) -> Vec<Shut> {
+    let n = w * d;
+    let floor = h[home];
+    let place = |c: usize| (c % w, c / w);
+    let around = |c: usize| {
+        let (x, z) = place(c);
+        [
+            (x > 0).then(|| c - 1),
+            (x + 1 < w).then(|| c + 1),
+            (z > 0).then(|| c - w),
+            (z + 1 < d).then(|| c + w),
+        ]
+        .into_iter()
+        .flatten()
+    };
+    let hole = |c: usize| {
+        if h[c].is_nan() {
+            bare(c)
+        } else {
+            h[c] < floor - PIT
+        }
+    };
+    // the big holes, and all along them as far as a body lies
+    let mut end = vec![false; n];
+    let mut seen = vec![false; n];
+    for c in 0..n {
+        if seen[c] || !hole(c) {
+            continue;
+        }
+        let (mut all, mut k) = (vec![c], 0);
+        seen[c] = true;
+        while k < all.len() {
+            for o in around(all[k]) {
+                if !seen[o] && hole(o) {
+                    seen[o] = true;
+                    all.push(o);
+                }
+            }
+            k += 1;
+        }
+        if all.len() >= CRACK {
+            for c in all {
+                end[c] = true;
+            }
+        }
+    }
+    let by = (LYING / CELL) as usize;
+    let near = |c: usize| {
+        let (x, z) = place(c);
+        x < by || z < by || x + by >= w || z + by >= d
+    };
+    let mut edge: Vec<usize> = (0..n).filter(|&c| end[c]).collect();
+    for _ in 0..by {
+        let mut next = Vec::new();
+        for c in edge {
+            for o in around(c) {
+                if !end[o] {
+                    end[o] = true;
+                    next.push(o);
+                }
+            }
+        }
+        edge = next;
+    }
+    let (hx, hz) = place(home);
+    let inner = |c: usize| {
+        let (x, z) = place(c);
+        let (x, z) = (x as f32 - hx as f32, z as f32 - hz as f32);
+        x * x + z * z <= round * round
+    };
+    let mut shut: Vec<Shut> = (0..n)
+        .map(|c| {
+            if inner(c) {
+                Shut::Open
+            } else if end[c] || near(c) {
+                Shut::End
+            } else if h[c].is_nan() || h[c] > floor + HIGH {
+                Shut::Wall
+            } else {
+                Shut::Open
+            }
+        })
+        .collect();
+    // what is left over behind a mountain is not part of it
+    let mut got = vec![false; n];
+    got[home] = true;
+    let (mut all, mut k) = (vec![home], 0);
+    while k < all.len() {
+        for o in around(all[k]) {
+            if !got[o] && shut[o] == Shut::Open && !h[o].is_nan() {
+                got[o] = true;
+                all.push(o);
+            }
+        }
+        k += 1;
+    }
+    for c in 0..n {
+        if shut[c] == Shut::Open && !got[c] && !inner(c) {
+            shut[c] = Shut::Wall;
+        }
+    }
+    shut
 }
 
 /// The cells triangle `t` covers and what it has there.
@@ -444,6 +610,44 @@ mod tests {
             assert_eq!(at(900.0, 0.0), None, "off the edge");
             assert!(g.walls[0] >= -808.0 * u && g.walls[1] <= 808.0 * u);
             assert!(g.home[0].abs() < 20.0 * u && g.home[1].abs() < 20.0 * u);
+        }
+    }
+
+    #[test]
+    fn a_fight_goes_as_far_as_the_floor_does() {
+        // a long floor with a crack, a big hole, a low wall, a mountain and
+        // a meadow behind it
+        let mut t = Vec::new();
+        let strip = |x0: f32, x1: f32, z0: f32, z1: f32, y: f32| {
+            let p = |x: f32, z: f32| [x, y, z];
+            [
+                [p(x0, z0), p(x1, z1), p(x1, z0)],
+                [p(x0, z0), p(x0, z1), p(x1, z1)],
+            ]
+        };
+        t.extend(strip(-1600.0, 900.0, -700.0, 700.0, 0.0));
+        t.extend(strip(900.0, 916.0, 0.0, 700.0, 0.0));
+        t.extend(strip(900.0, 916.0, -700.0, -16.0, 0.0));
+        t.extend(strip(916.0, 1200.0, -700.0, 700.0, 0.0));
+        t.extend(strip(1200.0, 1400.0, -700.0, 700.0, 300.0));
+        t.extend(strip(1400.0, 1800.0, -700.0, 700.0, 0.0));
+        t.extend(sides([-1000.0, 0.0], 60.0, 0.0, 100.0));
+        t.extend(square([-1000.0, 0.0], 60.0, 100.0));
+        for u in [1.0, 4.0] {
+            let tris = t.iter().map(|t| t.map(|p| p.map(|v| v * u)));
+            let g = Ground::read(tris, u).expect("a floor");
+            let at = |x: f32, z: f32| [x * u, z * u];
+            assert!(g.round < 600.0 * u, "the open circle: {}", g.round);
+            assert!(g.open(at(-1500.0, 600.0)) && g.open(at(1100.0, 0.0)));
+            assert!(g.open(at(890.0, -8.0)), "a crack is no edge");
+            assert!(g.open(at(-1000.0, 0.0)), "a house may be landed on");
+            assert!(!g.open(at(1300.0, 0.0)) && !g.ends(at(1300.0, 0.0)));
+            assert!(!g.open(at(1600.0, 0.0)), "behind the mountain");
+            // room to lie down at the end
+            assert!(g.ends(at(-1590.0, 0.0)) && g.ends(at(0.0, 690.0)));
+            assert!(g.ends(at(-3000.0, 0.0)));
+            assert!(g.span[0] >= -1580.0 * u && g.span[0] < -1540.0 * u);
+            assert!(g.span[1] <= 1208.0 * u && g.span[3] <= 676.0 * u);
         }
     }
 

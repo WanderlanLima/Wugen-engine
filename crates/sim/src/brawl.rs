@@ -150,26 +150,23 @@ impl World {
         (at.y - ground).max(0.0)
     }
 
-    /// How far from there the fight goes (stage units).
-    fn brawl_round(&self) -> f32 {
-        let g = self.free.ground.as_ref();
-        g.map_or(ROUND * self.depth_unit(), |g| g.round)
-    }
-
-    /// Past the circle the fight keeps to? (No wall is there to see.)
+    /// Past where the fight goes? (No wall is there to see.)
     fn outside(&self, at: [f32; 2]) -> bool {
-        let ([x, z], by) = (self.brawl_home(), self.brawl_round());
+        if let Some(g) = &self.free.ground {
+            return g.ends(at);
+        }
+        let ([x, z], by) = (self.brawl_home(), ROUND * self.depth_unit());
         let (x, z) = (at[0] - x, at[1] - z);
         x * x + z * z > by * by
     }
 
     pub(crate) fn brawl_walls(&self) -> [f32; 4] {
+        if let Some(g) = &self.free.ground {
+            return g.span;
+        }
         let u = self.depth_unit();
-        let [l, r, far, near] = match &self.free.ground {
-            Some(g) => g.walls,
-            None => FLAT.map(|v| v * u),
-        };
-        let ([x, z], by) = (self.brawl_home(), self.brawl_round());
+        let [l, r, far, near] = FLAT.map(|v| v * u);
+        let ([x, z], by) = (self.brawl_home(), ROUND * u);
         [
             l.max(x - by),
             r.min(x + by),
@@ -195,11 +192,15 @@ impl World {
         if self.outside(at) {
             return None;
         }
-        self.free.ground.as_ref().map_or(Some(0.0), |g| g.at(at))
+        match &self.free.ground {
+            Some(g) => g.open(at).then(|| g.at(at)).flatten(),
+            None => Some(0.0),
+        }
     }
 
     /// The ends of `i`'s line (as [`World::line_bounds`]) where it really
-    /// stops: at the ring the fight keeps to, and at a wall near by. States
+    /// stops: at the ring about its enemy that the camera can show (or, on a
+    /// flat floor, the fight's own), and at a wall near by. States
     /// that throw a fighter at a wall wait for it to come.
     pub(crate) fn brawl_edges(&self, i: usize, (l, r): (f32, f32)) -> (f32, f32) {
         if !self.in_brawl() {
@@ -212,8 +213,15 @@ impl World {
         let most = w.y - p.pos[1] * self.local_scale(i) + step;
         let at = self.free_spot(i);
         let (sn, cs) = (libm::sinf(at.ang), libm::cosf(at.ang));
-        let (home, by) = (self.brawl_home(), self.brawl_round());
-        let (x, z) = (at.x - home[0], at.z - home[1]);
+        let (mid, by) = match (&self.free.ground, self.nearest_enemy(i)) {
+            (None, _) => (self.brawl_home(), ROUND * u),
+            (_, Some(e)) => {
+                let foe = self.free_spot(e);
+                ([foe.x, foe.z], LEASH * u)
+            }
+            _ => ([at.x, at.z], LEASH * u),
+        };
+        let (x, z) = (at.x - mid[0], at.z - mid[1]);
         let long = |s: f32| {
             // the ring, by the line that meets it
             let along = (x * cs + z * sn) * s;
