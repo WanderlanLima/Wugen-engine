@@ -1,5 +1,5 @@
-//! A move of a fighter in motion, as one picture of many frames: the build
-//! page shows it in a small window ([`crate::buildscreen`]). Drawn by the
+//! A move of a fighter in motion, as one picture of many frames: the page of
+//! the elements shows it in a small window ([`crate::adminscreen`]). Drawn by the
 //! processor, on the thread that tries the moves, so that the page needs no
 //! second fight on screen.
 
@@ -16,6 +16,12 @@ use rugen_sim::player::assert::INVISIBLE;
 use rugen_sim::elements::Element;
 
 use crate::uiscreen::MemImage;
+
+/// What the names of the films begin with: each is big, and only the last is
+/// needed.
+pub const FILM: &str = "film";
+/// Ticks between two looks at one.
+pub const EVERY: u64 = 4;
 
 /// A frame, in pixels, where its floor is, and how tall a fighter stands in
 /// it (how much closer or further than in a fight that may take it).

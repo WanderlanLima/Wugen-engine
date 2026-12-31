@@ -398,7 +398,7 @@ impl Edits {
             world.depth = rugen_sim::depth::Depth::new(self.depth);
         }
         if (self.free, self.brawl) != (was.free, was.brawl) {
-            let builds = world.free.builds;
+            let (builds, again) = (world.free.builds, world.free.again);
             let paint = std::mem::take(&mut world.free.paint);
             world.free = if self.brawl {
                 rugen_sim::free::Free::brawl(None)
@@ -408,7 +408,7 @@ impl Edits {
             if world.free.on {
                 world.free.ground = ground().map(std::sync::Arc::new);
             }
-            world.free.builds = builds;
+            (world.free.builds, world.free.again) = (builds, again);
             world.free.paint = paint;
         }
     }

@@ -28,6 +28,7 @@ pub fn call_out(kind: Announce) -> Option<String> {
         Announce::ShieldOver => t("perk.shield_over").into(),
         Announce::Dodge => t("perk.dodge").into(),
         Announce::ClassSkill => t("perk.class_skill").into(),
+        Announce::LastBreath => t("perk.last_breath").into(),
         _ => return None,
     })
 }
@@ -126,9 +127,12 @@ pub fn lines(w: &World, side: usize) -> Vec<Line> {
         let times = format!("x{}", k.worlds_left);
         add(LineKind::WorldReady, "", world_name(k.world), times);
     }
-    for (n, mark) in ["left", "right"].into_iter().enumerate() {
+    // (an arena's have buttons of their own)
+    let arena = w.arena_keys();
+    let marks = if arena { [""; 2] } else { ["left", "right"] };
+    for (n, mark) in marks.into_iter().enumerate() {
         if k.item_left[n] {
-            let id = if n == 1 && k.item[1] == 0 {
+            let id = if n == 1 && k.item[1] == 0 && !arena {
                 ITEMS
             } else {
                 usize::from(k.item[n])

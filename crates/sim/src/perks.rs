@@ -44,6 +44,8 @@ const SHADOW_HELPER: i32 = 1_420_750;
 const SHADOW_WINDOW: i32 = 8;
 const SEASON_TIME: i32 = 4200;
 const MENU_TIME: i32 = 600;
+/// Training: what is left of an item's wait when it is there again.
+const BACK: i32 = 300;
 const LOCK_TIME: i32 = 420;
 const CONFUSED: i32 = 300;
 
@@ -326,6 +328,10 @@ impl World {
     }
 
     fn has_items(&self, i: usize) -> bool {
+        if self.arena_keys() {
+            // (only what its player took along)
+            return self.pad_build(i).items != [None; 2];
+        }
         self.alone(i)
             && match &self.perks.rpg {
                 Some(r) if self.players[i].team == 0 => r.items,
@@ -407,7 +413,9 @@ impl World {
         let first = self.perks.dealt == 0;
         self.perks.dealt = self.round.round_no;
         for i in self.perk_roots() {
-            if self.has_items(i) {
+            if self.arena_keys() {
+                self.items_again(i);
+            } else if self.has_items(i) {
                 let a = self.rng.below(ITEMS as u32) as u8;
                 let b = self.rng.below(ITEMS as u32) as u8;
                 let k = self.perks.at(i);
@@ -438,6 +446,37 @@ impl World {
         {
             self.open_menu(side, MenuKind::Bonus, &[1, 2, 3, 4, 5]);
         }
+    }
+
+    /// An arena's player has the items it took along, all of them unused.
+    pub fn items_again(&mut self, i: usize) {
+        let items = self.pad_build(i).items;
+        let k = self.perks.at(i);
+        k.item = items.map(Option::unwrap_or_default);
+        k.item_left = items.map(|n| n.is_some());
+        k.wait = 0;
+    }
+
+    /// Training: used items are back after a while.
+    fn items_come_back(&mut self, i: usize) {
+        let k = self.perks.get(i);
+        let kit = self.pad_build(i).items;
+        let used = (0..2).any(|n| kit[n].is_some() && !k.item_left[n]);
+        if self.arena_keys() && used && k.wait <= BACK {
+            self.items_again(i);
+        }
+    }
+
+    pub(crate) fn item_view(&self, i: usize) -> [Option<crate::pad::ItemView>; 2] {
+        let k = self.perks.get(i);
+        let kit = self.pad_build(i).items;
+        std::array::from_fn(|n| {
+            kit[n].map(|id| crate::pad::ItemView {
+                id,
+                left: k.item_left[n],
+                ready: k.item_left[n] && self.item_foe(i, id).is_some(),
+            })
+        })
     }
 
     /// What the sheet gives at the start of every fight.
@@ -763,6 +802,9 @@ impl World {
                 self.shadow_step(i);
             }
             if self.has_items(i) {
+                if self.free.again {
+                    self.items_come_back(i);
+                }
                 self.items_step(i);
             }
             self.boon_step(i);
@@ -1053,6 +1095,11 @@ impl World {
                 return;
             };
             s
+        } else if self.arena_keys() {
+            let Some(slot) = self.pad_item(i, false) else {
+                return;
+            };
+            slot
         } else {
             if !p.tag_press {
                 return;
@@ -1069,14 +1116,22 @@ impl World {
             return;
         }
         // (the button is the item's, not the Mega Burst's)
-        self.players[i].tag_press = false;
+        let arena = self.arena_keys();
+        if !arena {
+            self.players[i].tag_press = false;
+        }
         // the second slot's 0 is another one
         let n = k.item[slot];
-        let what = if n == 0 && slot == 1 { ITEMS as u8 } else { n };
+        let what = if n == 0 && slot == 1 && !arena {
+            ITEMS as u8
+        } else {
+            n
+        };
         if self.use_item(i, what) {
             let k = self.perks.at(i);
             k.item_left[slot] = false;
             k.wait = 600;
+            self.pad_item(i, true);
             self.perk_say(i, Announce::Item(what));
         }
     }
@@ -1095,13 +1150,20 @@ impl World {
     }
 
     /// False when it can do nothing now.
-    fn use_item(&mut self, i: usize, n: u8) -> bool {
+    pub(crate) fn use_item(&mut self, i: usize, n: u8) -> bool {
+        let Some(e) = self.item_foe(i, n) else {
+            return false;
+        };
+        self.item_does(i, e, n);
+        true
+    }
+
+    /// The enemy item `n` of `i` is about; `None` when it would do nothing now.
+    fn item_foe(&self, i: usize, n: u8) -> Option<usize> {
         let p = &self.players[i];
         let (hurt, idle) = (p.move_type == MoveType::H, p.move_type == MoveType::I);
         let share = |n: i32| p.life * 100 <= p.life_max * n;
-        let Some(e) = self.nearest_enemy(i) else {
-            return false;
-        };
+        let e = self.nearest_enemy(i)?;
         let k = self.perks.get(i);
         let foe = self.perks.get(e);
         let ok = match n {
@@ -1134,9 +1196,12 @@ impl World {
             18 => self.arts.get(i).burnout,
             _ => !hurt,
         };
-        if !ok {
-            return false;
-        }
+        ok.then_some(e)
+    }
+
+    fn item_does(&mut self, i: usize, e: usize, n: u8) {
+        let p = &self.players[i];
+        let share = |n: i32| p.life * 100 <= p.life_max * n;
         let life = p.life_max;
         match n {
             0 => self.perk_heal(i, life / 4),
@@ -1171,7 +1236,6 @@ impl World {
             _ => self.arts_gauge_set(i, GAUGE_MAX),
         }
         self.perk_flash(10, [40, 40, 40]);
-        true
     }
 
     fn mend(&mut self, i: usize) {
@@ -1236,10 +1300,30 @@ impl World {
             self.players[i].id,
             self.players[i].facing,
         );
+        if self.in_free() {
+            // (in front of it, or where it stands when that is a wall)
+            let (at, way) = (self.free_spot(i), self.heading(i));
+            let to = [
+                at.x + libm::cosf(way) * 45.0 * u,
+                at.z + libm::sinf(way) * 45.0 * u,
+            ];
+            let to = if self.ground_at(to).is_some() {
+                to
+            } else {
+                [at.x, at.z]
+            };
+            self.free_put(e, to[0], to[1]);
+            self.face(e, way + std::f32::consts::PI);
+        }
+        let free = self.in_free();
         let p = &mut self.players[e];
-        p.pos = [x / scale, p.ground];
+        if free {
+            p.pos[1] = p.ground;
+        } else {
+            p.pos = [x / scale, p.ground];
+            p.facing = -facing;
+        }
         p.vel = [0.0, 0.0];
-        p.facing = -facing;
         p.hitdef = None;
         p.ghv = Default::default();
         p.ghv.playerid = id;

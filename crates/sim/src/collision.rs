@@ -1158,6 +1158,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
             w.link_hit(c, g, hd.attr);
             let more = w.rush_hit(c, g, hd.attr, d);
             w.players[g].ghv.damage += more;
+            w.arena_drains(c, g, d + more);
             let worn = compute_damage(w, g, c, hd.damage, true, false);
             w.break_hit(g, hd.attr, worn);
         } else if !(jd && result == 2) {

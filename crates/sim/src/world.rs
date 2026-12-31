@@ -2147,6 +2147,7 @@ impl World {
     }
 
     fn finish(&mut self, i: usize) {
+        self.pad_lives(i);
         self.players[i].inguarddist = false;
         self.players[i].prev_fallflag = self.players[i].ghv.fallflag;
         let p = &self.players[i];

@@ -197,138 +197,53 @@ pub enum Bonus {
     Focus,
     /// It gets more ki.
     Energy,
+    /// Its hits give back some of the life they take.
+    Drain,
+    /// With little life left it hits harder.
+    Fury,
+    /// Once a fight it lives through what would end it.
+    Last,
 }
 
 impl Bonus {
     /// Those a player chooses from.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Power,
         Self::Guard,
         Self::Speed,
         Self::Focus,
         Self::Energy,
+        Self::Drain,
+        Self::Fury,
+        Self::Last,
     ];
 }
 
-/// What a fighter takes to an arena: three of its moves (places in
-/// [`Skills`]), its ultimate, and the blows of its chain.
+/// Items a build may have: those of [`crate::perks`] that do something in an
+/// arena (no broken limbs, worlds or gauge there, and nobody to take a boon
+/// from but another player).
+pub const ITEMS: [u8; 15] = [0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+
+/// What a fighter takes to an arena besides its moves, which are all on its
+/// buttons: two items and a passive.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
+#[serde(default)]
 pub struct Build {
-    pub skills: [Option<u8>; PICKS],
-    pub ultimate: Option<u8>,
-    /// a, b or c (0 to 2), or as the last one the move on a button (from
-    /// [`BLOWS`]); it ends with the first `None`.
-    pub chain: [Option<u8>; CHAIN],
-    /// What its player gets on top.
-    #[serde(default)]
+    /// Each once a round.
+    pub items: [Option<u8>; 2],
     pub bonus: Bonus,
 }
 
-pub const PICKS: usize = 3;
-pub const CHAIN: usize = 5;
-/// Blows there are: a, b and c.
-pub const BLOWS: u8 = 3;
-/// The chain of [`Build::auto`].
-pub const PLAIN: [Option<u8>; CHAIN] = [Some(0), Some(0), Some(0), None, None];
-
-impl Build {
-    /// The moves button `slot` may have: specials 1 and 2 are the first's, 3
-    /// and 4 the second's, the supers the third's.
-    pub fn choices(slot: usize) -> std::ops::Range<usize> {
-        slot * 2..slot * 2 + 2
-    }
-
-    /// Can a fighter with `skills` take it: moves it has, each on its button,
-    /// and a chain to begin with?
-    pub fn fits(&self, skills: &Skills) -> bool {
-        let has = |k: usize| skills.get(k).is_some_and(|s| s.is_some());
-        let own = |(slot, k): (usize, &Option<u8>)| {
-            k.is_none_or(|k| {
-                let n = usize::from(k);
-                Self::choices(slot).contains(&n) && has(n) && Some(k) != self.ultimate
-            })
-        };
-        self.ultimate == Self::auto(skills).ultimate
-            && self.skills.iter().enumerate().all(own)
-            && self.links()
-    }
-
-    /// Blows without a gap, and a move on a button only after them.
-    fn links(&self) -> bool {
-        let n = self.length();
-        let last = |k: usize, c: u8| match c.checked_sub(BLOWS) {
-            None => true,
-            Some(slot) => {
-                k > 0
-                    && k + 1 == n
-                    && self
-                        .skills
-                        .get(usize::from(slot))
-                        .is_some_and(Option::is_some)
-            }
-        };
-        let mut all = self.chain.iter().enumerate();
-        n > 0 && all.all(|(k, c)| c.map_or(k >= n, |c| k < n && last(k, c)))
-    }
-
-    /// How many blows its chain has.
-    pub fn length(&self) -> usize {
-        self.chain.iter().take_while(|c| c.is_some()).count()
-    }
-
-    /// Put `c` in place `at` of the chain; `false` when it cannot go there.
-    /// A move ends the chain.
-    pub fn link(&mut self, at: usize, c: u8) -> bool {
-        let mut new = *self;
-        let n = self.length();
-        if at >= CHAIN || at > n || (at == n && n > 0 && self.chain[n - 1] >= Some(BLOWS)) {
-            return false;
-        }
-        new.chain[at] = Some(c);
-        if c >= BLOWS {
-            new.chain[at + 1..].fill(None);
-        }
-        let ok = new.links();
-        if ok {
-            *self = new;
-        }
-        ok
-    }
-
-    /// Take the last blow away; one always stays.
-    pub fn unlink(&mut self) {
-        if let Some(k) = self.length().checked_sub(1).filter(|k| *k > 0) {
-            self.chain[k] = None;
-        }
-    }
-
-    /// Put move `k` on its button.
-    pub fn put(&mut self, k: u8) {
-        if let Some(s) = self.skills.get_mut(usize::from(k) / 2) {
-            *s = Some(k);
-        }
-    }
-
-    /// The first move of each button, and light blows.
-    pub fn auto(skills: &Skills) -> Self {
-        let has = |k: &usize| skills[*k].is_some();
-        // (a fighter with one super keeps it for the ultimate)
-        let ultimate = has(&ULTIMATE)
-            .then_some(ULTIMATE)
-            .or_else(|| (SPECIALS..ULTIMATE).rev().find(has));
-        let first = |slot: usize| {
-            let k = Self::choices(slot).find(|k| has(k) && Some(*k) != ultimate);
-            k.map(|k| k as u8)
-        };
-        Self {
-            skills: std::array::from_fn(first),
-            ultimate: ultimate.map(|k| k as u8),
-            chain: PLAIN,
-            ..Default::default()
-        }
-    }
+/// The move of `skills` that is the ultimate. (A fighter with one super keeps
+/// it for that.)
+pub fn ultimate(skills: &Skills) -> Option<u8> {
+    let has = |k: &usize| skills[*k].is_some();
+    let k = has(&ULTIMATE)
+        .then_some(ULTIMATE)
+        .or_else(|| (SPECIALS..ULTIMATE).rev().find(has));
+    k.map(|k| k as u8)
 }
 
 /// Read the moves of `data`.
@@ -393,7 +308,7 @@ pub fn read(data: &CharData) -> Skills {
     if supers.len() > 1 {
         out[ULTIMATE] = supers.pop();
     }
-    // (the first two on a button each: [`Build::choices`])
+    // (the first two on a button each)
     for (k, s) in [0, 2, 1, 3].into_iter().zip(specials) {
         out[k] = Some(s);
     }
@@ -407,62 +322,22 @@ pub fn read(data: &CharData) -> Skills {
 mod tests {
     use super::*;
 
-    fn all() -> Skills {
-        NAMED.map(|n| Some(Skill::of(n)))
+    #[test]
+    fn a_fighter_with_one_super_keeps_it_for_the_ultimate() {
+        let mut s: Skills = NAMED.map(|n| Some(Skill::of(n)));
+        assert_eq!(ultimate(&s), Some(6));
+        s[ULTIMATE] = None;
+        assert_eq!(ultimate(&s), Some(5));
+        s[5] = None;
+        assert_eq!(ultimate(&s), Some(4));
+        s[4] = None;
+        assert_eq!(ultimate(&s), None);
     }
 
     #[test]
-    fn a_button_has_two_moves_to_choose_from() {
-        let s = all();
-        let auto = Build::auto(&s);
-        assert_eq!(auto.skills, [Some(0), Some(2), Some(4)]);
-        for k in 0..6u8 {
-            let mut b = auto;
-            b.put(k);
-            assert_eq!(b.skills[usize::from(k) / 2], Some(k));
-            let same = (0..PICKS).filter(|n| b.skills[*n] == auto.skills[*n]);
-            assert_eq!(same.count(), PICKS - usize::from(k % 2), "{b:?}");
-            assert!(b.fits(&s), "{b:?}");
-        }
-        // a move on another's button, the ultimate on one
-        for bad in [[2, 0, 4], [0, 1, 4], [0, 4, 5], [0, 2, 6]] {
-            let skills = bad.map(Some);
-            assert!(!Build { skills, ..auto }.fits(&s), "{bad:?}");
-        }
-        // one it has not; the other of the two is left
-        let mut few = all();
-        few[0] = None;
-        assert!(!auto.fits(&few));
-        assert_eq!(Build::auto(&few).skills, [Some(1), Some(2), Some(4)]);
-        few[1] = None;
-        assert_eq!(Build::auto(&few).skills, [None, Some(2), Some(4)]);
-    }
-
-    #[test]
-    fn a_chain_ends_with_a_move() {
-        let s = all();
-        let mut b = Build::auto(&s);
-        assert!(b.link(3, 1) && b.link(4, 2));
-        assert_eq!(b.chain, [0, 0, 0, 1, 2].map(Some));
-        assert!(b.fits(&s) && !b.link(5, 0), "five at most");
-        // a move on a button cuts what came after it, and nothing follows it
-        assert!(b.link(2, BLOWS + 1));
-        assert_eq!(b.chain, [Some(0), Some(0), Some(4), None, None]);
-        assert!(b.fits(&s) && !b.link(3, 0) && !b.link(0, BLOWS));
-        assert!(b.link(2, 2) && b.link(3, 0));
-        // no gap, no button that is empty
-        assert!(
-            !Build {
-                chain: [Some(0), None, Some(0), None, None],
-                ..b
-            }
-            .fits(&s)
-        );
-        b.skills[2] = None;
-        assert!(!b.link(2, BLOWS + 2));
-        for _ in 0..9 {
-            b.unlink();
-        }
-        assert_eq!(b.length(), 1);
+    fn a_recording_from_before_the_items_still_reads() {
+        let old = r#"{"skills":[0,2,4],"ultimate":6,"chain":[0,0,0,null,null],"bonus":"guard"}"#;
+        let b: Build = serde_json::from_str(old).unwrap();
+        assert_eq!((b.items, b.bonus), ([None; 2], Bonus::Guard));
     }
 }

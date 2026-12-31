@@ -9,8 +9,7 @@ use rugen_sim::elements::{Choice, Element, Paint};
 use rugen_sim::skills::{SLOTS, SPECIALS, Skills, ULTIMATE};
 
 use super::*;
-use crate::buildscreen::{EVERY, FILM};
-use crate::film::{Camera, Reel};
+use crate::film::{Camera, EVERY, FILM, Reel};
 use crate::paint::{self, CHOICES, Said};
 use crate::uiscreen::MemImage;
 

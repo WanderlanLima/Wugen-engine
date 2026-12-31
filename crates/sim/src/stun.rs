@@ -264,6 +264,8 @@ pub enum Announce {
     DramaticDodge,
     BreakSystem,
     CriticalBlow,
+    /// It lived through what should have ended it.
+    LastBreath,
 }
 
 /// A fighter's points and timers.

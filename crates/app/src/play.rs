@@ -354,6 +354,9 @@ pub struct SimRules {
     /// What the players took to an arena ([`crate::buildscreen`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub builds: Option<[Option<rugen_sim::skills::Build>; 2]>,
+    /// Training: their items come back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
     /// The colours chosen on the select, per side and member (0: none; see
     /// `World::set_colours`), with `colours`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -560,6 +563,7 @@ impl SimRules {
             free: false,
             brawl: false,
             builds: None,
+            again: false,
             picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
             ai_level: None,
@@ -1597,8 +1601,11 @@ impl Match {
             }
         };
         world.combat = combat.into();
-        // (their TAG jumps: the items drawn by lot went off by themselves)
-        world.combat.items &= !(setup.sim.free || setup.sim.brawl);
+        // (an arena's items are those the players took along, never drawn by lot)
+        if setup.sim.free || setup.sim.brawl {
+            let kits = setup.sim.builds.iter().flatten().flatten();
+            world.combat.items = kits.clone().any(|b| b.items != [None; 2]);
+        }
         world.depth.on = setup.sim.depth && setup.net.is_none();
         world.free = rugen_sim::free::Free::new(setup.sim.free && setup.net.is_none());
         if (setup.sim.brawl || setup.sim.free) && setup.net.is_none() {
@@ -1611,6 +1618,8 @@ impl Match {
             }
         }
         world.free.builds = setup.sim.builds.unwrap_or_default();
+        let again = setup.sim.again || crate::training::applies(setup);
+        world.free.again = again;
         // stronger and weaker fighters: a recording's own, else the panel's;
         // never online, where the server simulates the fight again
         let tuned = if setup.sim.movement.is_some() {
@@ -1643,6 +1652,7 @@ impl Match {
             free: world.free.on,
             brawl: world.free.brawl,
             builds: setup.sim.builds,
+            again,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
             tuned,

@@ -231,6 +231,8 @@ pub struct Free {
     pub(crate) skills: Vec<(usize, Arc<crate::skills::Skills>)>,
     /// What the players take along; `None`: [`crate::skills::Build::auto`].
     pub builds: [Option<crate::skills::Build>; 2],
+    /// Training: used items come back.
+    pub again: bool,
     /// The controllers that begin them, and whether one is being asked: power
     /// is no question then.
     pub(crate) doors: Vec<(usize, Arc<crate::skills::Doors>)>,
@@ -434,6 +436,7 @@ impl Free {
             skills: std::mem::take(&mut self.skills),
             doors: std::mem::take(&mut self.doors),
             builds: self.builds,
+            again: self.again,
             feel: self.feel,
             paint: std::mem::take(&mut self.paint),
             ..Self::new(self.on)

@@ -781,8 +781,9 @@ publicado.
 ### HUD novo das arenas (31/12/2026)
 
 Pedido do dono, com desenho e prompt feitos em outra IA (pasta `Hud 3d` no
-Download do celular). Duas etapas; a 1 está feita e muda o que está em "Builds
-nas arenas", logo abaixo (GOLPE, botões 1 a 3 e editor de combo saíram).
+Download do celular). Duas etapas, as duas feitas; mudam o que está em "Builds
+nas arenas", logo abaixo (GOLPE, botões 1 a 3, tela de golpes e editor de
+combo saíram).
 
 1. **Feita.** Pad `app/src/touch/hud3d.rs`, imagens em `motif/hud3d` (webp
    menores que os originais, por memória; o dragão pede crédito, `LICENSE.txt`).
@@ -804,13 +805,23 @@ nas arenas", logo abaixo (GOLPE, botões 1 a 3 e editor de combo saíram).
      (`World::arena_earns` barra o resto que os arquivos do lutador dão).
    - Os itens sorteados ficam desligados nas arenas (`play.rs`).
    - EFEITOS DOS BOTÕES 3D nas opções (`[touch] effects`).
-   - A tela da build não abre (`buildscreen::OPEN`); a luta usa todos os golpes
-     e nenhum bônus.
-2. **Falta.** Tela da build com 2 itens (dos 19, menos os que dependem de
-   sistema desligado) e 1 passiva: força, resistência, agilidade, foco, energia
-   (os `Bonus` de hoje), vampiro, fúria, último fôlego. Dois botões de item no
-   HUD. Reescrever `buildscreen.rs` e tirar o que ficou de combo
-   (`Build::chain`, `trial::chain`).
+2. **Feita.** Build de 2 itens e 1 passiva (`skills::Build`: `items`, `bonus`).
+   - Tela refeita (`buildscreen.rs`, `strikescreens/build.toml`, só no Strike):
+     uma recomendada (Poção, Esfera Azul, Foco) e três do jogador por lutador, em
+     `builds.json`, campo `kits` (o que o arquivo tinha antes é ignorado).
+     Escolha de golpes, editor de combo e `trial::chain` saíram.
+   - Itens (`skills::ITEMS`): os 19 menos Coração, Pedra Frag, Pena do Fluxo
+     (sistemas desligados nas arenas) e Faca Dissipadora (o computador não tem
+     efeito para tirar). Cada um uma vez por round; no Treino voltam após 5 s
+     (`Free::again`). O computador não leva itens nem passiva.
+   - Botões: Z + KI = item 1, Z + DASH = item 2 (`pad_read`, `pad_item`). O
+     botão fica apagado quando o item não faria nada (`item_foe`).
+   - Bomba e Topázio sabem do chão 3D (`arts::apart`, `perks::pull`).
+   - Passivas: as cinco `Bonus` de antes, `Drain` (5% do dano vira vida),
+     `Fury` (+15% com 30% de vida ou menos) e `Last` (uma vez por luta fica com 1
+     de vida; 1 s sem morrer). Golpes que tiram vida sem acertar
+     (TargetLifeAdd) não contam para as duas primeiras.
+   - Desenhos dos itens feitos aqui (`motif/hud3d/item_*.webp`).
 
 ### Builds nas arenas (Free Arena e Arena Brawl), 28/12/2026
 

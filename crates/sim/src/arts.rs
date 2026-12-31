@@ -534,13 +534,23 @@ impl World {
         }
     }
 
+    /// How far `e` is from `i` along the ground (320x240 units), to the side
+    /// too on a 3D floor.
+    fn apart(&self, i: usize, e: usize) -> f32 {
+        if self.in_free() {
+            self.free_dist(i, e) / self.s240()
+        } else {
+            self.rel_pos(i, e)[0].abs() * self.local_scale(i) / self.s240()
+        }
+    }
+
     /// The nearest opponent, when it stands within reach of a burst.
     pub(crate) fn near_enemy(&self, i: usize) -> Option<usize> {
         let e = self.nearest_enemy(i)?;
         let s = self.local_scale(i) / self.s240();
         let d = self.rel_pos(i, e);
         // body distance, roughly: the two half widths off
-        let gap = d[0].abs() * s - 30.0;
+        let gap = self.apart(i, e) - 30.0;
         (gap < k::NEAR[0] && d[1].abs() * s <= k::NEAR[1]).then_some(e)
     }
 
@@ -693,6 +703,10 @@ impl World {
             self.stun_anim(i, &[220, 210, 200, 250, 240, 230, 0])
         };
         let side = self.rel_pos(i, e)[0];
+        let free = self.in_free();
+        if free {
+            self.face(i, self.toward(i, e));
+        }
         let a = self.arts.at(i);
         a.hold = kind;
         a.time = 0;
@@ -711,7 +725,7 @@ impl World {
         p.ghv.hittime = 0;
         p.ghv.fallflag = false;
         p.unhittable_time = p.unhittable_time.max(2);
-        if side != 0.0 && !mega {
+        if side != 0.0 && !mega && !free {
             p.facing = side.signum();
         }
         p.palfx = crate::fx::PalFx {
@@ -767,7 +781,10 @@ impl World {
         (hd.hit_getpower, hd.hit_givepower) = (0, 0);
         // blown away from the fighter, whichever way it faces
         let dx = self.rel_pos(i, e)[0];
-        if dx != 0.0 {
+        if self.in_free() {
+            self.face(i, self.toward(i, e));
+            self.free_struck(e, self.free_line(i));
+        } else if dx != 0.0 {
             self.players[i].facing = dx.signum();
         }
         self.players[e].hitdef = None;
@@ -856,7 +873,7 @@ impl World {
                         && o.alive()
                         && o.tag == TagPhase::None
                         && o.state_type != StateType::L
-                        && d[0].abs() * s < k::NEAR[0] + 40.0
+                        && self.apart(i, e) < k::NEAR[0] + 40.0
                         && d[1].abs() * s < 70.0
                 })
                 .collect();

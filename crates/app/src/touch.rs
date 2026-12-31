@@ -24,7 +24,7 @@ use rugen_render::{Camera, Draw, Frame, Light, Renderer, Shape, TextureId};
 
 use crate::config::{TouchCfg, TouchMacro, TouchPlace};
 mod hud3d;
-use hud3d::{ARENA, FORM as ARENA_FORM, START as ARENA_START};
+use hud3d::{ARENA, FORM as ARENA_FORM, ITEMS as ARENA_ITEMS, START as ARENA_START};
 pub use hud3d::{AURA_FEET, AURA_SIDE, Aura};
 
 /// The touch controls are part of this run.
@@ -383,7 +383,12 @@ impl Layout {
         self.macros.clear();
         let (w, h, unit) = (self.w, self.h, self.unit);
         self.arena = Some(std::array::from_fn(|i| {
-            (i != ARENA_FORM || view.form).then(|| hud3d::disc_of(i, w, h, unit))
+            let there = match i {
+                ARENA_FORM => view.form,
+                i if ARENA_ITEMS.contains(&i) => view.items[i - ARENA_ITEMS.start].is_some(),
+                _ => true,
+            };
+            there.then(|| hud3d::disc_of(i, w, h, unit))
         }));
         self
     }
@@ -1514,6 +1519,7 @@ mod tests {
     fn an_arenas_buttons_press_themselves() {
         let with = |form| rugen_sim::pad::PadView {
             form,
+            items: [form.then(Default::default); 2],
             ..Default::default()
         };
         for (w, h) in [(W, H), (1280.0, 720.0), (2560.0, 1600.0), (2176.0, 1812.0)] {

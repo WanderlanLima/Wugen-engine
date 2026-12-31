@@ -56,7 +56,7 @@ pub enum UiKind {
     Cup,
     /// Which temporary fighters stay (`ui/keep.toml`).
     Keep,
-    /// Which moves go on the buttons of an arena (`ui/build.toml`).
+    /// What a player takes to an arena (`ui/build.toml`).
     Build,
     /// The fighter debugger's panel around a running match (`ui/debug.toml`).
     Debug,
@@ -1170,8 +1170,8 @@ impl UiScreen {
         let mem = &self.mem;
         self.textures.retain(|key, c| {
             let name = key.strip_prefix("mem:");
-            let over = name
-                .is_some_and(|n| n.starts_with(crate::buildscreen::FILM) && !mem.contains_key(n));
+            let over =
+                name.is_some_and(|n| n.starts_with(crate::film::FILM) && !mem.contains_key(n));
             if over && let Some((tex, ..)) = c {
                 r.free_texture(*tex);
             }
@@ -3504,19 +3504,6 @@ impl UiScreen {
         }
         self.ticks += 1;
         self.watch_preparation(sys);
-        if self.ticks % crate::buildscreen::EVERY == 0
-            && let Some(p) = self.build.as_mut()
-        {
-            let (moved, pics) = p.poll();
-            let film = |k: &str| k.starts_with(crate::buildscreen::FILM);
-            if pics.iter().any(|(k, _)| film(k)) {
-                self.mem.retain(|k, _| !film(k));
-            }
-            self.mem.extend(pics);
-            if moved {
-                self.refresh_data(sys);
-            }
-        }
         if self.ticks % 6 == 0
             && let Some(p) = self.catalog.as_mut()
             && p.moved()
@@ -3533,12 +3520,12 @@ impl UiScreen {
                 return go.map(out);
             }
         }
-        if self.ticks % crate::buildscreen::EVERY == 0
+        if self.ticks % crate::film::EVERY == 0
             && let Some(p) = self.admin.as_mut()
         {
             let seen = p.paint_poll();
             if !seen.pics.is_empty() {
-                let film = |k: &str| k.starts_with(crate::buildscreen::FILM);
+                let film = |k: &str| k.starts_with(crate::film::FILM);
                 self.mem.retain(|k, _| !film(k));
                 self.mem.extend(seen.pics);
             }

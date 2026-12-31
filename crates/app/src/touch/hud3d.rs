@@ -1,7 +1,7 @@
 //! The pad of a Free Arena and an Arena Brawl: `A B C`, each a blow when it
 //! is tapped and a move when the finger slides off it to either side, jump,
-//! dash, guard, the ki that becomes the ultimate once it is full, and the
-//! other form. Pictures and effects are in `motif/hud3d`.
+//! dash, guard, the ki that becomes the ultimate once it is full, the two
+//! items taken along, and the other form. Pictures and effects are in `motif/hud3d`.
 //!
 //! What a slide means goes to the fight as buttons ([`rugen_sim::pad`]): the
 //! letter with Z, and with Y too for the one back (to the left on the glass,
@@ -56,7 +56,7 @@ const fn button(bits: u16, pic: &'static str, word: &'static str, at: [f32; 3]) 
     }
 }
 
-pub(super) const ARENA: [Place; 8] = [
+pub(super) const ARENA: [Place; 10] = [
     button(1 << 4, "btn_a", "A", [240.0, 220.0, 112.0]),
     button(1 << 5, "btn_b", "B", [465.0, 150.0, 90.0]),
     button(1 << 6, "btn_c", "C", [395.0, 390.0, 90.0]),
@@ -70,18 +70,27 @@ pub(super) const ARENA: [Place; 8] = [
         "special.form",
         [340.0, 590.0, 68.0],
     ),
+    button(Z | 1 << 10, "btn_item", "", [800.0, 205.0, 60.0]),
+    button(Z | 1 << 7, "btn_item", "", [775.0, 355.0, 60.0]),
 ];
 /// The letters come first; then the ones with something of their own to show.
 const LETTERS: usize = 3;
 const DASH: usize = 4;
 const KI: usize = 6;
 pub(super) const FORM: usize = 7;
+/// The two items.
+pub(super) const ITEMS: std::ops::Range<usize> = 8..10;
 /// START, after them.
 pub(super) const START: usize = ARENA.len();
 
 /// The picture of a button is this much wider than the button (room for its
 /// light).
 const ROOM: f32 = 3.2;
+/// An item's picture on its button, in the button's radii, and what is left of
+/// one that would do nothing now, and of one used up.
+const ITEM: f32 = 1.16;
+const IDLE: f32 = 0.55;
+const USED: f32 = 0.2;
 /// The two moves of a letter: how far from it, their radius and that of the
 /// one aimed at, and the panel behind them.
 const ASIDE: f32 = 165.0;
@@ -337,6 +346,7 @@ fn pictures() -> Vec<String> {
         out.push(format!("{}_pressionado", b.pic));
     }
     out.extend(["btn_ult_pronto", "btn_ult_pressionado", "painel_expansao"].map(String::from));
+    out.extend(rugen_sim::skills::ITEMS.map(item_pic));
     out.extend((1..=DASHES).map(|k| format!("dash_carga_{k}")));
     for letter in 0..LETTERS {
         for side in [Side::Back, Side::Forward] {
@@ -346,6 +356,10 @@ fn pictures() -> Vec<String> {
         }
     }
     out
+}
+
+fn item_pic(n: u8) -> String {
+    format!("item_{n}")
 }
 
 fn skill_pic(letter: usize, side: Side, on: bool) -> String {
@@ -586,6 +600,12 @@ impl Touch {
                 hud.flash(&FIRED, place_of(KI), FLASH);
             }
         }
+        for k in 0..ITEMS.len() {
+            let used = |v: &PadView| v.items[k].is_none_or(|i| !i.left);
+            if used(&view) && !used(&was) {
+                hud.flash(&GREEN, place_of(ITEMS.start + k), FLASH);
+            }
+        }
         if view.form && !was.form {
             hud.came = Some(now);
             hud.flash(&COMES, place_of(FORM), FLASH);
@@ -673,7 +693,12 @@ impl Touch {
         let solid = solid(cfg.opacity).clamp(0.3, 1.0);
         let dim = 1.0 - (1.0 - DIM) * hud.open;
         for (i, b) in ARENA.iter().enumerate() {
-            let there = if i == FORM { hud.form } else { 1.0 };
+            let item = ITEMS.contains(&i).then(|| view.items[i - ITEMS.start]);
+            let there = match item {
+                Some(None) => 0.0,
+                None if i == FORM => hud.form,
+                _ => 1.0,
+            };
             if there <= 0.0 {
                 continue;
             }
@@ -682,6 +707,14 @@ impl Touch {
             d.r *= 1.0 - 0.06 * hud.pressed[i];
             let mut a = solid * dim;
             let ult = i == KI && is_full(&view);
+            let item = item.flatten();
+            if let Some(v) = item {
+                a *= match (v.left, v.ready) {
+                    (false, _) => USED,
+                    (_, false) => IDLE,
+                    _ => 1.0,
+                };
+            }
             // (the ultimate asks to be seen)
             if !on && !ult {
                 a *= 1.0 - super::GIVE * given[i];
@@ -717,6 +750,9 @@ impl Touch {
                     b.word
                 };
                 disc(r, &glass, art, d, a, word);
+            }
+            if let Some(v) = item {
+                hud.pic(r, &item_pic(v.id), (d.x, d.y), [d.r * ITEM; 2], white);
             }
             match i {
                 i if i < LETTERS => {

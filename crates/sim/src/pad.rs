@@ -23,7 +23,7 @@ use crate::free::Walker;
 use crate::hit::MoveContact;
 use crate::input::Buttons;
 use crate::sctrl::Sctrl;
-use crate::skills::{Bonus, Build, PLAIN, SPECIALS, SUPERS, Skills};
+use crate::skills::{Bonus, Build, SPECIALS, SUPERS, Skills};
 use crate::world::World;
 use rugen_cns::state::{MoveType, StateType};
 use std::sync::Arc;
@@ -41,14 +41,21 @@ const SAFE: i32 = 6;
 pub const COOL: [i32; 2] = [300, 780];
 /// What the fourth and the fifth blow of a chain still do, in hundredths.
 pub const WORN: [i32; 2] = [80, 65];
-/// The bonus of a build ([`Bonus`]), in hundredths: what the blows of its
-/// chain do, what a hit still does to it, how long dashes and moves take to
+/// Blows of a chain that do all they can.
+const WHOLE: usize = 3;
+/// The bonus of a build ([`Bonus`]), in hundredths: what its blows do, what a hit still does to it, how long dashes and moves take to
 /// come back, the ki it gets.
 pub const POWER: i32 = 112;
 pub const GUARD: i32 = 90;
 pub const SPEED: i32 = 70;
 pub const FOCUS: i32 = 85;
 pub const ENERGY: i32 = 120;
+/// What a hit gives back of what it takes, how much harder one hits whose life
+/// is down to `FURY_AT`, and the ticks nothing ends who lived through it.
+pub const DRAIN: i32 = 5;
+pub const FURY: i32 = 115;
+pub const FURY_AT: i32 = 30;
+const LAST: i32 = 60;
 /// Ticks an empty bar takes to fill, at most, while a player charges.
 const FILL: i32 = 270;
 /// Moves on the buttons: all but the ultimate, by their place in [`Skills`].
@@ -132,6 +139,11 @@ pub(crate) struct Pad {
     form: i32,
     /// A jump asked for in the middle of a blow, and how long that counts.
     leap: i32,
+    /// The item asked for, from 1, and how long that counts.
+    item: u8,
+    item_time: i32,
+    /// [`Bonus::Last`]: 0 unused, the ticks left of it, then -1.
+    last: i32,
     /// The blows of this chain so far; the one pressed (a, b, c) and how long
     /// that still counts.
     chain: u8,
@@ -176,6 +188,9 @@ impl Default for Pad {
             fill_time: 0,
             form: 0,
             leap: 0,
+            item: 0,
+            item_time: 0,
+            last: 0,
             chain: 0,
             blow: 0,
             tap: 0,
@@ -268,6 +283,18 @@ pub struct PadView {
     pub ultimate: Option<f32>,
     /// It could change its form now.
     pub form: bool,
+    /// The items it took along.
+    pub items: [Option<ItemView>; 2],
+}
+
+/// An item on a button.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ItemView {
+    /// Its number in [`crate::perks`].
+    pub id: u8,
+    /// Not used up yet, and of use right now.
+    pub left: bool,
+    pub ready: bool,
 }
 
 impl World {
@@ -281,56 +308,101 @@ impl World {
             return None;
         }
         let w = self.walker(i).pad;
-        let (skills, build) = self.pad_build(i);
+        let skills = self.pad_skills(i);
+        let (ult, bonus) = (crate::skills::ultimate(&skills), self.pad_bonus(i));
         let p = &self.players[self.power_owner(i)];
         let bar = p.power as f32 / p.power_max.max(1) as f32;
         Some(PadView {
             charges: w.charges,
-            filling: w.refill as f32 / refill_of(build.bonus) as f32,
+            filling: w.refill as f32 / refill_of(bonus) as f32,
             skills: std::array::from_fn(|k| {
-                let most = cool_of(k as u8, build.bonus);
-                Self::pad_has(&skills, &build, k as u8)
-                    .then(|| 1.0 - w.cool[k] as f32 / most as f32)
+                let most = cool_of(k as u8, bonus);
+                Self::pad_has(&skills, k as u8).then(|| 1.0 - w.cool[k] as f32 / most as f32)
             }),
             left: w.cool,
             power: bar,
             charging: w.fill && Self::pad_charges(&self.players[i]),
-            ultimate: build.ultimate.map(|_| bar),
+            ultimate: ult.map(|_| bar),
             form: w.form > 0,
+            items: self.item_view(i),
         })
     }
 
     /// Is move `k` on a button of its own? (Not the one that is its ultimate.)
-    fn pad_has(skills: &Skills, build: &Build, k: u8) -> bool {
-        k < ULT && skills[usize::from(k)].is_some() && Some(k) != build.ultimate
-    }
-
-    fn pad_build(&mut self, i: usize) -> (Arc<Skills>, Build) {
-        let s = self.pad_skills(i);
-        let own = self.free.builds.get(i).copied().flatten();
-        let build = own
-            .filter(|b| b.fits(&s))
-            .unwrap_or_else(|| Build::auto(&s));
-        (s, build)
+    fn pad_has(skills: &Skills, k: u8) -> bool {
+        k < ULT && skills[usize::from(k)].is_some() && Some(k) != crate::skills::ultimate(skills)
     }
 
     /// The move of [`Skills`] one of its buttons began and `i` is still at.
     pub(crate) fn pad_move(&mut self, i: usize) -> Option<u8> {
         let k = self.walker(i).pad.on.checked_sub(1)?;
         if k == ULT {
-            self.pad_build(i).1.ultimate
+            crate::skills::ultimate(&self.pad_skills(i))
         } else {
             Some(k)
         }
     }
 
-    /// The bonus of `i`, or of whose helper it is.
-    pub(crate) fn pad_bonus(&self, i: usize) -> Bonus {
+    /// What the player of `i`, or of whose helper it is, took to the arena.
+    pub(crate) fn pad_build(&self, i: usize) -> Build {
         let p = &self.players[i];
         let i = if p.helper_index > 0 { p.root } else { i };
-        match self.free.builds.get(i) {
-            Some(Some(b)) if self.pad_rules(i) => b.bonus,
-            _ => Bonus::None,
+        let own = self.free.builds.get(i).copied().flatten();
+        own.filter(|_| self.pad_rules(i)).unwrap_or_default()
+    }
+
+    pub(crate) fn pad_bonus(&self, i: usize) -> Bonus {
+        self.pad_build(i).bonus
+    }
+
+    /// The item `i` asks for, 0 or 1; `done`: it had it.
+    pub(crate) fn pad_item(&mut self, i: usize, done: bool) -> Option<usize> {
+        if self.walker(i).pad.item_time <= 0 {
+            return None;
+        }
+        let pad = &mut self.walker_mut(i).pad;
+        pad.item_time = if done { 0 } else { pad.item_time - 1 };
+        Some(usize::from(pad.item.saturating_sub(1)))
+    }
+
+    /// A hit by `c` took `d` from `g`.
+    pub(crate) fn arena_drains(&mut self, c: usize, g: usize, d: i32) {
+        if self.pad_bonus(c) != Bonus::Drain || self.players[g].helper_index > 0 {
+            return;
+        }
+        let d = d.min(self.players[g].life);
+        let p = &self.players[c];
+        let i = if p.helper_index > 0 { p.root } else { c };
+        let p = &mut self.players[i];
+        if p.alive() && d > 0 {
+            p.life = (p.life + (d * DRAIN + 50) / 100).min(p.life_max);
+        }
+    }
+
+    /// `i` has no life left: the last breath leaves it some.
+    pub(crate) fn pad_lives(&mut self, i: usize) {
+        let p = &self.players[i];
+        if p.life > 0 || !p.alive() || p.helper_index > 0 || self.pad_bonus(i) != Bonus::Last {
+            return;
+        }
+        let last = self.walker(i).pad.last;
+        if last < 0 {
+            return;
+        }
+        let p = &mut self.players[i];
+        p.life = 1;
+        if last == 0 {
+            p.palfx = crate::fx::PalFx {
+                time: LAST,
+                add: [120, 30, 30],
+                ..Default::default()
+            };
+            let side = usize::from(p.team);
+            self.walker_mut(i).pad.last = LAST;
+            self.events.push(crate::world::Event::Announce {
+                side,
+                kind: crate::stun::Announce::LastBreath,
+            });
         }
     }
 
@@ -412,7 +484,7 @@ impl World {
         if self.players[i].minus >= 0 || !self.pad_rules(i) {
             return true;
         }
-        let (skills, build) = self.pad_build(i);
+        let (skills, bonus) = (self.pad_skills(i), self.pad_bonus(i));
         let mut pad = self.walker(i).pad;
         let ai = self.players[i].ai_level > 0;
         let is = |k: u8| {
@@ -426,8 +498,12 @@ impl World {
             Some(pad.want)
         } else {
             (0..ULT)
-                .find(|&k| Self::pad_has(&skills, &build, k) && is(k))
-                .or_else(|| build.ultimate.filter(|&k| is(k)).map(|_| ULT))
+                .find(|&k| Self::pad_has(&skills, k) && is(k))
+                .or_else(|| {
+                    crate::skills::ultimate(&skills)
+                        .filter(|&k| is(k))
+                        .map(|_| ULT)
+                })
         };
         let Some(slot) = slot else {
             return !(0..skills.len()).any(|k| is(k as u8));
@@ -448,7 +524,7 @@ impl World {
             if pad.cool[k] > 0 {
                 return false;
             }
-            pad.cool[k] = cool_of(slot, build.bonus);
+            pad.cool[k] = cool_of(slot, bonus);
         }
         (pad.on, pad.want_time) = (slot + 1, 0);
         self.walker_mut(i).pad = pad;
@@ -491,6 +567,10 @@ impl World {
         if blow && self.pad_bonus(c) == Bonus::Power {
             d = d * POWER / 100;
         }
+        let p = &self.players[root];
+        if self.pad_bonus(c) == Bonus::Fury && p.life * 100 <= p.life_max * FURY_AT {
+            d = d * FURY / 100;
+        }
         if self.pad_bonus(g) == Bonus::Guard {
             d = d * GUARD / 100;
         }
@@ -506,18 +586,12 @@ impl World {
             return d;
         }
         let pad = self.walker(i).pad;
-        let more = usize::from(pad.chain).saturating_sub(PLAIN.iter().flatten().count());
+        let more = usize::from(pad.chain).saturating_sub(WHOLE);
         let blow = (200..1000).contains(&self.players[i].state_no);
         match more.checked_sub(1).filter(|_| blow) {
             Some(k) => (d * WORN[k.min(WORN.len() - 1)] / 100).max(1),
             None => d,
         }
-    }
-
-    /// The blows done of the chain of `i`, and the button whose move is on.
-    pub(crate) fn pad_at(&self, i: usize) -> (u8, Option<u8>) {
-        let pad = self.walker(i).pad;
-        (pad.chain, pad.on.checked_sub(1))
     }
 
     /// Is `i` in one of its moves, whose price was its wait?
@@ -694,7 +768,17 @@ impl World {
         let (on, before) = (letters(now), letters(was));
         // (a guard held on goes on after the move)
         let guard = now.y && !now.z;
-        if new(now.s, was.s) {
+        // (Z with KI or with the dash is an item's button)
+        let item = |b: Buttons| match (b.z && letters(b) == [false; 3], b.x, b.s) {
+            (true, true, _) => 2,
+            (true, _, true) => 1,
+            _ => 0,
+        };
+        let asks = item(now);
+        if asks > 0 && asks != item(was) {
+            (pad.item, pad.item_time) = (asks, KEEP);
+        }
+        if asks == 0 && new(now.s, was.s) {
             if now.y && pad.form > 0 {
                 (pad.want, pad.want_time) = (FORM, FORM_KEEP);
                 (pad.tap, pad.leap) = (0, 0);
@@ -713,7 +797,7 @@ impl World {
         }
         // (some charge a while at each press: held, it is pressed again)
         b.s = pad.fill && !(p.ctrl && p.state_time % 8 >= 4);
-        if new(now.x, was.x) {
+        if new(now.x, was.x) && asks == 0 {
             pad.ask = KEEP;
         }
         if pad.want == FORM && pad.want_time > 0 {
@@ -781,12 +865,12 @@ impl World {
             self.walker_mut(i).pad.want_time -= 1;
             return;
         }
-        let (skills, build) = self.pad_build(i);
+        let skills = self.pad_skills(i);
         let k = usize::from(pad.want);
         let (pick, ready) = if pad.want == ULT {
-            (build.ultimate, self.pad_full(i))
+            (crate::skills::ultimate(&skills), self.pad_full(i))
         } else {
-            let has = Self::pad_has(&skills, &build, pad.want);
+            let has = Self::pad_has(&skills, pad.want);
             (has.then_some(pad.want), pad.cool[k] == 0)
         };
         let skill = pick.and_then(|k| skills[usize::from(k)].as_ref());
@@ -821,6 +905,9 @@ impl World {
             }
         }
         w.pad.ask = (w.pad.ask - 1).max(0);
+        if w.pad.last > 0 {
+            w.pad.last = if w.pad.last > 1 { w.pad.last - 1 } else { -1 };
+        }
         let u = self.depth_unit();
         let enemy = self.nearest_enemy(i);
         let mut to = w.stick;
@@ -1890,9 +1977,13 @@ mod tests {
     #[test]
     fn a_build_does_one_thing_better() {
         let Some(mut w) = world(false) else { return };
-        let auto = w.pad_build(0).1;
-        assert_eq!(auto.bonus, Bonus::None);
-        let with = |w: &mut World, bonus| w.free.builds[0] = Some(Build { bonus, ..auto });
+        assert_eq!(w.pad_build(0), Build::default());
+        let with = |w: &mut World, bonus| {
+            w.free.builds[0] = Some(Build {
+                bonus,
+                ..Default::default()
+            });
+        };
         w.players[0].state_no = 200;
         // the numbers of each, next to those of none
         let look = |w: &mut World, bonus| {
@@ -1928,5 +2019,100 @@ mod tests {
         with(&mut w, Bonus::Guard);
         w.free.keys = false;
         assert_eq!(w.arena_hit(1, 0, 100), 100);
+    }
+    #[test]
+    fn a_fury_a_drain_and_a_last_breath() {
+        let Some(mut w) = world(false) else { return };
+        let with = |w: &mut World, bonus| {
+            w.free.builds[0] = Some(Build {
+                bonus,
+                ..Default::default()
+            });
+        };
+        let full = w.players[0].life_max;
+        with(&mut w, Bonus::Fury);
+        assert_eq!(w.arena_hit(0, 1, 100), 100);
+        w.players[0].life = full * FURY_AT / 100;
+        assert_eq!(w.arena_hit(0, 1, 100), FURY);
+        with(&mut w, Bonus::Drain);
+        w.players[0].life = 500;
+        w.arena_drains(0, 1, 100);
+        w.arena_drains(1, 0, 100);
+        assert_eq!(w.players[0].life, 500 + DRAIN);
+        w.players[1].life = 20;
+        w.arena_drains(0, 1, 100);
+        assert_eq!(w.players[0].life, 501 + DRAIN, "of what there was");
+        // once, and for a while nothing ends it
+        with(&mut w, Bonus::Last);
+        for t in 0..LAST - 1 {
+            w.players[0].life = 0;
+            w.step(&[]);
+            assert_eq!(w.players[0].life, 1, "{t}");
+        }
+        run(&mut w, 5, "");
+        assert!(w.players[0].alive());
+        w.players[0].life = 0;
+        run(&mut w, 5, "");
+        assert!(!w.players[0].alive());
+    }
+
+    #[test]
+    fn an_item_has_a_button_and_works_once() {
+        let Some(mut w) = world(false) else { return };
+        w.free.builds[0] = Some(Build {
+            items: [Some(0), Some(1)],
+            ..Default::default()
+        });
+        w.combat.items = true;
+        w.items_again(0);
+        let view = |w: &mut World| w.pad_view(0).unwrap().items.map(|v| v.unwrap());
+        let full = w.players[0].life_max;
+        // of no use yet: it stays
+        run(&mut w, 2, "zs");
+        run(&mut w, 30, "");
+        assert!(view(&mut w)[0].left && !view(&mut w)[0].ready);
+        w.players[0].life = full / 2;
+        assert!(view(&mut w)[0].ready);
+        w.players[0].power = 0;
+        run(&mut w, 2, "zs");
+        run(&mut w, 20, "");
+        assert_eq!(w.players[0].life, full * 3 / 4);
+        assert!(!view(&mut w)[0].left && view(&mut w)[1].left);
+        assert!(w.players[0].power < 200, "it did not charge");
+        run(&mut w, 2, "zs");
+        run(&mut w, 20, "");
+        assert_eq!(w.players[0].life, full * 3 / 4, "once");
+        run(&mut w, 2, "zx");
+        assert!(w.players[0].power >= 1000);
+        assert_eq!(w.walker(0).pad.dash, 0, "and no dash");
+        assert_eq!(w.pad_view(1).unwrap().items, [None; 2]);
+    }
+
+    /// The two that move somebody know the floor's two ways.
+    #[test]
+    fn a_topaz_brings_the_enemy_and_a_bomb_reaches_round() {
+        for turn in [0.0, 1.2, -2.2] {
+            let Some(mut w) = world(false) else { return };
+            let u = w.depth_unit();
+            w.combat.items = true;
+            w.free_put(0, 0.0, 0.0);
+            w.free_put(
+                1,
+                libm::cosf(turn) * 120.0 * u,
+                libm::sinf(turn) * 120.0 * u,
+            );
+            run(&mut w, 10, "");
+            assert!(w.near_enemy(0).is_none(), "{turn}: too far for a bomb");
+            assert!(w.use_item(0, 16));
+            let far = w.free_dist(0, 1) / u;
+            assert!(far < 60.0, "{turn}: {far}");
+            assert_eq!(w.near_enemy(0), Some(1));
+            assert_eq!(w.players[1].move_type, MoveType::H);
+            w.arts_burst(0, 1);
+            let life = w.players[1].life;
+            run(&mut w, 40, "");
+            assert!(w.free_dist(0, 1) / u > far + 5.0, "{turn}: thrown off");
+            assert!(w.players[1].life <= life);
+        }
     }
 }
