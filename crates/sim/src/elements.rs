@@ -75,7 +75,7 @@ const MOST: usize = 14;
 /// What a character's blows are made of, by a word of its name (or a few run
 /// together): `Nadya`, `Terumasa` and `Yi` are BEYOND's own rules. One with
 /// two has fire first: the colours choose.
-const KNOWN: [(&[Element], &[&str]); 6] = [
+const KNOWN: [(&[Element], &[&str]); 7] = [
     (
         &[Element::Ice],
         &[
@@ -127,11 +127,7 @@ const KNOWN: [(&[Element], &[&str]); 6] = [
             "enel",
             "eneru",
             "killua",
-            "laxus",
             "raiden",
-            "denki",
-            "kaminari",
-            "zenitsu",
             "misaka",
             "raikage",
             "thor",
@@ -141,6 +137,7 @@ const KNOWN: [(&[Element], &[&str]); 6] = [
             "nami",
         ],
     ),
+    (&[Element::Volt], &["zenitsu", "denki", "kaminari", "laxus"]),
     (&[Element::Laser], &["yi"]),
     (&[Element::Fire, Element::Ice], &["todoroki"]),
     (&[Element::Fire, Element::Shock], &["sasuke"]),
@@ -609,6 +606,8 @@ mod tests {
         let blow = |name, c| tell(known(name), "ice", hues(&[(c, 20)]));
         assert_eq!(blow("Ace", BLUE), Some(Element::Fire));
         assert_eq!(blow("Zenitsu", YELLOW), Some(Element::Volt));
+        assert_eq!(blow("Zenitsu", BLUE), Some(Element::Volt));
+        assert_eq!(blow("Enel", YELLOW), Some(Element::Volt));
         assert_eq!(blow("SasukeAdult", ORANGE), Some(Element::Fire));
         assert_eq!(blow("SasukeAdult", BLUE), Some(Element::Shock));
         assert_eq!(blow("Todoroki", BLUE), Some(Element::Ice));
