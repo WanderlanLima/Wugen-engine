@@ -60,7 +60,7 @@ impl Pen<'_> {
             let k = k % SIDES;
             let a = k as f32 / SIDES as f32 * TAU;
             let far = size * (0.82 + 0.18 * chance(seed + k as u32));
-            [a.cos() * far, a.sin() * far]
+            [libm::cosf(a) * far, libm::sinf(a) * far]
         };
         // (two sides a quad: no fold in the middle)
         for k in (0..SIDES).step_by(2) {
@@ -72,7 +72,7 @@ impl Pen<'_> {
     /// A thin line on the ground.
     fn line(&mut self, a: [f32; 2], b: [f32; 2], wide: f32, color: [f32; 4], glows: bool) {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let l = dx.hypot(dy).max(1e-3);
+        let l = libm::hypotf(dx, dy).max(1e-3);
         let (nx, ny) = (-dy / l * wide, dx / l * wide);
         let corners = [
             [a[0] + nx, a[1] + ny],
@@ -111,8 +111,8 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                     // cracks from the middle
                     let t = (k as f32 + chance(s + 80 + k)) / 5.0 * TAU;
                     let (p, m) = (
-                        pen.at(q, [t.cos() * 0.8, t.sin() * 0.8], 0.0),
-                        pen.at(q, [t.cos() * 0.15, t.sin() * 0.15], 0.0),
+                        pen.at(q, [libm::cosf(t) * 0.8, libm::sinf(t) * 0.8], 0.0),
+                        pen.at(q, [libm::cosf(t) * 0.15, libm::sinf(t) * 0.15], 0.0),
                     );
                     pen.line(m, p, 0.5 * u, [1.0, 1.0, 1.0, 0.65 * a], false);
                 }
@@ -124,7 +124,7 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
         let (s, a) = (seed(q), shown(q));
         match q.kind {
             Element::Fire => {
-                let beat = (q.age as f32 * 0.25).sin() * 0.05;
+                let beat = libm::sinf(q.age as f32 * 0.25) * 0.05;
                 pen.disc(
                     q,
                     s + 50,
@@ -138,8 +138,8 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                     let clock = q.age as u32 + (chance(s + k) * 26.0) as u32;
                     let (life, t) = (clock / 26, (clock % 26) as f32 / 26.0);
                     let place = s ^ life.wrapping_mul(97).wrapping_add(k * 13);
-                    let (turn, far) = (chance(place) * TAU, chance(place + 1).sqrt() * 0.8);
-                    let on = [turn.cos() * far, turn.sin() * far];
+                    let (turn, far) = (chance(place) * TAU, libm::sqrtf(chance(place + 1)) * 0.8);
+                    let on = [libm::cosf(turn) * far, libm::sinf(turn) * far];
                     let tall = (10.0 + 12.0 * chance(place + 2)) * u;
                     let foot = pen.at(q, on, tall * t * 0.7);
                     let tip = pen.at(q, on, tall * (0.5 + t));
@@ -162,13 +162,13 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                         continue;
                     }
                     let turn = chance(n + 1) * TAU;
-                    let mut last = pen.at(q, [turn.cos() * 0.9, turn.sin() * 0.9], 0.0);
+                    let mut last = pen.at(q, [libm::cosf(turn) * 0.9, libm::sinf(turn) * 0.9], 0.0);
                     for j in 1..5u32 {
                         let t = 0.9 - 0.4 * j as f32;
                         let off = (chance(n + 1 + j) - 0.5) * 0.6;
                         let on = [
-                            turn.cos() * t - turn.sin() * off,
-                            turn.sin() * t + turn.cos() * off,
+                            libm::cosf(turn) * t - libm::sinf(turn) * off,
+                            libm::sinf(turn) * t + libm::cosf(turn) * off,
                         ];
                         let next = pen.at(q, on, 3.0 * u * chance(n + 9 + j));
                         pen.line(last, next, 1.3 * u, [0.1 * a, 0.25 * a, 0.7 * a, 1.0], true);
