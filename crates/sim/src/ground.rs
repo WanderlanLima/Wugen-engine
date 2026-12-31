@@ -280,9 +280,9 @@ impl Ground {
             of(c).is_empty()
         });
         // (the drop beside a roof: no wall, but nothing is kept off its edge)
-        for c in (0..n).filter(|&c| h[c].is_nan() && shut[c] == Shut::Wall) {
-            if of(c).iter().all(|b| b.hi < BOTTOM) {
-                shut[c] = Shut::End;
+        for (c, s) in shut.iter_mut().enumerate() {
+            if *s == Shut::Wall && h[c].is_nan() && of(c).iter().all(|b| b.hi < BOTTOM) {
+                *s = Shut::End;
             }
         }
         let mut span = [usize::MAX, 0, usize::MAX, 0];
