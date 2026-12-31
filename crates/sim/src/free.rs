@@ -27,8 +27,11 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 
 /// A blow lands this far to the side of its line, and frightens this far.
+/// One that is drawn bigger (an explosion) is as deep as it is wide or high,
+/// whichever is less, up to so much.
 const HIT_SIDE: f32 = 20.0;
 const GUARD_SIDE: f32 = 40.0;
+const WIDEST: f32 = 120.0;
 /// An attack out of a run or a jump bends toward the enemy by up to this.
 const BEND: f32 = PI / 4.0;
 /// Under this cosine a fighter keeps the side of the screen it faces.
@@ -528,12 +531,27 @@ impl World {
         }
     }
 
+    /// How far to its side the attack box `r` (stage units) lands.
+    pub(crate) fn free_wide(&self, r: &[f32; 4]) -> f32 {
+        let u = self.depth_unit();
+        let least = (r[2] - r[0]).abs().min((r[3] - r[1]).abs());
+        (least / 2.0).clamp(HIT_SIDE * u, WIDEST * u)
+    }
+
+    /// The same for the widest box `a` attacks with now.
+    fn free_widest(&self, a: usize) -> f32 {
+        let boxes = crate::collision::clsn_world(self, a, 1);
+        let widest = boxes.iter().map(|r| self.free_wide(r));
+        widest.fold(HIT_SIDE * self.depth_unit(), f32::max)
+    }
+
     /// Do `a`'s blows reach as far to the side as `b` is?
     pub(crate) fn free_meet(&self, a: usize, b: usize) -> bool {
-        self.free_rel(a, b)[1].abs() <= HIT_SIDE * self.depth_unit()
+        self.free_rel(a, b)[1].abs() <= self.free_widest(a)
     }
     pub(crate) fn free_threaten(&self, a: usize, b: usize) -> bool {
-        self.free_rel(a, b)[1].abs() <= GUARD_SIDE * self.depth_unit()
+        let more = (GUARD_SIDE - HIT_SIDE) * self.depth_unit();
+        self.free_rel(a, b)[1].abs() <= self.free_widest(a) + more
     }
 
     /// How much lower `b`'s floor is than `a`'s: what its y grows by, seen
@@ -552,12 +570,20 @@ impl World {
         )
     }
 
+    /// How far to the side of projectile `k`'s way `b` is.
+    pub(crate) fn free_shot_side(&self, k: usize, b: usize) -> f32 {
+        let at = self.free_spot(b);
+        self.free_shot(k).sees([at.x, at.z])[1].abs()
+    }
+
     /// The same for projectile `k`; `None` when `b` is too far to its side.
     pub(crate) fn free_shot_sees(&self, k: usize, b: usize) -> Option<([f32; 2], f32)> {
         let (s, at) = (self.free_shot(k), self.free_spot(b));
         let [ahead, side] = s.sees([at.x, at.z]);
-        (side.abs() <= HIT_SIDE * self.depth_unit())
-            .then(|| ([s.x + ahead, s.y - at.y], self.facing_on(b, s.ang)))
+        let boxes = crate::collision::proj_clsn(self, k, 1);
+        let widest = boxes.iter().map(|r| self.free_wide(r));
+        let widest = widest.fold(HIT_SIDE * self.depth_unit(), f32::max);
+        (side.abs() <= widest).then(|| ([s.x + ahead, s.y - at.y], self.facing_on(b, s.ang)))
     }
 
     /// `g` is about to be hit along a line at `ang`: it takes that line, so
@@ -1672,6 +1698,19 @@ mod tests {
         assert!((5..30).contains(&ticks), "{ticks}");
         let [.., foot] = cam.frame(&low, 1.0);
         assert!(foot <= BELOW + SPARE + 0.01, "{foot}");
+    }
+
+    /// A punch lands near its line, an explosion as wide as it is drawn.
+    #[test]
+    fn a_big_blow_is_wide() {
+        let w = World::new(Stage::default(), 1);
+        let u = w.depth_unit();
+        let wide = |x: f32, y: f32| w.free_wide(&[0.0, -y * u, x * u, 0.0]) / u;
+        assert_eq!(wide(36.0, 30.0), HIT_SIDE);
+        assert_eq!(wide(120.0, 120.0), 60.0);
+        // (a long beam is no wider than it is high)
+        assert_eq!(wide(400.0, 60.0), 30.0);
+        assert_eq!(wide(900.0, 900.0), WIDEST);
     }
 
     fn world(on: bool) -> Option<World> {

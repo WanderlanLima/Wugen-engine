@@ -490,12 +490,23 @@ fn hittable(w: &mut World, getter: usize, attacker: usize, hd: &HitDef) -> bool 
     }
 }
 
+/// The Clsn1 of `a` that reach as far to the side as `b` is (all of them
+/// but in a Free Arena).
+fn blows(w: &World, a: usize, b: usize) -> Vec<[f32; 4]> {
+    let mut out = clsn_world(w, a, 1);
+    if w.in_free() {
+        let side = w.free_rel(a, b)[1].abs();
+        out.retain(|r| side <= w.free_wide(r));
+    }
+    out
+}
+
 /// Attacker's Clsn1 overlaps getter's Clsn2.
 fn clsn_contact(w: &World, attacker: usize, getter: usize) -> bool {
     if !w.lanes_meet(attacker, getter) {
         return false;
     }
-    let a = clsn_world(w, attacker, 1);
+    let a = blows(w, attacker, getter);
     let b = clsn_world(w, getter, 2);
     let (at, facing) = seen_by(w, attacker, getter);
     boxes_overlap(
@@ -1531,7 +1542,7 @@ pub fn compute_guard_flag(p: &Player) -> bool {
 }
 
 /// Projectile Clsn1 boxes in stage space.
-fn proj_clsn(w: &World, k: usize, group: u8) -> Vec<[f32; 4]> {
+pub(crate) fn proj_clsn(w: &World, k: usize, group: u8) -> Vec<[f32; 4]> {
     let p = &w.projs[k];
     let d = &w.data[w.players[p.owner].data];
     let Some(frame) = d.air.get(p.anim_no).and_then(|a| p.anim.frame(a)) else {
@@ -1621,7 +1632,11 @@ pub fn projectile_hit_detection(w: &mut World) {
             if !attr_check(w, g, c, hd) {
                 continue;
             }
-            let a = proj_clsn(w, k, 1);
+            let mut a = proj_clsn(w, k, 1);
+            if w.in_free() {
+                let side = w.free_shot_side(k, g);
+                a.retain(|r| side <= w.free_wide(r));
+            }
             let b = clsn_world(w, g, 2);
             if boxes_overlap(&a, p.pos, p.facing, &b, at, facing).is_none() {
                 continue;

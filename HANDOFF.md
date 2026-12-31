@@ -1049,3 +1049,11 @@ medidores `medidor` e `terreno`).
 - **Builds até a 128** ignoram dias, lançamentos e nomes de cenários: a marca vale desde a publicação até ser desligada, e o segurado só aparece depois de `let_go`. O Modo Adm delas apagaria esses campos ao publicar.
 - **Conferido** por toque simulado sobre um GitHub de mentira, em 1600x720 e 1280x720: todas as áreas, lançamento agendado e no dia, envio segurado, prévia, teste e golpes. `ONLINE_VERSION` não mudou.
 - **Não verificado:** no celular, e o conversor com `segurados.txt` no GitHub de verdade (só em modo `local`).
+
+## Golpes nas arenas 3D (31/12/2026)
+
+- **Pedido do dono:** golpes que pareciam não acertar (APK 170). A luta dele foi refeita com um medidor.
+- **Largura:** `free_wide`: cada caixa de ataque acerta para o lado metade do menor lado dela, entre `HIT_SIDE` (20) e `WIDEST` (120). Vale para corpo, ajudante e projétil, nas duas arenas, também para o computador.
+- **Passo no golpe:** `LUNGE` foi de 45 para 70 e, nos especiais (estado 1000 em diante), 100. Só para quem joga; o computador anda por si.
+- **Afundar:** quem é posto num estado de chão que não é de apanhado (Naruto, 375) para no chão (`brawl_sinks`).
+- **De propósito igual:** o Naruto parado no Rasengan gigante é do lutador (carga, voo e 150 quadros de explosão).

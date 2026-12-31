@@ -542,7 +542,8 @@ impl World {
         let deep = OFF * 10.0 * self.depth_unit() / self.local_scale(i);
         let p = &mut self.players[i];
         // (the common states of a fall go under it a little by themselves)
-        let stands = matches!(p.state_type, StateType::S | StateType::C)
+        let stands = (matches!(p.state_type, StateType::S | StateType::C)
+            || p.physics == rugen_cns::state::Physics::S)
             && !(5000..5300).contains(&p.state_no);
         if p.bind.is_none() && p.vel[1] > 0.0 && p.pos[1] > if stands { 0.0 } else { deep } {
             (p.pos[1], p.old_pos[1], p.vel[1]) = (0.0, 0.0, 0.0);
@@ -620,7 +621,10 @@ impl World {
                 self.fly_step(i, ends, jump * s);
                 continue;
             }
-            if hurt && self.free.scene <= 0 {
+            // (a throw may hold its enemy in a state that is no hit)
+            let p = &self.players[i];
+            let held = !p.ctrl && p.physics == rugen_cns::state::Physics::S;
+            if (hurt || held) && self.free.scene <= 0 {
                 self.brawl_sinks(i);
             }
             // put on its feet in the middle of a fall (FIGHT does that): nothing
@@ -1949,6 +1953,24 @@ mod tests {
         assert!(!w.players[0].ctrl);
         run(&mut w, 30, "");
         assert!(w.players[0].ctrl);
+    }
+
+    /// Caught in the air and put in a state for the ground that is no hit
+    /// (Naruto's 375), it does not go on down through the floor.
+    #[test]
+    fn who_is_held_does_not_sink() {
+        let Some(mut w) = world() else { return };
+        stand(&mut w, 0, 0.0, 0.0);
+        stand(&mut w, 1, 60.0, 0.0);
+        w.change_state(1, 0, None, Some(false));
+        for t in 0..30 {
+            let p = &mut w.players[1];
+            (p.ctrl, p.state_type) = (false, StateType::A);
+            (p.move_type, p.physics) = (MoveType::I, rugen_cns::state::Physics::S);
+            p.vel[1] = 7.0;
+            run(&mut w, 1, "");
+            assert!(w.players[1].pos[1] < 20.0, "{t}: {}", w.players[1].pos[1]);
+        }
     }
 
     #[test]
