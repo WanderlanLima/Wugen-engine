@@ -1078,6 +1078,8 @@ struct Olho {
     went: [f32; 8],
     back: [f32; 8],
     thrown: [f32; 8],
+    past: std::collections::VecDeque<String>,
+    dumps: i32,
 }
 static ROBO: std::sync::Mutex<Option<Robo>> = std::sync::Mutex::new(None);
 static OLHO: std::sync::Mutex<Option<Olho>> = std::sync::Mutex::new(None);
@@ -1248,6 +1250,28 @@ impl World {
                 );
             }
         }
+        if f % 5 == 0 {
+            let l: Vec<String> = who
+                .iter()
+                .map(|&i| {
+                    let (p, at) = (&self.players[i], self.free_spot(i));
+                    format!(
+                        "{:.0},{:.0}^{:.0}/{}:{}{:?}",
+                        at.x / u,
+                        at.z / u,
+                        -p.pos[1] * self.local_scale(i) / u,
+                        p.state_no,
+                        p.state_time,
+                        p.move_type
+                    )
+                })
+                .collect();
+            let pause = self.pausetime.max(self.supertime);
+            o.past.push_back(format!("{f}p{pause} {}", l.join(" ")));
+            if o.past.len() > 24 {
+                o.past.pop_front();
+            }
+        }
         let mut now = vec![];
         for &i in &who {
             let at = self.free_spot(i);
@@ -1285,9 +1309,14 @@ impl World {
                 o.still[i].0 += 1;
                 if o.still[i].0 % 300 == 0 {
                     eprintln!(
-                        "OLHO CPUPRESO {f} l{i} ha {} dist {:.0} {tag}",
+                        "OLHO CPUPRESO {f} l{i} ha {} dist {:.0} {tag} ctrl {} bout {:?} pad {:?} stick {:?} keep {}",
                         o.still[i].0,
-                        self.free_dist(who[0], who[1]) / u
+                        self.free_dist(who[0], who[1]) / u,
+                        p.ctrl,
+                        self.walker(i).bout,
+                        self.walker(1 - i.min(1)).pad,
+                        self.walker(i).stick,
+                        self.walker(i).keep
                     );
                 }
             }
@@ -1314,6 +1343,11 @@ impl World {
                 if free {
                     o.thrown[i] += m;
                     o.back[i] = (o.back[i] + near).max(0.0);
+                    if d > 240.0 && o.back[i] > 40.0 && m < 60.0 && o.dumps < 6 {
+                        o.dumps += 1;
+                        eprintln!("RASTRO {f} l{i} {:?}", o.past);
+                        o.back[i] = -1000.0;
+                    }
                     if d > 150.0 && o.back[i] > 40.0 && m < 60.0 {
                         say(
                             &mut o.last,
@@ -1323,6 +1357,7 @@ impl World {
                         );
                     }
                     if o.went[i] > 6.0
+                        && self.pausetime.max(self.supertime) <= 0
                         && m < 0.5
                         && (p.vel[0] * self.local_scale(i) / u).abs() > 3.0
                     {
