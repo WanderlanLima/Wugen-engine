@@ -1369,7 +1369,12 @@ mod tests {
     fn a_season_does_not_undo_a_move_that_holds() {
         let Some(mut w) = world(false) else { return };
         w.perks.season.kind = 4;
-        let blow = crate::collision::eval_hitdef(&mut w, 0, &Default::default());
+        run(&mut w, 2, "a");
+        let blow = (0..30).find_map(|_| {
+            run(&mut w, 1, "");
+            w.players[0].hitdef.clone()
+        });
+        let blow = blow.expect("his jab");
         let mut hold = blow.clone();
         hold.p2stateno = 1505;
         assert!(w.clone().arts_absorb(0, 1, &blow, true).is_some());
