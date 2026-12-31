@@ -85,10 +85,10 @@ const CHIP: i32 = 4;
 const AI_FAR: f32 = 170.0;
 
 /// A player's blow that would fall short by up to this much (320x240 units)
-/// steps in, at most this fast, this far into the enemy and over no more
-/// than so many ticks.
-const LUNGE: f32 = 45.0;
-const LUNGE_SPEED: f32 = 8.0;
+/// steps in (a special by the second), at most this fast, this far into the
+/// enemy and over no more than so many ticks.
+const LUNGE: [f32; 2] = [70.0, 100.0];
+const LUNGE_SPEED: f32 = 14.0;
 const LUNGE_INTO: f32 = 6.0;
 const LUNGE_TIME: i32 = 10;
 /// Who got up is not hit for so long (until it attacks); longer by `AGAIN_UP`
@@ -995,7 +995,8 @@ impl World {
         let near = reach + back.min(front) - LUNGE_INTO * u;
         let [ahead, _] = self.free_rel(i, e);
         let ahead = ahead * self.players[i].facing;
-        if ahead > near && ahead <= near + LUNGE * u {
+        let most = LUNGE[usize::from(self.players[i].state_no >= 1000)];
+        if ahead > near && ahead <= near + most * u {
             let w = self.walker_mut(i);
             (w.pad.lunge, w.pad.lunge_time) = (near, wait.clamp(4, LUNGE_TIME));
         }
@@ -1557,7 +1558,9 @@ mod tests {
             assert!(near.0, "{near:?}");
             let short = reach(0, 85.0).unwrap();
             assert!(short.0 && short.1 > 5.0, "{short:?}");
-            assert!(short.1 <= LUNGE, "{short:?}");
+            assert!(short.1 <= LUNGE[0], "{short:?}");
+            let further = reach(0, 110.0).unwrap();
+            assert!(further.0 && further.1 <= LUNGE[0], "{further:?}");
             // too far is too far, and the computer walks
             let far = reach(0, 160.0).unwrap();
             assert!(!far.0 && far.1.abs() < 5.0, "{far:?}");
