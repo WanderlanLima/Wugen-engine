@@ -985,9 +985,14 @@ Pedido do dono, a partir do BEYOND 1.0.9 (`toggles` em `ArenaFree.lua`, `vxIgnit
   chão deixa uma mancha. Fogo 360 ticks, 6 de vida a cada 10 (nunca o último ponto,
   poupa o time de quem fez); gelo 600, escorrega (0,88) para todos; eletricidade
   300, anda a 60 % (no BEYOND é só visual).
-- O elemento vem do nome do lutador (`KNOWN`) ou das cores do desenho (`tell`). Pela
-  cor o BEYOND só acha fogo; aqui também amarelo e azul forte = eletricidade, azul
-  claro = gelo; desenho com contorno preto é corpo e não conta. É palpite: se errar com um lutador, pôr o nome dele em `KNOWN`.
+- O elemento é achado como no BEYOND (`vxGuess`, `vxPalHues`), a pedido do dono:
+  palavras no `name` do ajudante (`WORDS`; sem nome, vale o do lutador), senão as
+  cores da paleta, que só dizem fogo (60 % quentes, 16 ou mais). Projétil não tem
+  nome: só cor. Por cima, a nossa lista por lutador (`KNOWN`); Todoroki e Sasuke
+  têm dois e a cor escolhe. O BEYOND só tem três regras: Terumasa, Nadya e Yi.
+- Eletricidade com mais amarelo que azul na paleta é amarela (`Volt`), igual à outra.
+  Laser: chão queimado e de vidro por 2400 ticks, só visual; um em quatro deixa
+  eletricidade por 150.
 - Desenho: `app/src/elements.rs`.
 
 ### Arcade nas arenas 3D (29/12/2026)

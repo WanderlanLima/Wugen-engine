@@ -4,20 +4,25 @@
 //!
 //! As there, only what a fighter sends out (a helper, a projectile) does it,
 //! where its attack box comes down to the ground. A character says nowhere
-//! what its moves are made of: a few are known by name ([`KNOWN`]), for the
-//! rest the colours of the picture tell ([`tell`]).
+//! what its moves are made of. Some are known ([`KNOWN`]); for the others it
+//! is found as BEYOND's `vxGuess` does: by the helper's name ([`WORDS`]), else
+//! by the colours of its palette, which only tell fire ([`Hues`]).
 
 use crate::collision::{clsn_world, proj_clsn};
 use crate::projectile::ProjStatus;
 use crate::world::World;
 use rugen_cns::state::MoveType;
-use rugen_formats::sff::{Pixels, Sff, Sprite};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Element {
     Fire,
     Ice,
     Shock,
+    /// Yellow electricity: the same in another colour.
+    Volt,
+    /// Scorched and glassy ground: only to be seen.
+    Laser,
 }
 
 /// A round piece of ground.
@@ -37,8 +42,8 @@ pub struct Patch {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Elements {
     patches: Vec<Patch>,
-    /// What a picture was found to be, by data slot and action.
-    told: Vec<(usize, i32, Option<Element>)>,
+    /// What a blow was found to be, by data slot, helper's name and action.
+    told: Vec<(usize, Arc<str>, i32, Option<Element>)>,
     clock: i32,
 }
 
@@ -46,6 +51,9 @@ pub(crate) struct Elements {
 const BURNS: i32 = 360;
 const FREEZES: i32 = 600;
 const CRACKLES: i32 = 300;
+const SCORCHES: i32 = 2400;
+/// One laser in four leaves the ground crackling, for so long.
+const AFTER: i32 = 150;
 /// Life the fire takes, every so many ticks; it never takes the last.
 const HEAT: (i32, i32) = (6, 10);
 /// On ice so much of the last tick's motion goes on.
@@ -64,10 +72,12 @@ const ROW: usize = 5;
 /// No more than this at a time.
 const MOST: usize = 14;
 
-/// Characters known for theirs, by a word of their name.
-const KNOWN: [(Element, &[&str]); 3] = [
+/// What a character's blows are made of, by a word of its name (or a few run
+/// together): `Nadya`, `Terumasa` and `Yi` are BEYOND's own rules. One with
+/// two has fire first: the colours choose.
+const KNOWN: [(&[Element], &[&str]); 6] = [
     (
-        Element::Ice,
+        &[Element::Ice],
         &[
             "hitsugaya",
             "toushirou",
@@ -81,10 +91,12 @@ const KNOWN: [(Element, &[&str]); 3] = [
             "hyoga",
             "kula",
             "nadya",
+            "gray",
+            "rem",
         ],
     ),
     (
-        Element::Fire,
+        &[Element::Fire],
         &[
             "dabi",
             "ace",
@@ -99,19 +111,43 @@ const KNOWN: [(Element, &[&str]); 3] = [
             "terumasa",
             "kyo",
             "iori",
+            "genos",
+            "shishio",
+            "jogo",
+            "sol",
+            "ikki",
+            "avdol",
+            "escanor",
+            "hiei",
         ],
     ),
     (
-        Element::Shock,
+        &[Element::Shock],
         &[
-            "enel", "eneru", "killua", "laxus", "raiden", "denki", "kaminari", "zenitsu", "misaka",
+            "enel",
+            "eneru",
+            "killua",
+            "laxus",
+            "raiden",
+            "denki",
+            "kaminari",
+            "zenitsu",
+            "misaka",
             "raikage",
+            "thor",
+            "killerb",
+            "killerbee",
+            "kakashi",
+            "nami",
         ],
     ),
+    (&[Element::Laser], &["yi"]),
+    (&[Element::Fire, Element::Ice], &["todoroki"]),
+    (&[Element::Fire, Element::Shock], &["sasuke"]),
 ];
 
-/// The element of a character of that name.
-fn known(name: &str) -> Option<Element> {
+/// The elements of a character of that name.
+fn known(name: &str) -> Option<&'static [Element]> {
     // (NarutoHokage, Dabi_v1.0: a word ends at a capital too)
     let mut words = vec![String::new()];
     let mut low = false;
@@ -126,122 +162,125 @@ fn known(name: &str) -> Option<Element> {
             w.extend(c.to_lowercase());
         }
     }
-    let of = |all: &[&str]| words.iter().any(|w| all.contains(&w.as_str()));
+    let of = |all: &[&str]| {
+        (0..words.len()).any(|k| {
+            let mut run = String::new();
+            words[k..].iter().take(3).any(|w| {
+                run.push_str(w);
+                all.contains(&run.as_str())
+            })
+        })
+    };
     KNOWN.iter().find(|(_, all)| of(all)).map(|(e, _)| *e)
 }
 
-/// Counts what a picture's colours are.
-#[derive(Default)]
+/// Words of a helper's name, as BEYOND looks for them and in its order.
+const WORDS: [(Element, &[&str]); 4] = [
+    (
+        Element::Ice,
+        &[
+            "ice", "frost", "freez", "frozen", "cryo", "snow", "blizz", "glaci", "hyou",
+        ],
+    ),
+    (
+        Element::Fire,
+        &[
+            "fire", "flame", "flam", "burn", "blaze", "fuego", "fuoco", "honoo", "ember",
+            "inferno", "magma", "lava", "pyro", "incend", "heat",
+        ],
+    ),
+    (
+        Element::Shock,
+        &[
+            "thunder", "lightn", "electr", "volt", "spark", "plasma", "raijin", "bolt", "zap",
+            "tesla", "static",
+        ],
+    ),
+    (
+        Element::Laser,
+        &["laser", "beam", "ray", "kameha", "cannon", "blaster"],
+    ),
+];
+
+/// What a helper's name says. A word of up to four letters stands alone, a
+/// longer one may be part of another.
+fn named(name: &str) -> Option<Element> {
+    let name = name.to_lowercase();
+    let alone = |w: &str| {
+        name.split(|c: char| !c.is_ascii_lowercase())
+            .any(|p| p == w)
+    };
+    let says = |w: &&str| {
+        if w.len() < 5 {
+            alone(w)
+        } else {
+            name.contains(*w)
+        }
+    };
+    WORDS
+        .iter()
+        .find(|(_, all)| all.iter().any(|w| says(w)))
+        .map(|(e, _)| *e)
+}
+
+/// How many colours of a palette are what (BEYOND's `vxPalHues`).
+#[derive(Clone, Copy, Debug, Default)]
 struct Hues {
-    seen: u32,
-    dark: u32,
     all: u32,
     hot: u32,
-    /// Of the hot and the yellow ones, what is no plain red.
-    flame: u32,
     yellow: u32,
-    pale: u32,
-    deep: u32,
+    blue: u32,
 }
 
 impl Hues {
-    fn add(&mut self, [r, g, b]: [u8; 3]) {
-        let [r, g, b] = [r, g, b].map(|v| f32::from(v) / 255.0);
-        let (top, low) = (r.max(g).max(b), r.min(g).min(b));
-        self.seen += 1;
-        self.dark += u32::from(top < 0.2);
-        let d = top - low;
-        // greys, whites and blacks say nothing
-        if top < 0.3 || d < 0.12 {
-            return;
-        }
-        let hue = 60.0
-            * if top == r {
-                libm::fmodf((g - b) / d + 6.0, 6.0)
-            } else if top == g {
-                2.0 + (b - r) / d
-            } else {
-                4.0 + (r - g) / d
-            };
-        let sat = d / top;
-        let warm = !(70.0..345.0).contains(&hue);
-        if sat < 0.5 && warm {
-            // (skin and cloth)
-            return;
-        }
-        self.all += 1;
-        if warm {
-            self.flame += u32::from((15.0..70.0).contains(&hue));
-            if (40.0..70.0).contains(&hue) {
-                self.yellow += 1;
-            } else {
-                self.hot += 1;
+    /// The first colour of a palette is no colour.
+    fn of(pal: &[[u8; 4]]) -> Self {
+        let mut n = Self::default();
+        for [r, g, b, _] in pal.iter().skip(1) {
+            let [r, g, b] = [*r, *g, *b].map(|v| f32::from(v) / 255.0);
+            let (top, low) = (r.max(g).max(b), r.min(g).min(b));
+            let d = top - low;
+            if top < 0.3 || d / top < 0.35 {
+                continue;
             }
-        } else if (165.0..260.0).contains(&hue) {
-            if sat < 0.5 && top > 0.7 {
-                self.pale += 1;
-            } else {
-                self.deep += 1;
+            let hue = 60.0
+                * if top == r {
+                    libm::fmodf((g - b) / d + 6.0, 6.0)
+                } else if top == g {
+                    2.0 + (b - r) / d
+                } else {
+                    4.0 + (r - g) / d
+                };
+            n.all += 1;
+            if !(40.0..345.0).contains(&hue) {
+                n.hot += 1;
+            } else if hue < 70.0 {
+                n.yellow += 1;
+            } else if (170.0..260.0).contains(&hue) {
+                n.blue += 1;
             }
         }
+        n
     }
 
-    /// Fire is red and orange, with some yellow; electricity is yellow or a
-    /// strong blue; ice is a light one. A drawing with black outlines is
-    /// somebody or something, not an effect.
-    fn tell(&self) -> Option<Element> {
-        let most = |n: u32| n * 10 >= self.all * 6;
-        if self.all < 16 || self.dark * 8 >= self.seen {
-            None
-        } else if self.hot * 4 >= self.all
-            && self.flame * 3 >= self.all
-            && most(self.hot + self.yellow)
-        {
-            Some(Element::Fire)
-        } else if most(self.yellow) {
-            Some(Element::Shock)
-        } else if most(self.pale) {
-            Some(Element::Ice)
-        } else if most(self.deep + self.pale) {
-            Some(Element::Shock)
-        } else {
-            None
-        }
+    /// Colours alone only tell fire.
+    fn burns(self) -> bool {
+        self.all >= 16 && self.hot * 10 >= self.all * 6
     }
 }
 
-/// What the pictures seem to be made of.
-fn tell<'a>(sff: &Sff, sprites: impl Iterator<Item = (&'a Sprite, bool)>) -> Option<Element> {
-    let mut hues = Hues::default();
-    for (s, glows) in sprites {
-        // (a thousand points of it are enough)
-        match s.decoded().as_ref() {
-            Pixels::Indexed(px) => {
-                let pal = s.palette.and_then(|k| sff.palettes.get(k));
-                let Some(pal) = pal else { continue };
-                for i in px.iter().step_by((px.len() / 1000).max(1)) {
-                    if *i != 0
-                        && let Some([r, g, b, _]) = pal.get(usize::from(*i))
-                    {
-                        hues.add([*r, *g, *b]);
-                    }
-                }
-            }
-            Pixels::Rgba(px) => {
-                for c in px.chunks_exact(4).step_by((px.len() / 4000).max(1)) {
-                    if c[3] > 60 {
-                        hues.add([c[0], c[1], c[2]]);
-                    }
-                }
-            }
-            Pixels::Packed(_) => {}
-        }
-        // (black is nothing in one that is added to what is behind it)
-        if glows {
-            hues.dark = 0;
-        }
+/// The element of a blow: the character's own, else what the helper's name
+/// says, else the colours. More yellow than blue makes electricity yellow.
+fn tell(own: Option<&[Element]>, name: &str, hues: Hues) -> Option<Element> {
+    let e = match own {
+        Some([fire, other]) => Some(if hues.hot > hues.blue { *fire } else { *other }),
+        Some(own) => own.first().copied(),
+        None => named(name).or_else(|| hues.burns().then_some(Element::Fire)),
+    };
+    if e == Some(Element::Shock) && hues.blue < hues.yellow {
+        return Some(Element::Volt);
     }
-    hues.tell()
+    e
 }
 
 /// Boxes around who faces `f`, where it is.
@@ -250,6 +289,15 @@ fn put(mut boxes: Vec<[f32; 4]>, [x, y]: [f32; 2], f: f32) -> Vec<[f32; 4]> {
         *b = [x + b[0] * f, y + b[1], x + b[2] * f, y + b[3]];
     }
     boxes
+}
+
+/// Who and what comes down to the ground: a helper, or a projectile (it has
+/// no name).
+struct Blow {
+    data: usize,
+    name: Arc<str>,
+    action: i32,
+    frame: usize,
 }
 
 impl World {
@@ -270,36 +318,33 @@ impl World {
         // (the last one made is on top)
         let all = self.free.elements.patches.iter().rev();
         let mut under = all.filter(|q| {
-            libm::hypotf(at.x - q.at[0], at.z - q.at[1]) <= q.r && (at.y - q.at[2]).abs() < 30.0 * u
+            q.kind != Element::Laser
+                && libm::hypotf(at.x - q.at[0], at.z - q.at[1]) <= q.r
+                && (at.y - q.at[2]).abs() < 30.0 * u
         });
         under.next().copied()
     }
 
-    /// What action `no` of data slot `d` is made of.
-    fn element_of(&mut self, d: usize, no: i32) -> Option<Element> {
+    /// What `blow` is made of; found once, by the picture it shows then.
+    fn element_of(&mut self, blow: &Blow) -> Option<Element> {
+        let (d, no) = (blow.data, blow.action);
         let told = &self.free.elements.told;
-        if let Some((.., e)) = told.iter().find(|(k, n, _)| (*k, *n) == (d, no)) {
+        if let Some((.., e)) = told
+            .iter()
+            .find(|(k, name, n, _)| (*k, *n) == (d, no) && *name == blow.name)
+        {
             return *e;
         }
         let data = self.data[d].clone();
-        let e = known(&data.name)
-            .or_else(|| known(&data.display_name))
-            .or_else(|| {
-                let frames = &data.air.get(no)?.frames;
-                let shown = |k: usize| {
-                    let f = frames.get(k)?;
-                    let key = (u16::try_from(f.group).ok()?, u16::try_from(f.number).ok()?);
-                    let glows = f.blend != rugen_formats::air::Blend::None;
-                    data.sff.get(key.0, key.1).map(|s| (s, glows))
-                };
-                // its beginning, middle and end
-                let n = frames.len();
-                tell(
-                    &data.sff,
-                    [n / 4, n / 2, n * 3 / 4].into_iter().filter_map(shown),
-                )
-            });
-        self.free.elements.told.push((d, no, e));
+        let hues = || {
+            let f = data.air.get(no)?.frames.get(blow.frame)?;
+            let key = (u16::try_from(f.group).ok()?, u16::try_from(f.number).ok()?);
+            let s = data.sff.get(key.0, key.1)?;
+            Some(Hues::of(data.sff.palettes.get(s.palette?)?))
+        };
+        let own = known(&data.name).or_else(|| known(&data.display_name));
+        let e = tell(own, &blow.name, hues().unwrap_or_default());
+        self.free.elements.told.push((d, blow.name.clone(), no, e));
         e
     }
 
@@ -340,12 +385,23 @@ impl World {
             if p.removed || p.helper_index == 0 || p.move_type != MoveType::A || p.anim_none {
                 continue;
             }
-            let (d, no, team) = (p.anim_owner, p.anim.action, p.team as usize);
+            let team = p.team as usize;
+            let blow = Blow {
+                data: p.anim_owner,
+                // (one without a name is called after who made it)
+                name: if p.helper_name.is_empty() {
+                    self.data[p.data].name.as_str().into()
+                } else {
+                    p.helper_name.clone()
+                },
+                action: p.anim.action,
+                frame: p.anim.elem,
+            };
             let s = self.local_scale(i);
             let (pos, f) = ([p.pos[0] * s, p.pos[1] * s], p.facing);
             let boxes = put(clsn_world(self, i, 1), pos, f);
             let line = self.free_spot(i);
-            self.blow_marks(&boxes, line, (d, no), team);
+            self.blow_marks(&boxes, line, &blow, team);
         }
         for k in 0..self.projs.len() {
             let p = &self.projs[k];
@@ -353,10 +409,16 @@ impl World {
                 continue;
             }
             let o = &self.players[p.owner];
-            let (d, no, team) = (o.data, p.anim_no, o.team as usize);
+            let team = o.team as usize;
+            let blow = Blow {
+                data: o.data,
+                name: Arc::default(),
+                action: p.anim_no,
+                frame: p.anim.elem,
+            };
             let boxes = put(proj_clsn(self, k, 1), p.pos, p.facing);
             let line = self.free_shot(k);
-            self.blow_marks(&boxes, line, (d, no), team);
+            self.blow_marks(&boxes, line, &blow, team);
         }
     }
 
@@ -366,7 +428,7 @@ impl World {
         &mut self,
         boxes: &[[f32; 4]],
         line: crate::free::Spot,
-        (d, no): (usize, i32),
+        blow: &Blow,
         team: usize,
     ) {
         let u = self.depth_unit();
@@ -388,7 +450,7 @@ impl World {
                 if over > NEAR * u || over < -120.0 * u {
                     continue;
                 }
-                let Some(kind) = self.element_of(d, no) else {
+                let Some(kind) = self.element_of(blow) else {
                     return;
                 };
                 self.mark(kind, [at[0], at[1], h], size, team);
@@ -400,22 +462,48 @@ impl World {
         let left = match kind {
             Element::Fire => BURNS,
             Element::Ice => FREEZES,
-            Element::Shock => CRACKLES,
+            Element::Shock | Element::Volt => CRACKLES,
+            Element::Laser => SCORCHES,
         };
+        let new = self.lay(kind, at, r, team, left);
+        if new && kind == Element::Laser {
+            // (the same place and moment always say the same)
+            let n = at[0].to_bits() ^ at[1].to_bits().rotate_left(13);
+            let n = (n ^ self.free.elements.clock as u32).wrapping_mul(0x9e37_79b9);
+            if n >> 30 == 0 {
+                self.lay(Element::Shock, at, r, team, AFTER);
+            }
+        }
+    }
+
+    /// Whether it is a new one, not more of one that was there.
+    pub(crate) fn lay(
+        &mut self,
+        kind: Element,
+        at: [f32; 3],
+        r: f32,
+        team: usize,
+        left: i32,
+    ) -> bool {
         let all = &mut self.free.elements.patches;
         let off = |q: &Patch| libm::hypotf(q.at[0] - at[0], q.at[1] - at[1]);
         if let Some(q) = all
             .iter_mut()
             .find(|q| q.kind == kind && q.team == team && off(q) < q.r.max(r) * 0.8)
         {
-            q.left = left;
+            q.left = q.left.max(left);
             q.r = q.r.max(r);
-            return;
+            return false;
         }
-        // fire melts ice, and the other way round
-        all.retain(|q| q.kind == kind || off(q) >= q.r.max(r) * 0.8);
+        // fire melts ice, and the other way round; scorched ground is only
+        // the ground under them
+        let only_seen = |k: Element| k == Element::Laser;
+        all.retain(|q| {
+            q.kind == kind || only_seen(q.kind) || only_seen(kind) || off(q) >= q.r.max(r) * 0.8
+        });
         if all.len() >= MOST {
-            all.remove(0);
+            let k = all.iter().position(|q| only_seen(q.kind)).unwrap_or(0);
+            all.remove(k);
         }
         all.push(Patch {
             kind,
@@ -425,6 +513,7 @@ impl World {
             left,
             team,
         });
+        true
     }
 
     /// `i` moved from `from`: on ice it slides on, electricity slows it.
@@ -451,7 +540,9 @@ impl World {
                     slide = [0.0; 2];
                 }
             }
-            Some((Element::Shock, t)) if t != team && idle => slide = moved.map(|v| v * NUMB),
+            Some((Element::Shock | Element::Volt, t)) if t != team && idle => {
+                slide = moved.map(|v| v * NUMB)
+            }
             _ => {}
         }
         if slide != moved {
@@ -465,44 +556,61 @@ impl World {
 mod tests {
     use super::*;
 
-    fn of(colours: &[([u8; 3], u32)]) -> Option<Element> {
-        let mut h = Hues::default();
-        for (c, n) in colours {
-            for _ in 0..*n {
-                h.add(*c);
-            }
+    fn hues(colours: &[([u8; 3], usize)]) -> Hues {
+        let mut pal = vec![[0; 4]];
+        for ([r, g, b], n) in colours {
+            pal.extend(std::iter::repeat_n([*r, *g, *b, 255], *n));
         }
-        h.tell()
+        Hues::of(&pal)
+    }
+
+    const ORANGE: [u8; 3] = [250, 130, 20];
+    const YELLOW: [u8; 3] = [250, 230, 40];
+    const BLUE: [u8; 3] = [30, 90, 240];
+
+    #[test]
+    fn colours_alone_only_tell_fire() {
+        let of = |c: &[([u8; 3], usize)]| tell(None, "", hues(c));
+        assert_eq!(of(&[(ORANGE, 12), (YELLOW, 8)]), Some(Element::Fire));
+        assert_eq!(of(&[(ORANGE, 11), (YELLOW, 9)]), None);
+        assert_eq!(of(&[(ORANGE, 15)]), None);
+        assert_eq!(of(&[(BLUE, 40)]), None);
+        assert_eq!(of(&[(YELLOW, 40)]), None);
+        // greys and blacks do not count
+        let grey = ([120, 120, 120], 90);
+        assert_eq!(of(&[(ORANGE, 16), grey]), Some(Element::Fire));
     }
 
     #[test]
-    fn colours_tell_the_element() {
-        let (red, orange, yellow) = ([230, 40, 20], [250, 130, 20], [250, 230, 40]);
-        let (pale, deep, white) = ([170, 230, 255], [30, 90, 240], [255, 255, 255]);
-        assert_eq!(
-            of(&[(red, 30), (orange, 30), (yellow, 30)]),
-            Some(Element::Fire)
-        );
-        assert_eq!(of(&[(yellow, 40), (white, 90)]), Some(Element::Shock));
-        assert_eq!(
-            of(&[(pale, 40), (deep, 5), (white, 40)]),
-            Some(Element::Ice)
-        );
-        assert_eq!(of(&[(deep, 40), (pale, 10)]), Some(Element::Shock));
-        assert_eq!(of(&[(white, 90), (red, 5)]), None);
-        // the red of a blade, and an orange suit with its outlines
-        assert_eq!(of(&[(red, 80), (white, 20)]), None);
-        assert_eq!(of(&[(orange, 60), ([10, 10, 10], 20)]), None);
-        assert_eq!(of(&[([60, 200, 60], 50)]), None);
+    fn a_helpers_name_tells_it() {
+        assert_eq!(named("Ice Spike"), Some(Element::Ice));
+        assert_eq!(named("bigfireball"), None);
+        assert_eq!(named("Fire_Ball2"), Some(Element::Fire));
+        assert_eq!(named("superflameshot"), Some(Element::Fire));
+        assert_eq!(named("KamehamehaFX"), Some(Element::Laser));
+        assert_eq!(named("spray"), None);
+        let bolt = |c| tell(None, "Thunder", hues(&[(c, 20)]));
+        assert_eq!(bolt(BLUE), Some(Element::Shock));
+        assert_eq!(bolt(YELLOW), Some(Element::Volt));
     }
 
     #[test]
-    fn names_tell_it_first() {
-        assert_eq!(known("Dabi_v1.0"), Some(Element::Fire));
-        assert_eq!(known("RukiaKuchiki"), Some(Element::Ice));
-        assert_eq!(known("Enel"), Some(Element::Shock));
+    fn a_characters_own_comes_first() {
+        let one = |name| known(name).and_then(|e| e.first().copied());
+        assert_eq!(one("Dabi_v1.0"), Some(Element::Fire));
+        assert_eq!(one("RukiaKuchiki"), Some(Element::Ice));
+        assert_eq!(one("Killer B"), Some(Element::Shock));
+        assert_eq!(one("KillerB"), Some(Element::Shock));
+        assert_eq!(one("NamiPTS"), Some(Element::Shock));
         // (no word inside another)
-        assert_eq!(known("Horace"), None);
-        assert_eq!(known("NarutoHokage"), None);
+        for name in ["Horace", "NarutoHokage", "JefftheKiller", "Nanami"] {
+            assert_eq!(one(name), None, "{name}");
+        }
+        let blow = |name, c| tell(known(name), "ice", hues(&[(c, 20)]));
+        assert_eq!(blow("Ace", BLUE), Some(Element::Fire));
+        assert_eq!(blow("Zenitsu", YELLOW), Some(Element::Volt));
+        assert_eq!(blow("SasukeAdult", ORANGE), Some(Element::Fire));
+        assert_eq!(blow("SasukeAdult", BLUE), Some(Element::Shock));
+        assert_eq!(blow("Todoroki", BLUE), Some(Element::Ice));
     }
 }

@@ -1792,6 +1792,14 @@ mod tests {
         );
         let shock = go(Some(Element::Shock), 1).unwrap();
         assert!(shock.0 < walked * 0.8 && shock.2 == 0, "{shock:?}");
+        assert_eq!(go(Some(Element::Volt), 1).unwrap(), shock);
+        // scorched ground is only to be seen, and hides nothing under it
+        let mut w = world().unwrap();
+        w.free.feel.wild.elements = true;
+        w.lay(Element::Ice, [0.0; 3], 60.0, 0, 90);
+        w.lay(Element::Laser, [0.0; 3], 60.0, 0, 90);
+        let kinds: Vec<_> = w.patches().iter().map(|q| q.kind).collect();
+        assert_eq!(kinds, [Element::Ice, Element::Laser]);
     }
 
     /// Each switch of [`crate::free::Wild`] takes its own thing away.

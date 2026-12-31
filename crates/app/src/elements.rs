@@ -1,4 +1,4 @@
-//! An Arena Brawl's burning, frozen and crackling ground
+//! An Arena Brawl's burning, frozen, crackling and scorched ground
 //! ([`rugen_sim::elements`]), drawn under the fighters.
 
 use rugen_render::{Blend, Quad, Renderer, Tint};
@@ -11,6 +11,8 @@ const SIDES: usize = 12;
 /// It comes up and goes away in so many ticks.
 const COMES: f32 = 8.0;
 const GOES: f32 = 60.0;
+/// A laser's mark glows so long.
+const HOT: f32 = 90.0;
 
 /// A number from 0 to 1 that is always the same for `n`.
 fn chance(n: u32) -> f32 {
@@ -118,6 +120,17 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                 }
             }
             Element::Shock => pen.disc(q, s, 0.95, [0.10, 0.10, 0.28, 0.40 * a], false),
+            Element::Volt => pen.disc(q, s, 0.95, [0.20, 0.15, 0.03, 0.40 * a], false),
+            Element::Laser => {
+                // scorched around, glass in the middle
+                pen.disc(q, s, 1.0, [0.08, 0.06, 0.06, 0.55 * a], false);
+                pen.disc(q, s + 50, 0.6, [0.30, 0.36, 0.40, 0.55 * a], false);
+                let (l, m) = (
+                    pen.at(q, [-0.35, -0.12], 0.0),
+                    pen.at(q, [0.25, -0.28], 0.0),
+                );
+                pen.line(l, m, 0.7 * u, [0.85, 0.95, 1.0, 0.45 * a], false);
+            }
         }
     }
     for q in w.patches() {
@@ -154,8 +167,21 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                 }
             }
             Element::Ice => {}
-            Element::Shock => {
-                pen.disc(q, s, 0.8, [0.05 * a, 0.10 * a, 0.30 * a, 1.0], true);
+            Element::Laser => {
+                // still hot for a while
+                let c = (1.0 - q.age as f32 / HOT).max(0.0) * a;
+                if c > 0.0 {
+                    pen.disc(q, s + 50, 0.62, [0.95 * c, 0.40 * c, 0.10 * c, 1.0], true);
+                }
+            }
+            Element::Shock | Element::Volt => {
+                let [glow, edge, core] = if q.kind == Element::Volt {
+                    [[0.26, 0.20, 0.03], [0.65, 0.45, 0.05], [0.90, 0.80, 0.45]]
+                } else {
+                    [[0.05, 0.10, 0.30], [0.10, 0.25, 0.70], [0.80, 0.85, 0.50]]
+                }
+                .map(|[r, g, b]: [f32; 3]| [r * a, g * a, b * a, 1.0]);
+                pen.disc(q, s, 0.8, glow, true);
                 for k in 0..4u32 {
                     // a bolt over the ground, another one every few ticks
                     let n = s ^ (q.age as u32 / 4).wrapping_mul(131).wrapping_add(k * 17);
@@ -172,14 +198,8 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                             libm::sinf(turn) * t + libm::cosf(turn) * off,
                         ];
                         let next = pen.at(q, on, 3.0 * u * chance(n + 9 + j));
-                        pen.line(last, next, 1.3 * u, [0.1 * a, 0.25 * a, 0.7 * a, 1.0], true);
-                        pen.line(
-                            last,
-                            next,
-                            0.45 * u,
-                            [0.8 * a, 0.85 * a, 0.5 * a, 1.0],
-                            true,
-                        );
+                        pen.line(last, next, 1.3 * u, edge, true);
+                        pen.line(last, next, 0.45 * u, core, true);
                         last = next;
                     }
                 }

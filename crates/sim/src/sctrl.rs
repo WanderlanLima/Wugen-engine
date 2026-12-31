@@ -479,6 +479,8 @@ pub enum Sctrl {
     },
     Projectile(Box<ProjectileSpec>),
     Helper {
+        /// Empty when it has none.
+        name: std::sync::Arc<str>,
         stateno: Option<Code>,
         id: Option<Code>,
         pos: Option<Vec<Code>>,
@@ -950,6 +952,10 @@ impl Sctrl {
             },
             "projectile" => Sctrl::Projectile(Box::new(ProjectileSpec::compile(c)?)),
             "helper" => Sctrl::Helper {
+                name: c
+                    .param("name")
+                    .map_or("", |n| n.trim().trim_matches('"'))
+                    .into(),
                 stateno: one(c, "stateno")?,
                 id: one(c, "id")?,
                 pos: c.exprs("pos")?,

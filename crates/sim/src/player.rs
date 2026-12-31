@@ -223,6 +223,8 @@ pub struct Player {
     /// 0 = root player, >0 = helper.
     pub helper_index: i32,
     pub helper_id: i32,
+    /// Its `name`, empty when it has none.
+    pub helper_name: std::sync::Arc<str>,
     pub parent_id: i32,
     /// Index of the root player this entity belongs to.
     pub root: usize,
@@ -489,6 +491,7 @@ impl Player {
             super_defence_mul_buffer: 1.0,
             helper_index: 0,
             helper_id: 0,
+            helper_name: std::sync::Arc::default(),
             parent_id: -1,
             root: 0,
             player_type: true,
