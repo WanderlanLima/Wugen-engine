@@ -101,8 +101,8 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
         let (s, a) = (seed(q), shown(q));
         match q.kind {
             Element::Fire => {
-                pen.disc(q, s, 1.0, [0.10, 0.04, 0.02, 0.45 * a], false);
-                pen.disc(q, s + 50, 0.72, [0.07, 0.02, 0.01, 0.45 * a], false);
+                pen.disc(q, s, 1.0, [0.10, 0.04, 0.02, 0.60 * a], false);
+                pen.disc(q, s + 50, 0.72, [0.06, 0.02, 0.01, 0.60 * a], false);
             }
             Element::Ice => {
                 pen.disc(q, s, 1.0, [0.55, 0.82, 0.98, 0.42 * a], false);
@@ -124,15 +124,16 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
         let (s, a) = (seed(q), shown(q));
         match q.kind {
             Element::Fire => {
-                let beat = libm::sinf(q.age as f32 * 0.25) * 0.05;
+                let beat = libm::sinf(q.age as f32 * 0.25) * 0.03;
                 pen.disc(
                     q,
                     s + 50,
-                    0.7,
-                    [0.75 * a, (0.22 + beat) * a, 0.02, 1.0],
+                    0.75,
+                    [0.32 * a, (0.10 + beat) * a, 0.0, 1.0],
                     true,
                 );
-                let n = (q.r / (6.0 * u)).clamp(4.0, 9.0) as u32;
+                pen.disc(q, s + 70, 0.4, [0.22 * a, 0.09 * a, 0.0, 1.0], true);
+                let n = (q.r / (4.0 * u)).clamp(6.0, 12.0) as u32;
                 for k in 0..n {
                     // a flame rises, thins and begins again somewhere else
                     let clock = q.age as u32 + (chance(s + k) * 26.0) as u32;
@@ -140,11 +141,11 @@ pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
                     let place = s ^ life.wrapping_mul(97).wrapping_add(k * 13);
                     let (turn, far) = (chance(place) * TAU, libm::sqrtf(chance(place + 1)) * 0.8);
                     let on = [libm::cosf(turn) * far, libm::sinf(turn) * far];
-                    let tall = (10.0 + 12.0 * chance(place + 2)) * u;
-                    let foot = pen.at(q, on, tall * t * 0.7);
-                    let tip = pen.at(q, on, tall * (0.5 + t));
-                    let wide = 3.2 * u * (1.0 - t);
-                    let mid = [foot[0], foot[1] + (tip[1] - foot[1]) * 0.35];
+                    let tall = (20.0 + 18.0 * chance(place + 2)) * u;
+                    let foot = pen.at(q, on, tall * t * 0.35);
+                    let tip = pen.at(q, on, tall * (0.55 + 0.6 * t));
+                    let wide = 4.2 * u * (1.0 - t * 0.8);
+                    let mid = [foot[0], foot[1] + (tip[1] - foot[1]) * 0.22];
                     let c = (1.0 - t) * a;
                     let body = [foot, [mid[0] - wide, mid[1]], tip, [mid[0] + wide, mid[1]]];
                     pen.quad(body, [0.95 * c, 0.42 * c, 0.06 * c, 1.0], true);
