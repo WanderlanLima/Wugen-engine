@@ -7,8 +7,10 @@
 //! floor that is up in the air: every move for the ground works there.
 //!
 //! On top: faster walks and runs, longer jumps that steer, big hits that
-//! throw twice as far, a blow from above that spikes, walls that bounce
-//! back who was thrown at them, and attacks that clash.
+//! throw twice as far, a blow from above that spikes, walls that stop who
+//! was thrown at them, and attacks that clash.
+//!
+//! The ground itself is a plain Free Arena's too.
 
 use crate::free::{Free, Walker};
 use crate::ground::{Ground, STEP};
@@ -56,11 +58,8 @@ const OFF: f32 = 8.0;
 const BIG: f32 = 0.6;
 const LAUNCH: [f32; 2] = [2.0, 1.2];
 const SPIKE: f32 = 1.3;
-/// Into a wall: from this speed (320x240 units a tick), what is left of it,
-/// and up again (of the jump's).
+/// Into a wall, to be heard: from this speed (320x240 units a tick).
 const WALL: f32 = 3.6;
-const BOUNCE: f32 = 0.6;
-const POP: f32 = 0.5;
 /// A jump against a ledge this much over the feet gets up on it.
 const CLIMB: f32 = 45.0;
 /// Out of a valley without power to fly: a ledge this much over them.
@@ -68,19 +67,21 @@ const OUT: f32 = 140.0;
 /// The computer jumps up on what is no higher than this, and looks for its
 /// way again after so many ticks.
 const HOP: f32 = 130.0;
+/// The same without an Arena Brawl's jumps.
+const LOW_HOP: f32 = 80.0;
 const WAY: i32 = 20;
 /// Fighters keep this far from a wall.
 const BODY: f32 = 8.0;
 /// How far off a wall is seen along a fighter's line.
 const LOOK: f32 = 120.0;
 /// Without a 3D ground: left, right, far, near.
-const FLAT: [f32; 4] = [-700.0, 700.0, -500.0, 400.0];
-/// Who is hit, held or in the middle of a blow goes no further from the enemy
-/// than this (many a move waits for the end of the picture); who is free goes
-/// anywhere.
-const LEASH: f32 = 600.0;
-/// Without a 3D ground the fight stays this near the place it starts at.
-const ROUND: f32 = 420.0;
+const FLAT: [f32; 4] = [-1000.0, 1000.0, -1000.0, 1000.0];
+/// Blows, and who they throw, are told that the picture ends this far from
+/// where their state began ([`World::brawl_edges`]), and so much before that
+/// they may be sent back, for so many ticks.
+const FLING: f32 = 600.0;
+const NEARLY: f32 = 60.0;
+const BACK: i32 = 20;
 /// The fighters start this much further apart.
 const APART: f32 = 1.7;
 
@@ -120,8 +121,14 @@ pub(crate) struct Bout {
     /// Ticks since a wall stopped it, and how much higher that is.
     blocked: i32,
     over: f32,
-    /// Thrown off a wall since it was hit.
+    /// Thrown at a wall since it was hit.
     bounced: bool,
+    /// The state of who is hit or in a blow, and where that began.
+    toss: Option<(i32, [f32; 2])>,
+    /// The way it was thrown, once it came to the end of that, and for how
+    /// many ticks more it is not sent back.
+    flung: Option<[f32; 2]>,
+    back: i32,
     /// The computer: ticks it has flown with nobody up there.
     idle: i32,
     /// What it made of the jump it is asking for.
@@ -134,6 +141,14 @@ pub(crate) struct Bout {
     /// until it looks again.
     way: Option<[f32; 2]>,
     look: i32,
+}
+
+impl Bout {
+    /// Hit anew: it goes where that throws it.
+    pub fn struck(&mut self) {
+        (self.toss, self.flung, self.back) = (None, None, 0);
+        self.bounced = false;
+    }
 }
 
 impl Free {
@@ -167,27 +182,14 @@ impl World {
 
     /// Past where the fight goes? (No wall is there to see.)
     fn outside(&self, at: [f32; 2]) -> bool {
-        if let Some(g) = &self.free.ground {
-            return g.ends(at);
-        }
-        let ([x, z], by) = (self.brawl_home(), ROUND * self.depth_unit());
-        let (x, z) = (at[0] - x, at[1] - z);
-        x * x + z * z > by * by
+        self.free.ground.as_ref().is_none_or(|g| g.ends(at))
     }
 
     pub(crate) fn brawl_walls(&self) -> [f32; 4] {
         if let Some(g) = &self.free.ground {
             return g.span;
         }
-        let u = self.depth_unit();
-        let [l, r, far, near] = FLAT.map(|v| v * u);
-        let ([x, z], by) = (self.brawl_home(), ROUND * u);
-        [
-            l.max(x - by),
-            r.min(x + by),
-            far.max(z - by),
-            near.min(z + by),
-        ]
+        FLAT.map(|v| v * self.depth_unit())
     }
 
     /// The middle of the fight's ground.
@@ -197,14 +199,11 @@ impl World {
 
     /// The ground's height at a place; `None` in a wall.
     pub fn ground_at(&self, at: [f32; 2]) -> Option<f32> {
-        if !self.in_brawl() {
+        if !self.in_free() {
             return Some(0.0);
         }
         let [l, r, far, near] = self.brawl_walls();
         if at[0] < l || at[0] > r || at[1] < far || at[1] > near {
-            return None;
-        }
-        if self.outside(at) {
             return None;
         }
         match &self.free.ground {
@@ -213,12 +212,13 @@ impl World {
         }
     }
 
-    /// The ends of `i`'s line (as [`World::line_bounds`]) where it really
-    /// stops: at a wall near by, and at the ring about its enemy that it may
-    /// not leave now ([`World::tied`]; on a flat floor, the fight's own). States
-    /// that throw a fighter at a wall wait for it to come.
+    /// The ends of `i`'s line (as [`World::line_bounds`]) as its states see
+    /// them. Nothing holds a fighter but what is there to be seen: a wall
+    /// near by is an end. Many a blow waits for the end of the picture,
+    /// though, and so does who it throws: for them it comes [`FLING`] from
+    /// where that state began, and they go through it.
     pub(crate) fn brawl_edges(&self, i: usize, (l, r): (f32, f32)) -> (f32, f32) {
-        if !self.in_brawl() {
+        if !self.in_free() {
             return (l, r);
         }
         let u = self.depth_unit();
@@ -228,38 +228,98 @@ impl World {
         let most = w.y - p.pos[1] * self.local_scale(i) + step;
         let at = self.free_spot(i);
         let (sn, cs) = (libm::sinf(at.ang), libm::cosf(at.ang));
-        let (mid, by) = if self.free.ground.is_none() {
-            (self.brawl_home(), ROUND * u)
+        let left = if p.helper_index == 0 && self.acts(i) {
+            FLING * u - self.flown(i, [at.x, at.z])
         } else {
-            let own = [at.x, at.z];
-            self.tied(i, own).unwrap_or((own, LEASH * u))
+            f32::MAX
         };
-        let (x, z) = (at.x - mid[0], at.z - mid[1]);
-        let long = |s: f32| {
-            // the ring, by the line that meets it
-            let along = (x * cs + z * sn) * s;
-            let ring = libm::sqrtf((along * along - x * x - z * z + by * by).max(0.0)) - along;
+        let end = |s: f32| {
             let wall = (1..=(LOOK / 4.0) as i32)
                 .map(|n| n as f32 * 4.0 * u)
-                .take_while(|d| *d < ring)
                 .find(|d| {
                     let to = [at.x + cs * s * d, at.z + sn * s * d];
                     self.ground_at(to).is_none_or(|y| y > most)
-                });
-            (wall.unwrap_or(ring) - BODY * u).max(0.0)
+                })
+                .map_or(f32::MAX, |d| (d - BODY * u).max(0.0));
+            wall.min(left)
         };
-        (l.max(at.x - long(-1.0)), r.min(at.x + long(1.0)))
+        (l.max(at.x - end(-1.0)), r.min(at.x + end(1.0)))
     }
 
-    /// The ring `i`, at `at`, may not leave now: its middle and how wide.
-    fn tied(&self, i: usize, at: [f32; 2]) -> Option<([f32; 2], f32)> {
-        let foe = self.free_spot(self.nearest_enemy(i)?);
-        let by = LEASH * self.depth_unit();
-        let far = libm::hypotf(at[0] - foe.x, at[1] - foe.z);
+    /// Is `i` hit, held or in the middle of a blow?
+    fn acts(&self, i: usize) -> bool {
         let p = &self.players[i];
-        let held = p.move_type == MoveType::H || p.state_owner != p.data;
-        // (a blow begun out there goes where it goes)
-        (held || (p.move_type == MoveType::A && far <= by)).then(|| ([foe.x, foe.z], by.max(far)))
+        p.move_type != MoveType::I || p.state_owner != p.data
+    }
+
+    /// How far `at` is from where the state `i` is in began.
+    fn flown(&self, i: usize, at: [f32; 2]) -> f32 {
+        let from = self.walker(i).bout.toss;
+        from.filter(|(no, _)| *no == self.players[i].state_no)
+            .map_or(0.0, |(_, [x, z])| libm::hypotf(at[0] - x, at[1] - z))
+    }
+
+    /// Who was thrown as far as that, or at a wall, is sent back by the state
+    /// it gets then, up and to its enemy, as off the edge of a 2D screen. Here
+    /// it goes on the way it went and comes down. `from`: where it was, `now`:
+    /// where its states put it. Returns where it is.
+    fn brawl_onward(
+        &mut self,
+        i: usize,
+        w: &mut Walker,
+        from: [f32; 2],
+        now: [f32; 2],
+    ) -> [f32; 2] {
+        let u = self.depth_unit();
+        let p = &self.players[i];
+        if !self.acts(i) {
+            (w.bout.toss, w.bout.flung, w.bout.back) = (None, None, 0);
+            return now;
+        }
+        if w.bout.toss.is_none_or(|(no, _)| no != p.state_no) {
+            w.bout.toss = Some((p.state_no, from));
+        }
+        if p.move_type != MoveType::H {
+            return now;
+        }
+        let d = [now[0] - from[0], now[1] - from[1]];
+        let long = libm::hypotf(d[0], d[1]);
+        let far = w
+            .bout
+            .toss
+            .map_or(0.0, |(_, [x, z])| libm::hypotf(now[0] - x, now[1] - z));
+        if far > (FLING - NEARLY) * u && w.bout.flung.is_none() && long > 0.1 * u {
+            w.bout.flung = Some([d[0] / long, d[1] / long]);
+        }
+        if far > (FLING - NEARLY) * u {
+            w.bout.back = BACK;
+        }
+        let Some([x, z]) = w.bout.flung else {
+            return now;
+        };
+        if w.bout.back <= 0 {
+            w.bout.flung = None;
+            return now;
+        }
+        w.bout.back -= 1;
+        // (by its own speed: a push or a hold may move it any way)
+        let v = p.vel[0] * p.facing;
+        let goes = v * (libm::cosf(w.ang) * x + libm::sinf(w.ang) * z);
+        let p = &mut self.players[i];
+        if goes < 0.0 {
+            w.bout.back = BACK;
+            p.vel[0] = -p.vel[0];
+        }
+        if goes < 0.0 || v == 0.0 {
+            p.vel[1] = p.vel[1].max(0.0);
+        }
+        let back = (d[0] * x + d[1] * z).min(0.0);
+        if goes >= 0.0 || back == 0.0 {
+            return now;
+        }
+        let to = [now[0] - 2.0 * back * x, now[1] - 2.0 * back * z];
+        self.free_put(i, to[0], to[1]);
+        to
     }
 
     /// `i`'s jump speed and gravity, in its own units.
@@ -361,28 +421,54 @@ impl World {
             return false;
         }
         if wall && w.bout.over > HOP * u && power <= 200 && w.keep <= 0 && w.bout.way.is_none() {
-            // no power to fly: along the wall for a while
-            let side = if self.rng.below(2) == 0 { 1.0 } else { -1.0 };
-            let [x, z] = w.stick;
-            w.goal = [-z * side, x * side];
-            w.keep = 40;
+            // no power to fly
+            self.brawl_along(w);
             return false;
         }
         (wall || (up_there && higher > 50.0 && self.rng.below(40) == 0))
             && p.state_type == StateType::S
     }
 
+    /// Along a wall for a while.
+    fn brawl_along(&mut self, w: &mut Walker) {
+        let side = if self.rng.below(2) == 0 { 1.0 } else { -1.0 };
+        let [x, z] = w.stick;
+        w.goal = [-z * side, x * side];
+        w.keep = 40;
+    }
+
+    /// The computer without an Arena Brawl's jumps and flight: does it jump
+    /// up on what stopped it?
+    pub(crate) fn brawl_hops(&mut self, i: usize, w: &mut Walker) -> bool {
+        let p = &self.players[i];
+        if w.bout.blocked <= 0 || !p.ctrl || p.state_type != StateType::S {
+            return false;
+        }
+        if w.bout.over <= LOW_HOP * self.depth_unit() {
+            return true;
+        }
+        if w.keep <= 0 && w.bout.way.is_none() {
+            self.brawl_along(w);
+        }
+        false
+    }
+
     /// The computer's way to `e` when a wall is between them.
     pub(crate) fn brawl_way(&self, i: usize, e: usize, w: &mut Walker) -> Option<[f32; 2]> {
-        let g = self.free.ground.as_ref().filter(|_| self.in_brawl())?;
+        let g = self.free.ground.as_ref().filter(|_| self.in_free())?;
         let u = self.depth_unit();
         let (at, to) = (self.free_spot(i), self.free_spot(e));
         let (at, to) = ([at.x, at.z], [to.x, to.z]);
         let off = |q: [f32; 2]| libm::hypotf(q[0] - at[0], q[1] - at[1]);
         w.bout.look -= 1;
         if w.bout.look <= 0 || w.bout.way.is_some_and(|q| off(q) < 20.0 * u) {
+            let brawl = self.in_brawl();
             let flies = w.bout.fly || self.players[self.power_owner(i)].power > 200;
-            let climb = if flies { f32::MAX } else { HOP * u };
+            let climb = match (brawl, flies) {
+                (true, true) => f32::MAX,
+                (true, false) => HOP * u,
+                _ => LOW_HOP * u,
+            };
             w.bout.look = WAY;
             w.bout.way = (!g.clear(at, to, climb))
                 .then(|| g.way(at, to, climb))
@@ -408,7 +494,7 @@ impl World {
 
     /// Before the states run.
     pub(crate) fn brawl_step(&mut self) {
-        if !self.in_brawl() {
+        if !self.in_free() {
             return;
         }
         if !self.free.placed {
@@ -496,7 +582,7 @@ impl World {
                 // (it goes on as the jump went)
                 (w.bout.flown, w.bout.climb) = (0, 0.0);
                 w.bout.glide = w.bout.air.take().unwrap_or_default();
-            } else if jumping && (40..200).contains(&p.state_no) {
+            } else if self.free.brawl && jumping && (40..200).contains(&p.state_no) {
                 p.vel[1] -= pull * (1.0 - 1.0 / JUMP);
             }
         }
@@ -756,13 +842,13 @@ impl World {
     /// Player `i` moved: walls stop it, a ledge lifts it, and the floor
     /// under it is the one there.
     pub(crate) fn brawl_ground(&mut self, i: usize) {
-        if !self.in_brawl() {
+        if !self.in_free() {
             return;
         }
         let u = self.depth_unit();
         let p = &self.players[i];
         let at = self.free_spot(i);
-        let now = [at.x, at.z];
+        let mut now = [at.x, at.z];
         if !p.player_type && p.helper_index > 0 {
             // what stays on its fighter goes up and down with it
             let r = p.root;
@@ -779,7 +865,9 @@ impl World {
         }
         if let Some(b) = p.bind {
             self.brawl_held(i, b);
-            self.walker_mut(i).bout.last = Some(now);
+            let w = self.walker_mut(i);
+            w.bout.last = Some(now);
+            w.bout.struck();
             return;
         }
         let mut w = self.walker(i);
@@ -789,6 +877,8 @@ impl World {
             *self.walker_mut(i) = w;
             return;
         };
+        now = self.brawl_onward(i, &mut w, from, now);
+        let p = &self.players[i];
         let s = self.local_scale(i);
         let hurt = p.move_type == MoveType::H;
         let airborne = p.state_type == StateType::A;
@@ -851,7 +941,7 @@ impl World {
         if hit != [false; 2] {
             self.free_put(i, to[0], to[1]);
             (w.bout.blocked, w.bout.over) = (12, over);
-            let [jump, pull] = self.spring(i);
+            let [_, pull] = self.spring(i);
             let edge = self.outside([to[0] + dx, to[1] + dz]);
             let home = self.ground_at(self.brawl_home()).unwrap_or(0.0);
             let low = w.y < home - CLIMB * u;
@@ -861,34 +951,19 @@ impl World {
                 let up = libm::sqrtf(2.0 * pull * (over + 6.0 * u) / s);
                 p.vel[1] = p.vel[1].min(-up);
             } else if airborne && hurt && !w.bout.bounced && long >= WALL * u && !edge {
+                // it stops there and falls
                 w.bout.bounced = true;
-                // off the wall's face
-                let (sn, cs) = (libm::sinf(w.ang), libm::cosf(w.ang));
-                let flip = |v: f32, on: bool| if on { -v } else { v };
-                w.ang = libm::atan2f(flip(sn, hit[1]), flip(cs, hit[0]));
-                p.vel[0] *= BOUNCE;
-                p.vel[1] = p.vel[1].min(-jump * POP);
+                p.vel[0] = 0.0;
                 p.hit_pause_time = p.hit_pause_time.max(6);
                 let (x, y, f) = (p.pos[0] * s, p.pos[1] * s - 30.0 * u, p.facing);
-                *self.walker_mut(i) = w;
                 self.spawn_spark(i, false, 3, [x, y], f);
                 self.free_spark(i, i);
                 self.art_sound(i, 5, 2);
                 self.art_shake(12, 180.0, 4.0);
             }
-        }
-        if let Some(([x, z], by)) = self.tied(i, from) {
-            let long = libm::hypotf(to[0] - x, to[1] - z);
-            if long > by {
-                // (round the enemy, not stopped dead)
-                let k = by / long;
-                let back = [x + (to[0] - x) * k, z + (to[1] - z) * k];
-                to = if self.ground_at(back).is_some() {
-                    back
-                } else {
-                    from
-                };
-                self.free_put(i, to[0], to[1]);
+            if hurt && long > 0.1 * u {
+                w.bout.back = BACK;
+                w.bout.flung.get_or_insert([dx / long, dz / long]);
             }
         }
         // left where nobody can be, by a hold or a scene: back
@@ -1492,8 +1567,6 @@ mod tests {
         assert!(steps[21] > most * 0.3 && steps[39] < 0.1, "{steps:?}");
     }
 
-    /// The whole floor is there to go to, however far the enemy is; who is
-    /// hit goes no further than ever.
     #[test]
     fn a_fall_cut_short_still_lands() {
         let Some(mut w) = world() else { return };
@@ -1561,6 +1634,8 @@ mod tests {
         }
     }
 
+    /// The whole floor is there to go to, however far the enemy is, and to be
+    /// thrown over.
     #[test]
     fn one_who_is_free_goes_as_far_as_the_floor_does() {
         let wide = |x: f32, z: f32| [x * 1500.0, 0.0, z * 1500.0];
@@ -1603,7 +1678,72 @@ mod tests {
             w.free_put(1, w.free_spot(1).x + 10.0, 0.0);
             w.brawl_ground(1);
         }
-        assert!(w.free_spot(1).x < 1110.0, "{:?}", w.free_spot(1));
+        let x = w.free_spot(1).x;
+        assert!((1300.0..1500.0).contains(&x), "{x}");
+    }
+
+    /// Blows made for a 2D screen throw their enemy until `BackEdgeBodyDist`
+    /// says it is at the edge, and the next state sends it back from there.
+    /// On a floor as wide as this it ends too, but nobody comes back.
+    #[test]
+    fn who_is_thrown_far_does_not_come_back() {
+        let wide = |x: f32, z: f32| [x * 1500.0, 0.0, z * 1500.0];
+        let floor = [
+            [wide(-1.0, -1.0), wide(1.0, 1.0), wide(1.0, -1.0)],
+            [wide(-1.0, -1.0), wide(-1.0, 1.0), wide(1.0, 1.0)],
+        ];
+        let text = "[Statedef 7005]\ntype = A\nmovetype = H\nphysics = N\nvelset = -30, 0\n\n\
+            [State 7005, edge]\ntype = ChangeState\ntrigger1 = BackEdgeBodyDist < 5\n\
+            value = 7006\n\n\
+            [Statedef 7006]\ntype = A\nmovetype = H\nphysics = A\nvelset = 3, -8\n\n\
+            [State 7006, fall]\ntype = SelfState\ntrigger1 = Time = 1\nvalue = 5050\n";
+        for brawl in [false, true] {
+            for way in [0.0f32, 2.0, 4.0] {
+                let Some(mut w) = world() else { return };
+                w.free.brawl = brawl;
+                let g = Ground::read(floor.into_iter(), 1.0).expect("a floor");
+                w.free.ground = Some(Arc::new(g));
+                stand(&mut w, 0, 0.0, 0.0);
+                stand(&mut w, 1, 60.0 * libm::cosf(way), 60.0 * libm::sinf(way));
+                w.data[1] = w.data[1].with_states("thrown", text).unwrap();
+                w.free_struck(1, way);
+                // (it faces who threw it: the line runs away from there)
+                w.players[1].set_facing(-1.0);
+                w.change_state(1, 7005, None, Some(false));
+                let (mut far, mut high, mut sent) = (0.0f32, 0.0f32, false);
+                for _ in 0..200 {
+                    run(&mut w, 1, "");
+                    let now = w.free_dist(0, 1);
+                    assert!(now > far - 1.0, "{brawl} {way}: {far} then {now}");
+                    far = far.max(now);
+                    high = high.min(w.players[1].pos[1]);
+                    sent |= w.players[1].state_no != 7005;
+                }
+                assert!(sent, "it ends: {}", w.players[1].state_no);
+                assert!(far > 600.0 && far < 1000.0, "{far}");
+                assert!(high > -15.0, "it does not hop up there: {high}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plain_arena_has_the_same_ground() {
+        let Some(mut w) = world() else { return };
+        w.free.brawl = false;
+        stand(&mut w, 0, 200.0, 0.0);
+        stand(&mut w, 1, 0.0, 200.0);
+        run(&mut w, 60, "R");
+        assert!(w.free_spot(0).x < 250.0, "{:?}", w.free_spot(0));
+        stand(&mut w, 0, 280.0, 0.0);
+        assert_eq!(w.free_spot(0).y, 100.0);
+        run(&mut w, 120, "L");
+        assert_eq!((w.free_spot(0).y, w.players[0].pos[1]), (0.0, 0.0));
+        // nobody flies there
+        w.players[0].power = 3000;
+        run(&mut w, 3, "t");
+        run(&mut w, 12, "");
+        run(&mut w, 2, "t");
+        assert!(!w.flies(0));
     }
 
     /// Flying fast into somebody knocks it away, once.
@@ -1657,7 +1797,7 @@ mod tests {
     }
 
     #[test]
-    fn thrown_at_a_wall_it_comes_back() {
+    fn thrown_at_a_wall_it_falls_there() {
         let Some(mut w) = world() else { return };
         stand(&mut w, 0, 0.0, 0.0);
         stand(&mut w, 1, 200.0, 0.0);
@@ -1675,7 +1815,7 @@ mod tests {
             far = far.max(w.free_spot(1).x);
         }
         assert!(far > 220.0 && far < 250.0, "{far}");
-        assert!(w.free_spot(1).x < far - 15.0, "{:?}", w.free_spot(1));
+        assert!(w.free_spot(1).x > far - 2.0, "{:?}", w.free_spot(1));
     }
 
     /// States that throw somebody at a wall wait for `BackEdgeBodyDist` to

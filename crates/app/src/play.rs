@@ -4168,7 +4168,7 @@ impl Match {
         }
     }
 
-    /// An Arena Brawl's floor is wider than the picture: an arrow by its edge
+    /// An arena's floor is wider than the picture: an arrow by its edge
     /// for everybody who is out of it, and how far away that is.
     fn draw_whereabouts(
         &self,
@@ -4178,7 +4178,7 @@ impl Match {
         size: [f32; 2],
     ) {
         let w = &self.world;
-        if !w.in_brawl() || w.round.round_state() != 2 || w.free_scene_on() {
+        if !w.in_free() || w.round.round_state() != 2 || w.free_scene_on() {
             return;
         }
         let Some(main) = w.free_main() else { return };
@@ -4969,8 +4969,8 @@ impl Match {
             if !reflection && w.players[it.who.1].asserted(assert::NOSHADOW) {
                 continue;
             }
-            // (in a brawl it tells where who is up there will come down)
-            let below = w.in_brawl();
+            // (on a free floor it tells where who is up there will come down)
+            let below = w.in_free();
             let y = if below { 0.0 } else { it.pos[1] };
             let mut alpha = 1.0;
             if let Some([top, bottom]) = fx.fade.filter(|_| !below) {

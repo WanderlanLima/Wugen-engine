@@ -1095,7 +1095,7 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
                 let by_y = match src {
                     HitSrc::Proj(k) => w.projs[k].pos[1] / local_scale(w, c),
                     HitSrc::Item { pos, .. } => pos[1] / local_scale(w, c),
-                    HitSrc::Body if w.in_brawl() => {
+                    HitSrc::Body if w.in_free() => {
                         w.players[c].pos[1] + w.free_down_to(g, c) / local_scale(w, c)
                     }
                     HitSrc::Body => w.players[c].pos[1],

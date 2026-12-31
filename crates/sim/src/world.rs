@@ -4424,7 +4424,7 @@ impl World {
             }
             x = x.clamp(lo + xmin, hi + xmax);
         }
-        if !self.in_brawl() {
+        if !self.in_free() {
             x = x.clamp(self.stage.left_bound / s, self.stage.right_bound / s);
         }
         let p = &mut self.players[i];
