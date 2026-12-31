@@ -321,18 +321,19 @@ pub const EXTRA: &str = "jf-";
 
 /// Is the scenery of this stage def a 3D model (`[BGdef] model`)?
 pub fn def_is_3d(def: &Path) -> bool {
-    vfs::read(def).is_ok_and(|b| {
-        String::from_utf8_lossy(&b).lines().any(|l| {
-            let l = l.split(';').next().unwrap_or("");
-            l.split_once('=').is_some_and(|(k, v)| {
-                k.trim().eq_ignore_ascii_case("model") && !v.trim().is_empty()
-            })
-        })
+    vfs::read(def).is_ok_and(|b| text_is_3d(&b))
+}
+
+pub(crate) fn text_is_3d(def: &[u8]) -> bool {
+    String::from_utf8_lossy(def).lines().any(|l| {
+        let l = l.split(';').next().unwrap_or("");
+        l.split_once('=')
+            .is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("model") && !v.trim().is_empty())
     })
 }
 
 /// [`def_is_3d`] of a stage's content file or folder.
-fn entry_is_3d(source: &Path) -> bool {
+pub fn entry_is_3d(source: &Path) -> bool {
     vfs::read_dir(source).iter().any(|(name, dir)| {
         !dir && name.to_ascii_lowercase().ends_with(".def") && def_is_3d(&source.join(name))
     })

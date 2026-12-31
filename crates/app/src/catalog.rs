@@ -80,6 +80,9 @@ pub struct Item {
     /// Start of the SHA-256 of the versions this one took the place of.
     #[serde(default)]
     was: Vec<String>,
+    /// A stage whose scenery is a 3D model.
+    #[serde(default)]
+    model: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -157,7 +160,7 @@ impl Item {
             .unwrap_or_default();
         root.join(match self.kind {
             Kind::Char => "chars",
-            Kind::Stage if crate::stage3d::known(&self.id) => "stages3d",
+            Kind::Stage if self.is_3d() => "stages3d",
             Kind::Stage => "stages",
             Kind::Music => "music",
         })
@@ -166,7 +169,7 @@ impl Item {
 
     /// A 3D stage: nothing here draws one, so nothing offers it.
     pub fn is_3d(&self) -> bool {
-        self.kind == Kind::Stage && crate::stage3d::known(&self.id)
+        self.kind == Kind::Stage && (self.model || crate::stage3d::known(&self.id))
     }
 
     /// Its name, as the project's owner wants it.

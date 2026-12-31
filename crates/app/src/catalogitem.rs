@@ -164,7 +164,7 @@ fn describe(lib: &Library, out: &Path, stage: bool, e: &Entry) -> anyhow::Result
         std::fs::copy(dir.join(&p.file), out.join(&name)).ok()?;
         Some(json!({ "file": name, "width": p.width, "height": p.height, "axis": p.axis }))
     });
-    Ok(json!({
+    let mut v = json!({
         "kind": if stage { "stage" } else { "char" },
         "id": e.id,
         "name": m.display_name,
@@ -174,7 +174,11 @@ fn describe(lib: &Library, out: &Path, stage: bool, e: &Entry) -> anyhow::Result
         "sha256": sha,
         "fingerprint": fingerprint,
         "face": face,
-    }))
+    });
+    if stage {
+        v["model"] = json!(rugen_content::entry_is_3d(&e.source));
+    }
+    Ok(v)
 }
 
 #[cfg(test)]

@@ -39,6 +39,31 @@ pub fn unpack(src: &Path, dst: &Path) -> Result<PathBuf> {
     Ok(content_root(dst))
 }
 
+/// What a `.zip` brings, told by its defs without unpacking it: a stage
+/// (`Some(true)`: a 3D one) or, `None`, anything else.
+pub fn stage_inside(zip: &Path) -> Option<bool> {
+    use std::io::Read;
+    let mut a = zip::ZipArchive::new(fs::File::open(zip).ok()?).ok()?;
+    let names = a.file_names().flatten().map(|n| n.into_owned());
+    let defs = names.filter(|n| n.to_lowercase().ends_with(".def"));
+    let defs: Vec<String> = defs.take(40).collect();
+    let mut stage = None;
+    for name in defs {
+        let mut b = Vec::new();
+        let Ok(f) = a.by_name(&name) else { continue };
+        if f.take(1 << 20).read_to_end(&mut b).is_err() {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&b).to_lowercase();
+        if text.contains("[bgdef]") && text.contains("[stageinfo]") {
+            stage = Some(stage.unwrap_or(false) || crate::text_is_3d(&b));
+        } else if text.contains("[files]") && text.contains("cmd") {
+            return None;
+        }
+    }
+    stage
+}
+
 fn is_char(d: &Def) -> bool {
     d.section("files")
         .is_some_and(|f| f.raw("cmd").is_some() && f.raw("anim").is_some())
@@ -230,6 +255,27 @@ mod tests {
     const CHAR: &str =
         "[Info]\nname=\"x\"\n[Files]\ncmd=a.cmd\ncns=a.cns\nsprite=a.sff\nanim=a.air\n";
     const STAGE: &str = "[Info]\nname=\"s\"\n[StageInfo]\nzoffset=200\n[BGdef]\nspr=s.sff\n[Music]\nbgmusic=song.mp3\n";
+
+    #[test]
+    fn a_zip_tells_a_stage_from_the_rest() {
+        use std::io::Write;
+        let file = std::env::temp_dir().join(format!("wugen-inside-{}.zip", std::process::id()));
+        let of = |def: &str| {
+            let mut z = zip::ZipWriter::new(fs::File::create(&file).unwrap());
+            let plain = zip::write::SimpleFileOptions::default();
+            z.start_file("x/X.DEF", plain).unwrap();
+            z.write_all(def.as_bytes()).unwrap();
+            z.finish().unwrap();
+            super::stage_inside(&file)
+        };
+        assert_eq!(
+            of("[StageInfo]\n[BGdef]\nspr=a.sff\n;model=x\n"),
+            Some(false)
+        );
+        assert_eq!(of("[StageInfo]\n[BGDef]\nmodel = a.glb\n"), Some(true));
+        assert_eq!(of("[Files]\ncmd=ryu.cmd\n"), None);
+        fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn archives_are_told_by_their_files() {

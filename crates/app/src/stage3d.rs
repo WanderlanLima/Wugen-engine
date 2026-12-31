@@ -1,8 +1,8 @@
 //! The catalogue's 3D stages. This version of the game has nothing to draw
 //! them with: they are left out of every list, and live in a folder of their
 //! own ([`rugen_content::Library::stages3d_dir`]). One on this device tells
-//! by its def ([`rugen_content::def_is_3d`]); one still in the catalogue
-//! only by its id.
+//! by its def ([`rugen_content::def_is_3d`]); the catalogue says which of its
+//! own are (`model`), and these ids are those of before it did.
 
 const IDS: &[&str] = &[
     "abandondedtemple",

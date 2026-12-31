@@ -2808,6 +2808,7 @@ impl Page {
             "AUTOMÁTICO",
             &match next.as_str() {
                 "" => format!("TODOS CHEIOS. O PRÓXIMO, {new}, É CRIADO SOZINHO"),
+                _ if s.sorts() => "LUTADORES, MAPAS 2D, MAPAS 3D E MÚSICAS: CADA UM NO SEU".into(),
                 n => format!("ENCHE UM E PASSA PARA O PRÓXIMO. AGORA: {n}"),
             },
             pick(b.to.is_none(), "auto".into()),
