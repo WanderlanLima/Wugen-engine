@@ -3377,10 +3377,25 @@ impl Match {
             .collect()
     }
 
-    /// The box of the first side's fighter, as [`bodies`](Self::bodies).
+    /// Where the first side's fighter is, as big as it stands: a picture with
+    /// a light of its own, or one lying down, does not change that.
     pub fn body(&self) -> Option<[f32; 4]> {
-        let ([x, y], top, half) = self.player_view(self.world.side_leader(0).unwrap_or(0))?;
-        Some([x - half, top, x + half, y])
+        let i = self.world.side_leader(0).unwrap_or(0);
+        let ([x, y], _, half) = self.player_view(i)?;
+        let p = &self.world.players[i];
+        let stands = self.world.data[p.data].air.get(0);
+        let top = stands
+            .and_then(|a| a.frames.first())
+            .and_then(|f| f.clsn2.iter().map(|b| b[1].min(b[3])).min())
+            .map_or(p.size.height, |top| -top as f32)
+            .clamp(20.0, 2.0 * p.size.height.max(20.0));
+        let at = self.world.free_spot(i);
+        let near = match self.world.in_free() {
+            true => self.world.free_point([at.x, at.z, at.y])[2],
+            false => 1.0,
+        };
+        let tall = top * self.world.data_scale(p.data) * near;
+        Some([x - half, y - tall, x + half, y])
     }
 
     /// Where player `i` stands on screen (drawing coordinates of

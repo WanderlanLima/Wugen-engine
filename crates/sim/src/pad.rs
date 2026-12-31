@@ -290,7 +290,7 @@ impl World {
             }),
             left: w.cool,
             power: bar,
-            charging: w.fill,
+            charging: w.fill && Self::pad_charges(&self.players[i]),
             ultimate: build.ultimate.map(|_| bar),
             form: w.form > 0,
         })
@@ -521,13 +521,18 @@ impl World {
         self.pad_rules(i) && self.walker(i).pad.on > 0
     }
 
+    /// Is it standing there to charge, not hit, down or in the middle of
+    /// something else?
+    fn pad_charges(p: &crate::player::Player) -> bool {
+        !p.ctrl && p.move_type == MoveType::I && p.state_no < 200
+    }
+
     /// Whoever charges has a full bar in [`FILL`] ticks at the latest: a
     /// fighter may be ten times as slow as the others.
     fn pad_fills(&mut self, i: usize) {
         let mut pad = self.walker(i).pad;
         let p = &self.players[i];
-        let at_it = !p.ctrl && p.move_type == MoveType::I && p.state_no < 200;
-        if !pad.fill || !at_it || p.ai_level > 0 {
+        if !pad.fill || !Self::pad_charges(p) || p.ai_level > 0 {
             return;
         }
         pad.fill_time += 1;
