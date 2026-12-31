@@ -26,11 +26,6 @@ use rugen_cns::state::{MoveType, StateType};
 use std::f32::consts::PI;
 use std::sync::Arc;
 
-/// How far the floor goes away from and toward the camera (320x240 units).
-pub const BACK: f32 = 200.0;
-pub const FRONT: f32 = 120.0;
-/// On a 3D stage they are no further apart than the camera can show.
-const ACROSS: f32 = 320.0;
 /// A blow lands this far to the side of its line, and frightens this far.
 const HIT_SIDE: f32 = 20.0;
 const GUARD_SIDE: f32 = 40.0;
@@ -51,18 +46,17 @@ const STANCE: f32 = 110.0;
 const DODGE: f32 = 250.0;
 const DODGE_NEAR: f32 = 150.0;
 const EDGE: f32 = 60.0;
-/// The camera: tilt down, distance, how near and far it frames. (BEYOND
+/// The camera at first: tilt down, distance. (BEYOND
 /// looks from higher and further; on a phone's low screen that showed
 /// nothing but floor.)
 const PITCH: f32 = 14.0 * PI / 180.0;
 const FAR: f32 = 660.0;
-const ZOOM: (f32, f32) = (0.36, 1.0);
 /// BEYOND's own camera ([`Feel::still`]), in a Free Arena and in an Arena
-/// Brawl: tilt down, turn, how near and far (it pulls back as far as ours:
+/// Brawl: tilt down, turn, how far and near (it pulls back as far as ours:
 /// a phone's buttons take a part of the picture), how fast it pulls back.
 const STILL_PITCH: [f32; 2] = [24.0 * PI / 180.0, 35.0 * PI / 180.0];
 const STILL_YAW: [f32; 2] = [0.0, PI / 4.0];
-const STILL_ZOOM: [(f32, f32); 2] = [(0.36, 1.0), (0.24, 0.38)];
+const STILL_ZOOM: (f32, f32) = (0.24, 0.38);
 const STILL_BACK: f32 = 0.12;
 /// The least and the most the player may tilt it to, and the share of the
 /// way it turns there a tick.
@@ -70,7 +64,7 @@ const TILT: (f32, f32) = (8.0 * PI / 180.0, 60.0 * PI / 180.0);
 const STILL_TURN: f32 = 0.35;
 /// The most an attack turns to the enemy with [`Feel::soft`].
 const SOFT: f32 = PI / 9.0;
-/// An Arena Brawl's is steeper, more so to look over a hill, and further.
+/// Ours: steeper to look over a hill, and as far.
 const HIGH: [f32; 4] = [22.0, 30.0, 40.0, 55.0];
 const WIDE: (f32, f32) = (0.24, 0.4);
 /// Who is too far for one picture there is left out of it until it would take
@@ -131,7 +125,7 @@ pub struct Spot {
     pub x: f32,
     pub z: f32,
     pub ang: f32,
-    /// How high the floor under it is (an Arena Brawl's).
+    /// How high the floor under it is.
     pub y: f32,
 }
 
@@ -250,7 +244,7 @@ impl Default for Cam {
             x: 0.0,
             z: 0.0,
             yaw: 0.0,
-            zoom: ZOOM.1,
+            zoom: 1.0,
             up: 0.0,
             y: 0.0,
             pitch: PITCH,
@@ -570,7 +564,9 @@ impl World {
     /// the blow throws it the way it came.
     pub(crate) fn free_struck(&mut self, g: usize, ang: f32) {
         let f = self.facing_on(g, ang);
-        self.walker_mut(g).ang = ang;
+        let w = self.walker_mut(g);
+        w.ang = ang;
+        w.bout.struck();
         self.players[g].set_facing(f);
     }
     pub(crate) fn free_line(&self, i: usize) -> f32 {
@@ -658,7 +654,7 @@ impl World {
             (b.t && !b.d, b.t && b.d)
         };
         let (jump, crouch) = if !self.in_brawl() {
-            (jump, crouch)
+            (jump || (ai && self.brawl_hops(i, &mut w)), crouch)
         } else if ai {
             let up = self.brawl_cpu(i, &mut w);
             let jump = self.brawl_leaps(i, &mut w, jump);
@@ -679,11 +675,7 @@ impl World {
             let far = self.nearest_enemy(i).map_or(0.0, |e| self.free_dist(i, e));
             let far = far / self.depth_unit();
             let runs = far > CHASE[0] || (w.pad.run > 0 && far > CHASE[1]);
-            w.pad.run = if runs && self.in_brawl() {
-                w.pad.run + 1
-            } else {
-                0
-            };
+            w.pad.run = if runs { w.pad.run + 1 } else { 0 };
         } else if ai {
             w.pad.run = 0;
         }
@@ -1051,54 +1043,10 @@ impl World {
         self.free.shots.retain(|_| !gone.next().unwrap_or(false));
     }
 
-    /// The walls: left and right (stage units), then far and near.
+    /// The first and last places there are: left and right (stage units),
+    /// then far and near ([`World::ground_at`] knows which of them are open).
     pub fn free_walls(&self) -> [f32; 4] {
-        if self.in_brawl() {
-            return self.brawl_walls();
-        }
-        let (st, u) = (&self.stage, self.depth_unit());
-        let (l, r) = self.camera_limits();
-        // never a corridor, whatever the 2D stage is cut to
-        let (l, r) = (l.min(-200.0 * u), r.max(200.0 * u));
-        let own = [
-            l + st.screen_left,
-            r - st.screen_right,
-            -BACK * u,
-            FRONT * u,
-        ];
-        // no further than the 3D stage has a floor and the camera can show
-        // both ends, if that leaves an arena
-        let Some(g) = &self.free.ground else {
-            return own;
-        };
-        let [l, r, far, near] = g.walls;
-        let k = HALF * u;
-        let cut = [
-            own[0].max(l + k).max(-ACROSS * u),
-            own[1].min(r - k).min(ACROSS * u),
-            own[2].max(far + k),
-            own[3].min(near - k),
-        ];
-        if cut[1] - cut[0] < 240.0 * u || cut[3] - cut[2] < 100.0 * u {
-            return own;
-        }
-        cut
-    }
-
-    /// A Free Arena is fought on a flat floor and drawn on the stage's own:
-    /// how high that is at a place.
-    fn relief(&self, [x, z]: [f32; 2]) -> f32 {
-        if self.in_brawl() {
-            return 0.0;
-        }
-        let g = self.free.ground.as_ref();
-        g.and_then(|g| g.at([x, z])).unwrap_or(0.0)
-    }
-
-    /// The floor under fighter `i`, as it is drawn.
-    fn drawn_floor(&self, i: usize) -> f32 {
-        let at = self.free_spot(i);
-        at.y + self.relief([at.x, at.z])
+        self.brawl_walls()
     }
 
     pub(crate) fn free_bounds(&mut self, i: usize) {
@@ -1332,14 +1280,11 @@ impl World {
         }
         let cam = self.free.cam;
         let y = self.walker(self.free.scene_by).y;
-        let brawl = self.in_brawl();
         let w = self.walker_mut(i);
         let turned = libm::cosf(w.ang - cam.yaw) < 0.0;
         w.ang = wrap(cam.yaw + if turned { PI } else { 0.0 });
         w.z = cam.z;
-        if brawl {
-            w.y = y;
-        }
+        w.y = y;
         if let Some(b) = self.free.base.as_mut().filter(|b| b.0 == i) {
             b.1 = cam.x;
         } else {
@@ -1412,7 +1357,7 @@ impl World {
                     [
                         at.x,
                         at.z,
-                        self.drawn_floor(i) - self.players[i].pos[1].min(0.0) * k,
+                        self.walker(i).y - self.players[i].pos[1].min(0.0) * k,
                     ],
                     tall,
                 )
@@ -1420,20 +1365,18 @@ impl World {
             .collect();
         cam.parts = (cam.parts - 1).max(0);
         let whole = who.len();
-        if self.in_brawl() {
-            let least = if feel.still { STILL_ZOOM[1].0 } else { WIDE.0 };
-            let shows = self.fit_in(&who, &seen, &cam, least);
-            let mut k = shows.iter();
-            who.retain(|_| *k.next().unwrap_or(&true));
-            let mut k = shows.iter();
-            seen.retain(|_| *k.next().unwrap_or(&true));
-            if cam.lost != whole - who.len() {
-                (cam.lost, cam.parts) = (whole - who.len(), PARTS);
-            }
+        let least = if feel.still { STILL_ZOOM.0 } else { WIDE.0 };
+        let shows = self.fit_in(&who, &seen, &cam, least);
+        let mut k = shows.iter();
+        who.retain(|_| *k.next().unwrap_or(&true));
+        let mut k = shows.iter();
+        seen.retain(|_| *k.next().unwrap_or(&true));
+        if cam.lost != whole - who.len() {
+            (cam.lost, cam.parts) = (whole - who.len(), PARTS);
         }
         if scene {
             let was = cam;
-            let floor = self.drawn_floor(self.free.scene_by);
+            let floor = self.walker(self.free.scene_by).y;
             cam.zoom += (SCENE_ZOOM - cam.zoom) * 0.2;
             cam.up += (SCENE_FLOOR * u - cam.up) * 0.2;
             cam.y += (floor - cam.y) * 0.2;
@@ -1465,18 +1408,16 @@ impl World {
                     (lo[k], hi[k]) = (lo[k].min(v), hi[k].max(v));
                 }
                 // (of the floor under one in the air a bit is enough)
-                let floor = self.drawn_floor(i) - self.flight(i);
+                let floor = self.walker(i).y - self.flight(i);
                 low = low.min(floor.max(feet - UNDER * u));
             }
             let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
             let to = [mid[0] * c - mid[1] * s, mid[0] * s + mid[1] * c];
             let (pitch, range) = if feel.still {
                 let tilt = (STILL_PITCH[kind] + feel.tilt).clamp(TILT.0, TILT.1);
-                (tilt, STILL_ZOOM[kind])
-            } else if self.in_brawl() {
-                (self.over_hills(&who, [s, c]), WIDE)
+                (tilt, STILL_ZOOM)
             } else {
-                (PITCH, ZOOM)
+                (self.over_hills(&who, [s, c]), WIDE)
             };
             let near = if who.len() == 1 && whole > 1 {
                 range.1.min(ALONE)
@@ -1492,8 +1433,7 @@ impl World {
                 up: 0.0,
                 ..cam
             };
-            let below = if self.in_brawl() { ROOM } else { BELOW };
-            best.fit(&seen, u, [SIDE, ABOVE, below], range.0, 0.96);
+            best.fit(&seen, u, [SIDE, ABOVE, ROOM], range.0, 0.96);
             if cam.placed {
                 cam.x += (best.x - cam.x) * 0.2;
                 cam.z += (best.z - cam.z) * 0.12;
@@ -1507,7 +1447,7 @@ impl World {
             } else {
                 (cam, cam.placed) = (best, true);
             }
-            let late = [LATE, ABOVE + SPARE, below + SPARE];
+            let late = [LATE, ABOVE + SPARE, ROOM + SPARE];
             cam.fit(&seen, u, late, range.0, 0.985);
             cam.chase(&seen, u, LATE);
             // too much for one picture: the player first
@@ -1612,7 +1552,6 @@ impl World {
     /// Heights are drawn as they are, however steep the camera looks, so
     /// the flat fighters and the scenery always agree.
     pub fn free_point(&self, [x, z, y]: [f32; 3]) -> [f32; 4] {
-        let y = y + self.relief([x, z]);
         self.free.cam.point([x, z, y], self.depth_unit())
     }
 
@@ -1638,7 +1577,7 @@ impl World {
                 let at = self.free_spot(i);
                 let near = (at.z - cam.z) * c - (at.x - cam.x) * s;
                 let far = away - near * libm::cosf(cam.pitch);
-                [far, self.drawn_floor(i) - self.flight(i)]
+                [far, self.walker(i).y - self.flight(i)]
             })
             // (nobody behind the camera)
             .filter(|[far, _]| *far > away * 0.2)
@@ -1649,7 +1588,7 @@ impl World {
             !p.removed && !p.standby && p.helper_index == 0 && p.player_type
         });
         for (one, i) in who.iter_mut().zip(shown) {
-            let (at, floor) = (self.free_spot(i), self.drawn_floor(i));
+            let (at, floor) = (self.free_spot(i), self.walker(i).y);
             let up = -self.players[i].pos[1].min(0.0) * self.local_scale(i);
             let body = floor + up + TALL / 2.0 * u;
             *one = Some([at.x, at.z, body, floor - self.flight(i)]);
@@ -1763,7 +1702,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_with_a_floor_carries_the_picture_not_the_fight() {
+    fn a_stage_with_a_floor_carries_the_fight() {
         let Some(mut w) = world(true) else { return };
         place(&mut w, 60.0, 0.0);
         let u = w.depth_unit();
@@ -1778,14 +1717,15 @@ mod tests {
         ];
         let g = crate::ground::Ground::read(tris.into_iter(), u).expect("a floor");
         w.free.ground = Some(Arc::new(g));
-        // drawn up there, fought as before
-        let up = w.free_point([0.0, 0.0, 0.0]);
+        // they stand up there
+        run(&mut w, 1, "");
+        let up = w.free_point([0.0, 0.0, y]);
         assert!(up[1] < flat[1] - 1.0, "{up:?} {flat:?}");
-        assert_eq!(w.ground_at([0.0, 0.0]), Some(0.0));
-        assert_eq!(w.free_spot(0).y, 0.0);
+        assert_eq!(w.ground_at([0.0, 0.0]), Some(y));
+        assert_eq!(w.free_spot(0).y, y);
         let walls = w.free_walls();
-        assert!(walls[0] >= -ACROSS * u && walls[1] <= ACROSS * u);
-        assert!(walls[2] > far && walls[3] < near, "{walls:?}");
+        assert!(walls[0] >= l && walls[1] <= r, "{walls:?}");
+        assert!(walls[2] >= far && walls[3] <= near, "{walls:?}");
         // the camera comes along: the feet are back where they were
         run(&mut w, 120, "");
         let s = w.free_spot(0);

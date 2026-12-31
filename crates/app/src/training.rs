@@ -400,10 +400,13 @@ impl Edits {
         if (self.free, self.brawl) != (was.free, was.brawl) {
             let builds = world.free.builds;
             world.free = if self.brawl {
-                rugen_sim::free::Free::brawl(ground().map(std::sync::Arc::new))
+                rugen_sim::free::Free::brawl(None)
             } else {
                 rugen_sim::free::Free::new(self.free)
             };
+            if world.free.on {
+                world.free.ground = ground().map(std::sync::Arc::new);
+            }
             world.free.builds = builds;
         }
     }
