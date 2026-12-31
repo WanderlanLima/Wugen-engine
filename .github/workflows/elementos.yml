@@ -14,17 +14,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
       - run: cargo build --locked --release -p rugen
-      - run: reference/fetch.sh mugen && scripts/stage-data.sh && mkdir raiz && cp -r motif raiz/ && cp -r dist/pkgdata raiz/data && cp target/release/rugen .github/adm/fakegh.py raiz/
+      - run: reference/fetch.sh mugen && scripts/stage-data.sh && mkdir raiz && cp -r motif raiz/ && cp -r dist/pkgdata raiz/data && cp target/release/rugen raiz/
       - uses: actions/upload-artifact@v4
         with: {name: raiz, path: raiz, retention-days: 1, compression-level: 1}
   foto:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        dupla: ["Todoroki-1939c606 Goku-162fd39f 914163217", "Goku-162fd39f Zenitsu-1509d69b 913963661"]
+        dupla: ["Goku-162fd39f Todoroki-1939c606 --brawl", "Todoroki-1939c606 Goku-162fd39f", "Zenitsu-1509d69b Goku-162fd39f --brawl"]
     steps:
       - uses: actions/download-artifact@v4
         with: {name: raiz, path: raiz}
@@ -34,22 +34,26 @@ jobs:
           set -- ${{ matrix.dupla }}; a=${1%%-*}; b=${2%%-*}; U=https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo
           chmod +x raiz/rugen; mkdir -p raiz/chars raiz/stages fotos; R=$PWD/raiz; F=$PWD/fotos
           curl -sSfL -o raiz/chars/$a.rgc $U/$1.rgc; curl -sSfL -o raiz/chars/$b.rgc $U/$2.rgc
-          curl -sSfL -o raiz/stages/BT3_Plains.rgs $U/BT3_Plains-ecd81804.rgs; curl -sSfL -o cat.json $U/catalog.json
-          python3 raiz/fakegh.py cat.json 8099 $a,$b,BT3_Plains > $F/gh.log 2>&1 &
-          python3 -c "open('raiz/admin.key','w').write('k'*30)"
+          curl -sSfL -o raiz/stages/BT3_Plains.rgs $U/BT3_Plains-ecd81804.rgs
           cd raiz; export RUGEN_TOUCH=1 LANGUAGE=pt_BR RUST_LOG=info
-          t() { echo "$1:down:1:$2:$3,$(( $1 + 5 )):up:1:$2:$3"; }
-          env WUGEN_ADMIN_API=http://127.0.0.1:8099 WUGEN_CATALOG=http://127.0.0.1:8099/catalog.json WUGEN_PANEL= \
-            WUGEN_ACTS="600=tab:0;660=sel:$3/$a;700=sheet:2;820=paint;2300=paint_move:all;2400=paint_with:2;2420=paint_move:1;2430=paint_with:3;2900=back;2920=try" \
-            RUGEN_HARNESS_SHOTS=2390,2415,2800,3500 \
-            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" ./rugen --root $R --open admin --window 1280x720 --frames 3520 --shot $F/adm.png > $F/adm.log 2>&1 || echo "adm saiu $?"
-          cat elementos.json | tee $F/elementos.json
-          python3 -c "
-          import json
-          n=['skill_1','skill_2','skill_3','skill_4','super_1','super_2','ultimate']
-          json.dump({'${a}'.lower():{'moves':{k:'volt' for k in n}},'${b}'.lower():{'moves':{k:'laser' for k in n}}},open('elementos.json','w'))"
-          env RUGEN_HARNESS_SHOTS=1600,1900,2200,2500,2800,3100,3400,3700,4000,4300 RUGEN_HARNESS_FAST=6 timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" ./rugen play $a $b --stage BT3_Plains --root $R --free --brawl --watch --seed 3 --window 1280x576 --frames 4310 --shot $F/luta.png > $F/luta.log 2>&1 || echo "luta saiu $?"
-          cd $F; grep -ahE 'panick|ERROR|elements: ' *.log | sort -u | head; grep -ahoE 'MARCA.*' luta.log | sort | uniq -c
+          T=$(python3 - <<'P'
+          B=dict(a=(1152,459),b=(1032,496),c=(1069,368),ki=(979,315),dash=(931,525),guard=(952,421),jump=(1189,341))
+          o=[]
+          def ev(t,p,k,dx=0): x,y=B[k]; o.append(f"{t}:{p}:1:{x+dx}:{y}")
+          def tap(t,k,n=3): ev(t,'down',k); ev(t+n,'up',k)
+          def hold(t,k,dx): ev(t,'down',k); ev(t+45,'move',k,dx); ev(t+70,'up',k,dx)
+          def flick(t,k,dx): ev(t,'down',k); ev(t+3,'move',k,dx); ev(t+8,'up',k,dx)
+          tap(900,'a'); hold(1000,'a',-50); flick(1300,'a',50); hold(1600,'b',50); flick(1900,'b',-50)
+          hold(2200,'c',50); flick(2500,'c',-50)
+          ev(2800,'down','ki'); ev(3500,'up','ki'); tap(3530,'ki'); tap(3900,'dash'); tap(3930,'dash')
+          ev(3960,'down','guard'); ev(4000,'up','guard'); tap(4030,'jump')
+          for t in (4100,4115,4130): tap(t,'a')
+          print(",".join(o))
+          P
+          )
+          env RUGEN_HARNESS_FAST=1 RUGEN_HARNESS_TOUCH="$T" RUGEN_HARNESS_SHOTS=850,908,1035,1062,1078,1130,1640,1665,2240,2262,2275,2860,3000,3480,3515,3536,3560,3600,3935,3990 \
+            timeout 400 xvfb-run -a -s "-screen 0 1280x576x24" ./rugen play $a $b --stage BT3_Plains --root $R --free ${3:-} --seed 3 --window 1280x576 --frames 4200 --shot $F/luta.png > $F/luta.log 2>&1 || echo "luta saiu $?"
+          cd $F; grep -ahE 'panick|ERROR|WARN' *.log | sort -u | head -20; grep -aho 'MARCA.*' luta.log
           for f in *.png; do convert $f -quality 82 ${f%.png}.jpg; done; rm -f *.png
       - uses: actions/upload-artifact@v4
         if: always()
