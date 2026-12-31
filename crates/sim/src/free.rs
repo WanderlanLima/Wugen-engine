@@ -1232,6 +1232,9 @@ impl World {
         if far <= STANCE {
             return None;
         }
+        if let Some(to) = self.brawl_way(i, e, w) {
+            return Some(to);
+        }
         w.swerve_time -= 1;
         if w.swerve_time <= 0 {
             w.swerve = (self.rng.below(111) as f32 - 55.0) * PI / 180.0;

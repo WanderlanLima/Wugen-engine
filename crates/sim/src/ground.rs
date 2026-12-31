@@ -16,8 +16,8 @@ const REACH: f32 = 4000.0;
 const TOP: f32 = 420.0;
 /// What is wholly over this is the sky.
 const SKY: f32 = 640.0;
-/// The lowest.
-const BOTTOM: f32 = -160.0;
+/// The lowest: down to here a valley or a crater is part of the floor.
+const BOTTOM: f32 = -240.0;
 /// The step walked up without a jump.
 pub const STEP: f32 = 12.0;
 /// The room a body takes over the floor.
@@ -34,8 +34,12 @@ const SEEN: f32 = 300.0;
 const VAST: f32 = 1200.0;
 /// A hole of fewer cells is a crack in the floor, not the end of it.
 const CRACK: usize = 100;
-/// So far under the start it is a hole.
+/// The start's circle has nothing this far under it.
 const PIT: f32 = 60.0;
+/// The computer looks for its way from place to place this many cells apart,
+/// and gives up after so many of them.
+const PACE: usize = 4;
+const PLACES: usize = 20_000;
 /// A surface steeper than this (its normal's y) is a wall's side.
 const STEEP: f32 = 0.35;
 
@@ -273,7 +277,7 @@ impl Ground {
         let front = from[1] + size[1] as f32 * cell;
         let seen = if front > VAST * u { SEEN } else { LYING };
         let shut = fence(&h, size, home, [round / cell, seen / CELL], |c| {
-            of(c).is_empty()
+            of(c).iter().all(|b| b.hi < BOTTOM)
         });
         let mut span = [usize::MAX, 0, usize::MAX, 0];
         for c in (0..n).filter(|&c| shut[c] == Shut::Open) {
@@ -382,6 +386,141 @@ impl Ground {
         let b = near(0, 1) * (1.0 - tx) + near(1, 1) * tx;
         Some(a * (1.0 - tz) + b * tz)
     }
+
+    fn index(&self, [x, z]: [f32; 2]) -> Option<usize> {
+        let x = libm::floorf((x - self.from[0]) / self.cell);
+        let z = libm::floorf((z - self.from[1]) / self.cell);
+        let [w, d] = self.size;
+        (x >= 0.0 && z >= 0.0 && x < w as f32 && z < d as f32).then(|| z as usize * w + x as usize)
+    }
+
+    /// Is there room for a body in cell `c`?
+    fn roomy(&self, c: usize) -> bool {
+        let [w, d] = self.size;
+        let (x, z) = (c % w, c / w);
+        let on = |c: usize| self.shut[c] == Shut::Open && !self.h[c].is_nan();
+        x > 0
+            && z > 0
+            && x + 1 < w
+            && z + 1 < d
+            && [c, c - 1, c + 1, c - w, c + w].into_iter().all(on)
+    }
+
+    /// Straight from cell `a` to cell `b`, up no more than `climb` at once?
+    /// (Where it starts it may be close to a wall.)
+    fn straight(&self, a: usize, b: usize, climb: f32) -> bool {
+        let w = self.size[0];
+        let at = |c: usize| ((c % w) as f32, (c / w) as f32);
+        let ((x0, z0), (x1, z1)) = (at(a), at(b));
+        let n = (x1 - x0).abs().max((z1 - z0).abs());
+        let mut y = self.h[a];
+        (1..=n as i32).all(|k| {
+            let t = k as f32 / n;
+            let x = libm::roundf(x0 + (x1 - x0) * t) as usize;
+            let z = libm::roundf(z0 + (z1 - z0) * t) as usize;
+            let c = z * w + x;
+            let up = self.h[c] - y;
+            y = self.h[c];
+            // (up is not a number out of a wall)
+            (k < 3 && self.shut[c] == Shut::Open && !y.is_nan() || self.roomy(c))
+                && (up.is_nan() || up <= climb)
+        })
+    }
+
+    /// Can one go straight from `from` to `to`?
+    pub(crate) fn clear(&self, from: [f32; 2], to: [f32; 2], climb: f32) -> bool {
+        let ends = self.index(from).zip(self.index(to));
+        // (close to a wall itself, it is still there to be seen)
+        ends.is_some_and(|(a, b)| self.straight(a, b, climb))
+    }
+
+    /// Where to go first from `from` to get to `to` round what is between
+    /// them, or as near it as there is a way.
+    pub(crate) fn way(&self, from: [f32; 2], to: [f32; 2], climb: f32) -> Option<[f32; 2]> {
+        use std::cmp::Reverse;
+        let (a, b) = (self.index(from)?, self.index(to)?);
+        let [w, d] = self.size;
+        let [nw, nd] = [w / PACE, d / PACE];
+        let node = |c: usize| {
+            let (x, z) = (c % w / PACE, c / w / PACE);
+            z.min(nd.saturating_sub(1)) * nw + x.min(nw.saturating_sub(1))
+        };
+        let mid = |k: usize| (k / nw * PACE + PACE / 2) * w + k % nw * PACE + PACE / 2;
+        let goal = node(b);
+        let left = |k: usize| {
+            let x = (k % nw).abs_diff(goal % nw);
+            let z = (k / nw).abs_diff(goal / nw);
+            (x.max(z) * 10 + x.min(z) * 4) as u32
+        };
+        let around = |k: usize| {
+            let (x, z) = ((k % nw) as i32, (k / nw) as i32);
+            (-1..=1)
+                .flat_map(move |j| (-1..=1).map(move |i| (i, j)))
+                .filter(move |&(i, j)| {
+                    (0..nw as i32).contains(&(x + i)) && (0..nd as i32).contains(&(z + j))
+                })
+                .map(move |(i, j)| {
+                    let far = if i != 0 && j != 0 { 14 } else { 10 };
+                    ((z + j) as usize * nw + (x + i) as usize, far)
+                })
+        };
+        const NONE: u32 = u32::MAX;
+        let mut cost = vec![NONE; nw * nd];
+        let mut back = vec![NONE; nw * nd];
+        let mut next = std::collections::BinaryHeap::new();
+        if nw == 0 || nd == 0 {
+            return None;
+        }
+        for (k, far) in around(node(a)) {
+            if self.straight(a, mid(k), climb) {
+                cost[k] = far;
+                next.push(Reverse((far + left(k), k as u32)));
+            }
+        }
+        let mut best: Option<(u32, usize)> = None;
+        let mut done = 0;
+        while let Some(Reverse((sum, k))) = next.pop() {
+            let k = k as usize;
+            if sum > cost[k] + left(k) {
+                continue;
+            }
+            if best.is_none_or(|(l, _)| left(k) < l) {
+                best = Some((left(k), k));
+            }
+            done += 1;
+            // (next to it will do: it may stand by a wall)
+            if left(k) <= 14 || done > PLACES {
+                break;
+            }
+            for (o, far) in around(k).filter(|&(o, _)| o != k) {
+                // over a hill it is longer than round it
+                let up = (self.h[mid(o)] - self.h[mid(k)]).max(0.0) / self.cell;
+                let sum = cost[k] + far + (up * 5.0) as u32;
+                if sum < cost[o] && self.straight(mid(k), mid(o), climb) {
+                    (cost[o], back[o]) = (sum, k as u32);
+                    next.push(Reverse((sum + left(o), o as u32)));
+                }
+            }
+        }
+        let mut path = vec![best?.1];
+        while let Some(&k) = path.last()
+            && back[k] != NONE
+        {
+            path.push(back[k] as usize);
+        }
+        path.reverse();
+        let k = path[1..]
+            .iter()
+            .take(24)
+            .rev()
+            .find(|&&k| self.straight(a, mid(k), climb))
+            .unwrap_or(&path[0]);
+        let c = mid(*k);
+        Some([
+            self.from[0] + ((c % w) as f32 + 0.5) * self.cell,
+            self.from[1] + ((c / w) as f32 + 0.5) * self.cell,
+        ])
+    }
 }
 
 /// The cells of the whole [`REACH`] with any floor in them: first and past the
@@ -415,9 +554,8 @@ fn extent(tris: impl Iterator<Item = [[f32; 3]; 3]>, u: f32) -> Option<[usize; 4
 
 /// Where a fight that began at `home` may go: all of the circle `round`
 /// cells about it, and past that wherever the floor goes on, over its hills
-/// up to its walls, its big holes and its end (`front` cells before it toward
-/// the camera). `h` in 320x240 units; `bare`: nothing at all is drawn in a
-/// cell.
+/// and into its valleys, up to its walls, its big holes and its end (`front`
+/// cells before it toward the camera). `bare`: a cell has nothing to land on.
 fn fence(
     h: &[f32],
     [w, d]: [usize; 2],
@@ -426,7 +564,6 @@ fn fence(
     bare: impl Fn(usize) -> bool,
 ) -> Vec<Shut> {
     let n = w * d;
-    let floor = h[home];
     let place = |c: usize| (c % w, c / w);
     let around = |c: usize| {
         let (x, z) = place(c);
@@ -439,13 +576,7 @@ fn fence(
         .into_iter()
         .flatten()
     };
-    let hole = |c: usize| {
-        if h[c].is_nan() {
-            bare(c)
-        } else {
-            h[c] < floor - PIT
-        }
-    };
+    let hole = |c: usize| h[c].is_nan() && bare(c);
     // the big holes, and all along them as far as a body lies
     let mut end = vec![false; n];
     let mut seen = vec![false; n];
@@ -722,6 +853,66 @@ mod tests {
             assert!(g.ends(at(-3000.0, 0.0)));
             assert!(g.span[0] >= -1580.0 * u && g.span[0] < -1540.0 * u);
             assert!(g.span[1] <= 1208.0 * u && g.span[3] <= 676.0 * u);
+        }
+    }
+
+    /// A crater is gone into, a pit without a floor is not.
+    #[test]
+    fn a_valley_is_part_of_the_floor() {
+        let mut t = Vec::new();
+        let strip = |x0: f32, x1: f32, y: f32| {
+            let p = |x: f32, z: f32| [x, y, z];
+            [
+                [p(x0, -900.0), p(x1, 900.0), p(x1, -900.0)],
+                [p(x0, -900.0), p(x0, 900.0), p(x1, 900.0)],
+            ]
+        };
+        t.extend(strip(-900.0, 900.0, 0.0));
+        t.extend(strip(900.0, 1300.0, -150.0));
+        t.extend(strip(1300.0, 1800.0, 0.0));
+        t.extend(strip(-1400.0, -900.0, -500.0));
+        for u in [1.0, 4.0] {
+            let tris = t.iter().map(|t| t.map(|p| p.map(|v| v * u)));
+            let g = Ground::read(tris, u).expect("a floor");
+            for x in [880.0, 910.0, 1100.0, 1290.0, 1310.0, 1700.0] {
+                assert!(g.open([x * u, 0.0]), "{x}");
+            }
+            assert_eq!(g.at([1100.0 * u, 0.0]), Some(-150.0 * u));
+            assert!(g.ends([-890.0 * u, 0.0]) && g.ends([-1100.0 * u, 0.0]));
+        }
+    }
+
+    #[test]
+    fn there_is_a_way_round_a_wall() {
+        // a yard too high to fly over, open away from who looks for it
+        let mut t = square([0.0, 0.0], 1000.0, 0.0).to_vec();
+        for (x, z) in (-5..=5).flat_map(|k| {
+            let k = k as f32 * 40.0;
+            [
+                (300.0, k),
+                (300.0 + k + 200.0, 200.0),
+                (300.0 + k + 200.0, -200.0),
+            ]
+        }) {
+            t.extend(square([x, z], 24.0, 700.0));
+            t.extend(sides([x, z], 24.0, 0.0, 700.0));
+        }
+        for u in [1.0, 4.0] {
+            let tris = t.iter().map(|t| t.map(|p| p.map(|v| v * u)));
+            let g = Ground::read(tris, u).expect("a floor");
+            let (mut at, to) = ([600.0 * u, 0.0], [0.0, 10.0 * u]);
+            // from a corner of the yard, out of it and round
+            at[0] = 400.0 * u;
+            assert!(!g.clear(at, to, f32::MAX) && g.clear(at, [600.0 * u, 0.0], f32::MAX));
+            let mut n = 0;
+            while !g.clear(at, to, f32::MAX) {
+                let next = g.way(at, to, f32::MAX).expect("a way");
+                assert!(next != at && g.open(next), "{next:?}");
+                at = next;
+                n += 1;
+                assert!(n < 30, "{at:?}");
+            }
+            assert!(n >= 2);
         }
     }
 
