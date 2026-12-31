@@ -28,18 +28,10 @@ const ROUND: [f32; 2] = [240.0, 560.0];
 const UNEVEN: f32 = 420.0;
 /// Kept free along its edge.
 const LYING: f32 = 32.0;
-<<<<<<< HEAD
-/// And this much toward the camera of the last that is read: it looks at the
-/// floor in front of the fighters too, and a stage may well have no more.
-const SEEN: f32 = 300.0;
-/// Past the circle, ground this much over the start is a mountain: a wall.
-const HIGH: f32 = 170.0;
-=======
 /// And this much toward the camera, if the floor goes on for `VAST`: it looks
 /// at what is in front of the fighters too.
 const SEEN: f32 = 300.0;
 const VAST: f32 = 1200.0;
->>>>>>> modo-3d
 /// A hole of fewer cells is a crack in the floor, not the end of it.
 const CRACK: usize = 100;
 /// So far under the start it is a hole.
@@ -444,17 +436,10 @@ fn fence(
         }
     }
     let by = (LYING / CELL) as usize;
-<<<<<<< HEAD
-    let seen = (SEEN / CELL) as usize;
-    let near = |c: usize| {
-        let (x, z) = place(c);
-        x < by || z < by || x + by >= w || z + seen >= d
-=======
     let front = seen as usize;
     let near = |c: usize| {
         let (x, z) = place(c);
         x < by || z < by || x + by >= w || z + front >= d
->>>>>>> modo-3d
     };
     let mut edge: Vec<usize> = (0..n).filter(|&c| end[c]).collect();
     for _ in 0..by {
@@ -708,16 +693,11 @@ mod tests {
     #[test]
     fn there_is_floor_to_see_in_front_of_the_fight() {
         let g = Ground::read(square([0.0, 0.0], 3000.0, 0.0).into_iter(), 1.0).expect("a floor");
-<<<<<<< HEAD
-        assert!(g.open([0.0, 1150.0]) && g.ends([0.0, 1250.0]));
-        assert!(g.open([0.0, -1650.0]) && g.open([1950.0, 0.0]));
-=======
         assert!(g.open([0.0, 2650.0]) && g.ends([0.0, 2750.0]));
         assert!(g.open([0.0, -2950.0]) && g.open([2950.0, 0.0]));
         // a small one is all used
         let g = Ground::read(square([0.0, 0.0], 800.0, 0.0).into_iter(), 1.0).expect("a floor");
         assert!(g.open([0.0, 750.0]) && g.ends([0.0, 780.0]));
->>>>>>> modo-3d
     }
 
     #[test]

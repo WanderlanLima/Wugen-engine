@@ -417,7 +417,14 @@ impl World {
                 let a = self.free_spot(i);
                 [a.x / u, a.z / u, a.y / u].map(|v| v as i32)
             };
-            eprintln!("PASSO {} fase {} {:?} {:?} {:?}", self.frame, self.round.round_state(), at(0), at(1), self.free.cam);
+            eprintln!(
+                "PASSO {} fase {} {:?} {:?} {:?}",
+                self.frame,
+                self.round.round_state(),
+                at(0),
+                at(1),
+                self.free.cam
+            );
         }
         for i in 0..self.players.len() {
             let p = &self.players[i];
