@@ -480,7 +480,7 @@ pub enum Sctrl {
     Projectile(Box<ProjectileSpec>),
     Helper {
         /// Empty when it has none.
-        name: std::sync::Arc<str>,
+        name: String,
         stateno: Option<Code>,
         id: Option<Code>,
         pos: Option<Vec<Code>>,

@@ -3419,7 +3419,7 @@ impl World {
                     }
                 }
                 if let Some(h) = self.spawn_helper(i, st, hid, [px, py], pt, f, kc, *player_type) {
-                    self.players[h].helper_name = name.clone();
+                    self.players[h].helper_name = name.as_str().into();
                     self.players[h].super_move_time = smt;
                     self.players[h].pause_move_time = pmt;
                     self.players[h].size = sz;
