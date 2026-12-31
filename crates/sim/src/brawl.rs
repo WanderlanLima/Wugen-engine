@@ -76,12 +76,14 @@ const BODY: f32 = 8.0;
 const LOOK: f32 = 120.0;
 /// Without a 3D ground: left, right, far, near.
 const FLAT: [f32; 4] = [-1000.0, 1000.0, -1000.0, 1000.0];
-/// Blows, and who they throw, are told that the picture ends this far from
-/// where their state began ([`World::brawl_edges`]), and so much before that
-/// they may be sent back, for so many ticks.
+/// Who is thrown is told that the picture ends this far from where its state
+/// began ([`World::brawl_edges`]), and so much before that it may be sent
+/// back, for so many ticks.
 const FLING: f32 = 600.0;
 const NEARLY: f32 = 60.0;
 const BACK: i32 = 20;
+/// The same for a blow that goes on to the end of the picture.
+const LUNGE: f32 = 400.0;
 /// The fighters start this much further apart.
 const APART: f32 = 1.7;
 
@@ -149,6 +151,11 @@ impl Bout {
         (self.toss, self.flung, self.back) = (None, None, 0);
         self.bounced = false;
     }
+
+    /// Did a wall stop it just now?
+    pub fn stopped(&self) -> bool {
+        self.blocked > 0
+    }
 }
 
 impl Free {
@@ -215,8 +222,8 @@ impl World {
     /// The ends of `i`'s line (as [`World::line_bounds`]) as its states see
     /// them. Nothing holds a fighter but what is there to be seen: a wall
     /// near by is an end. Many a blow waits for the end of the picture,
-    /// though, and so does who it throws: for them it comes [`FLING`] from
-    /// where that state began, and they go through it.
+    /// though, and so does who it throws: for them it comes so far from where
+    /// that state began ([`LUNGE`], [`FLING`]), and they go through it.
     pub(crate) fn brawl_edges(&self, i: usize, (l, r): (f32, f32)) -> (f32, f32) {
         if !self.in_free() {
             return (l, r);
@@ -229,7 +236,9 @@ impl World {
         let at = self.free_spot(i);
         let (sn, cs) = (libm::sinf(at.ang), libm::cosf(at.ang));
         let left = if p.helper_index == 0 && self.acts(i) {
-            FLING * u - self.flown(i, [at.x, at.z])
+            let strikes = p.move_type == MoveType::A && p.state_owner == p.data;
+            let by = if strikes { LUNGE } else { FLING };
+            by * u - self.flown(i, [at.x, at.z])
         } else {
             f32::MAX
         };
@@ -1665,8 +1674,9 @@ mod tests {
                 [x, 700.0, -400.0],
             ));
         }
-        for power in [0, 3000] {
+        for (brawl, power) in [(true, 0), (true, 3000), (false, 0)] {
             let Some(mut w) = world() else { return };
+            w.free.brawl = brawl;
             let g = Ground::read(t.clone().into_iter(), 1.0).expect("a floor");
             // (the start's circle is off the wall)
             w.free.ground = Some(Arc::new(g));
@@ -1679,7 +1689,7 @@ mod tests {
                 run(&mut w, 1, "");
                 w.free_spot(1).x < -60.0
             });
-            assert!(came, "power {power}: {:?}", w.free_spot(1));
+            assert!(came, "{brawl} {power}: {:?}", w.free_spot(1));
         }
     }
 
@@ -1771,6 +1781,32 @@ mod tests {
                 assert!(sent, "it ends: {}", w.players[1].state_no);
                 assert!(far > 600.0 && far < 1000.0, "{far}");
                 assert!(high > -15.0, "it does not hop up there: {high}");
+            }
+        }
+    }
+
+    /// A step as high as its hips lies all across: it gets up there, out of a
+    /// run too (that is over only once the stick is let go).
+    #[test]
+    fn the_computer_gets_up_a_step() {
+        for brawl in [false, true] {
+            for runs in [false, true] {
+                let Some(mut w) = world() else { return };
+                w.free.brawl = brawl;
+                // (the hill's other side: 30 up from x = -250 on)
+                stand(&mut w, 0, -450.0, 0.0);
+                stand(&mut w, 1, 0.0, 0.0);
+                let came = (0..900).any(|k| {
+                    w.players[0].life = w.players[0].life_max;
+                    let p = &mut w.players[1];
+                    (p.ai_level, p.power) = (8, 0);
+                    if runs && k == 60 {
+                        w.change_state(1, 100, None, Some(false));
+                    }
+                    run(&mut w, 1, "");
+                    w.free_spot(1).x < -280.0
+                });
+                assert!(came, "{brawl} {runs}: {:?}", w.free_spot(1));
             }
         }
     }
