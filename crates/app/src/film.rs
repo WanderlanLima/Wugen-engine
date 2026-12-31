@@ -416,8 +416,8 @@ impl Page<'_> {
                 }
                 let a = 0.55 + 0.45 * (1.0 - far);
                 let d = self.at(x, y);
-                for k in 0..3 {
-                    d[k] = (f32::from(d[k]) * (1.0 - a) + f32::from(m.rgb[k]) * a) as u8;
+                for (d, c) in d.iter_mut().zip(m.rgb) {
+                    *d = (f32::from(*d) * (1.0 - a) + f32::from(c) * a) as u8;
                 }
             }
         }
