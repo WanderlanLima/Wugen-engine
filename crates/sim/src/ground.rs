@@ -9,8 +9,9 @@
 
 /// All in 320x240 units; a stage's own are these times its `u`.
 const CELL: f32 = 8.0;
-/// As far as it is read: left and right, away from and toward the camera.
-const REACH: [f32; 4] = [-2000.0, 2000.0, -1700.0, 1500.0];
+/// As far as it is read, each way from the middle, and no further than there
+/// is any floor.
+const REACH: f32 = 4000.0;
 /// The highest ground there is; more is a wall.
 const TOP: f32 = 420.0;
 /// What is wholly over this is the sky.
@@ -27,11 +28,10 @@ const ROUND: [f32; 2] = [240.0, 560.0];
 const UNEVEN: f32 = 420.0;
 /// Kept free along its edge.
 const LYING: f32 = 32.0;
-/// And this much toward the camera of the last that is read: it looks at the
-/// floor in front of the fighters too, and a stage may well have no more.
+/// And this much toward the camera, if the floor goes on for `VAST`: it looks
+/// at what is in front of the fighters too.
 const SEEN: f32 = 300.0;
-/// Past the circle, ground this much over the start is a mountain: a wall.
-const HIGH: f32 = 170.0;
+const VAST: f32 = 1200.0;
 /// A hole of fewer cells is a crack in the floor, not the end of it.
 const CRACK: usize = 100;
 /// So far under the start it is a hole.
@@ -89,14 +89,11 @@ struct Bit {
 impl Ground {
     /// Read the floor off `tris` (stage units, y up from the fighters'
     /// floor), `u` stage units being one of a 320x240 screen's.
-    pub fn read(tris: impl Iterator<Item = [[f32; 3]; 3]>, u: f32) -> Option<Self> {
+    pub fn read(tris: impl Iterator<Item = [[f32; 3]; 3]> + Clone, u: f32) -> Option<Self> {
         let cell = CELL * u;
-        let reach = REACH.map(|v| v * u);
-        let size = [
-            ((reach[1] - reach[0]) / cell) as usize,
-            ((reach[3] - reach[2]) / cell) as usize,
-        ];
-        let from = [reach[0], reach[2]];
+        let [x0, x1, z0, z1] = extent(tris.clone(), u)?;
+        let size = [x1 - x0, z1 - z0];
+        let from = [x0, z0].map(|c| c as f32 * cell - REACH * u);
         let mut bits: Vec<Bit> = Vec::new();
         for t in tris {
             // in cells across, and 320x240 units up
@@ -238,9 +235,13 @@ impl Ground {
         let home = [12, 7, 3]
             .into_iter()
             .find_map(|r| {
-                (0..n)
-                    .filter(|&c| walked[c] && open(c, r))
-                    .min_by(|&a, &b| far(a).total_cmp(&far(b)))
+                let mut best: Option<usize> = None;
+                for c in (0..n).filter(|&c| walked[c]) {
+                    if best.is_none_or(|b| far(c) < far(b)) && open(c, r) {
+                        best = Some(c);
+                    }
+                }
+                best
             })
             .unwrap_or(first);
         let place = |c: usize| {
@@ -269,7 +270,11 @@ impl Ground {
         let round = round.unwrap_or((UNEVEN / CELL) as usize) as f32 * cell;
         // (a body lying down stays on it whole)
         let round = round - LYING * u;
-        let shut = fence(&h, size, home, round / cell, |c| of(c).is_empty());
+        let front = from[1] + size[1] as f32 * cell;
+        let seen = if front > VAST * u { SEEN } else { LYING };
+        let shut = fence(&h, size, home, [round / cell, seen / CELL], |c| {
+            of(c).is_empty()
+        });
         let mut span = [usize::MAX, 0, usize::MAX, 0];
         for c in (0..n).filter(|&c| shut[c] == Shut::Open) {
             let (x, z) = (c % size[0], c / size[0]);
@@ -344,15 +349,45 @@ impl Ground {
     }
 }
 
+/// The cells of the whole [`REACH`] with any floor in them: first and past the
+/// last across, then away from and toward the camera.
+fn extent(tris: impl Iterator<Item = [[f32; 3]; 3]>, u: f32) -> Option<[usize; 4]> {
+    let mut b = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
+    for t in tris {
+        let n = {
+            let [p, q] = [1, 2].map(|k| [0, 1, 2].map(|i| t[k][i] - t[0][i]));
+            [
+                p[1] * q[2] - p[2] * q[1],
+                p[2] * q[0] - p[0] * q[2],
+                p[0] * q[1] - p[1] * q[0],
+            ]
+        };
+        let long = libm::sqrtf(n.iter().map(|v| v * v).sum());
+        let low = t.iter().map(|p| p[1] / u).fold(f32::MAX, f32::min);
+        if long.is_finite() && n[1].abs() > STEEP * long && (BOTTOM..=TOP).contains(&low) {
+            for [x, _, z] in t {
+                b = [b[0].min(x), b[1].max(x), b[2].min(z), b[3].max(z)];
+            }
+        }
+    }
+    let most = REACH * 2.0 / CELL;
+    let at = |v: f32| (v / u + REACH) / CELL;
+    let first = |v: f32| libm::floorf(at(v)).clamp(0.0, most) as usize;
+    let last = |v: f32| libm::ceilf(at(v)).clamp(0.0, most) as usize;
+    let b = [first(b[0]), last(b[1]), first(b[2]), last(b[3])];
+    (b[0] < b[1] && b[2] < b[3]).then_some(b)
+}
+
 /// Where a fight that began at `home` may go: all of the circle `round`
-/// cells about it, and past that wherever the floor goes on, up to its
-/// mountains, its big holes and its end. `h` in 320x240 units; `bare`:
-/// nothing at all is drawn in a cell.
+/// cells about it, and past that wherever the floor goes on, over its hills
+/// up to its walls, its big holes and its end (`seen` cells before it toward
+/// the camera). `h` in 320x240 units; `bare`: nothing at all is drawn in a
+/// cell.
 fn fence(
     h: &[f32],
     [w, d]: [usize; 2],
     home: usize,
-    round: f32,
+    [round, seen]: [f32; 2],
     bare: impl Fn(usize) -> bool,
 ) -> Vec<Shut> {
     let n = w * d;
@@ -401,10 +436,10 @@ fn fence(
         }
     }
     let by = (LYING / CELL) as usize;
-    let seen = (SEEN / CELL) as usize;
+    let front = seen as usize;
     let near = |c: usize| {
         let (x, z) = place(c);
-        x < by || z < by || x + by >= w || z + seen >= d
+        x < by || z < by || x + by >= w || z + front >= d
     };
     let mut edge: Vec<usize> = (0..n).filter(|&c| end[c]).collect();
     for _ in 0..by {
@@ -431,7 +466,7 @@ fn fence(
                 Shut::Open
             } else if end[c] || near(c) {
                 Shut::End
-            } else if h[c].is_nan() || h[c] > floor + HIGH {
+            } else if h[c].is_nan() {
                 Shut::Wall
             } else {
                 Shut::Open
@@ -633,7 +668,7 @@ mod tests {
         t.extend(strip(900.0, 916.0, 0.0, 700.0, 0.0));
         t.extend(strip(900.0, 916.0, -700.0, -16.0, 0.0));
         t.extend(strip(916.0, 1200.0, -700.0, 700.0, 0.0));
-        t.extend(strip(1200.0, 1400.0, -700.0, 700.0, 300.0));
+        t.extend(strip(1200.0, 1400.0, -700.0, 700.0, 500.0));
         t.extend(strip(1400.0, 1800.0, -700.0, 700.0, 0.0));
         t.extend(sides([-1000.0, 0.0], 60.0, 0.0, 100.0));
         t.extend(square([-1000.0, 0.0], 60.0, 100.0));
@@ -658,8 +693,11 @@ mod tests {
     #[test]
     fn there_is_floor_to_see_in_front_of_the_fight() {
         let g = Ground::read(square([0.0, 0.0], 3000.0, 0.0).into_iter(), 1.0).expect("a floor");
-        assert!(g.open([0.0, 1150.0]) && g.ends([0.0, 1250.0]));
-        assert!(g.open([0.0, -1650.0]) && g.open([1950.0, 0.0]));
+        assert!(g.open([0.0, 2650.0]) && g.ends([0.0, 2750.0]));
+        assert!(g.open([0.0, -2950.0]) && g.open([2950.0, 0.0]));
+        // a small one is all used
+        let g = Ground::read(square([0.0, 0.0], 800.0, 0.0).into_iter(), 1.0).expect("a floor");
+        assert!(g.open([0.0, 750.0]) && g.ends([0.0, 780.0]));
     }
 
     #[test]

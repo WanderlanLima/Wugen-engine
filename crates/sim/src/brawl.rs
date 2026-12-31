@@ -44,8 +44,11 @@ const SINK: f32 = 1.4;
 const DRAIN: f32 = 1.2;
 /// An attack in flight closes on the enemy's height this fast.
 const HOME: f32 = 3.0;
-/// The highest anybody flies over the ground.
+/// The highest anybody flies over the ground, or over a cliff this near; and
+/// over a drop it comes down to that by so much a tick.
 const CEILING: f32 = 170.0;
+const CLIFF: f32 = 48.0;
+const SETTLE: f32 = 5.0;
 /// So far off the floor a second press flies.
 const OFF: f32 = 8.0;
 /// A fall is a big hit from this share of the jump's speed: thrown so much
@@ -66,7 +69,9 @@ const BODY: f32 = 8.0;
 const LOOK: f32 = 120.0;
 /// Without a 3D ground: left, right, far, near.
 const FLAT: [f32; 4] = [-700.0, 700.0, -500.0, 400.0];
-/// No further from the enemy than the camera can show.
+/// Who is hit, held or in the middle of a blow goes no further from the enemy
+/// than this (many a move waits for the end of the picture); who is free goes
+/// anywhere.
 const LEASH: f32 = 600.0;
 /// Without a 3D ground the fight stays this near the place it starts at.
 const ROUND: f32 = 420.0;
@@ -199,8 +204,8 @@ impl World {
     }
 
     /// The ends of `i`'s line (as [`World::line_bounds`]) where it really
-    /// stops: at the ring about its enemy that the camera can show (or, on a
-    /// flat floor, the fight's own), and at a wall near by. States
+    /// stops: at a wall near by, and at the ring about its enemy that it may
+    /// not leave now ([`World::tied`]; on a flat floor, the fight's own). States
     /// that throw a fighter at a wall wait for it to come.
     pub(crate) fn brawl_edges(&self, i: usize, (l, r): (f32, f32)) -> (f32, f32) {
         if !self.in_brawl() {
@@ -213,13 +218,11 @@ impl World {
         let most = w.y - p.pos[1] * self.local_scale(i) + step;
         let at = self.free_spot(i);
         let (sn, cs) = (libm::sinf(at.ang), libm::cosf(at.ang));
-        let (mid, by) = match (&self.free.ground, self.nearest_enemy(i)) {
-            (None, _) => (self.brawl_home(), ROUND * u),
-            (_, Some(e)) => {
-                let foe = self.free_spot(e);
-                ([foe.x, foe.z], LEASH * u)
-            }
-            _ => ([at.x, at.z], LEASH * u),
+        let (mid, by) = if self.free.ground.is_none() {
+            (self.brawl_home(), ROUND * u)
+        } else {
+            let own = [at.x, at.z];
+            self.tied(i, own).unwrap_or((own, LEASH * u))
         };
         let (x, z) = (at.x - mid[0], at.z - mid[1]);
         let long = |s: f32| {
@@ -236,6 +239,17 @@ impl World {
             (wall.unwrap_or(ring) - BODY * u).max(0.0)
         };
         (l.max(at.x - long(-1.0)), r.min(at.x + long(1.0)))
+    }
+
+    /// The ring `i`, at `at`, may not leave now: its middle and how wide.
+    fn tied(&self, i: usize, at: [f32; 2]) -> Option<([f32; 2], f32)> {
+        let foe = self.free_spot(self.nearest_enemy(i)?);
+        let by = LEASH * self.depth_unit();
+        let far = libm::hypotf(at[0] - foe.x, at[1] - foe.z);
+        let p = &self.players[i];
+        let held = p.move_type == MoveType::H || p.state_owner != p.data;
+        // (a blow begun out there goes where it goes)
+        (held || (p.move_type == MoveType::A && far <= by)).then(|| ([foe.x, foe.z], by.max(far)))
     }
 
     /// `i`'s jump speed and gravity, in its own units.
@@ -455,6 +469,7 @@ impl World {
             _ => 0.0,
         };
         w.bout.climb += (to - w.bout.climb) * CLIMBS;
+        let was = w.y;
         w.y += w.bout.climb;
         let landed = free && w.bout.lift < 0;
         if free {
@@ -466,7 +481,14 @@ impl World {
             w.y += (to - w.y).clamp(-HOME * u, HOME * u);
         }
         if let Some(f) = floor {
-            w.y = w.y.min(f.max(0.0) + CEILING * u);
+            // (up a cliff before it, to get over it)
+            let near = (0..8).filter_map(|k| {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let (x, z) = (libm::cosf(a) * CLIFF * u, libm::sinf(a) * CLIFF * u);
+                self.ground_at([at.x + x, at.z + z])
+            });
+            let top = near.fold(f.max(0.0), f32::max) + CEILING * u;
+            w.y = w.y.min(top.max(was - SETTLE * u));
             if w.y <= f {
                 w.y = f;
                 down |= landed;
@@ -795,17 +817,12 @@ impl World {
                 self.art_shake(12, 180.0, 4.0);
             }
         }
-        if let Some(e) = self.nearest_enemy(i) {
-            let foe = self.free_spot(e);
-            let far = |p: [f32; 2]| {
-                let (x, z) = (p[0] - foe.x, p[1] - foe.z);
-                libm::sqrtf(x * x + z * z)
-            };
-            let long = far(to);
-            if long > LEASH * u && long > far(from) {
+        if let Some(([x, z], by)) = self.tied(i, from) {
+            let long = libm::hypotf(to[0] - x, to[1] - z);
+            if long > by {
                 // (round the enemy, not stopped dead)
-                let k = far(from).max(LEASH * u) / long;
-                let back = [foe.x + (to[0] - foe.x) * k, foe.z + (to[1] - foe.z) * k];
+                let k = by / long;
+                let back = [x + (to[0] - x) * k, z + (to[1] - z) * k];
                 to = if self.ground_at(back).is_some() {
                     back
                 } else {
@@ -1089,6 +1106,53 @@ mod tests {
         let most = steps.iter().copied().fold(0.0, f32::max);
         assert!(steps[0] < most * 0.5 && steps[19] > most * 0.9, "{steps:?}");
         assert!(steps[21] > most * 0.3 && steps[39] < 0.1, "{steps:?}");
+    }
+
+    /// The whole floor is there to go to, however far the enemy is; who is
+    /// hit goes no further than ever.
+    #[test]
+    fn one_who_is_free_goes_as_far_as_the_floor_does() {
+        let wide = |x: f32, z: f32| [x * 1500.0, 0.0, z * 1500.0];
+        let floor = [
+            [wide(-1.0, -1.0), wide(1.0, 1.0), wide(1.0, -1.0)],
+            [wide(-1.0, -1.0), wide(-1.0, 1.0), wide(1.0, 1.0)],
+        ];
+        let Some(mut w) = world() else { return };
+        let g = Ground::read(floor.into_iter(), 1.0).expect("a floor");
+        w.free.ground = Some(Arc::new(g));
+        stand(&mut w, 0, 500.0, 0.0);
+        stand(&mut w, 1, 0.0, 0.0);
+        let mut most = 0.0f32;
+        for _ in 0..600 {
+            let was = w.free.cam;
+            run(&mut w, 1, "R");
+            let (cam, at) = (w.free.cam, w.free_spot(0));
+            most = most.max(libm::hypotf(cam.x - was.x, cam.z - was.z) * cam.zoom);
+            // the player always shows
+            let x = w.free_point([at.x, at.z, at.y])[0] - cam.x;
+            assert!(x.abs() < 150.0, "{x} at {}", at.x);
+        }
+        assert!(w.free_spot(0).x > 1300.0, "{:?}", w.free_spot(0));
+        assert!(most < 14.0, "it glides: {most}");
+        assert_eq!(w.free_shown(), [0]);
+        // back, and both show again
+        stand(&mut w, 0, 200.0, 0.0);
+        run(&mut w, 120, "");
+        assert_eq!(w.free_shown(), [0, 1]);
+        for i in 0..2 {
+            let at = w.free_spot(i);
+            let x = w.free_point([at.x, at.z, at.y])[0] - w.free.cam.x;
+            assert!(x.abs() < 130.0, "{i}: {x}");
+        }
+        stand(&mut w, 1, 1000.0, 0.0);
+        stand(&mut w, 0, 500.0, 0.0);
+        for _ in 0..60 {
+            let p = &mut w.players[1];
+            (p.move_type, p.state_type) = (MoveType::H, StateType::S);
+            w.free_put(1, w.free_spot(1).x + 10.0, 0.0);
+            w.brawl_ground(1);
+        }
+        assert!(w.free_spot(1).x < 1110.0, "{:?}", w.free_spot(1));
     }
 
     /// Flying fast into somebody knocks it away, once.
