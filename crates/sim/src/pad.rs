@@ -113,7 +113,7 @@ pub(crate) struct Pad {
     ask: i32,
     pub guard: bool,
     /// The buttons last tick.
-    held: u16,
+    pub held: u16,
     /// The move asked for and how long that counts; the one that is on, from
     /// 1; and what is left of each one's wait.
     want: u8,

@@ -573,12 +573,204 @@ pub(crate) fn compute_damage(
     libm::roundf(d) as i32
 }
 
+#[derive(Default, Clone)]
+struct Golpe {
+    from: u32,
+    no: i32,
+    id: i32,
+    begin: String,
+    ticks: i32,
+    boxed: i32,
+    lined: i32,
+    over: i32,
+    clear: i32,
+    gap: [f32; 3],
+    why: String,
+    life: i32,
+    touched: bool,
+    seen: u32,
+    last: i32,
+}
+#[derive(Default)]
+struct Medidor {
+    on: Vec<Golpe>,
+    held: u16,
+    taps: Vec<(u32, u16, String, u32)>,
+    begun: u32,
+    state: (i32, i32),
+}
+static MEDIDOR: std::sync::Mutex<Option<Medidor>> = std::sync::Mutex::new(None);
+
+fn medidor(w: &mut World) {
+    if std::env::var("WUGEN_GOLPES").is_err() || !w.in_free() || w.round.round_state() != 2 {
+        return;
+    }
+    let (f, u) = (w.frame as u32, w.depth_unit());
+    let mut held = MEDIDOR.lock().unwrap();
+    let m = held.get_or_insert_with(Medidor::default);
+    let foe = |w: &World, c: usize| {
+        (0..w.players.len()).find(|&g| {
+            let p = &w.players[g];
+            p.helper_index == 0 && !p.removed && p.team != w.players[c].team
+        })
+    };
+    let tell = |w: &World, i: usize| {
+        let p = &w.players[i];
+        format!(
+            "{}:{}{:?}{:?}",
+            p.state_no, p.state_time, p.move_type, p.state_type
+        )
+    };
+    // the buttons
+    let now = w.walker(0).pad.held;
+    let p = &w.players[0];
+    let fresh = p.move_type == MoveType::A && (p.state_no != m.state.0 || p.state_time < m.state.1);
+    m.state = (p.state_no, p.state_time);
+    if fresh {
+        m.begun = f;
+    }
+    for k in [4u16, 5, 6, 7, 9, 10, 12] {
+        if now >> k & 1 == 1 && m.held >> k & 1 == 0 {
+            let s = format!("{} ctrl {} pausa {}", tell(w, 0), p.ctrl, p.hit_pause_time);
+            m.taps.push((f, k, s, m.begun));
+        }
+    }
+    m.held = now;
+    let begun = m.begun;
+    m.taps.retain(|(at, k, s, _)| {
+        if begun >= *at {
+            println!("TOQUE {at} b{k} saiu em {} de {s}", begun - at);
+            false
+        } else if f > at + 40 {
+            println!("TOQUE {at} b{k} NADA de {s}");
+            false
+        } else {
+            true
+        }
+    });
+    for c in 0..w.players.len() {
+        let p = &w.players[c];
+        if p.removed || p.standby || p.move_type != MoveType::A {
+            continue;
+        }
+        let Some(g) = foe(w, c) else { continue };
+        let k =
+            m.on.iter()
+                .position(|o| o.id == p.id && o.no == p.state_no && p.state_time >= o.last);
+        let [ahead, side] = w.free_rel(c, g).map(|v| v / u);
+        let (ahead, side) = (ahead * p.facing, side.abs());
+        let up = (w.rel_pos(c, g)[1] * w.local_scale(c)) / u;
+        let k = k.unwrap_or_else(|| {
+            m.on.push(Golpe {
+                from: f,
+                no: p.state_no,
+                id: p.id,
+                begin: format!(
+                    "frente {ahead:.0} lado {side:.0} alto {up:.0} chao {:.0} foe {} inv {} passo {}",
+                    w.free_down_to(c, g) / u,
+                    tell(w, g),
+                    w.players[g].unhittable_time,
+                    w.walker(c).pad.lunge_time
+                ),
+                gap: [f32::MAX, 0.0, 0.0],
+                life: w.players[g].life,
+                ..Default::default()
+            });
+            m.on.len() - 1
+        });
+        let o = &mut m.on[k];
+        (o.seen, o.last) = (f, p.state_time);
+        o.ticks += 1;
+        o.touched |= p.mctype != MoveContact::None || w.players[g].life < o.life;
+        let armed = p.hitdef.as_ref().is_some_and(|h| h.attr != 0);
+        let boxes = clsn_world(w, c, 1);
+        if !armed || boxes.is_empty() || p.hitdef_targets.contains(&w.players[g].id) {
+            continue;
+        }
+        o.boxed += 1;
+        let (at, gf) = seen_by(w, c, g);
+        let mine = stage_pos(w, c);
+        let mf = p.facing;
+        let place = |r: &[f32; 4], at: [f32; 2], f: f32| {
+            let (a, b) = (r[0] * f + at[0], r[2] * f + at[0]);
+            [
+                a.min(b),
+                r[1].min(r[3]) + at[1],
+                a.max(b),
+                r[1].max(r[3]) + at[1],
+            ]
+        };
+        for a in &boxes {
+            for b in &clsn_world(w, g, 2) {
+                let (a, b) = (place(a, mine, mf), place(b, at, gf));
+                let gx = (a[0].max(b[0]) - a[2].min(b[2])).max(0.0) / u;
+                let gy = (a[1].max(b[1]) - a[3].min(b[3])).max(0.0) / u;
+                let gs = (side - 20.0).max(0.0);
+                if gx + gy + gs < o.gap.iter().sum::<f32>() {
+                    o.gap = [gx, gy, gs];
+                }
+            }
+        }
+        let lined = w.lanes_meet(c, g);
+        let over = boxes_overlap(&boxes, mine, mf, &clsn_world(w, g, 2), at, gf).is_some();
+        o.lined += i32::from(lined);
+        o.over += i32::from(over);
+        if lined && over {
+            let hd = p.hitdef.clone().unwrap();
+            let mut v = w.clone();
+            if hittable(&mut v, g, c, &hd) {
+                o.clear += 1;
+            } else {
+                o.why = format!(
+                    "recusado: {} inv {}",
+                    tell(w, g),
+                    w.players[g].unhittable_time
+                );
+            }
+        }
+    }
+    let on = std::mem::take(&mut m.on);
+    for o in on {
+        if o.seen == f {
+            m.on.push(o);
+            continue;
+        }
+        let c = w.players.iter().find(|p| p.id == o.id);
+        let who = c.map_or("?", |p| {
+            if p.team == w.players[0].team {
+                "EU"
+            } else {
+                "CPU"
+            }
+        });
+        let help = c.is_some_and(|p| p.helper_index > 0);
+        println!(
+            "GOLPE {} {who}{} st {} dur {} {} caixa {} linha {} sobre {} livre {} falta {:.0}/{:.0}/{:.0} | {} | {}",
+            o.from,
+            if help { "+aj" } else { "" },
+            o.no,
+            o.ticks,
+            if o.touched { "ACERTOU" } else { "ERROU" },
+            o.boxed,
+            o.lined,
+            o.over,
+            o.clear,
+            o.gap[0],
+            o.gap[1],
+            o.gap[2],
+            o.begin,
+            o.why
+        );
+    }
+}
+
 pub fn hit_detection(w: &mut World) {
     let n = w.players.len();
     for p in &mut w.players {
         p.gethit = false;
         p.hover_idx = -1;
     }
+    medidor(w);
     reversal_detection(w);
     w.arts_collide();
     // attackers with a HitDef first, by id
