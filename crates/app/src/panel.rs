@@ -62,6 +62,9 @@ pub struct Fighter {
     /// Stronger or weaker, outside the online ([`crate::tune`]).
     #[serde(skip_serializing_if = "crate::tune::Tune::is_normal")]
     pub tune: crate::tune::Tune,
+    /// What its moves leave on an Arena Brawl's ground ([`crate::paint`]).
+    #[serde(skip_serializing_if = "crate::paint::Said::is_empty")]
+    pub paint: crate::paint::Said,
     /// Its picture in the menus.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub art: Option<crate::cardart::Art>,
@@ -368,6 +371,7 @@ fn kept(lib: &Library) -> PathBuf {
 pub fn read_kept(lib: &Library) {
     crate::cardart::start(lib);
     crate::showcase::start(lib);
+    crate::paint::start(lib);
     if let Ok(text) = std::fs::read_to_string(kept(lib)) {
         match open(&text, crate::admin::own_key(lib).as_ref()) {
             Ok(p) => set(p),

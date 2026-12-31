@@ -114,6 +114,9 @@ pub(crate) struct Bout {
     last: Option<[f32; 2]>,
     safe: Option<[f32; 2]>,
     pub fly: bool,
+    /// The move it is at, or that made it, from 1; 0: none, `None`: not
+    /// looked at ([`crate::elements`]).
+    pub made: Option<u8>,
     /// Ticks flown, how fast it goes on the floor's plane, and up.
     flown: i32,
     glide: [f32; 2],

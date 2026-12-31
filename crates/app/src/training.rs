@@ -399,6 +399,7 @@ impl Edits {
         }
         if (self.free, self.brawl) != (was.free, was.brawl) {
             let builds = world.free.builds;
+            let paint = std::mem::take(&mut world.free.paint);
             world.free = if self.brawl {
                 rugen_sim::free::Free::brawl(None)
             } else {
@@ -408,6 +409,7 @@ impl Edits {
                 world.free.ground = ground().map(std::sync::Arc::new);
             }
             world.free.builds = builds;
+            world.free.paint = paint;
         }
     }
 

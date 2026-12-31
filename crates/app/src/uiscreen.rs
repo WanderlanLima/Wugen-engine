@@ -3533,6 +3533,22 @@ impl UiScreen {
                 return go.map(out);
             }
         }
+        if self.ticks % crate::buildscreen::EVERY == 0
+            && let Some(p) = self.admin.as_mut()
+        {
+            let seen = p.paint_poll();
+            if !seen.pics.is_empty() {
+                let film = |k: &str| k.starts_with(crate::buildscreen::FILM);
+                self.mem.retain(|k, _| !film(k));
+                self.mem.extend(seen.pics);
+            }
+            if seen.moved {
+                self.refresh_data(sys);
+            } else if let Some(crop) = seen.crop {
+                // (all that changes many times a second)
+                self.ui.data_mut()["film"]["crop"] = json!(crop);
+            }
+        }
         // a day may begin with the game open: marks and launches follow
         if self.ticks % 600 == 0 {
             crate::panel::turn();

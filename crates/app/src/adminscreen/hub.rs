@@ -93,6 +93,7 @@ impl Page {
             || self.launching.is_some()
             || self.checking.is_some()
             || self.trying.is_some()
+            || self.painting.is_some()
             || self.razing.is_some()
     }
 
@@ -101,6 +102,7 @@ impl Page {
         self.razing.take().is_some()
             || self.trying.take().is_some()
             || self.checking.take().is_some()
+            || self.painting.take().is_some()
             || self.dating.take().is_some()
             || self.sheet.take().is_some()
             || self.launching.take().is_some()
@@ -726,7 +728,13 @@ impl Page {
             &tuned.map_or("VIDA, DANO, DEFESA E BARRA ORIGINAIS".into(), |t| t.said()),
             btn("BALANCEAR", "tune"),
         )];
-        if some.len() == 1 {
+        if let [e] = some {
+            let said = p.fighter(&e.id).map(|f| f.paint.said());
+            out.push(line(
+                "ELEMENTOS NO CHÃO",
+                &said.unwrap_or_else(|| "AUTOMÁTICO".into()),
+                btn("DEFINIR", "paint"),
+            ));
             out.push(line(
                 "TESTAR LUTA",
                 "ABRE O TREINO COM ELE E VOLTA PARA CÁ",
@@ -1182,7 +1190,7 @@ impl Page {
     // ------------------------------------------------------ on this device
 
     /// Have the fighter's file here, from the catalogue if it is not.
-    fn bring(&mut self, id: &str) {
+    pub(super) fn bring(&mut self, id: &str) {
         if self.here(id).is_some() {
             return;
         }
@@ -1198,7 +1206,7 @@ impl Page {
 
     /// Ask for the file again only when nobody did: a download that failed
     /// waits for its owner.
-    fn look_for(&mut self, id: &str) {
+    pub(super) fn look_for(&mut self, id: &str) {
         let asked = crate::catalog::get().and_then(|c| c.job(Kind::Char, id));
         if asked.is_none() {
             self.bring(id);
@@ -1206,7 +1214,7 @@ impl Page {
     }
 
     /// The fighter ready to fight on this device: its folder and what it is.
-    fn here(&self, id: &str) -> Option<(PathBuf, rugen_content::Manifest)> {
+    pub(super) fn here(&self, id: &str) -> Option<(PathBuf, rugen_content::Manifest)> {
         let k = id_key(id);
         let e = self.lib.chars().into_iter().find(|e| id_key(&e.id) == k)?;
         crate::prepare::ready_char(&self.lib, &e)
@@ -1214,7 +1222,7 @@ impl Page {
 
     /// Go on once what was waited for is here; `true`: something to tell.
     pub(super) fn arrived(&mut self) -> bool {
-        let mut told = false;
+        let mut told = self.paint_arrived();
         if let Some(id) = self.trying.clone() {
             if self.here(&id).is_some() {
                 self.trying = None;
@@ -1267,7 +1275,7 @@ impl Page {
     }
 
     /// How a download goes, in a line.
-    fn coming(&self, id: &str) -> String {
+    pub(super) fn coming(&self, id: &str) -> String {
         use crate::catalog::Job;
         let job = crate::catalog::get().and_then(|c| c.job(Kind::Char, id));
         match job {

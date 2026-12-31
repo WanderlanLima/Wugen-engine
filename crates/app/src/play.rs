@@ -366,6 +366,10 @@ pub struct SimRules {
     /// had them ([`crate::tune`]); `None`: each fighter's own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tuned: Option<crate::tune::Tuned>,
+    /// What each fighter's moves leave on an Arena Brawl's ground, where the
+    /// owner said it ([`crate::paint`]); `None`: all is found out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub painted: Option<crate::paint::Painted>,
 }
 
 /// The colour each side chose for each of its fighters, 0: none.
@@ -561,6 +565,7 @@ impl SimRules {
             ai_level: None,
             combat: None,
             tuned: None,
+            painted: None,
         }
     }
 }
@@ -1614,6 +1619,14 @@ impl Match {
         if let Some(t) = &tuned {
             crate::tune::apply(&mut world, t);
         }
+        let painted = if setup.sim.movement.is_some() {
+            setup.sim.painted
+        } else if setup.net.is_none() && !online_rules {
+            crate::paint::of_world(&world)
+        } else {
+            None
+        };
+        world.free.paint = painted.map(|p| p.to_vec()).unwrap_or_default();
         // what a recording of this match must play with
         let sim_rules = SimRules {
             zoom: Some([zoom.0, zoom.1]),
@@ -1629,6 +1642,7 @@ impl Match {
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
             tuned,
+            painted,
         };
         // a CHALLENGE run's fight: its rounds and P1's carried life
         if let Some(rules) = setup.run.filter(|_| setup.net.is_none() && teams.is_none()) {

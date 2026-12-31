@@ -121,6 +121,7 @@ mod online;
 mod options;
 mod outbox;
 mod owner;
+mod paint;
 mod panel;
 mod perkhud;
 mod pixelize;

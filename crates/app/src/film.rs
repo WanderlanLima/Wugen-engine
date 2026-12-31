@@ -13,6 +13,8 @@ use rugen_sim::explod::{AnimSrc, Trans};
 use rugen_sim::fx::{PalFxOut, PalMap};
 use rugen_sim::player::assert::INVISIBLE;
 
+use rugen_sim::elements::Element;
+
 use crate::uiscreen::MemImage;
 
 /// A frame, in pixels, where its floor is, and how tall a fighter stands in
@@ -96,10 +98,30 @@ struct Cel {
     order: (i32, i32, i32),
 }
 
+/// A burning, frozen or crackling place, as wide as it is and its colour.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    x: f32,
+    r: f32,
+    rgb: [u8; 3],
+}
+
+/// The colour a mark is shown in.
+fn colour_of(e: Element) -> [u8; 3] {
+    match e {
+        Element::Fire => [255, 110, 20],
+        Element::Ice => [150, 225, 255],
+        Element::Shock => [70, 120, 255],
+        Element::Volt => [255, 225, 40],
+        Element::Laser => [255, 60, 150],
+    }
+}
+
 /// What there is to see, tick by tick.
 #[derive(Default)]
 pub struct Camera {
     ticks: Vec<Vec<Cel>>,
+    marks: Vec<Vec<Mark>>,
     /// Pixels a unit of a 320 wide screen takes.
     zoom: Option<f32>,
     /// The last tick the fighter was at it.
@@ -127,6 +149,12 @@ impl Camera {
         let mid = (me + along(spots[1].x, spots[1].z)) / 2.0;
         let mid = mid.clamp(me - reach, me + reach);
         let put = |x: f32, z: f32, y: f32| [(along(x, z) - mid) / u + half, y / u + FLOOR];
+        let marks = w.patches().iter().map(|q| Mark {
+            x: put(q.at[0], q.at[1], 0.0)[0],
+            r: q.r / u,
+            rgb: colour_of(q.kind),
+        });
+        self.marks.push(marks.collect());
         let mut cels = Vec::new();
         let mut cel = |f: &Frame,
                        at: [f32; 2],
@@ -282,13 +310,15 @@ impl Camera {
         let (w, h) = (SIZE[0] * COLUMNS, SIZE[1] * reel.rows());
         let mut px = vec![0u8; w * h * 4];
         let mut sprites = HashMap::new();
-        for (k, cels) in self.ticks[..ticks].iter().step_by(step).enumerate() {
+        let seen = self.ticks[..ticks].iter().zip(&self.marks);
+        for (k, (cels, marks)) in seen.step_by(step).enumerate() {
             let mut page = Page {
                 px: &mut px,
                 wide: w,
                 corner: [k % COLUMNS * SIZE[0], k / COLUMNS * SIZE[1]],
             };
             page.clear();
+            marks.iter().for_each(|m| page.stain(m));
             for c in cels {
                 let sprite = sprites.entry((c.key, c.pal)).or_insert_with(|| {
                     let axis = sff.get(c.key.0, c.key.1)?.offset;
@@ -365,6 +395,30 @@ impl Page<'_> {
             let c = if y as f32 >= FLOOR { GROUND } else { DARK };
             for x in 0..SIZE[0] {
                 self.at(x, y).copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+    }
+
+    /// A mark on the ground, seen from the side: brightest in its middle.
+    fn stain(&mut self, m: &Mark) {
+        if !m.r.is_finite() || !m.x.is_finite() || m.r < 1.0 {
+            return;
+        }
+        let (from, to) = ((m.x - m.r).max(0.0), (m.x + m.r).max(0.0));
+        let deep = SIZE[1] as f32 - FLOOR;
+        for y in FLOOR as usize..SIZE[1] {
+            let v = (y as f32 + 0.5 - FLOOR) / deep * 2.0 - 1.0;
+            for x in from as usize..(to as usize).min(SIZE[0]) {
+                let h = (x as f32 + 0.5 - m.x) / m.r;
+                let far = h * h + v * v;
+                if far >= 1.0 {
+                    continue;
+                }
+                let a = 0.55 + 0.45 * (1.0 - far);
+                let d = self.at(x, y);
+                for k in 0..3 {
+                    d[k] = (f32::from(d[k]) * (1.0 - a) + f32::from(m.rgb[k]) * a) as u8;
+                }
             }
         }
     }
@@ -479,6 +533,30 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_mark_lies_on_the_ground() {
+        let mut px = vec![0; SIZE[0] * SIZE[1] * 4];
+        let mut page = Page {
+            px: &mut px,
+            wide: SIZE[0],
+            corner: [0, 0],
+        };
+        page.clear();
+        let mark = |x, r| Mark {
+            x,
+            r,
+            rgb: colour_of(Element::Ice),
+        };
+        // (half of one is out of the frame; one is nowhere)
+        for m in [mark(100.0, 30.0), mark(0.0, 20.0), mark(f32::NAN, 9.0)] {
+            page.stain(&m);
+        }
+        let floor = FLOOR as usize;
+        assert_eq!(page.at(100, floor - 1)[..3], DARK);
+        assert!(page.at(100, floor + 6)[2] > 200);
+        assert_eq!(page.at(140, floor + 6)[..3], GROUND);
     }
 
     #[test]

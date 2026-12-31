@@ -253,6 +253,8 @@ pub struct Free {
     pub cam: Cam,
     pub feel: Feel,
     pub(crate) elements: crate::elements::Elements,
+    /// What was said of the fighters' moves, by data slot.
+    pub paint: Vec<crate::elements::Paint>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -433,6 +435,7 @@ impl Free {
             doors: std::mem::take(&mut self.doors),
             builds: self.builds,
             feel: self.feel,
+            paint: std::mem::take(&mut self.paint),
             ..Self::new(self.on)
         };
     }

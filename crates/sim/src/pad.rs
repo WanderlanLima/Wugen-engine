@@ -302,6 +302,16 @@ impl World {
         (s, build)
     }
 
+    /// The move of [`Skills`] one of its buttons began and `i` is still at.
+    pub(crate) fn pad_move(&mut self, i: usize) -> Option<u8> {
+        let slot = self.walker(i).pad.on.checked_sub(1)?;
+        let build = self.pad_build(i).1;
+        match build.skills.get(usize::from(slot)) {
+            Some(k) => *k,
+            None => build.ultimate,
+        }
+    }
+
     /// The bonus of `i`, or of whose helper it is.
     pub(crate) fn pad_bonus(&self, i: usize) -> Bonus {
         let p = &self.players[i];

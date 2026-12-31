@@ -1695,6 +1695,7 @@ impl World {
             remove_done: false,
             removed: false,
             palmap: self.drawn_palmap(i).clone(),
+            made: None,
         };
         if let Some(to) = spec.remappal.as_ref().and_then(|c| self.palette_slot(i, c)) {
             p.palmap.set_all(to);

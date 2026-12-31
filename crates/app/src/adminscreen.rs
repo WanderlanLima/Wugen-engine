@@ -29,6 +29,7 @@ use crate::universe::Universes;
 use crate::variants::Variants;
 
 mod hub;
+mod paints;
 mod worlds;
 
 pub use hub::Go;
@@ -319,6 +320,8 @@ pub struct Page {
     /// The launch the event being written belongs to: back to it after.
     came_from: Option<String>,
     checking: Option<hub::Check>,
+    /// The moves of a fighter and what each leaves on the ground.
+    painting: Option<paints::Painting>,
     /// The fighter a practice fight waits for.
     trying: Option<String>,
     /// Only these fighters, and what they have in common.
@@ -535,6 +538,7 @@ impl Page {
             launching: left.launching,
             came_from: None,
             checking: None,
+            painting: None,
             trying: None,
             razing: None,
             missed: false,
@@ -1421,7 +1425,10 @@ impl Page {
         hub.hush();
         let s = hub.state();
         self.missed = false;
-        if self.hub_action(what, arg, &s) || self.worlds_action(what, &s, sure) {
+        if self.hub_action(what, arg, &s)
+            || self.worlds_action(what, &s, sure)
+            || self.paint_action(what, arg, &s)
+        {
             return;
         }
         let marked = self.subject(&s);
@@ -2367,6 +2374,7 @@ impl Page {
             "rows": rows,
             "framing": self.framing_json(&s),
             "preview": self.preview_json(),
+            "film": self.film_json(),
             "show_lines": !view.lines.is_empty(),
             "lines": view.lines,
             "empty": view.empty,
@@ -2401,6 +2409,8 @@ impl Page {
         };
         if self.checking.is_some() {
             "CONFERIR GOLPES".into()
+        } else if let Some(p) = &self.painting {
+            format!("ELEMENTOS DE {}", p.name.to_uppercase())
         } else if self.trying.is_some() {
             "TESTAR LUTA".into()
         } else if !self.tuning.is_empty() {
@@ -2549,6 +2559,9 @@ impl Page {
             (None, _) if !self.tuning.is_empty() => {
                 "VALE FORA DO ONLINE. LÁ, O SERVIDOR REFAZ A LUTA COM OS VALORES ORIGINAIS."
             }
+            (None, _) if self.painting.is_some() => {
+                "JÁ VALE NO ARENA BRAWL DESTE APARELHO. PARA TODOS, SÓ DEPOIS DE PUBLICAR."
+            }
             (None, _) if self.dating.is_some() => {
                 "OS DIAS COMEÇAM E TERMINAM À MEIA-NOITE DE BRASÍLIA. JOGOS ANTES DESTA VERSÃO IGNORAM AS DATAS."
             }
@@ -2601,6 +2614,9 @@ impl Page {
         }
         if let Some(id) = &self.trying {
             return self.trying_view(s, id);
+        }
+        if let Some(p) = &self.painting {
+            return self.paint_view(s, p);
         }
         if !self.tuning.is_empty() {
             return self.tune_view(s);
@@ -3873,6 +3889,9 @@ impl Page {
             let forms = self.card_of(s, &e.id).len();
             if !f.tune.is_normal() {
                 more.push(f.tune.said());
+            }
+            if !f.paint.is_empty() {
+                more.push(format!("ELEMENTOS: {}", f.paint.said()));
             }
             if forms > 1 {
                 more.push(format!("CARD COM MAIS {}", forms - 1));

@@ -21,11 +21,22 @@ pub struct Trial {
 /// The fighter against itself on a free floor, before any move; `None` when
 /// the round never starts.
 pub fn range(data: &Arc<CharData>) -> Option<World> {
+    range_on(data, crate::free::Free::new(true))
+}
+
+/// The same in an Arena Brawl whose blows leave their element on the ground.
+pub fn brawl(data: &Arc<CharData>) -> Option<World> {
+    let mut free = crate::free::Free::brawl(None);
+    free.feel.wild.elements = true;
+    range_on(data, free)
+}
+
+fn range_on(data: &Arc<CharData>, free: crate::free::Free) -> Option<World> {
     let mut w = World::new(Stage::default(), 7);
     w.round.config.round_time = -1;
     w.add_player(data.clone(), 0, 1);
     w.add_player(data.clone(), 1, 2);
-    w.free = crate::free::Free::new(true);
+    w.free = free;
     for _ in 0..4000 {
         if w.round.round_state() == 2 && w.players[0].ctrl {
             return Some(w);
@@ -265,6 +276,40 @@ mod tests {
         assert!(palm.damage > 0 && palm.pose.is_some(), "{palm:?}");
         assert!(!palm.far, "a palm reaches nobody far away");
         assert_eq!(trial(&w, 0), palm, "the same each time");
+    }
+
+    /// What is said of one move is what it leaves, and the others do not.
+    #[test]
+    fn a_move_leaves_what_was_said() {
+        use crate::elements::{Choice, Element, Paint};
+        let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../reference/mugen-1.1b1/chars/kfm/kfm.def");
+        if !p.exists() {
+            return;
+        }
+        let w = brawl(&CharData::load(&p).expect("kfm")).expect("a round");
+        let left = |paint: Paint, k: usize| {
+            let mut w = w.clone();
+            w.free.paint = vec![paint];
+            let mut kinds = Vec::new();
+            watch(&w, k, false, &mut |w| {
+                for q in w.patches().iter().filter(|q| q.team == 0) {
+                    if !kinds.contains(&q.kind) {
+                        kinds.push(q.kind);
+                    }
+                }
+            });
+            kinds
+        };
+        assert_eq!(left(Paint::default(), 0), [], "a palm is no element");
+        let mut paint = Paint::default();
+        paint.moves[0] = Choice::Ice;
+        assert_eq!(left(paint, 0), [Element::Ice]);
+        assert_eq!(left(paint, 2), [], "another move");
+        // said of all of it: only what is sent out
+        paint.all = Choice::Fire;
+        assert_eq!(left(paint, 0), [Element::Ice]);
+        assert_eq!(left(paint, 2), []);
     }
 
     /// Every move that is shown is the one that was asked for.

@@ -130,6 +130,8 @@ pub struct Projectile {
     pub removed: bool,
     /// Its owner's palettes when it was fired, or its `remappal`.
     pub palmap: crate::fx::PalMap,
+    /// As [`crate::brawl::Bout`]'s.
+    pub(crate) made: Option<u8>,
 }
 
 impl Projectile {

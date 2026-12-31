@@ -7,9 +7,12 @@
 //! what its moves are made of. Some are known ([`KNOWN`]); for the others it
 //! is found as BEYOND's `vxGuess` does: by the helper's name ([`WORDS`]), else
 //! by the colours of its palette, which only tell fire ([`Hues`]).
+//!
+//! Over all of that is what somebody said by hand ([`Paint`]).
 
 use crate::collision::{clsn_world, proj_clsn};
 use crate::projectile::ProjStatus;
+use crate::skills::SLOTS;
 use crate::world::World;
 use rugen_cns::state::MoveType;
 use std::sync::Arc;
@@ -23,6 +26,63 @@ pub enum Element {
     Volt,
     /// Scorched and glassy ground: only to be seen.
     Laser,
+}
+
+/// What a move leaves, said by hand.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Choice {
+    Nothing,
+    Fire,
+    Ice,
+    Shock,
+    Volt,
+    Laser,
+    /// Nobody said: it is found out. (One of a newer game is not known here.)
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
+impl Choice {
+    /// `None`: nobody said. `Some(None)`: it leaves nothing.
+    fn said(self) -> Option<Option<Element>> {
+        Some(match self {
+            Self::Auto => return None,
+            Self::Nothing => None,
+            Self::Fire => Some(Element::Fire),
+            Self::Ice => Some(Element::Ice),
+            Self::Shock => Some(Element::Shock),
+            Self::Volt => Some(Element::Volt),
+            Self::Laser => Some(Element::Laser),
+        })
+    }
+}
+
+/// What was said of a fighter: of all it does, and of each of its
+/// [`crate::skills::Skills`], which comes first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Paint {
+    pub all: Choice,
+    pub moves: [Choice; SLOTS],
+}
+
+impl Paint {
+    /// Of what was made by move `by` (from 1, 0: no such move).
+    fn of(&self, by: u8) -> Choice {
+        match self.own(by) {
+            Choice::Auto => self.all,
+            c => c,
+        }
+    }
+
+    fn own(&self, by: u8) -> Choice {
+        let k = usize::from(by).checked_sub(1);
+        k.and_then(|k| self.moves.get(k))
+            .copied()
+            .unwrap_or_default()
+    }
 }
 
 /// A round piece of ground.
@@ -64,6 +124,8 @@ const SKIP: f32 = 40.0;
 const NUMB: f32 = 0.6;
 /// A blow this near the ground marks it.
 const NEAR: f32 = 24.0;
+/// One whose element was said marks it from higher: a beam at the chest too.
+const OVER: f32 = 90.0;
 /// A patch is the blow's half thickness and this much more, between these.
 const MORE: f32 = 16.0;
 const SIZE: [f32; 2] = [22.0, 60.0];
@@ -295,9 +357,82 @@ struct Blow {
     name: Arc<str>,
     action: i32,
     frame: usize,
+    /// The fighter's data slot, and the move it was made by (from 1).
+    who: usize,
+    by: u8,
 }
 
 impl World {
+    /// The data slot of the fighter `i` is, or is a helper of.
+    fn fighter_of(&self, i: usize) -> usize {
+        let p = &self.players[i];
+        let root = if p.helper_index > 0 { p.root } else { i };
+        self.players[root].data
+    }
+
+    /// What was said of a data slot.
+    fn paint(&self, d: usize) -> Paint {
+        self.free.paint.get(d).copied().unwrap_or_default()
+    }
+
+    /// The move root `i` is doing, from 1.
+    fn doing(&mut self, i: usize) -> Option<u8> {
+        if let Some(k) = self.pad_move(i) {
+            return Some(k + 1);
+        }
+        let no = self.players[i].state_no;
+        let skills = self.pad_skills(i);
+        let is = |s: &crate::skills::Skill| s.states.contains(&no);
+        let k = skills.iter().position(|s| s.as_ref().is_some_and(is))?;
+        Some(k as u8 + 1)
+    }
+
+    /// Which move each fighter is at, and which made each new helper and
+    /// projectile. (Only where something was said of moves.)
+    fn blame(&mut self) {
+        for i in 0..self.players.len() {
+            let p = &self.players[i];
+            if p.removed || p.helper_index > 0 {
+                continue;
+            }
+            let free = p.ctrl
+                || p.move_type == MoveType::H
+                // (the usual places of plain blows)
+                || p.state_no < 700;
+            let was = self.walker(i).bout.made.unwrap_or(0);
+            let now = self.doing(i);
+            // (what it made last tick may be older than the state it is in)
+            let made = now.unwrap_or(was);
+            for k in 0..self.players.len() {
+                let h = &self.players[k];
+                if h.removed || h.helper_index == 0 || h.root != i {
+                    continue;
+                }
+                if self.walker(k).bout.made.is_none() {
+                    // a helper's own is of the move its maker is of
+                    let of = self.players.iter().position(|q| q.id == h.parent_id);
+                    let of = of.filter(|q| *q != i && *q != k);
+                    let of = of.and_then(|q| self.walker(q).bout.made);
+                    self.walker_mut(k).bout.made = Some(of.unwrap_or(made));
+                }
+            }
+            for q in self.projs.iter_mut().filter(|q| q.owner == i) {
+                q.made.get_or_insert(made);
+            }
+            self.walker_mut(i).bout.made = Some(match now {
+                Some(k) => k,
+                None if free => 0,
+                None => was,
+            });
+        }
+        // (a helper's projectiles)
+        for k in 0..self.projs.len() {
+            if self.projs[k].made.is_none() {
+                let made = self.walker(self.projs[k].owner).bout.made;
+                self.projs[k].made = Some(made.unwrap_or(0));
+            }
+        }
+    }
     /// The ground's burning, frozen and crackling places.
     pub fn patches(&self) -> &[Patch] {
         &self.free.elements.patches
@@ -324,6 +459,9 @@ impl World {
 
     /// What `blow` is made of; found once, by the picture it shows then.
     fn element_of(&mut self, blow: &Blow) -> Option<Element> {
+        if let Some(e) = self.paint(blow.who).of(blow.by).said() {
+            return e;
+        }
         let (d, no) = (blow.data, blow.action);
         let told = &self.free.elements.told;
         if let Some((.., e)) = told
@@ -377,9 +515,19 @@ impl World {
                 }
             }
         }
+        if self.free.paint.iter().any(|p| *p != Paint::default()) {
+            self.blame();
+        }
         for i in 0..self.players.len() {
             let p = &self.players[i];
-            if p.removed || p.helper_index == 0 || p.move_type != MoveType::A || p.anim_none {
+            if p.removed || p.standby || p.move_type != MoveType::A || p.anim_none {
+                continue;
+            }
+            let who = self.fighter_of(i);
+            let by = self.walker(i).bout.made.unwrap_or(0);
+            // (a fighter's own blows only where that was said of the move)
+            let own = self.paint(who).own(by).said().flatten();
+            if p.helper_index == 0 && own.is_none() {
                 continue;
             }
             let team = p.team as usize;
@@ -393,6 +541,8 @@ impl World {
                 },
                 action: p.anim.action,
                 frame: p.anim.elem,
+                who,
+                by,
             };
             let s = self.local_scale(i);
             let (pos, f) = ([p.pos[0] * s, p.pos[1] * s], p.facing);
@@ -412,6 +562,8 @@ impl World {
                 name: Arc::default(),
                 action: p.anim_no,
                 frame: p.anim.elem,
+                who: self.fighter_of(p.owner),
+                by: p.made.unwrap_or(0),
             };
             let boxes = put(proj_clsn(self, k, 1), p.pos, p.facing);
             let line = self.free_shot(k);
@@ -429,6 +581,8 @@ impl World {
         team: usize,
     ) {
         let u = self.depth_unit();
+        let said = self.paint(blow.who).own(blow.by).said().flatten();
+        let near = if said.is_some() { OVER } else { NEAR };
         for b in boxes {
             let (l, r) = (b[0].min(b[2]), b[0].max(b[2]));
             let (top, foot) = (b[1].min(b[3]), b[1].max(b[3]));
@@ -444,7 +598,7 @@ impl World {
                 };
                 let over = line.y - foot - h;
                 // (one deep in a hill does not come out on top of it)
-                if over > NEAR * u || over < -120.0 * u {
+                if over > near * u || over < -120.0 * u {
                     continue;
                 }
                 let Some(kind) = self.element_of(blow) else {
@@ -589,6 +743,27 @@ mod tests {
         let bolt = |c| tell(None, "Thunder", hues(&[(c, 20)]));
         assert_eq!(bolt(BLUE), Some(Element::Shock));
         assert_eq!(bolt(YELLOW), Some(Element::Volt));
+    }
+
+    #[test]
+    fn what_is_said_of_a_move_comes_before_the_rest() {
+        let mut p = Paint {
+            all: Choice::Ice,
+            ..Default::default()
+        };
+        p.moves[1] = Choice::Fire;
+        p.moves[2] = Choice::Nothing;
+        let of = |k| p.of(k).said();
+        assert_eq!(of(0), Some(Some(Element::Ice)), "no move of its own");
+        assert_eq!(of(1), Some(Some(Element::Ice)), "nothing said of it");
+        assert_eq!(of(2), Some(Some(Element::Fire)));
+        assert_eq!(of(3), Some(None), "it leaves nothing");
+        assert_eq!(of(99), Some(Some(Element::Ice)));
+        assert_eq!(Paint::default().of(1).said(), None);
+        let text = serde_json::to_string(&p).unwrap();
+        assert_eq!(serde_json::from_str::<Paint>(&text).unwrap(), p, "{text}");
+        let new: Choice = serde_json::from_str("\"poison\"").unwrap();
+        assert_eq!(new, Choice::Auto, "of a newer game");
     }
 
     #[test]

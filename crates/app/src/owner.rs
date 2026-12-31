@@ -61,14 +61,16 @@ pub fn draft(lib: &Library, live: &Panel) -> Draft {
         .ok()
         .and_then(|t| serde_json::from_str::<Draft>(&t).ok());
     let mut panel = live.clone();
-    if let Some(d) = kept {
+    if let Some(mut d) = kept {
         if d.base.same(live) {
+            crate::paint::adopt(lib, &mut d.panel);
             return d;
         }
         for c in changes(&d.base, &d.panel) {
             undo(&d.panel, &mut panel, &c.what);
         }
     }
+    crate::paint::adopt(lib, &mut panel);
     Draft {
         base: live.clone(),
         panel,
@@ -76,6 +78,7 @@ pub fn draft(lib: &Library, live: &Panel) -> Draft {
 }
 
 pub fn save_draft(lib: &Library, d: &Draft, live: &Panel) {
+    crate::paint::keep(lib, &d.panel, live);
     let file = private(lib, DRAFT);
     let done = if d.panel.same(live) {
         // nothing is left of it
@@ -170,6 +173,9 @@ fn said(old: &Fighter, new: &Fighter) -> String {
             true => "FORÇA NORMAL".into(),
             false => new.tune.said(),
         });
+    }
+    if old.paint != new.paint {
+        out.push(format!("ELEMENTOS: {}", new.paint.said()));
     }
     out.join(" · ")
 }
@@ -440,6 +446,7 @@ pub fn published(lib: &Library, old: &Panel, new: &Panel) {
         },
     );
     let _ = std::fs::remove_file(private(lib, DRAFT));
+    crate::paint::keep(lib, new, new);
 }
 
 /// Something was done to the files.

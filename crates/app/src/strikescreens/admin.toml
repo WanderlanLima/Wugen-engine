@@ -12,7 +12,7 @@
 # {title text wide b c barred bar full alert}, show_queue queue[] {title text
 # home bar live done failed b} (files being sent), show_shelves shelves[]
 # {named world alone count press cards[]} (fighters), preview {on clip banner
-# art}, framing {on banner wide name initial image has tall card big (crops)
+# art}, film {on has pic crop waiting none} (of a move), framing {on banner wide name initial image has tall card big (crops)
 # moves zoom side high {name v pct}}, empty, side {barred bar told[] {text}
 # idle marked name long second facts listed list[] {text} initial face whole
 # portrait pictured formed forms[]}, acts[], edit {on title ok original
@@ -3691,6 +3691,60 @@ enter_time = 10
     color_focus = [1.0, 1.0, 1.0, 0.0]
 
 # ---- the first time
+
+# ---- a move of a fighter in motion, and the marks it leaves
+[[node]]
+kind = "panel"
+radius = 0
+color = [0.04, 0.04, 0.048, 1.0]
+border = 1.5
+border_color = [0.4, 0.4, 0.44, 0.8]
+visible = "film.on"
+dock = "right"
+x = 930
+y = 84
+w = 304
+h = 158
+
+[[node]]
+kind = "image"
+image = "{film.pic}"
+crop = "{film.crop}"
+visible = "film.has"
+dock = "right"
+x = 942
+y = 86
+w = 280
+h = 154
+
+[[node]]
+kind = "text"
+text = "..."
+font = 1
+scale = 1.4
+bank = 11
+align = "center"
+blink = 60
+visible = "film.waiting"
+dock = "right"
+x = 930
+y = 84
+w = 304
+h = 158
+
+[[node]]
+kind = "text"
+text = "O GOLPE NÃO SAIU NO TESTE"
+font = 2
+scale = 0.9
+bank = 12
+align = "center"
+visible = "film.none"
+dock = "right"
+x = 930
+y = 84
+w = 304
+h = 158
 
 # ---- the banner or clip of the event being written, as the title shows it
 [[node]]
