@@ -40,10 +40,9 @@ jobs:
           cd raiz; export RUGEN_TOUCH=1 LANGUAGE=pt_BR RUST_LOG=info
           t() { echo "$1:down:1:$2:$3,$(( $1 + 5 )):up:1:$2:$3"; }
           env WUGEN_ADMIN_API=http://127.0.0.1:8099 WUGEN_CATALOG=http://127.0.0.1:8099/catalog.json WUGEN_PANEL= \
-            WUGEN_ACTS="600=tab:0;660=sel:$3/$a;700=sheet:2;820=paint" \
-            RUGEN_HARNESS_TOUCH="$(t 2600 1005 551),$(t 2900 1005 407)" \
-            RUGEN_HARNESS_SHOTS=2500,2800,3000 \
-            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" ./rugen --root $R --open admin --window 1280x720 --frames 3020 --shot $F/adm.png > $F/adm.log 2>&1 || echo "adm saiu $?"
+            WUGEN_ACTS="600=tab:0;660=sel:$3/$a;700=sheet:2;820=paint;2300=paint_move:all;2400=paint_with:2;2420=paint_move:1;2430=paint_with:3;2900=back;2920=try" \
+            RUGEN_HARNESS_SHOTS=2390,2415,2800,3500 \
+            timeout 500 xvfb-run -a -s "-screen 0 1280x720x24" ./rugen --root $R --open admin --window 1280x720 --frames 3520 --shot $F/adm.png > $F/adm.log 2>&1 || echo "adm saiu $?"
           cat elementos.json | tee $F/elementos.json
           python3 -c "
           import json
