@@ -126,6 +126,8 @@ pub(crate) struct Bout {
     dazed: i32,
 }
 
+static JA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl Free {
     /// An Arena Brawl over `ground` (`None`: a flat one).
     pub fn brawl(ground: Option<Arc<Ground>>) -> Self {
@@ -411,6 +413,28 @@ impl World {
                 (w.y, w.bout.last) = (y, Some(to));
             }
         }
+        if self.round.round_state() == 2
+            && !JA.swap(true, std::sync::atomic::Ordering::Relaxed)
+            && let Some(d) = std::env::var("WUGEN_EDGE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+        {
+            let u = self.depth_unit();
+            let [hx, hz] = self.brawl_home();
+            let (sn, cs) = (libm::sinf(d.to_radians()), libm::cosf(d.to_radians()));
+            let mut n = 0.0;
+            while self
+                .ground_at([hx + cs * (n + 8.0) * u, hz + sn * (n + 8.0) * u])
+                .is_some()
+            {
+                n += 8.0;
+            }
+            let k = (n - 40.0f32).max(0.0) * u;
+            self.free_put(0, hx + cs * k, hz + sn * k);
+            self.walker_mut(0).bout.last = None;
+            self.brawl_ground(0);
+            eprintln!("LUTA {} {:?}", self.frame, self.free_spot(0));
+        }
         if self.frame % 100 == 0 {
             let u = self.depth_unit();
             let at = |i: usize| {
@@ -418,8 +442,12 @@ impl World {
                 [a.x / u, a.z / u, a.y / u].map(|v| v as i32)
             };
             eprintln!(
-                "PASSO {} fase {} {:?} {:?} {:?}",
+                "PASSO {} st {}/{} y {:.0} inv {} fase {} {:?} {:?} {:?}",
                 self.frame,
+                self.players[0].state_no,
+                self.players[1].state_no,
+                self.players[0].pos[1],
+                self.players[0].asserted(crate::player::assert::INVISIBLE),
                 self.round.round_state(),
                 at(0),
                 at(1),

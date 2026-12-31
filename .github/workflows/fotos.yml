@@ -45,7 +45,7 @@ jobs:
             WUGEN_EDGE=$1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$3 RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR timeout 240 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $4 --seed $1 --window 800x360 --frames $(( ${3##*,} + 10 )) --shot $F/$2$1.png > $F/$2$1.log 2>&1 || echo "$1 $2 saiu com $?"
           }
           export -f um; export n R F
-          printf '%s longe 260,330,400,500,650,800,1000,1300 --ai=8\n' 20 135 200 290 | xargs -P 4 -L 1 bash -c 'um $0 $1 $2 "${3/=/ }"'
+          printf '%s longe 1300,1500,1800,2100,2400,2700,3000,3600 --ai=8\n' 45 135 200 290 | xargs -P 4 -L 1 bash -c 'um $0 $1 $2 "${3/=/ }"'
           cd $F; grep -ahE 'BORDA|stage ground|panick|ERROR' *.log | sort -u | head -30; grep -a PASSO longe*.log | sed -E "s,Cam.*zoom:,zoom,; s, up:.*lost:, fora," | head -70
           montage $(ls longe*-*.png | sort -V) -tile 4x -geometry 600x270+2+2 -background black $n.jpg || true
       - uses: actions/upload-artifact@v4
