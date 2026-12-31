@@ -994,6 +994,20 @@ Pedido do dono, a partir do BEYOND 1.0.9 (`toggles` em `ArenaFree.lua`, `vxIgnit
   Laser: chão queimado e de vidro por 2400 ticks, só visual; um em quatro deixa
   eletricidade por 150.
 - Desenho: `app/src/elements.rs`.
+- **Definido à mão** (31/12, pedido do dono: a identificação automática fica
+  congelada, o resto é ele quem diz): Modo Adm › LUTADORES › ficha › LUTA ›
+  ELEMENTOS NO CHÃO (`adminscreen/paints.rs`). Mostra os golpes de `skills.rs` em
+  movimento (`film.rs`, com as marcas no chão), o que o automático acha de cada um,
+  e sete escolhas por golpe ou para o lutador todo.
+  - No motor: `elements::Paint` por lutador, em `Free::paint`. Ordem: o golpe, o
+    lutador todo, `KNOWN`, nome, cor. `blame` guarda em que golpe cada ajudante e
+    projétil nasceu; só roda se algo foi definido. Num golpe definido, a caixa de
+    ataque do próprio lutador também marca, e de mais alto (`OVER`).
+  - Guardado no painel (`Fighter::paint`, `paint.rs`), pelo nome do comando. O que
+    ainda não foi publicado fica também em `Wugen/elementos.json`: já vale naquele
+    aparelho e é o mesmo para o Wugen e o Wugen Teste, que têm rascunhos separados.
+    Some ao publicar. O replay guarda (`SimRules::painted`). Um Modo Adm mais antigo
+    apaga esse campo do painel ao publicar.
 
 ### Arcade nas arenas 3D (29/12/2026)
 

@@ -177,6 +177,7 @@ pub fn of_world(w: &World) -> Option<Painted> {
     let mut out = Painted::default();
     for (slot, d) in out.iter_mut().zip(&w.data) {
         if let Some(said) = all.get(&id_key(&dir_id(&d.dir))) {
+            log::info!("elements: {}: {}", d.name, said.said());
             *slot = said.paint(&rugen_sim::skills::read(d));
         }
     }

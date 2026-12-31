@@ -305,7 +305,7 @@ impl Page {
                 ..Default::default()
             };
         };
-        let pick = |on: bool, n: &str| {
+        let pick = |on: bool, n: usize| {
             let label = if on { "ESCOLHIDO" } else { "VER" };
             toggle(on, label, &format!("paint_move:{n}"))
         };
@@ -324,20 +324,10 @@ impl Page {
                 "" => move_name(k),
                 how => format!("{} · {how}", move_name(k)),
             };
-            let mut l = line(&title, &text, pick(p.on == Some(k), &k.to_string()));
+            let mut l = line(&title, &text, pick(p.on == Some(k), k));
             l["full"] = json!(own != Choice::Auto);
             lines.push(l);
         }
-        let mut l = line(
-            "TODO O LUTADOR",
-            &match said.all {
-                Choice::Auto => "AUTOMÁTICO, NO QUE NÃO FOI DEFINIDO ACIMA".into(),
-                c => format!("VOCÊ DEFINIU: {}", paint::name(c)),
-            },
-            pick(p.on.is_none(), "all"),
-        );
-        l["full"] = json!(said.all != Choice::Auto);
-        lines.push(l);
         let command = p.on.and_then(|k| p.command(k));
         let now = said.get(command);
         let mut acts: Vec<Value> = CHOICES
@@ -345,6 +335,7 @@ impl Page {
             .enumerate()
             .map(|(n, (c, name))| toggle(*c == now, name, &format!("paint_with:{n}")))
             .collect();
+        acts.push(toggle(p.on.is_none(), "TODOS OS GOLPES", "paint_move:all"));
         acts.push(back);
         if !said.is_empty() {
             acts.push(danger("LIMPAR TUDO", "paint_none"));
@@ -354,7 +345,7 @@ impl Page {
                 let mut v = self.entry_side(s, &all, &who);
                 v["listed"] = json!(false);
                 v["facts"] = json!(
-                    "VALE PARA O QUE ELE LANÇA (PODERES E AJUDANTES), MENOS NOS GOLPES DEFINIDOS UM A UM."
+                    "ESCOLHA O QUE OS PODERES DELE DEIXAM. UM GOLPE DEFINIDO À PARTE FICA COMO ESTÁ."
                 );
                 v
             }
