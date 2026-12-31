@@ -126,8 +126,6 @@ pub(crate) struct Bout {
     dazed: i32,
 }
 
-static JA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 impl Free {
     /// An Arena Brawl over `ground` (`None`: a flat one).
     pub fn brawl(ground: Option<Arc<Ground>>) -> Self {
@@ -371,39 +369,10 @@ impl World {
         }
         if !self.free.placed {
             self.free.placed = true;
-            let [mut hx, mut hz] = self.brawl_home();
-            if let Some(d) = std::env::var("WUGEN_EDGE")
-                .ok()
-                .and_then(|v| v.parse::<f32>().ok())
-            {
-                let u = self.depth_unit();
-                let (sn, cs) = (libm::sinf(d.to_radians()), libm::cosf(d.to_radians()));
-                let mut n = 0.0;
-                while self
-                    .ground_at([hx + cs * (n + 8.0) * u, hz + sn * (n + 8.0) * u])
-                    .is_some()
-                {
-                    n += 8.0;
-                }
-                let k = (n - 40.0f32).max(0.0) * u;
-                (hx, hz) = (hx + cs * k, hz + sn * k);
-                let end = self
-                    .free
-                    .ground
-                    .as_ref()
-                    .is_some_and(|g| g.ends([hx + cs * 60.0 * u, hz + sn * 60.0 * u]));
-                eprintln!(
-                    "BORDA {d} a {n} fim {end} vao {:?}",
-                    self.brawl_walls().map(|v| (v / u) as i32)
-                );
-            }
+            let [hx, hz] = self.brawl_home();
             for i in 0..self.players.len() {
                 let at = self.free_spot(i);
                 let mut to = [hx + at.x * APART, hz + at.z];
-                if i == 1 && std::env::var("WUGEN_FAR").is_ok() {
-                    let [x, z] = self.brawl_home();
-                    to = [x + at.x, z + at.z];
-                }
                 if self.ground_at(to).is_none() {
                     to = [hx, hz];
                 }
@@ -412,47 +381,6 @@ impl World {
                 let w = self.walker_mut(i);
                 (w.y, w.bout.last) = (y, Some(to));
             }
-        }
-        if self.round.round_state() == 2
-            && !JA.swap(true, std::sync::atomic::Ordering::Relaxed)
-            && let Some(d) = std::env::var("WUGEN_EDGE")
-                .ok()
-                .and_then(|v| v.parse::<f32>().ok())
-        {
-            let u = self.depth_unit();
-            let [hx, hz] = self.brawl_home();
-            let (sn, cs) = (libm::sinf(d.to_radians()), libm::cosf(d.to_radians()));
-            let mut n = 0.0;
-            while self
-                .ground_at([hx + cs * (n + 8.0) * u, hz + sn * (n + 8.0) * u])
-                .is_some()
-            {
-                n += 8.0;
-            }
-            let k = (n - 40.0f32).max(0.0) * u;
-            self.free_put(0, hx + cs * k, hz + sn * k);
-            self.walker_mut(0).bout.last = None;
-            self.brawl_ground(0);
-            eprintln!("LUTA {} {:?}", self.frame, self.free_spot(0));
-        }
-        if self.frame % 100 == 0 {
-            let u = self.depth_unit();
-            let at = |i: usize| {
-                let a = self.free_spot(i);
-                [a.x / u, a.z / u, a.y / u].map(|v| v as i32)
-            };
-            eprintln!(
-                "PASSO {} st {}/{} y {:.0} inv {} fase {} {:?} {:?} {:?}",
-                self.frame,
-                self.players[0].state_no,
-                self.players[1].state_no,
-                self.players[0].pos[1],
-                self.players[0].asserted(crate::player::assert::INVISIBLE),
-                self.round.round_state(),
-                at(0),
-                at(1),
-                self.free.cam
-            );
         }
         for i in 0..self.players.len() {
             let p = &self.players[i];
@@ -807,28 +735,6 @@ impl World {
             self.walker_mut(i).bout.last = Some(now);
             return;
         }
-        if i == 0 && (1888..1935).contains(&self.frame) {
-            let p = &self.players[0];
-            eprintln!(
-                "DIAG {} st {} t {} {:?} {:?} {:?} ctrl {} pos {:?} vel {:?} w.y {} fly {} leap {} air {:?} blk {} {} dash {}",
-                self.frame,
-                p.state_no,
-                p.state_time,
-                p.state_type,
-                p.move_type,
-                p.physics,
-                p.ctrl,
-                p.pos,
-                p.vel,
-                self.walker(0).y,
-                self.walker(0).bout.fly,
-                self.walker(0).bout.leap,
-                self.walker(0).bout.air,
-                self.walker(0).bout.blocked,
-                self.walker(0).bout.over,
-                self.walker(0).pad.dash
-            );
-        }
         let mut w = self.walker(i);
         let Some(from) = w.bout.last else {
             w.bout.last = Some(now);
@@ -1009,6 +915,287 @@ impl World {
             v.xvel *= LAUNCH[0];
             if v.yvel < 0.0 {
                 v.yvel *= LAUNCH[1];
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+struct Robo {
+    leg: usize,
+    t: i32,
+    from: [f32; 2],
+    stuck: i32,
+    fly: i32,
+    side: i32,
+    done: bool,
+}
+#[derive(Default)]
+struct Olho {
+    last: std::collections::HashMap<(String, usize), u32>,
+    at: Vec<[f32; 4]>,
+    main: Option<(usize, f32, f32, f32)>,
+    sunk: [i32; 8],
+    away: i32,
+    lost: i32,
+}
+static ROBO: std::sync::Mutex<Option<Robo>> = std::sync::Mutex::new(None);
+static OLHO: std::sync::Mutex<Option<Olho>> = std::sync::Mutex::new(None);
+
+impl World {
+    fn robo_alvo(&self, deg: f32) -> [f32; 2] {
+        let u = self.depth_unit();
+        let [hx, hz] = self.brawl_home();
+        let (sn, cs) = (libm::sinf(deg.to_radians()), libm::cosf(deg.to_radians()));
+        let mut far = 0.0;
+        for n in 0..550 {
+            let d = n as f32 * 8.0;
+            if self.ground_at([hx + cs * d * u, hz + sn * d * u]).is_some() {
+                far = d;
+            }
+        }
+        let k = (far - 40.0f32).max(0.0) * u;
+        [hx + cs * k, hz + sn * k]
+    }
+
+    pub(crate) fn robo(&mut self) -> Option<crate::input::Buttons> {
+        let a: f32 = std::env::var("WUGEN_ROBO").ok()?.parse().ok()?;
+        if self.round.round_state() != 2 {
+            return Some(Default::default());
+        }
+        let quiet = std::env::var("WUGEN_QUIETO").is_ok();
+        for i in 0..2 {
+            let p = &mut self.players[i];
+            p.life = p.life_max;
+            p.power = p.power_max;
+        }
+        if quiet {
+            self.players[1].ai_level = 0;
+        }
+        let mut g = ROBO.lock().unwrap();
+        let r = g.get_or_insert_with(Robo::default);
+        let u = self.depth_unit();
+        let at = self.free_spot(0);
+        let here = [at.x / u, at.z / u];
+        let mut b = crate::input::Buttons::default();
+        if r.done {
+            return Some(b);
+        }
+        let to = self.robo_alvo(a + 180.0 * r.leg as f32);
+        let (dx, dz) = (to[0] / u - here[0], to[1] / u - here[1]);
+        let d = libm::hypotf(dx, dz);
+        if r.t == 0 {
+            r.from = here;
+            eprintln!(
+                "ROBO {} perna {} de {:?} ate {:?} dist {d:.0}",
+                self.frame,
+                r.leg,
+                here.map(|v| v as i32),
+                [to[0] / u, to[1] / u].map(|v| v as i32)
+            );
+        }
+        r.t += 1;
+        if d < 60.0 || r.t > 1900 || r.stuck >= 9 {
+            eprintln!(
+                "{} {} perna {} faltam {d:.0} em {} ticks, parado {} vezes, em {:?}",
+                if d < 60.0 { "CHEGOU" } else { "DESISTIU" },
+                self.frame,
+                r.leg,
+                r.t,
+                r.stuck,
+                [here[0], here[1], at.y / u].map(|v| v as i32)
+            );
+            *r = Robo {
+                leg: r.leg + 1,
+                done: r.leg >= 1,
+                ..Default::default()
+            };
+            return Some(b);
+        }
+        let hurt = self.players[0].move_type == MoveType::H || !self.players[0].ctrl;
+        if r.t % 60 == 0 {
+            let gone = libm::hypotf(here[0] - r.from[0], here[1] - r.from[1]);
+            if gone < 30.0 && !hurt && r.t > 60 {
+                r.stuck += 1;
+                let ahead = |k: f32| {
+                    self.ground_at([at.x + dx / d * k * u, at.z + dz / d * k * u])
+                        .map(|v| (v / u) as i32)
+                };
+                eprintln!(
+                    "PRESO {} perna {} vez {} em {:?} st {} y {:.0} voa {} frente {:?}",
+                    self.frame,
+                    r.leg,
+                    r.stuck,
+                    [here[0], here[1], at.y / u].map(|v| v as i32),
+                    self.players[0].state_no,
+                    self.players[0].pos[1],
+                    self.walker(0).bout.fly,
+                    [10.0, 20.0, 40.0, 80.0, 160.0].map(ahead)
+                );
+                if r.stuck % 3 == 0 {
+                    r.side = 100;
+                } else {
+                    r.fly = 200;
+                }
+            }
+            r.from = here;
+        }
+        let yaw = self.free.cam.yaw;
+        let (mut x, mut z) = (dx / d, dz / d);
+        if r.side > 0 {
+            r.side -= 1;
+            (x, z) = if r.stuck % 2 == 0 { (z, -x) } else { (-z, x) };
+        }
+        let across = x * libm::cosf(yaw) + z * libm::sinf(yaw);
+        let near = -x * libm::sinf(yaw) + z * libm::cosf(yaw);
+        let tap = !(3..6).contains(&(r.t % 240));
+        b.r = tap && across > 0.38;
+        b.l = tap && across < -0.38;
+        b.d = tap && near > 0.38;
+        b.u = tap && near < -0.38;
+        if r.fly > 0 {
+            r.fly -= 1;
+            b.t = match 200 - r.fly {
+                1..=8 => true,
+                9..=16 => false,
+                17..=20 => true,
+                21..=24 => false,
+                25..=110 => true,
+                _ => false,
+            };
+        } else if self.walker(0).bout.fly {
+            (b.t, b.d, b.u) = (true, true, false);
+        }
+        Some(b)
+    }
+
+    pub(crate) fn vigia(&mut self) {
+        if !self.in_brawl() || self.round.round_state() != 2 || std::env::var("WUGEN_OLHO").is_err()
+        {
+            return;
+        }
+        let u = self.depth_unit();
+        let f = self.frame;
+        let mut g = OLHO.lock().unwrap();
+        let o = g.get_or_insert_with(Olho::default);
+        let mut say = |last: &mut std::collections::HashMap<(String, usize), u32>,
+                       kind: &str,
+                       i: usize,
+                       txt: String| {
+            let e = last.entry((kind.to_string(), i)).or_insert(0);
+            if *e == 0 || f > *e + 120 {
+                *e = f;
+                eprintln!("OLHO {kind} {f} l{i} {txt}");
+            }
+        };
+        let who: Vec<usize> = (0..self.players.len())
+            .filter(|&i| self.players[i].helper_index == 0 && !self.players[i].removed)
+            .take(8)
+            .collect();
+        let mut now = vec![];
+        for &i in &who {
+            let at = self.free_spot(i);
+            let p = &self.players[i];
+            let up = -p.pos[1] * self.local_scale(i) / u;
+            let v = [at.x / u, at.z / u, at.y / u, up];
+            let tag = format!(
+                "em {:?} st {} t {} {:?} voa {}",
+                v.map(|v| v as i32),
+                p.state_no,
+                p.state_time,
+                p.move_type,
+                self.walker(i).bout.fly
+            );
+            if v.iter().any(|v| !v.is_finite()) {
+                say(&mut o.last, "NAN", i, tag.clone());
+            }
+            o.sunk[i] = if up < -3.0 { o.sunk[i] + 1 } else { 0 };
+            if o.sunk[i] > 15 {
+                say(&mut o.last, "AFUNDA", i, tag.clone());
+            }
+            if self.ground_at([at.x, at.z]).is_none() {
+                say(&mut o.last, "FORA", i, tag.clone());
+            }
+            if up > 260.0 {
+                say(&mut o.last, "ALTO", i, tag.clone());
+            }
+            if let Some(w) = o.at.get(now.len()) {
+                let m = libm::hypotf(v[0] - w[0], v[1] - w[1]);
+                if m > 60.0 {
+                    say(&mut o.last, "SALTO", i, format!("{m:.0} {tag}"));
+                }
+                let h = (v[2] + v[3]) - (w[2] + w[3]);
+                if h.abs() > 40.0 {
+                    say(
+                        &mut o.last,
+                        "DEGRAU",
+                        i,
+                        format!("{h:.0} andou {m:.0} {tag}"),
+                    );
+                }
+            }
+            now.push(v);
+        }
+        o.at = now;
+        if let Some(i) = self.free_main() {
+            let at = self.free_spot(i);
+            let cam = self.free.cam;
+            let up = -self.players[i].pos[1] * self.local_scale(i);
+            let q = self.free_point([at.x, at.z, at.y + up]);
+            let (x, y) = ((q[0] - cam.x) / u, q[1] / u);
+            if let Some((was, wx, wy, yaw)) = o.main
+                && was == i
+            {
+                let m = libm::hypotf(x - wx, y - wy);
+                if m > 25.0 {
+                    say(
+                        &mut o.last,
+                        "CAMSALTO",
+                        i,
+                        format!("{m:.0} de {wx:.0},{wy:.0} a {x:.0},{y:.0}"),
+                    );
+                }
+                let mut dy = (cam.yaw - yaw).to_degrees() % 360.0;
+                if dy.abs() > 180.0 {
+                    dy -= 360.0 * dy.signum();
+                }
+                if dy.abs() > 6.0 {
+                    say(&mut o.last, "CAMGIRO", i, format!("{dy:.0} graus"));
+                }
+            }
+            o.main = Some((i, x, y, cam.yaw));
+            o.lost = if x.abs() > 165.0 { o.lost + 1 } else { 0 };
+            if o.lost > 20 {
+                say(
+                    &mut o.last,
+                    "FORATELA",
+                    i,
+                    format!("x {x:.0} y {y:.0} zoom {:.2}", cam.zoom),
+                );
+            }
+            if f % 200 == 0 {
+                eprintln!(
+                    "TELA {f} x {x:.0} y {y:.0} zoom {:.2} tilt {:.0} {:?}",
+                    cam.zoom,
+                    cam.pitch.to_degrees(),
+                    o.at.iter().map(|v| v.map(|v| v as i32)).collect::<Vec<_>>()
+                );
+            }
+        }
+        if who.len() > 1 {
+            let d = self.free_dist(who[0], who[1]) / u;
+            o.away = if d > 600.0 { o.away + 1 } else { 0 };
+            if o.away > 700 {
+                say(
+                    &mut o.last,
+                    "LONGE",
+                    0,
+                    format!(
+                        "{d:.0} ha {} ticks {:?}",
+                        o.away,
+                        o.at.iter().map(|v| v.map(|v| v as i32)).collect::<Vec<_>>()
+                    ),
+                );
             }
         }
     }

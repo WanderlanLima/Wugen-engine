@@ -1323,6 +1323,7 @@ impl World {
                     .copied()
                     .unwrap_or_default()
             };
+            let b = if i == 0 { self.robo().unwrap_or(b) } else { b };
             let b = self.depth_input(i, b);
             let b = self.free_input(i, b);
             let b = self.item_buttons(i, b);

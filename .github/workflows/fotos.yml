@@ -19,13 +19,29 @@ jobs:
   foto:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         mapa:
+          - "BT3_CityRuinsNight https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_CityRuinsNight-55479e9d.rgs"
+          - "BT3_DesertEvening https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_DesertEvening-2d377f68.rgs"
+          - "BT3_DestroyedNamek https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_DestroyedNamek-665dbeeb.rgs"
+          - "TrenoBattleArena https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/TrenoBattleArena-2a7d17cd.rgs"
+          - "BleachSR_KarakuraRooftops https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BleachSR_KarakuraRooftops-1acf25bf.rgs"
+          - "ub_herostadium https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/ub_herostadium-0e0abe71.rgs"
+          - "BleachSR_DesertPillars https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BleachSR_DesertPillars-2b51cf7a.rgs"
+          - "BT3_TimeChamber https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_TimeChamber-7ed34fb8.rgs"
+          - "BT3_MuscleTower https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_MuscleTower-9ff5060e.rgs"
+          - "Dream https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/Dream-a85c7547.rgs"
+          - "BT3_Plains https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_Plains-ecd81804.rgs"
           - "BT3_PlanetVegeta https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_PlanetVegeta-4d21fd54.rgs"
+          - "BT3_RockyArea https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_RockyArea-91ff0ca0.rgs"
+          - "BT3_SacredWorldKai https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_SacredWorldKai-f049939f.rgs"
           - "BT3_SatanCity https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/BT3_SatanCity-b9b651cb.rgs"
+          - "Bleach_SokyokuHill https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/Bleach_SokyokuHill-13880565.rgs"
+          - "StrangeDimension https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/StrangeDimension-ba92b634.rgs"
+          - "MKDALostTomb https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/MKDALostTomb-0c2df463.rgs"
     steps:
       - uses: actions/download-artifact@v4
         with: {name: raiz, path: raiz}
@@ -37,13 +53,19 @@ jobs:
           for c in Bardock-796af090 Minato-a62b7488; do curl -sSfL -o raiz/chars/${c%%-*}.rgc https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo/$c.rgc; done
           R=$PWD/raiz; F=$PWD/fotos; cd raiz
           um() {
-            [ "$2" = longe ] && export WUGEN_FAR=1
-            WUGEN_EDGE=$1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$3 RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR timeout 240 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $4 --seed $1 --window 800x360 --frames $(( ${3##*,} + 10 )) --shot $F/$2$1.png > $F/$2$1.log 2>&1 || echo "$1 $2 saiu com $?"
+            n1=$1; q=$2; shift 2
+            env WUGEN_OLHO=1 RUST_LOG=info RUGEN_HARNESS_SHOTS=$q RUGEN_HARNESS_FAST=6 RUGEN_TOUCH=1 LANGUAGE=pt_BR "$@" timeout 600 xvfb-run -a -s "-screen 0 800x360x24" ./rugen play Bardock Minato --stage $n --root $R --free --brawl $X --window 800x360 --frames $(( ${q##*,} + 10 )) --shot $F/$n1.png > $F/$n1.log 2>&1 || echo "$n1 saiu com $?"
           }
           export -f um; export n R F
-          printf '%s longe 1895,1950,2050,2200,2400,2700,3000,3400 --ai=8\n' 45 135 200 290 | xargs -P 4 -L 1 bash -c 'um $0 $1 $2 "${3/=/ }"'
-          cd $F; grep -ahE 'BORDA|stage ground|panick|ERROR' *.log | sort -u | head -30; grep -a PASSO longe*.log | sed -E "s,Cam.*zoom:,zoom,; s, up:.*lost:, fora," | head -70
-          montage $(ls longe*-*.png | sort -V) -tile 4x -geometry 600x270+2+2 -background black $n.jpg || true
+          P=2000,2300,2600,2900,3200,3500,3800,4100,4400,4700,5000,5400
+          L=2000,2500,3000,3500,4000,4500,5000,5500,6000,6600,7200,8000
+          printf '%s\n' "passeio0 $P WUGEN_ROBO=0 WUGEN_QUIETO=1 X=" "passeio1 $P WUGEN_ROBO=45 X=--ai=8" "passeio2 $P WUGEN_ROBO=90 WUGEN_QUIETO=1 X=" "passeio3 $P WUGEN_ROBO=135 X=--ai=8" "luta1 $L X=--watch=--seed=3" "luta2 $L X=--watch=--seed=8" > /tmp/lista
+          rodar() { set -- $1; X=$(echo "${@: -1}" | sed 's/^X=//; s/=/ /g'); export X; set -- "${@:1:$#-1}"; um "$@"; }
+          export -f rodar
+          xargs -P 4 -d '\n' -I{} bash -c 'rodar "{}"' < /tmp/lista
+          cd $F; grep -aE 'ROBO|CHEGOU|DESISTIU|PRESO|OLHO|panick|ERROR|stuck' *.log | cut -c1-260 > resumo.txt; wc -l resumo.txt
+          for k in passeio luta; do montage $(ls $k*-*.png | sort -V) -tile 6x -geometry 320x144+1+1 -background black $n-$k.jpg || true; done
+          rm -f *.png
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: "foto-${{ strategy.job-index }}", path: fotos}
