@@ -938,6 +938,9 @@ struct Olho {
     sunk: [i32; 8],
     away: i32,
     lost: i32,
+    deep: [f32; 8],
+    still: [(i32, [f32; 2]); 8],
+    told: bool,
 }
 static ROBO: std::sync::Mutex<Option<Robo>> = std::sync::Mutex::new(None);
 static OLHO: std::sync::Mutex<Option<Olho>> = std::sync::Mutex::new(None);
@@ -960,6 +963,9 @@ impl World {
 
     pub(crate) fn robo(&mut self) -> Option<crate::input::Buttons> {
         let a: f32 = std::env::var("WUGEN_ROBO").ok()?.parse().ok()?;
+        if !self.in_brawl() {
+            return None;
+        }
         if self.round.round_state() != 2 {
             return Some(Default::default());
         }
@@ -1018,8 +1024,10 @@ impl World {
             if gone < 30.0 && !hurt && r.t > 60 {
                 r.stuck += 1;
                 let ahead = |k: f32| {
-                    self.ground_at([at.x + dx / d * k * u, at.z + dz / d * k * u])
-                        .map(|v| (v / u) as i32)
+                    self.free
+                        .ground
+                        .as_ref()
+                        .map(|g| g.olha([at.x + dx / d * k * u, at.z + dz / d * k * u]))
                 };
                 eprintln!(
                     "PRESO {} perna {} vez {} em {:?} st {} y {:.0} voa {} frente {:?}",
@@ -1092,6 +1100,17 @@ impl World {
             .filter(|&i| self.players[i].helper_index == 0 && !self.players[i].removed)
             .take(8)
             .collect();
+        if !o.told {
+            o.told = true;
+            if let Some(g) = &self.free.ground {
+                eprintln!(
+                    "MAPA {} vao {:?} casa {:?}",
+                    g.conta(),
+                    g.span.map(|v| (v / u) as i32),
+                    self.brawl_home().map(|v| (v / u) as i32)
+                );
+            }
+        }
         let mut now = vec![];
         for &i in &who {
             let at = self.free_spot(i);
@@ -1110,8 +1129,30 @@ impl World {
                 say(&mut o.last, "NAN", i, tag.clone());
             }
             o.sunk[i] = if up < -3.0 { o.sunk[i] + 1 } else { 0 };
-            if o.sunk[i] > 15 {
-                say(&mut o.last, "AFUNDA", i, tag.clone());
+            if o.sunk[i] > 0 {
+                o.deep[i] = o.deep[i].min(up);
+                if o.sunk[i] == 40 {
+                    eprintln!("OLHO AFUNDA {f} l{i} fundo {:.0} {tag}", o.deep[i]);
+                }
+                if o.deep[i] < -25.0 && o.sunk[i] % 20 == 10 {
+                    eprintln!("OLHO FUNDO {f} l{i} {:.0} {tag}", o.deep[i]);
+                }
+            } else {
+                o.deep[i] = 0.0;
+            }
+            if p.ai_level > 0 && who.len() > 1 {
+                let gone = libm::hypotf(v[0] - o.still[i].1[0], v[1] - o.still[i].1[1]);
+                if gone > 30.0 || self.free_dist(who[0], who[1]) / u < 250.0 {
+                    o.still[i] = (0, [v[0], v[1]]);
+                }
+                o.still[i].0 += 1;
+                if o.still[i].0 % 300 == 0 {
+                    eprintln!(
+                        "OLHO CPUPRESO {f} l{i} ha {} dist {:.0} {tag}",
+                        o.still[i].0,
+                        self.free_dist(who[0], who[1]) / u
+                    );
+                }
             }
             if self.ground_at([at.x, at.z]).is_none() {
                 say(&mut o.last, "FORA", i, tag.clone());
@@ -1126,12 +1167,14 @@ impl World {
                 }
                 let h = (v[2] + v[3]) - (w[2] + w[3]);
                 if h.abs() > 40.0 {
-                    say(
-                        &mut o.last,
-                        "DEGRAU",
-                        i,
-                        format!("{h:.0} andou {m:.0} {tag}"),
-                    );
+                    if m < 20.0 {
+                        say(
+                            &mut o.last,
+                            "DEGRAU",
+                            i,
+                            format!("{h:.0} andou {m:.0} antes {:?} {tag}", w.map(|v| v as i32)),
+                        );
+                    }
                 }
             }
             now.push(v);

@@ -63,7 +63,7 @@ jobs:
           rodar() { set -- $1; X=$(echo "${@: -1}" | sed 's/^X=//; s/=/ /g'); export X; set -- "${@:1:$#-1}"; um "$@"; }
           export -f rodar
           xargs -P 4 -d '\n' -I{} bash -c 'rodar "{}"' < /tmp/lista
-          cd $F; grep -aE 'ROBO|CHEGOU|DESISTIU|PRESO|OLHO|panick|ERROR|stuck' *.log | cut -c1-260 > resumo.txt; wc -l resumo.txt
+          cd $F; grep -aE 'MAPA|ROBO|CHEGOU|DESISTIU|PRESO|OLHO|panick|ERROR|stuck' *.log | cut -c1-260 > resumo.txt; wc -l resumo.txt
           for k in passeio luta; do montage $(ls $k*-*.png | sort -V) -tile 6x -geometry 320x144+1+1 -background black $n-$k.jpg || true; done
           rm -f *.png
       - uses: actions/upload-artifact@v4

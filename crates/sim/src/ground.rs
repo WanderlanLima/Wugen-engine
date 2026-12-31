@@ -312,6 +312,41 @@ impl Ground {
         self.shut[z as usize * w + x as usize]
     }
 
+    pub fn olha(&self, at: [f32; 2]) -> String {
+        format!("{:?}/{:?}", self.shut(at), self.at(at).map(|v| v as i32))
+    }
+    pub fn conta(&self) -> String {
+        let mut n = [0usize; 6];
+        let [w, _] = self.size;
+        for (c, s) in self.shut.iter().enumerate() {
+            let x = self.from[0] + (c % w) as f32 * self.cell;
+            let z = self.from[1] + (c / w) as f32 * self.cell;
+            if x < self.span[0] || x > self.span[1] || z < self.span[2] || z > self.span[3] {
+                continue;
+            }
+            n[match s {
+                Shut::Open => 0,
+                Shut::Wall => 1,
+                Shut::End => 2,
+            }] += 1;
+            if *s == Shut::End && !self.h[c].is_nan() {
+                n[3] += 1;
+            }
+            if *s == Shut::Open && self.h[c].is_nan() {
+                n[4] += 1;
+            }
+        }
+        let t = (n[0] + n[1] + n[2]).max(1);
+        format!(
+            "aberto {}% parede {}% buraco {}% (com fundo {}%) aberto-sem-chao {}%",
+            n[0] * 100 / t,
+            n[1] * 100 / t,
+            n[2] * 100 / t,
+            n[3] * 100 / t,
+            n[4] * 100 / t
+        )
+    }
+
     /// Does an Arena Brawl go there?
     pub fn open(&self, at: [f32; 2]) -> bool {
         self.shut(at) == Shut::Open
