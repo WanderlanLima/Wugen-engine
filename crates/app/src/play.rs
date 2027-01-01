@@ -73,6 +73,8 @@ pub struct LanRules {
     /// Helpers use their root's power (LAN protocol 9,
     /// [`CombatRules::root_power`]); an older host sends nothing.
     pub root_power: bool,
+    /// START ends a presentation (LAN protocol 10, [`SimRules::skip`]).
+    pub skip: bool,
     /// The colour the host chose for its fighter (LAN protocol 8), 0: none.
     pub colour: u8,
 }
@@ -128,6 +130,15 @@ pub(crate) fn lan_root_power(
     }
 }
 
+/// Does START end a presentation in a LAN match? When both know the rule.
+pub(crate) fn lan_skip(side: usize, peer_protocol: Option<u32>, agreed: Option<&LanRules>) -> bool {
+    if side == 0 {
+        peer_protocol.is_some_and(|v| v >= rugen_net::LAN_PROTOCOL_SKIP)
+    } else {
+        agreed.is_some_and(|r| r.skip)
+    }
+}
+
 impl LanRules {
     /// `fighter_size=normal;air_jumps=1;air_dash=0;fast_fall=1;seed=123`
     /// (no spaces). Protocol 2 peers skip the `seed` they do not know.
@@ -155,6 +166,9 @@ impl LanRules {
         if self.root_power {
             s.push_str(";root_power=1");
         }
+        if self.skip {
+            s.push_str(";skip=1");
+        }
         if self.colour > 0 {
             s.push_str(&format!(";colour={}", self.colour));
         }
@@ -169,6 +183,7 @@ impl LanRules {
         let mut zoom = None;
         let mut colours = false;
         let mut root_power = false;
+        let mut skip = false;
         let mut colour = 0;
         for kv in s.split(';') {
             let (k, v) = kv.split_once('=')?;
@@ -192,6 +207,7 @@ impl LanRules {
                 }
                 "colours" => colours = flag() == Some(true),
                 "root_power" => root_power = flag() == Some(true),
+                "skip" => skip = flag() == Some(true),
                 "colour" => colour = v.parse().unwrap_or(0),
                 _ => {} // a newer host's extra rule
             }
@@ -208,6 +224,7 @@ impl LanRules {
             zoom,
             colours,
             root_power,
+            skip,
             colour,
         })
     }
@@ -351,6 +368,10 @@ pub struct SimRules {
     /// Arena Brawl, a Free Arena with hills ([`rugen_sim::brawl`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub brawl: bool,
+    /// START ends a presentation ([`rugen_sim::skip`]); in a fight of two
+    /// devices when both ask for it. Recordings made before it: no.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub skip: bool,
     /// What the players took to an arena ([`crate::buildscreen`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub builds: Option<[Option<rugen_sim::skills::Build>; 2]>,
@@ -563,6 +584,7 @@ impl SimRules {
             free: false,
             brawl: false,
             builds: None,
+            skip: false,
             again: false,
             picked: None,
             match_wins: Some(rounds.clamp(1, 9)),
@@ -1220,6 +1242,8 @@ pub struct Match {
     /// Eases rollback corrections on screen (display only).
     smooth: crate::smooth::Smoother,
     paused: bool,
+    /// Ticks START still counts as the fighters' own (S), per side.
+    start_held: [u8; 2],
     step: bool,
     zoom: f32,
     pub show_boxes: bool,
@@ -1372,6 +1396,12 @@ impl Match {
             Some(NetMode::SyncTest) => true,
             Some(_) => false,
         };
+        // (the server's matches: [`crate::fightrules::FightRules::online`])
+        let mut skip = match &setup.net {
+            None => setup.sim.movement.is_none() || setup.sim.skip,
+            Some(NetMode::SyncTest) => true,
+            Some(_) => setup.sim.skip,
+        };
         let mut picked = setup.sim.picked;
         let net = match &setup.net {
             Some(NetMode::P2P { port, remote, side }) => {
@@ -1402,6 +1432,7 @@ impl Match {
                             zoom: Some(camera),
                             colours: true,
                             root_power: true,
+                            skip: true,
                             colour: 0,
                         }
                         .encode();
@@ -1429,6 +1460,7 @@ impl Match {
                 life = lan_life(*side, shake.peer_protocol, life, agreed.as_ref());
                 colours = lan_colours(*side, shake.peer_protocol, agreed.as_ref());
                 root_power = lan_root_power(*side, shake.peer_protocol, agreed.as_ref());
+                skip = lan_skip(*side, shake.peer_protocol, agreed.as_ref());
                 net_zoom = Some(lan_zoom(
                     *side,
                     shake.peer_protocol,
@@ -1601,6 +1633,11 @@ impl Match {
             }
         };
         world.combat = combat.into();
+        world.skip.rule = match (skip, online_rules) {
+            (false, _) => rugen_sim::skip::Rule::Nobody,
+            (true, false) => rugen_sim::skip::Rule::Anybody,
+            (true, true) => rugen_sim::skip::Rule::Both,
+        };
         // (an arena's items are those the players took along, never drawn by lot)
         if setup.sim.free || setup.sim.brawl {
             let kits = setup.sim.builds.iter().flatten().flatten();
@@ -1652,6 +1689,7 @@ impl Match {
             free: world.free.on,
             brawl: world.free.brawl,
             builds: setup.sim.builds,
+            skip,
             again,
             picked,
             combat: (combat != CombatRules::default()).then_some(combat),
@@ -1736,6 +1774,7 @@ impl Match {
             net_status: String::new(),
             smooth: Default::default(),
             paused: false,
+            start_held: [0; 2],
             step: false,
             zoom: 1.0,
             show_boxes: false,
@@ -2211,6 +2250,10 @@ impl Match {
         }
         self.check_reload();
         let mut inputs = inputs;
+        for (b, held) in inputs.iter_mut().zip(&mut self.start_held) {
+            b.s |= *held > 0;
+            *held = held.saturating_sub(1);
+        }
         if let Some((feed, cursor, started)) = self.stream.as_mut() {
             match feed.frame(*cursor) {
                 Some(f) => {
@@ -2451,7 +2494,7 @@ impl Match {
     /// early-end linger.
     /// Returns true when START was used up (it ended a training recording,
     /// or a tutorial / the LESSONS took it).
-    pub fn start_pressed(&mut self) -> bool {
+    pub fn start_pressed(&mut self, side: usize) -> bool {
         if self.training.as_mut().is_some_and(|t| t.stop_recording()) {
             return true;
         }
@@ -2471,6 +2514,11 @@ impl Match {
             }
             return true;
         }
+        if self.playback.is_none() && self.stream.is_none() && self.before_fight() {
+            self.start_held = [0; 2];
+            self.start_held[side.min(1)] = START_HELD;
+            return true;
+        }
         if self.world.round.match_over && self.over_ticks > 30 {
             self.leave = true;
         }
@@ -2478,6 +2526,12 @@ impl Match {
             self.leave = true;
         }
         false
+    }
+
+    /// Does START mean something to the fighters before the fight: a colour
+    /// to confirm, or a presentation to end?
+    fn before_fight(&self) -> bool {
+        self.world.presented().is_some() || (0..2).any(|s| self.world.choosing(s))
     }
 
     pub fn setup(&self) -> &FightSetup {
@@ -3149,6 +3203,68 @@ impl Match {
     }
 
     /// [`Match::watching`] over a fight whose HUD is not a screen.
+    /// What START does before the fight, for who plays here.
+    fn before_line(&self) -> Option<String> {
+        if self.playback.is_some() || self.stream.is_some() || self.tutorial.is_some() {
+            return None;
+        }
+        let key = [("key", &self.start_label as &dyn std::fmt::Display)];
+        let mine: Vec<usize> = match &self.net {
+            Some(n) => vec![n.local_handle().min(1)],
+            None => vec![0, 1],
+        };
+        // (the computer chooses none)
+        if mine.iter().any(|&s| self.world.choosing(s)) {
+            return Some(tf("fight.choose_colour", &key));
+        }
+        self.world.presented()?;
+        let asked = self.world.skip.asked;
+        if self.net.is_none() {
+            return Some(tf("fight.skip_intro", &key));
+        }
+        let n = asked.iter().filter(|a| **a).count();
+        let line = if asked[mine[0]] {
+            t("fight.skip_wait").to_string()
+        } else {
+            tf("fight.skip_intro", &key)
+        };
+        Some(format!("{line}  {n}/2"))
+    }
+
+    fn draw_before_line(
+        &self,
+        r: &mut Renderer,
+        hud: &dyn Fn(f32, f32) -> [f32; 2],
+        u: f32,
+        [w, h]: [f32; 2],
+        lb: &mut crate::lifebar::Lifebar,
+    ) {
+        let Some(line) = self.before_line() else {
+            return;
+        };
+        let Some([tw, th]) = lb.text_size(1, &line) else {
+            return;
+        };
+        let s = (1.1 * self.text_size.call_out() * w / 320.0).min(w * 0.6 / tw.max(1.0));
+        let (cx, cy) = (w / 2.0, h * 0.9);
+        let (hw, hh) = (
+            tw * s / 2.0 + 9.0 * w / 320.0,
+            th * s / 2.0 + 4.0 * w / 320.0,
+        );
+        r.rect(
+            hud(cx - hw, cy - hh),
+            hud(cx + hw, cy + hh),
+            [0.03, 0.03, 0.05, 0.82],
+        );
+        let edge = 1.2 * w / 320.0;
+        r.rect(
+            hud(cx - hw, cy + hh - edge),
+            hud(cx + hw, cy + hh),
+            [0.93, 0.09, 0.25, 1.0],
+        );
+        lb.text_at(r, 1, &line, hud(cx, cy + th * s / 2.0), 0, 0, s * u);
+    }
+
     fn draw_watch_overlay(
         &self,
         r: &mut Renderer,
@@ -4708,6 +4824,9 @@ impl Match {
             self.draw_flee_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
             self.draw_watch_overlay(r, &hud, u, screen_w, screen_h, lifebar.as_mut());
             self.draw_announce(r, &hud, u, screen_w, lifebar.as_mut());
+        }
+        if let Some(lb) = lifebar.as_mut() {
+            self.draw_before_line(r, &hud, u, [screen_w, screen_h], lb);
         }
         if !self.hud_hidden && self.training.is_none() && self.tutorial.is_none() {
             let size = [screen_w, screen_h];
@@ -6705,6 +6824,7 @@ mod tests {
             zoom: Some([55, 70]),
             colours: true,
             root_power: true,
+            skip: true,
             colour: 7,
         };
         let wire = host.encode();
@@ -6783,6 +6903,18 @@ mod tests {
         assert!(!own.contains("root_power"));
         let from_p8 = lan_agreement(1, p8, Some(&own)).unwrap();
         assert!(!lan_root_power(1, p8, from_p8.as_ref()));
+        // START in a presentation (protocol 10): both or neither
+        assert!(lan_skip(0, v, None) && lan_skip(1, v, guest.as_ref()));
+        let p9 = Some(rugen_net::LAN_PROTOCOL_POWER);
+        assert!(!lan_skip(0, p9, None));
+        let own = LanRules {
+            skip: false,
+            ..host
+        }
+        .encode();
+        assert!(!own.contains("skip"));
+        let from_p9 = lan_agreement(1, p9, Some(&own)).unwrap();
+        assert!(!lan_skip(1, p9, from_p9.as_ref()));
 
         // and the worlds really agree (bundled KFM, skipped when absent)
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))

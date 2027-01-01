@@ -42,6 +42,7 @@ pub mod rush;
 pub mod scale;
 pub mod sctrl;
 pub mod skills;
+pub mod skip;
 pub mod stun;
 pub mod support;
 pub mod team;
@@ -66,7 +67,7 @@ pub use world::{Stage, World};
 /// servers only let equal ones meet. Wugen's simulation is not that of the
 /// rugen it comes from, so it adds `-w<N>`: raise N whenever online matches
 /// simulate differently (`golden_tests` pins them and says when).
-pub const ONLINE_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-w3");
+pub const ONLINE_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-w4");
 
 /// Deterministic PRNG living inside simulation state (xorshift64*).
 #[derive(Clone, Debug, PartialEq, Eq)]

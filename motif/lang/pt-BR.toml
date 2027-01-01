@@ -176,6 +176,12 @@ step_back_n = "VOLTAR PASSO ({n})"
 variables_changed_in_red = "VARIÁVEIS (ALTERADAS EM VERMELHO)"
 
 [fight]
+choose_colour = "ESQUERDA / DIREITA: COR  ·  {key}: CONFIRMAR"
+skip_intro = "{key}: PULAR APRESENTAÇÃO"
+skip_wait = "ESPERANDO O OUTRO JOGADOR PULAR"
+choose_colour = "ESQUERDA / DIREITA: COR  ·  {key}: CONFIRMAR"
+skip_intro = "{key}: PULAR APRESENTAÇÃO"
+skip_wait = "ESPERANDO O OUTRO JOGADOR PULAR"
 dizzy = "ATORDOADO!"
 guard_break = "GUARDA QUEBRADA!"
 just_defend = "JUST DEFEND"

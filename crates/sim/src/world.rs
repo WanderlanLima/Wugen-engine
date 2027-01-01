@@ -505,6 +505,8 @@ pub struct World {
     /// Dizzy, guard break and Just Defend (`crate::stun`): off unless the
     /// game turns them on.
     pub combat: crate::stun::Combat,
+    /// START during the presentations.
+    pub skip: crate::skip::Skip,
     /// Gauges and holds of the extra mechanics (not in any checksum: they
     /// are off wherever checksums are compared with another engine).
     pub arts: crate::arts::Arts,
@@ -576,6 +578,7 @@ impl World {
             bgpalfx: PalFx::default(),
             movement: Movement::default(),
             combat: Default::default(),
+            skip: Default::default(),
             arts: Default::default(),
             tag_dash: [None; 2],
             supports: [None; 2],
@@ -1268,6 +1271,7 @@ impl World {
             let pb = self.compute_pause_bool(i);
             self.players[i].pause_bool = pb;
         }
+        self.skip_step(inputs);
         self.step_round();
         if self.round.match_over {
             self.frame += 1;

@@ -4386,7 +4386,7 @@ impl Shell {
                 // START, Esc or a pad's Select/Back opens the pause menu in
                 // local matches (S is the fighters' button: power charge, taunts)
                 // START ending a training recording does nothing else
-                let used = start_side.is_some() && m.start_pressed();
+                let used = start_side.is_some_and(|s| m.start_pressed(s));
                 // the LESSONS: a pad's Select / Back leaves them (START skips a step)
                 if pad_pause.is_some() && m.in_lessons() {
                     m.end_lessons();

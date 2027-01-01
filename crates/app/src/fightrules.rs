@@ -262,6 +262,7 @@ impl FightRules {
         SimRules {
             // (limits alone leave the fight the official one)
             combat: (self.balanced() || self.count() > 0).then(|| self.combat(true)),
+            skip: true,
             ..Default::default()
         }
     }
@@ -292,6 +293,7 @@ impl FightRules {
                 fast_fall: g.fast_fall,
             }),
             colours: true,
+            skip: true,
             combat: Some(self.combat(true)),
             ..Default::default()
         }
@@ -483,7 +485,11 @@ mod tests {
         let none = FightRules::default();
         assert_eq!(none.engine(), crate::matchup::engine());
         assert_eq!(FightRules::read(&none.engine()), Some(none.clone()));
-        assert_eq!(none.online(), SimRules::default());
+        let plain = SimRules {
+            skip: true,
+            ..Default::default()
+        };
+        assert_eq!(none.online(), plain);
         let r = FightRules::new(vec!["parry".into(), "fury".into(), "parry".into()]);
         assert!(r.engine().ends_with(" rules:fury+parry"));
         assert_eq!(FightRules::read(&r.engine()), Some(r.clone()));

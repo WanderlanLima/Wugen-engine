@@ -180,6 +180,12 @@ step_back_n = "STEP BACK ({n})"
 variables_changed_in_red = "VARIABLES (CHANGED IN RED)"
 
 [fight]
+choose_colour = "LEFT / RIGHT: COLOUR  ·  {key}: CONFIRM"
+skip_intro = "{key}: SKIP INTRO"
+skip_wait = "WAITING FOR THE OTHER PLAYER TO SKIP"
+choose_colour = "LEFT / RIGHT: COLOUR  ·  {key}: CONFIRM"
+skip_intro = "{key}: SKIP INTRO"
+skip_wait = "WAITING FOR THE OTHER PLAYER TO SKIP"
 dizzy = "DIZZY!"
 guard_break = "GUARD BREAK!"
 just_defend = "JUST DEFEND"

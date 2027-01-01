@@ -176,6 +176,12 @@ step_back_n = "GERİ ADIM ({n})"
 variables_changed_in_red = "DEĞİŞKENLER (DEĞİŞENLER KIRMIZI)"
 
 [fight]
+choose_colour = "SOL / SAĞ: RENK  ·  {key}: ONAYLA"
+skip_intro = "{key}: TANITIMI GEÇ"
+skip_wait = "DİĞER OYUNCU BEKLENİYOR"
+choose_colour = "SOL / SAĞ: RENK  ·  {key}: ONAYLA"
+skip_intro = "{key}: TANITIMI GEÇ"
+skip_wait = "DİĞER OYUNCU BEKLENİYOR"
 dizzy = "SERSEM!"
 guard_break = "SAVUNMA KIRILDI!"
 just_defend = "JUST DEFEND"

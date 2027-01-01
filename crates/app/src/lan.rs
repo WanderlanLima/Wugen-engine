@@ -418,6 +418,7 @@ mod tests {
             zoom: Some([100, 160]),
             colours: true,
             root_power: true,
+            skip: true,
             colour: 60,
         };
         let picks = [

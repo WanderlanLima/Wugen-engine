@@ -368,6 +368,19 @@ impl World {
         self.self_state(i, 0, None, Some(false));
     }
 
+    /// After its intro `i` stands where the round starts.
+    pub(crate) fn to_mark(&mut self, i: usize) {
+        if !self.players[i].asserted(assert::NOINTRORESET) {
+            let (x, facing) = self.start_pos(i);
+            let x = x / self.local_scale(i);
+            let p = &mut self.players[i];
+            p.pos = [x, 0.0];
+            p.old_pos = p.pos;
+            p.vel = [0.0, 0.0];
+            p.facing = facing;
+        }
+    }
+
     /// Advance the round timers; called at the start of every tick.
     pub(crate) fn step_round(&mut self) {
         let cfg = self.round.config.clone();
@@ -395,15 +408,7 @@ impl World {
         } else if self.round.intro > 0 {
             if self.round.intro == cfg.ctrl_time {
                 for &i in &roots {
-                    if !self.players[i].asserted(assert::NOINTRORESET) {
-                        let (x, facing) = self.start_pos(i);
-                        let x = x / self.local_scale(i);
-                        let p = &mut self.players[i];
-                        p.pos = [x, 0.0];
-                        p.old_pos = p.pos;
-                        p.vel = [0.0, 0.0];
-                        p.facing = facing;
-                    }
+                    self.to_mark(i);
                 }
             }
             self.round.intro -= 1;

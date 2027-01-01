@@ -63,7 +63,7 @@ const PROTOCOL: &str = " v=";
 /// 7: every fighter starts in its first colour. 8: or in the one its player
 /// chose. 9: helpers use their root's power. Builds before 2 (0.6.1 and
 /// earlier) send no number.
-pub const LAN_PROTOCOL: u32 = 9;
+pub const LAN_PROTOCOL: u32 = 10;
 
 /// The oldest LAN protocol a peer may run: a protocol 2 peer agrees on
 /// everything but the seed, so both sides play seed 1 with it.
@@ -94,6 +94,10 @@ pub const LAN_PROTOCOL_PICKED: u32 = 8;
 /// First LAN protocol whose host says that helpers use their root's power;
 /// with an older peer they keep a bar of their own.
 pub const LAN_PROTOCOL_POWER: u32 = 9;
+
+/// First LAN protocol whose sides end the presentations together; with an
+/// older peer all of them are seen.
+pub const LAN_PROTOCOL_SKIP: u32 = 10;
 
 pub struct Socket {
     socket: UdpSocket,

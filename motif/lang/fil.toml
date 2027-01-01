@@ -176,6 +176,12 @@ step_back_n = "STEP BACK ({n})"
 variables_changed_in_red = "MGA VARIABLE (PULA ANG NAGBAGO)"
 
 [fight]
+choose_colour = "KALIWA / KANAN: KULAY  ·  {key}: KUMPIRMAHIN"
+skip_intro = "{key}: LAKTAWAN ANG INTRO"
+skip_wait = "HINIHINTAY ANG KABILANG MANLALARO"
+choose_colour = "KALIWA / KANAN: KULAY  ·  {key}: KUMPIRMAHIN"
+skip_intro = "{key}: LAKTAWAN ANG INTRO"
+skip_wait = "HINIHINTAY ANG KABILANG MANLALARO"
 dizzy = "NAHILO!"
 guard_break = "SIRA ANG DEPENSA!"
 just_defend = "JUST DEFEND"

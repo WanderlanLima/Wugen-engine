@@ -178,6 +178,12 @@ step_back_n = "PASSO INDIETRO ({n})"
 variables_changed_in_red = "VARIABILI (MODIFICATE IN ROSSO)"
 
 [fight]
+choose_colour = "SINISTRA / DESTRA: COLORE  ·  {key}: CONFERMA"
+skip_intro = "{key}: SALTA INTRO"
+skip_wait = "IN ATTESA DELL'ALTRO GIOCATORE"
+choose_colour = "SINISTRA / DESTRA: COLORE  ·  {key}: CONFERMA"
+skip_intro = "{key}: SALTA INTRO"
+skip_wait = "IN ATTESA DELL'ALTRO GIOCATORE"
 dizzy = "STORDITO!"
 guard_break = "GUARDIA ROTTA!"
 just_defend = "JUST DEFEND"

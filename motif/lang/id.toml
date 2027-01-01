@@ -176,6 +176,12 @@ step_back_n = "STEP MUNDUR ({n})"
 variables_changed_in_red = "VARIABEL (YANG BERUBAH MERAH)"
 
 [fight]
+choose_colour = "KIRI / KANAN: WARNA  ·  {key}: KONFIRMASI"
+skip_intro = "{key}: LEWATI INTRO"
+skip_wait = "MENUNGGU PEMAIN LAIN"
+choose_colour = "KIRI / KANAN: WARNA  ·  {key}: KONFIRMASI"
+skip_intro = "{key}: LEWATI INTRO"
+skip_wait = "MENUNGGU PEMAIN LAIN"
 dizzy = "PUSING!"
 guard_break = "PERTAHANAN PECAH!"
 just_defend = "JUST DEFEND"

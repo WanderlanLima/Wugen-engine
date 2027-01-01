@@ -176,6 +176,12 @@ step_back_n = "SCHRITT ZURÜCK ({n})"
 variables_changed_in_red = "VARIABLEN (GEÄNDERTE IN ROT)"
 
 [fight]
+choose_colour = "LINKS / RECHTS: FARBE  ·  {key}: BESTÄTIGEN"
+skip_intro = "{key}: INTRO ÜBERSPRINGEN"
+skip_wait = "WARTEN AUF DEN ANDEREN SPIELER"
+choose_colour = "LINKS / RECHTS: FARBE  ·  {key}: BESTÄTIGEN"
+skip_intro = "{key}: INTRO ÜBERSPRINGEN"
+skip_wait = "WARTEN AUF DEN ANDEREN SPIELER"
 dizzy = "BENOMMEN!"
 guard_break = "DECKUNG GEBROCHEN!"
 just_defend = "JUST DEFEND"
