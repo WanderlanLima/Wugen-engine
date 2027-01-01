@@ -351,7 +351,7 @@ impl BuildPage {
                 let at = build.items.iter().position(|i| i.as_ref() == Some(n));
                 json!({
                     "name": t(&format!("items.{n}")),
-                    "pic": big_pic(*n),
+                    "pic": item_pic(*n),
                     "place": at.map(|k| (k + 1).to_string()).unwrap_or_default(),
                     "on": at.is_some(),
                     "off": at.is_none(),
@@ -386,7 +386,7 @@ impl BuildPage {
                         None => format!("{place} {}", t("build.no_item")),
                     },
                     "kind": "",
-                    "pic": i.map(big_pic).unwrap_or_default(),
+                    "pic": i.map(item_pic).unwrap_or_default(),
                     "on": i.is_some(),
                     "off": i.is_none(),
                     "blue": i.is_some(),
@@ -409,7 +409,7 @@ impl BuildPage {
         let (name, pic, does) = match side.about {
             Some(About::Item(n)) => (
                 t(&format!("items.{n}")),
-                big_pic(n),
+                item_pic(n),
                 t(&format!("build_items.{n}")).to_string(),
             ),
             Some(About::Bonus(b)) => {
@@ -446,13 +446,8 @@ impl BuildPage {
     }
 }
 
-/// The picture of item `n` on the touch pad, in the motif.
-pub fn item_pic(n: u8) -> String {
-    format!("hud3d/item_{n}.webp")
-}
-
-/// The same on this page.
-fn big_pic(n: u8) -> String {
+/// The picture of item `n`, in the motif.
+fn item_pic(n: u8) -> String {
     format!("build/item_{n}.webp")
 }
 
@@ -583,8 +578,8 @@ mod tests {
             for key in [format!("items.{n}"), format!("build_items.{n}")] {
                 assert!(!t(&key).is_empty() && t(&key) != key, "{key}");
             }
+            picture(&format!("hud3d/item_{n}.webp"));
             picture(&item_pic(n));
-            picture(&big_pic(n));
         }
         for (n, b) in Bonus::ALL.into_iter().enumerate() {
             picture(&bonus_pic(n));
