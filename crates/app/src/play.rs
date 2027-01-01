@@ -1112,6 +1112,9 @@ impl EarlyEnd {
     }
 }
 
+/// Ticks START is held for the fighters once it is pressed before the fight.
+const START_HELD: u8 = 3;
+
 /// The camera of who only watches an arena: where it looks from once it was
 /// turned, how near, and where it was in the last picture. Nothing of it
 /// reaches the fight.
@@ -2571,8 +2574,9 @@ impl Match {
             return true;
         }
         if self.playback.is_none() && self.stream.is_none() && self.before_fight() {
-            self.start_held = [0; 2];
-            self.start_held[side.min(1)] = START_HELD;
+            // (online every control here is the one seat's)
+            let mine = |s: usize| self.net.is_some() || s == side.min(1);
+            self.start_held = [0, 1].map(|s| if mine(s) { START_HELD } else { 0 });
             return true;
         }
         if self.world.round.match_over && self.over_ticks > 30 {
