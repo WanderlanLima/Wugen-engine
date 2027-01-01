@@ -206,6 +206,7 @@ impl OnlineClient {
         let extra = InfoExtra {
             color: v.get("color").and_then(Value::as_str).map(str::to_string),
             bots: v.get("bots").and_then(Value::as_bool) == Some(true),
+            recovery: v.get("recovery").and_then(Value::as_bool) == Some(true),
             fight_rules: v
                 .get("fight_rules")
                 .and_then(Value::as_array)
@@ -214,6 +215,60 @@ impl OnlineClient {
                 .unwrap_or_default(),
         };
         Ok((Self::decode(v)?, extra))
+    }
+
+    /// Player `id` with its card and its wins in a row (Wugen Server).
+    pub fn card(&self, id: u64) -> OnlineResult<CardInfo> {
+        Self::decode(self.call("GET", &format!("/v1/card/{id}"), None)?)
+    }
+
+    pub fn progress(&self) -> OnlineResult<Progress> {
+        Self::decode(self.call("GET", &format!("/v1/progress?key={}", self.key()?), None)?)
+    }
+
+    /// A new code that opens our account without its password.
+    pub fn recovery_code(&self, password: &str) -> OnlineResult<String> {
+        let b = self.with_key(json!({ "password": password }))?;
+        let v = self.call("POST", "/v1/account/recovery", Some(b))?;
+        Ok(v["code"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// Log in with a recovery code; `password` is the new one.
+    pub fn recover(&mut self, username: &str, code: &str, password: &str) -> OnlineResult<Session> {
+        let b = json!({ "username": username, "code": code, "new_password": password });
+        let s: Session = Self::decode(self.call("POST", "/v1/account/recover", Some(b))?)?;
+        self.key = Some(s.key.clone());
+        Ok(s)
+    }
+
+    /// The fighter we are likely to pick goes up while an opponent is looked
+    /// for (servers before this answer that they do not know the route).
+    pub fn bring(&self, fingerprint: &str) -> OnlineResult<()> {
+        let b = self.with_key(json!({ "file": fingerprint }))?;
+        self.call("POST", "/v1/bring", Some(b)).map(drop)
+    }
+
+    /// Keep our card on the server.
+    pub fn set_card(&self, card: &Value) -> OnlineResult<()> {
+        self.call(
+            "POST",
+            "/v1/card",
+            Some(self.with_key(json!({ "card": card }))?),
+        )
+        .map(drop)
+    }
+
+    /// Put a picture on our card (empty: take it off): its name there.
+    pub fn set_card_image(&self, jpeg: &[u8]) -> OnlineResult<String> {
+        let hex: String = jpeg.iter().map(|b| format!("{b:02x}")).collect();
+        let b = self.with_key(json!({ "image": hex }))?;
+        let v = self.call("POST", "/v1/card/image", Some(b))?;
+        Ok(v["image"].as_str().unwrap_or_default().to_string())
+    }
+
+    /// The picture on player `id`'s card.
+    pub fn card_image(&self, id: u64) -> OnlineResult<Vec<u8>> {
+        self.get_bytes(&format!("/v1/card/{id}/image"))
     }
 
     /// Round trip of a tiny request (HTTP keep-alive aside, an upper bound).
@@ -546,7 +601,9 @@ impl OnlineClient {
 
     /// We hold every file of the match.
     pub fn ready(&self, id: u64, report: &ReadyReport) -> OnlineResult<MatchupView> {
-        let b = self.with_key(json!({ "ready": report }))?;
+        // `checked`: we analysed the files ourselves, so a server that does
+        // not need them has no reason to wait for its own copies
+        let b = self.with_key(json!({ "ready": report, "checked": true }))?;
         Self::decode(self.call("POST", &format!("/matchup/{id}/ready"), Some(b))?)
     }
 
@@ -1099,6 +1156,62 @@ pub struct Evidence {
     pub rounds: Option<[u8; 2]>,
 }
 
+/// A player, its card and its wins in a row.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct CardInfo {
+    pub profile: ProfileInfo,
+    /// Names of looks the game has.
+    pub card: Value,
+    pub streak: u32,
+    /// 0: a server from before the levels.
+    pub level: u32,
+    /// The name of the picture on it: empty without one, `None` from a
+    /// server that keeps none.
+    pub image: Option<String>,
+}
+
+/// Something to do in a day or a week, and how much is done.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Challenge {
+    pub what: String,
+    pub n: u32,
+    pub now: u32,
+    pub xp: u32,
+}
+
+/// A look or a title of the card that has to be won.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Prize {
+    pub kind: String,
+    pub name: String,
+    pub need: String,
+    pub n: u32,
+    pub now: u32,
+    pub have: bool,
+}
+
+/// How far a player is on a server (Wugen Server).
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(default)]
+pub struct Progress {
+    pub xp: u32,
+    pub level: u32,
+    /// XP into this level, and what it takes.
+    pub into: u32,
+    pub need: u32,
+    pub daily: Vec<Challenge>,
+    pub weekly: Challenge,
+    /// Seconds.
+    pub day_left: u64,
+    pub week_left: u64,
+    pub prizes: Vec<Prize>,
+    /// The account has a recovery code.
+    pub recovery: bool,
+}
+
 /// Fields of the server's info beside [`ServerInfo`], from Wugen Server's
 /// servers.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1107,6 +1220,8 @@ pub struct InfoExtra {
     pub color: Option<String>,
     /// Its brackets can be completed with bots.
     pub bots: bool,
+    /// It gives codes for forgotten passwords.
+    pub recovery: bool,
     /// The fight mechanics its host turned on, by name (none: official).
     pub fight_rules: Vec<String>,
 }

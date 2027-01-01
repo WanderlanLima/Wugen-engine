@@ -42,6 +42,74 @@ fn is_more(tag: &str, base: &str) -> bool {
     let n = tag.strip_prefix(base).and_then(|t| t.strip_prefix('-'));
     n.is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
+
+/// What a release is for. The converter reads them all alike: a file on the
+/// wrong one still reaches the game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shelf {
+    /// `conteudo`, and what nobody could tell.
+    Fighters,
+    Flat,
+    Models,
+    Songs,
+}
+
+impl Shelf {
+    const ALL: [Shelf; 4] = [Shelf::Fighters, Shelf::Flat, Shelf::Models, Shelf::Songs];
+
+    fn base(self) -> &'static str {
+        match self {
+            Shelf::Fighters => SOURCE,
+            Shelf::Flat => "conteudo-mapas-2d",
+            Shelf::Models => "conteudo-mapas-3d",
+            Shelf::Songs => "conteudo-musicas",
+        }
+    }
+
+    /// `None`: a release of before they were sorted, or none of ours.
+    fn of(tag: &str) -> Option<Shelf> {
+        let of = |s: &Shelf| tag == s.base() || is_more(tag, s.base());
+        Self::ALL.into_iter().find(of)
+    }
+
+    /// Where a file or folder goes, by what is in it. The page asks at every
+    /// drawing: each is looked into once.
+    fn for_file(path: &Path, name: &str) -> Shelf {
+        type Seen = std::collections::HashMap<(PathBuf, u64), Shelf>;
+        static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+        let end = name.rsplit_once('.').map_or("", |x| x.1).to_lowercase();
+        let stage = |model| if model { Shelf::Models } else { Shelf::Flat };
+        match end.as_str() {
+            "mp3" | "ogg" | "wav" | "flac" => return Shelf::Songs,
+            "rgs" | "zip" => {}
+            _ => return Shelf::Fighters,
+        }
+        let key = (
+            path.to_path_buf(),
+            std::fs::metadata(path).map_or(0, |m| m.len()),
+        );
+        let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = seen.get_or_insert_default();
+        *seen.entry(key).or_insert_with(|| match end.as_str() {
+            "rgs" => stage(rugen_content::entry_is_3d(path)),
+            _ => rugen_content::pack::stage_inside(path).map_or(Shelf::Fighters, stage),
+        })
+    }
+}
+
+/// `assets` without the copies left where files were before they were sorted:
+/// the same bytes under the same name, on a release of their kind too.
+fn once(assets: &[Asset], homes: &[Home]) -> Vec<Asset> {
+    let sorted = |a: &Asset| {
+        let home = homes.iter().find(|h| h.id == a.release);
+        home.and_then(|h| Shelf::of(&h.tag))
+            .is_some_and(|s| s != Shelf::Fighters)
+    };
+    let there: Vec<&Asset> = assets.iter().filter(|a| sorted(a)).collect();
+    let copy = |a: &Asset| !sorted(a) && there.iter().any(|t| t.twin(a));
+    assets.iter().filter(|a| !copy(a)).cloned().collect()
+}
+
 /// Publishing over it would throw away what the other device decided.
 pub const FOREIGN: &str = "O QUE ESTÁ PUBLICADO FOI ASSINADO POR OUTRO APARELHO SEU. O JOGO PRECISA CONHECER O CÓDIGO DESTE: VEJA SEGURANÇA.";
 const PART: &str = ".part";
@@ -83,6 +151,15 @@ impl Asset {
     /// As `catalog.json` names its sources.
     fn source(&self) -> String {
         format!("{}:{}", self.id, self.size)
+    }
+
+    /// The same file on another release.
+    fn twin(&self, o: &Asset) -> bool {
+        self.id != o.id
+            && self.release != o.release
+            && self.digest.is_some()
+            && self.digest == o.digest
+            && self.name.eq_ignore_ascii_case(&o.name)
     }
 }
 
@@ -378,10 +455,39 @@ impl State {
         .collect()
     }
 
+    /// Each kind has a release of its own.
+    pub fn sorts(&self) -> bool {
+        self.has(Shelf::Flat) && self.has(Shelf::Models) && self.has(Shelf::Songs)
+    }
+
+    fn has(&self, s: Shelf) -> bool {
+        self.homes.iter().any(|h| Shelf::of(&h.tag) == Some(s))
+    }
+
+    /// The shelf a file goes to: the fighters' while its own is not there.
+    fn shelf(&self, path: &Path, name: &str) -> Shelf {
+        let s = Shelf::for_file(path, name);
+        if self.has(s) { s } else { Shelf::Fighters }
+    }
+
+    /// Whether `a` can have a file of `s` take its place: a fighter and a
+    /// stage may share a name.
+    fn near(&self, a: &Asset, s: Shelf) -> bool {
+        let home = self.homes.iter().find(|h| h.id == a.release);
+        match home.and_then(|h| Shelf::of(&h.tag)) {
+            Some(of) => of == s,
+            None => !self.sorts() || matches!(s, Shelf::Flat | Shelf::Models),
+        }
+    }
+
     /// The next name for one more release.
     pub fn next_home(&self) -> String {
+        self.next_of(Shelf::Fighters)
+    }
+
+    fn next_of(&self, s: Shelf) -> String {
         (2..)
-            .map(|n| format!("{SOURCE}-{n}"))
+            .map(|n| format!("{}-{n}", s.base()))
             .find(|t| !self.homes.iter().any(|h| h.tag.eq_ignore_ascii_case(t)))
             .unwrap_or_default()
     }
@@ -611,27 +717,23 @@ fn plain_hash(digest: &str) -> &str {
 /// Where each of `files` goes: what takes another's place, to where that is.
 /// `None`: to a release that is made when its turn comes.
 fn places(s: &State, b: &Outbox, files: &[Parcel]) -> Vec<Option<u64>> {
-    // (when the one the owner chose is full, the numbered ones follow)
-    let more = s.homes.iter().filter(|h| is_more(&h.tag, SOURCE));
-    let more: Vec<u64> = more.map(|h| h.id).collect();
     let mut rooms = s.rooms(b);
     let mut out: Vec<Option<u64>> = Vec::with_capacity(files.len());
     for p in files {
         let name = asset_name(&p.name);
-        let old = p.over.as_ref().map(|o| o.id);
-        let old = s
-            .assets
-            .iter()
-            .find(|a| Some(a.id) == old || a.name.eq_ignore_ascii_case(&name));
+        let shelf = s.shelf(&p.path, &name);
+        let over = p.over.as_ref().map(|o| o.id);
+        let named = |a: &&Asset| a.name.eq_ignore_ascii_case(&name) && s.near(a, shelf);
+        let old = s.assets.iter().find(|a| Some(a.id) == over);
+        let old = old.or_else(|| s.assets.iter().find(named));
         let stays = old.and_then(|a| rooms.iter().find(|r| r.id == a.release && r.free > 0));
         let home = match stays {
             Some(r) => Some(r.id),
             None => {
-                let to = outbox::plan(&rooms, b.to, 1)[0];
-                to.or_else(|| {
-                    more.iter()
-                        .find_map(|m| outbox::plan(&rooms, Some(*m), 1)[0])
-                })
+                // (when the one the owner chose is full, those of its kind)
+                let kin = s.homes.iter().filter(|h| Shelf::of(&h.tag) == Some(shelf));
+                let mut to = b.to.into_iter().chain(kin.map(|h| h.id));
+                to.find_map(|t| outbox::plan(&rooms, Some(t), 1)[0])
             }
         };
         for r in rooms.iter_mut().filter(|r| Some(r.id) == home) {
@@ -672,8 +774,11 @@ fn home_for(s: &State, b: &Outbox, j: &Job) -> Option<u64> {
     if homes.iter().filter(open).any(|h| h.id == j.release) {
         return Some(j.release);
     }
-    let mut free = homes.iter().filter(open);
-    free.find(|h| b.to.is_none_or(|t| t == h.id) || is_more(&h.tag, SOURCE))
+    let shelf = s.shelf(&j.path, &j.name);
+    let chosen = homes.iter().filter(open).find(|h| b.to == Some(h.id));
+    let mut kin = homes.iter().filter(open);
+    chosen
+        .or_else(|| kin.find(|h| Shelf::of(&h.tag) == Some(shelf)))
         .map(|h| h.id)
 }
 
@@ -1517,7 +1622,7 @@ impl Admin {
             // (a run just asked for may not be on GitHub's list yet)
             let converting = run.is_some_and(|r| r.1) || s.after.is_some();
             s.run = run.map_or(s.run, |r| r.0);
-            s.entries = entries(&assets, &list, &holds);
+            s.entries = entries(&once(&assets, &homes), &list, &holds);
             s.holds = holds;
             (s.assets, s.groups, s.notes) = (assets, groups, notes);
             s.shown = shown;
@@ -1615,14 +1720,19 @@ impl Admin {
 
     /// Put a file aside, under a name nothing has.
     fn bin(&self, a: &Asset) -> anyhow::Result<()> {
-        let names: Vec<String> = {
+        // (a copy of it elsewhere would come back in its place)
+        let (names, all) = {
             let s = self.lock();
-            if !s.assets.iter().any(|x| x.id == a.id) {
+            let Some(a) = s.assets.iter().find(|x| x.id == a.id) else {
                 return Ok(());
-            }
-            s.assets.iter().map(|x| x.name.to_lowercase()).collect()
+            };
+            let names = s.assets.iter().map(|x| x.name.to_lowercase());
+            let twins = s.assets.iter().filter(|x| x.twin(a));
+            let all: Vec<Asset> = twins.chain([a]).cloned().collect();
+            (names.collect::<Vec<String>>(), all)
         };
-        self.rename(a, &bin_name(&a.name, &names))
+        let name = bin_name(&a.name, &names);
+        all.iter().try_for_each(|x| self.rename(x, &name))
     }
 
     /// The other way: what took its name meanwhile goes to the bin.
@@ -1630,6 +1740,10 @@ impl Admin {
         let name = was(&a.name);
         let there = self.lock().assets.clone();
         for x in there.iter().filter(|x| x.name.eq_ignore_ascii_case(&name)) {
+            // (a fighter does not send a stage of its name away)
+            if x.release != a.release && self.lock().sorts() {
+                continue;
+            }
             self.bin(x)?;
         }
         self.rename(a, &name)
@@ -1872,11 +1986,22 @@ impl Admin {
         let name = asset_name(name);
         let same = |a: &Asset, n: &str| a.name.eq_ignore_ascii_case(n);
         let part = format!("{name}{PART}");
-        let there = self.lock().assets.clone();
+        // (what shares the name and is something else stays)
+        let (there, all) = {
+            let s = self.lock();
+            let shelf = job.map(|j| s.shelf(&j.path, &name));
+            let near = |a: &&Asset| {
+                shelf.is_none_or(|k| s.near(a, k))
+                    || over.is_some_and(|o| o.id == a.id)
+                    || job.is_some_and(|j| j.release == a.release)
+            };
+            let there: Vec<Asset> = s.assets.iter().filter(near).cloned().collect();
+            (there, s.assets.clone())
+        };
         // whole and the same: by what GitHub says of its bytes
         let mut hash = None;
-        let mut whole = |n: &str| -> anyhow::Result<Option<Asset>> {
-            let mut some = there.iter().filter(|a| {
+        let mut whole = |all: &[Asset], n: &str| -> anyhow::Result<Option<Asset>> {
+            let mut some = all.iter().filter(|a| {
                 same(a, n) && a.size == size && a.state == "uploaded" && a.digest.is_some()
             });
             let Some(a) = some.next() else {
@@ -1888,7 +2013,7 @@ impl Admin {
             let is = |a: &Asset| a.digest.as_deref().map(plain_hash) == hash.as_deref();
             Ok(is(a).then(|| a.clone()))
         };
-        if let Some(a) = whole(&name)? {
+        if let Some(a) = whole(&there, &name)? {
             // (another one it was to replace still goes)
             for o in there.iter().filter(|x| over.is_some_and(|o| o.id == x.id)) {
                 if o.id != a.id {
@@ -1902,8 +2027,8 @@ impl Admin {
             ![GONE, PART].iter().any(|e| a.name.ends_with(e)) && !same(a, &name) && a.size == size
         };
         if job.is_some() && over.is_none() {
-            for n in there.iter().filter(in_use).map(|a| a.name.clone()) {
-                if whole(&n)?.is_some() {
+            for n in all.iter().filter(in_use).map(|a| a.name.clone()) {
+                if whole(&all, &n)?.is_some() {
                     return Ok(true);
                 }
             }
@@ -1914,7 +2039,7 @@ impl Admin {
             .cloned()
             .collect();
         // up already, cut before it took its name
-        let new = match whole(&part)? {
+        let new = match whole(&there, &part)? {
             Some(a) => a,
             None => {
                 for a in there.iter().filter(|a| same(a, &part)) {
@@ -1956,7 +2081,8 @@ impl Admin {
         if let Some(j) = job
             && home_for(&self.state(), &self.outbox(), j).is_none()
         {
-            self.make_home()?;
+            let shelf = self.lock().shelf(&j.path, &j.name);
+            self.make_home(shelf)?;
         }
         let home = {
             let s = self.lock();
@@ -2045,14 +2171,17 @@ impl Admin {
     fn new_home(&self) -> anyhow::Result<String> {
         self.say("CRIANDO O RELEASE...");
         self.pull()?;
-        let line = format!("{} FOI CRIADO", self.make_home()?.to_uppercase());
+        let line = format!(
+            "{} FOI CRIADO",
+            self.make_home(Shelf::Fighters)?.to_uppercase()
+        );
         self.files_with(|b| b.stuck = None);
         Ok(line)
     }
 
-    /// The next `conteudo-<n>`, and what waits sorted again. Its name.
-    fn make_home(&self) -> anyhow::Result<String> {
-        let tag = self.lock().next_home();
+    /// The next of its kind (`conteudo-<n>`), and what waits sorted again. Its name.
+    fn make_home(&self, shelf: Shelf) -> anyhow::Result<String> {
+        let tag = self.lock().next_of(shelf);
         let body = serde_json::json!({
             "tag_name": tag,
             "name": format!("Conteúdo do Wugen: {tag}"),
@@ -2462,5 +2591,78 @@ mod tests {
         assert!(is_more("conteudo-12", SOURCE) && !is_more("conteudo-stages", SOURCE));
         assert_eq!(s.next_home(), "conteudo-3");
         assert_eq!(s.tag(3), "CATALOGO");
+    }
+
+    #[test]
+    fn each_kind_goes_to_its_own_release() {
+        let homes = [
+            (1, SOURCE),
+            (2, "conteudo-mapas-2d"),
+            (3, "conteudo-mapas-3d"),
+            (4, "conteudo-musicas"),
+            (5, "conteudo-stages"),
+        ];
+        let home = |(id, tag): &(u64, &str)| Home {
+            id: *id,
+            tag: tag.to_string(),
+            used: 0,
+            ours: true,
+        };
+        let on = |id, release, name: &str, bytes: &str| Asset {
+            release,
+            digest: Some(bytes.into()),
+            ..asset(id, name)
+        };
+        let mut s = State {
+            homes: homes.iter().map(home).collect(),
+            assets: vec![
+                on(1, 1, "Link.zip", "fighter"),
+                on(2, 5, "Link.zip", "stage"),
+                on(3, 2, "link.zip", "stage"),
+                on(4, 1, "a.mp3", "song"),
+                on(5, 4, "a.mp3", "song"),
+            ],
+            ..Default::default()
+        };
+        assert!(s.sorts());
+        assert_eq!(Shelf::of("conteudo-mapas-2d-2"), Some(Shelf::Flat));
+        assert_eq!(Shelf::of("conteudo-2"), Some(Shelf::Fighters));
+        assert_eq!(Shelf::of("conteudo-stages"), None);
+        assert_eq!(s.next_of(Shelf::Songs), "conteudo-musicas-2");
+        // the copies left behind are not shown twice, the namesake is kept
+        let left: Vec<u64> = once(&s.assets, &s.homes).iter().map(|a| a.id).collect();
+        assert_eq!(left, [1, 3, 5]);
+        assert!(s.near(&s.assets[1], Shelf::Flat) && !s.near(&s.assets[0], Shelf::Flat));
+
+        let dir = std::env::temp_dir().join(format!("wugen-shelf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (id, scenery) in [("flat", "spr=a.sff"), ("deep", "model = a.glb")] {
+            std::fs::create_dir_all(dir.join(id)).unwrap();
+            let def = format!("[StageInfo]\n[BGdef]\n{scenery}\n");
+            std::fs::write(dir.join(id).join("x.def"), def).unwrap();
+        }
+        let of = [
+            ("flat", "flat.rgs"),
+            ("deep", "deep.rgs"),
+            ("ryu", "ryu.rgc"),
+            ("b.ogg", "b.ogg"),
+            ("c.rar", "c.rar"),
+        ];
+        let files = of.map(|(path, name)| Parcel {
+            path: dir.join(path),
+            name: name.into(),
+            label: name.into(),
+            size: 1,
+            universe: None,
+            over: None,
+            hold: false,
+        });
+        let to = places(&s, &Outbox::default(), &files);
+        assert_eq!(to, [Some(2), Some(3), Some(1), Some(4), Some(1)]);
+        // before they were sorted: all to the main one
+        s.homes.truncate(1);
+        let to = places(&s, &Outbox::default(), &files);
+        assert_eq!(to, [Some(1); 5]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -651,6 +651,18 @@ pub(crate) fn fingerprint_in(
 
 /// Convert a folder, `.zip` or `.rar` (`rugen convert`) into `out`.
 pub fn convert_path(src: &Path, out: &Path, kind: rgc::Kind, data_dir: &Path) -> Result<Report> {
+    convert_path_in(src, out, kind, data_dir, &std::env::temp_dir())
+}
+
+/// [`convert_path`], an archive unpacked under `temp` (an Android app may not
+/// write to the system's folder).
+pub fn convert_path_in(
+    src: &Path,
+    out: &Path,
+    kind: rgc::Kind,
+    data_dir: &Path,
+    temp: &Path,
+) -> Result<Report> {
     let id = src
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -663,7 +675,7 @@ pub fn convert_path(src: &Path, out: &Path, kind: rgc::Kind, data_dir: &Path) ->
     let (root, tmp) = if src.is_dir() {
         (crate::extract::content_root(src), None)
     } else {
-        let tmp = std::env::temp_dir().join(format!(
+        let tmp = temp.join(format!(
             "rugen-convert-{}-{}",
             id.replace(|c: char| !c.is_ascii_alphanumeric(), "_"),
             std::process::id()

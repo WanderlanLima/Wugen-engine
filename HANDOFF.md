@@ -1148,3 +1148,117 @@ Pedido do dono depois do APK 185. Só no `modo-3d`.
 - **Pular a apresentação** (`sim/src/skip.rs`), em todos os modos: START acaba com a do lutador que está na tela; no online os dois pedem (`Rule::Both`), uma vez por lutador. Nos estados 5900 a 5999 dos lutadores do BEYOND o jogador escolhe a cor com esquerda e direita e START confirma: isso não é pulado. Os avisos ficam embaixo da tela (`play.rs`, `before_line`). `ONLINE_VERSION` = `-w4`; `LAN_PROTOCOL` 10: **só joga com quem tem a mesma versão**.
 - **Assistir:** replay, `--watch`, espectador e computador contra computador não desenham botões; um toque mostra START por 3 s. Nas arenas um dedo gira a câmera, dois dão zoom, dois toques voltam (`touch/glance.rs`, `World::free_watch`): a câmera emprestada não muda a luta. As arenas não são jogadas no online, então lá não há espectador 3D.
 - **Tela da build** (`buildscreen.rs`, `build.toml`): refeita com o modelo e as peças do dono (`motif/build/`, folhas de 4 x 4 quadros tocadas por `BuildPage::tick`). As colunas são porcentagens da largura. O lutador parado é lido uma vez e guardado em `cache/standing`. Tocar na passiva escolhida a tira. Os ícones das passivas são do game-icons.net (CC BY 3.0) e **o crédito no rodapé da tela não pode sair** (`build.icons_by`).
+
+## Arena: telas próprias dos servidores do Wugen (29/12/2026), etapa 1
+
+Pedido: o servidor oficial fica como está; um servidor criado por jogador ganha entrada, tela principal e cartão próprios.
+
+- Código: `crates/app/src/online/arena.rs` (regras, dados e ações) e os estados `State::Door` (entrada) e `State::Arena` em `online.rs`. `is_arena`: servidor que não é o oficial, não finge ser, e o tema tem as páginas (procura `id = "arena_ranked"`). Só o Strike tem; nos outros temas tudo segue como antes.
+- Desenho: `crates/app/src/strikescreens/arena.toml`, que `strikegen.rs` (`with_arena`) coloca dentro do `online.toml` do Strike. O cabeçalho do arquivo lista os dados. Depois de mudar: `rugen ui-gen --theme strike --out motif/themes/strike`. Textos novos mudam as fontes japonesas de todos os temas: gere os seis e rode `rugen fontgen --roles`.
+- Voltar: CÓDIGO, CRIAR SALA e TORNEIO abertos pela Arena voltam para ela (`from_arena`); fila, salas, ranking, replays, histórico e perfil também.
+- O cartão usa a capa do lutador principal; vitórias e pontos vêm do servidor; sequência e rival vêm do histórico deste aparelho.
+- Nomes das divisões traduzidos só dentro da Arena (`tier`).
+- Senha esquecida: o protocolo não tem recuperação; a tela diz para falar com o dono (`rugen-server --reset-password`).
+- Conferido com um servidor de mentira (só HTTP) em 1600x720 e 1280x720: entrar, criar, senha errada, convidado, sair, servidor fora do ar, todos os botões. Não conferido: celular, servidor de verdade, volta à Arena depois de uma luta.
+- Falta (precisa do Wugen Server): etapa 2, cartão personalizável e confronto; etapa 3, XP, desafios, prêmios e código de recuperação de senha.
+
+## Arena, etapa 2: cartão do jogador e confronto (29/12/2026)
+
+- **Servidor** (Wugen Server 0.1.19, `patches/0014-player-card.patch`): `POST /v1/card` e `GET /v1/card/{conta}` (perfil, cartão, vitórias seguidas no ranked). Guarda só nomes de visual e de título, então cada jogador lê no próprio idioma. `crates/proto` não mudou. Servidor antigo responde "no such route": o jogo avisa que o dono precisa atualizar e usa a tela VS de sempre.
+- **Jogo:** `playercard.rs` tem as listas (8 cores, 6 fundos, 5 molduras, 10 títulos) e os dados do desenho; `online/cardedit.rs` lê, edita e guarda. Um nome desconhecido vira o primeiro da lista. Item novo: acrescentar na lista, no desenho e, se for título, nos 11 idiomas.
+- O editor nunca abre antes de ler o cartão do servidor (`card_here`), para não gravar por cima. PRONTO e voltar salvam. O lutador do cartão fica no aparelho (`profile.json`, `card_char`); no confronto aparece o lutador da luta.
+- **Confronto:** `ui/meeting.toml` (só o Strike tem), `UiKind::Meeting`, 270 quadros. Os dois cartões são pedidos quando a partida é achada e vão em `Portrait::meeting`. Se não chegarem, a tela é a VS de sempre. A barra mostra o tempo até a luta, não um download. O placar vem do histórico do aparelho.
+- **Conferido** com o rugen-server real (os 14 ajustes) e dois jogos: contas, cartões, partida rápida, revanche, ranked, fuga do adversário e volta à Arena com pontos novos. Também servidor antigo (de mentira), 1280x720 e retrato com fundo. **Não conferido:** celular, túnel, espectador e torneio.
+- Falta a etapa 3: XP, desafios, prêmios que liberam itens do cartão e código de recuperação de senha.
+
+## Arena, etapa 3: níveis, desafios, prêmios e código de recuperação (29/12/2026)
+
+- **Servidor** (Wugen Server 0.1.21, `patches/0015-levels-and-recovery.patch`): `GET /v1/progress`, `POST /v1/account/recovery`, `POST /v1/account/recover`; `/health` leva `recovery: true` e `/v1/card/{conta}` leva `level`. O servidor calcula tudo das partidas; as regras, os desafios e os prêmios ficam em `src/progress.rs`.
+- **Jogo:** `online/quests.rs` (DESAFIOS, aviso de XP ao voltar, visuais bloqueados) e `online/secret.rs` (código, ESQUECI com código, mensagens do servidor traduzidas). Estados `Quests` e `Secret`. O último XP visto fica em `profile.json` (`arena_seen`).
+- **Prêmio novo:** entra em `PRIZES` no servidor, em `PRIZES` e na lista em `playercard.rs`, no desenho (`arena.toml`) e, se for título, nos 11 idiomas. Os dois lados precisam do mesmo nome.
+- O código aparece logo depois de criar a conta; a senha digitada serve para pedi-lo e some em seguida. Quem já tinha conta usa PROTEGER CONTA na Arena.
+- Servidor antigo: sem nível, prêmios bloqueados, e ESQUECI manda falar com o dono.
+- **Wugen Server de computador:** botão "Nova senha para um jogador". O app do Android ainda não tem.
+- **Conferido** com o rugen-server real e dois jogos: ranked com XP na volta, prêmios (com partidas postas no banco de teste), código errado e certo, 1600x720 e 1280x720, servidor antigo de mentira. **Não conferido:** celular, túnel, torneio, virada do dia com o jogo aberto.
+
+## Arena, etapa 4: visual novo, molduras por elo e imagem do jogador (29/12/2026)
+
+Pedido: a tela do servidor privado igual a uma imagem que o dono mandou, moldura do cartão que muda com o elo, imagem do jogador vista por todos, e molduras novas fáceis de lançar.
+
+- **Molduras** (`cardframe.rs`): uma pasta em `motif/cards/` por moldura, com `frame.webp` ou `.png`. O cinza vira o metal do elo, o azul-aço vira o segundo metal, outra cor fica (`dye`, tabela `METALS`). `silver.webp` ao lado substitui o desenho naquele elo. Pasta nova entra sozinha no editor, que pagina de 9 em 9. Guia: `motif/cards/README.md`; arquivos para desenhar: `docs/molduras/`.
+- **Chaves de imagem** novas nas telas: `card:<ELO>:<moldura>` (com `:s`, a miniatura, uma por quadro) e `tier:<ELO>:<arquivo do tema>` (arte cinza pintada; placa e botão).
+- **Arte:** `scripts/card_art/` desenha as molduras (`frames.py`) e os ícones da Arena (`icons.py`, para `strikescreens/art/`, que o `strikegen.rs` copia para o tema). Precisa de Pillow e do Chrome. As fontes do Strike ganharam a cor 22 (título RANKED).
+- **Imagem do jogador:** `cardimage.rs` (abrir, recortar em 618x576, JPEG) e `online/cardphoto.rs` (galeria, enquadrar, enviar, ler). Servidor: Wugen Server 0.1.22, `patches/0016-card-image.patch`. Só conta com usuário. O que vem do servidor só é decodificado com o tamanho certo e até 256 KB. No confronto as imagens vêm num pedido separado (`Job::Faces`): se atrasarem, o cartão sai com o lutador.
+- No computador não há galeria: o jogo manda escolher pelo celular, e a imagem aparece nos dois porque é da conta. `WUGEN_ADMIN_PICTURE` serve de galeria nos testes.
+- `set_mem` + `drop_stale` (`cardphoto.rs`): trocar uma imagem de `mem:` solta a textura antiga. Antes, trocar o lutador do cartão deixava a figura velha na tela.
+- Textos do cartão são dados reais: título, pontos que faltam, aproveitamento no ranked, número da conta, temporada.
+- Servidor sem o ajuste: tudo segue, e ESCOLHER IMAGEM avisa que o dono precisa atualizar.
+- **Conferido** com o rugen-server real: escolher, enquadrar, enviar e remover; dois jogos com a imagem no confronto; elos bronze, prata, diamante e lenda (pontos postos no banco de teste); moldura nova só com a pasta; imagem inválida; 1600x720 e 1280x720; servidor antigo de mentira. **Não conferido:** celular (a galeria do Android inclusive), túnel, tempo de carga num aparelho fraco.
+
+## Arena, etapa 5: ajustes pedidos pelo dono (30/12/2026)
+
+- **Imagem do cartão** ocupa a janela inteira, sem desenho atrás nem sombra. O FUNDO escolhido no cartão (cor e desenho) agora é o fundo das telas do servidor: Arena, MEU CARTÃO e DESAFIOS (`GROUND` em `arena.toml`).
+- **Enquadrar** virou uma página (`arena.photo.framing`): arrastar com o dedo, dois dedos ou - e + para o zoom, CENTRALIZAR, e o cartão ao lado mostra como fica. A imagem inteira fica na memória e a tela desenha só o pedaço (`crop`); o recorte só é feito em USAR. AJUSTAR reabre a imagem original, guardada no aparelho (`cartao-foto.jpg` e `.json`); em outro aparelho, reabre a que está no servidor.
+- **Dois dedos:** `touch.rs` ganhou `MenuAct::Pinch`, só onde algo segue o dedo (`glides_at`). `VIEW` em `cardphoto.rs` tem de bater com o quadro em `arena.toml`.
+- **Tocar no cartão** o mostra grande (`card_big`); tocar de novo ou voltar fecha. Editar é só pelo botão.
+- **Cores:** RANKED roxo, CÓDIGO rosa com a chave da referência. Efeito `trace` (shader): uma luz fraca corre pela borda do RANKED.
+- **Vida das ranqueadas:** era 5000, agora 1000, e o dono do servidor escolhe (Wugen Server 0.1.23, `patches/0017-ranked-life.patch`). Partida rápida continua em 5000. O jogo já obedecia às regras que o servidor manda, então jogos antigos também usam a vida nova. O log diz `online fight: ... life`.
+- **Conferido** com o rugen-server real: enquadrar com o mouse, usar, reabrir o jogo e ajustar, fundos, cartão grande, 1600x720 e 1280x720; duas ranqueadas de verdade (vida 1000 e 3500) e uma rápida (5000). Pinça só em teste automático. **Não conferido:** celular.
+
+## Ranqueada rápida nos servidores privados (30/12/2026)
+
+Pedido do dono: só escolher o lutador, esperar o outro, ver os cartões e lutar, sem demora.
+
+- **Fluxo** (`Mx.brisk`: ranked na Arena, fora do modo automático): a seleção abre no último lutador usado; escolher leva direto à página dos cartões (`UiKind::Meeting`), que fica até a luta. A tela ONLINE segue viva por baixo (`parked_online`, `Game::arrange_match`, `OnlineScreen::brisk_tick`). O cenário é sorteado entre os instalados de até 8 MB. O jogo confirma sozinho só se o servidor disser que é justo (`confirms_itself`); o resto volta à tela antiga, com MUDAR LUTADOR e SAIR. Voltar durante a espera também leva a ela.
+- **Cópia sem perguntar:** lutador que a regra não aceita vai como (ON) (`FightRules::copies_unasked`).
+- **Arquivos** (vale para toda partida online): o que é do catálogo vem do catálogo; a cópia (ON)/(EQ) do outro é montada aqui a partir do original (`Twin`, `Library::copy_of`) e só vale com a mesma impressão digital. Falhou: vem do servidor, como antes.
+- **Carregar junto:** a ligação com o outro jogador e a leitura dos arquivos acontecem atrás dos cartões (`play::link_ahead`, `Game::start_ahead` e `finish_ahead`).
+- **Oponente que sai** enquanto se escolhe: a seleção fecha e avisa.
+- **Servidor 0.1.24** (`patches/0018-quicker-ranked.patch`): fila mais aberta, `/v1/bring` (envio adiantado) e início sem as cópias no servidor quando os dois jogos dizem `checked`. Nesse caso quem confere o lutador do outro é cada jogo, e não o servidor. Fila mais aberta quer dizer oponente com ping ou pontos mais distantes.
+- **Medido** (dois jogos no mesmo aparelho, túnel de mentira, mesmos lutadores instalados): da entrada na fila à luta, 13 s; antes, 30 s só de fila e mais de 39 s depois dela sem começar.
+- **Conferido** com o rugen-server real: regra oficial e Livre, voltar, oponente que sai, partida rápida, jogo novo com servidor antigo e com jogo antigo. **Não conferido:** celular, túnel de verdade, regra Equilibrado, salas e torneio.
+
+## Busca "jump force" (30/12/2026)
+
+Digitar "jump force" (ou "jump force zoro") na busca da seleção mostra só os
+personagens do repositório Wugen-Jump-Force. Só nos modos offline: ficam fora
+do online, da rede local e dos sorteios da CPU. Vêm em zip e viram `.rgc` em
+`jumpforce/`, com id `jf-...`. A lista é `jumpforce.json`, no release `lista`
+daquele repositório (`WUGEN_EXTRAS` troca o endereço para testar).
+
+Falta: publicar a lista (depois do teste dos 1616, `testar.yml` de lá) e o
+bloqueio no online por impressão digital, para quem puser o arquivo em `chars/`.
+
+**A lista (30/12/2026, segunda parte):** `lista` publicada com 1528 personagens
+testados e retratos. Buscar "jump force" ABRE a lista (`Roster::apart`, e o mesmo
+em `catalogscreen.rs` e `adminscreen.rs`): apagar o nome não sai dela, o que se
+digita depois procura lá dentro. Sai-se pelo botão JUMP FORCE da seleção (ou
+TODOS nos outros temas), por uma aba ou Voltar no CATÁLOGO, por SAIR DA LISTA no
+Modo Adm. No CATÁLOGO não há BAIXAR TUDO (dezenas de GB); no Modo Adm é só para
+ver, porque os arquivos não são do Wugen-conteudo.
+
+**Bloqueio no online (30/12/2026, terceira parte):** `offline_only.rs`. Quem é
+da lista é reconhecido pelo começo da impressão digital, com qualquer nome:
+`offline_only.txt` vai no jogo e um mais novo vem do release `lista` ao abrir o
+ONLINE (`WUGEN_OFFLINE_ONLY` troca o endereço). Recusa em toda partida com outra
+pessoa: a própria escolha (`prepare_pick`), a do adversário antes de confirmar e
+de baixar (`advance`; a cópia ON/EQ, quando chega) e a rede local (`lan.rs`,
+`lanfiles.rs`). O que é do catálogo nunca é recusado. Limites: personagem editado
+tem outra impressão (só a regra `catalog` o barra) e duas versões antigas do jogo
+entre si não recusam. Conferido com o rugen-server real na regra Livre. A lista
+está com 1613 personagens.
+
+## Mapas 3D separados (30/12/2026)
+
+Os mapas 3D do catálogo (87, `[BGdef] model`) só têm fundo no `modo-3d`; aqui
+apareciam como uma cor lisa, e a ranqueada rápida os sorteava.
+
+- **Pasta própria:** `stages3d/`. Ao abrir, `Library::part_stages` leva para lá os
+  que acha em `stages/` (nunca escreve por cima). Aqui ninguém lista essa pasta;
+  só um replay ou `--stage` a procura pelo nome. O `modo-3d` lê as duas.
+- **Listas:** o CATÁLOGO e a escolha de cenário não oferecem os 3D (`stage3d.rs`
+  tem os ids; o que está no aparelho é visto pelo def). No Modo Adm continuam.
+- **Sorteio da ranqueada** (`drawn_stage`): 2D, sem `[Arena]`, até 8 MB, mais os
+  cenários que vêm com o jogo.
+- **Adversário com mapa 3D:** a luta é a mesma, e o fundo desenhado é o Ink Dojo
+  (`StageVisual::for_fight`, só imagem).

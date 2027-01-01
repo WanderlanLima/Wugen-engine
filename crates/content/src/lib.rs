@@ -314,23 +314,34 @@ pub struct Library {
     pub keep_originals: bool,
 }
 
+/// What the id of a fighter of the JUMP FORCE collection starts with. They
+/// live in `jumpforce/`, play offline only and are listed only where they are
+/// searched for.
+pub const EXTRA: &str = "jf-";
+
 /// Is the scenery of this stage def a 3D model (`[BGdef] model`)?
 pub fn def_is_3d(def: &Path) -> bool {
-    vfs::read(def).is_ok_and(|b| {
-        String::from_utf8_lossy(&b).lines().any(|l| {
-            let l = l.split(';').next().unwrap_or("");
-            l.split_once('=').is_some_and(|(k, v)| {
-                k.trim().eq_ignore_ascii_case("model") && !v.trim().is_empty()
-            })
-        })
+    vfs::read(def).is_ok_and(|b| text_is_3d(&b))
+}
+
+pub(crate) fn text_is_3d(def: &[u8]) -> bool {
+    String::from_utf8_lossy(def).lines().any(|l| {
+        let l = l.split(';').next().unwrap_or("");
+        l.split_once('=')
+            .is_some_and(|(k, v)| k.trim().eq_ignore_ascii_case("model") && !v.trim().is_empty())
     })
 }
 
 /// [`def_is_3d`] of a stage's content file or folder.
-fn entry_is_3d(source: &Path) -> bool {
+pub fn entry_is_3d(source: &Path) -> bool {
     vfs::read_dir(source).iter().any(|(name, dir)| {
         !dir && name.to_ascii_lowercase().ends_with(".def") && def_is_3d(&source.join(name))
     })
+}
+
+pub fn is_extra(id: &str) -> bool {
+    id.get(..EXTRA.len())
+        .is_some_and(|p| p.eq_ignore_ascii_case(EXTRA))
 }
 
 impl Library {
@@ -401,6 +412,9 @@ impl Library {
 
     pub fn chars_dir(&self) -> PathBuf {
         self.root.join("chars")
+    }
+    pub fn extras_dir(&self) -> PathBuf {
+        self.root.join("jumpforce")
     }
     pub fn stages_dir(&self) -> PathBuf {
         self.root.join("stages")
@@ -607,6 +621,13 @@ impl Library {
         });
         out
     }
+    /// Fighters kept apart from the rest ([`EXTRA`]): no list of fighters has
+    /// them unless it asks here.
+    pub fn extras(&self) -> Vec<Entry> {
+        let mut out = Self::scan(&self.extras_dir(), "rgc");
+        out.retain(|e| is_extra(&e.id));
+        out
+    }
     /// Stages in `stages/` plus the built-ins in `motif/stages/` (a user
     /// stage with the same id wins).
     pub fn stages(&self) -> Vec<Entry> {
@@ -710,9 +731,11 @@ impl Library {
                 kind,
             });
         }
-        self.chars()
-            .into_iter()
-            .find(|e| e.id.eq_ignore_ascii_case(name))
+        let mut found = self.chars();
+        if is_extra(name) {
+            found.extend(self.extras());
+        }
+        found.into_iter().find(|e| e.id.eq_ignore_ascii_case(name))
     }
 
     /// Convert the content file of a character, then describe it.

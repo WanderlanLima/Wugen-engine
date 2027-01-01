@@ -287,7 +287,8 @@ pub struct Rules {
     pub fighter_size: String,
     /// LIFE every fighter gets instead of its own `[Data] life` (1000 to
     /// 10000 in steps of 500; 0 = each fighter's own). Missing (servers and
-    /// clients before it) = 5000, which quick match and ranked always use.
+    /// clients before it) = 5000, which quick match uses; ranked gets what the
+    /// server's host set.
     pub life: u16,
 }
 
@@ -305,7 +306,7 @@ impl Default for Rules {
     }
 }
 
-/// [`Rules::life`] of rooms that do not say, quick match and ranked.
+/// [`Rules::life`] of rooms that do not say, and of quick match.
 pub const LIFE_DEFAULT: u16 = 5000;
 
 /// [`Rules::fighter_size`] values.

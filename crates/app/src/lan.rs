@@ -95,6 +95,15 @@ pub fn pick_of(def: &Path) -> Option<Pick> {
     Pick::of(&rugen_content::manifest_for(def)?.1)
 }
 
+/// No match with another player takes a fighter that only plays offline.
+fn refuse_offline_only(lib: &Library, fighters: &[Pick]) -> Result<(), String> {
+    let out = |p: &Pick| crate::offline_only::is_here(lib, &p.fingerprint);
+    if fighters.iter().any(out) {
+        return Err(crate::offline_only::why());
+    }
+    Ok(())
+}
+
 fn find(lib: &Library, picks: &Picks) -> Result<Files, String> {
     let mut out = Vec::new();
     for p in picks {
@@ -269,6 +278,7 @@ fn meet(
     match seat {
         Seat::Host(choice) => {
             let (picks, mut files, rules) = *choice;
+            refuse_offline_only(lib, &picks[..2])?;
             let sent = format!("{}{}", rules.encode(), encode(&picks));
             let content = picks.iter().zip(&files).filter_map(|(p, def)| {
                 let (dir, m) = rugen_content::manifest_for(def)?;
@@ -334,6 +344,9 @@ fn meet(
             Ok((link, files))
         }
         Seat::Guest(own, mine) => {
+            if let Some((p, ..)) = &mine {
+                refuse_offline_only(lib, std::slice::from_ref(p))?;
+            }
             let shake = socket
                 .handshake_full(remote, forever, HandshakeRules::Receive, Some(&hello), log)
                 .map_err(text)?;
@@ -357,6 +370,10 @@ fn meet(
                     }
                     if let Some((p, ..)) = &mine {
                         picks[1] = p.clone();
+                    }
+                    if let Err(why) = refuse_offline_only(lib, &picks[..2]) {
+                        socket.answer(remote, Err(&picks[0].name), ANSWER);
+                        return Err(why);
                     }
                     let ours = mine
                         .as_ref()
@@ -479,6 +496,31 @@ mod tests {
             let e = side.err().expect("no match");
             assert!(e.contains("KFM"), "{e}");
         }
+    }
+
+    /// A fighter that only plays offline, under another name: the guest does
+    /// not take it from a host that knows no better, and no host offers it.
+    #[test]
+    fn who_only_plays_offline_starts_no_match() {
+        let listed = crate::offline_only::one_for_tests();
+        let hers = Pick {
+            fingerprint: listed,
+            name: "Goku".into(),
+        };
+        let l = library("offline-only");
+        let ok = [pick('a', "kfm"), pick('b', "kfm2")];
+        assert!(refuse_offline_only(&l, &ok).is_ok());
+        assert!(refuse_offline_only(&l, &[pick('a', "kfm"), hers.clone()]).is_err());
+        let picks = [hers, pick('b', "kfm2"), pick('c', "stage")];
+        let files = ["1", "2", "3"].map(PathBuf::from);
+        let host = Wait::start(
+            free_port(),
+            SocketAddr::from(([127, 0, 0, 1], free_port())),
+            move || Ok(Seat::Host(Box::new((picks, files, rules())))),
+            l,
+        );
+        let e = finish(&host).err().expect("no match");
+        assert_eq!(e, crate::offline_only::why());
     }
 
     /// Giving up frees the port at once.

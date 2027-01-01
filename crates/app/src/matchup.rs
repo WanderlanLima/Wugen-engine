@@ -161,7 +161,16 @@ pub struct Driver {
 
 impl Driver {
     /// Start following matchup `id` (we are P`side`, 1 or 2; 3 = spectator).
-    pub fn start(client: OnlineClient, lib: Library, id: u64, preferred_stage: String) -> Self {
+    /// `brisk`: one pick is all the player is asked for; a FAIR matchup is
+    /// confirmed at once, and the opponent's files come as soon as the server
+    /// has them, whatever is still being picked.
+    pub fn start(
+        client: OnlineClient,
+        lib: Library,
+        id: u64,
+        preferred_stage: String,
+        brisk: bool,
+    ) -> Self {
         let (tx, rx) = channel();
         let shared = Arc::new(Mutex::new(Shared::default()));
         let s = shared.clone();
@@ -179,6 +188,8 @@ impl Driver {
                     downloading: HashSet::new(),
                     ready_sent: false,
                     fight: None,
+                    brisk,
+                    confirmed_at: None,
                 }
                 .run(rx)
             })
@@ -219,6 +230,128 @@ fn allow(d: &mut FighterDecl) {
     }
 }
 
+/// A file of the catalogue, checked against what the catalogue says of it.
+fn offered_file(
+    item: &crate::catalog::Item,
+    part: &std::path::Path,
+    x: &Xfer,
+) -> anyhow::Result<()> {
+    if let Some(dir) = part.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    x.progress.total.store(item.size, Ordering::Relaxed);
+    let sha = rugen_update::net::download(&item.url, part, item.size + 1, &mut |done, _| {
+        x.progress.done.store(done, Ordering::Relaxed);
+    })?;
+    anyhow::ensure!(sha == item.sha256, "not the file the catalogue names");
+    Ok(())
+}
+
+/// Their fighter is a copy the rules made: of which fighter, and how.
+struct Twin {
+    id: String,
+    fingerprint: String,
+    balanced: Option<rugen_content::fit::Limits>,
+}
+
+impl Twin {
+    fn of(d: &FighterDecl, rules: Option<&FightRules>) -> Option<Self> {
+        use rugen_content::fit::{BALANCED, ID, NAME};
+        let id = d.id.strip_suffix(ID).filter(|_| d.kind == "char")?;
+        if rugen_content::is_extra(id) {
+            return None;
+        }
+        let balanced = if d.name.ends_with(BALANCED) {
+            Some(rules?.fighter_limits())
+        } else if d.name.ends_with(NAME) {
+            None
+        } else {
+            return None;
+        };
+        Some(Self {
+            id: id.into(),
+            fingerprint: d.fingerprint.clone(),
+            balanced,
+        })
+    }
+
+    /// Make it at `part` from the original: ours, else the catalogue's.
+    fn make(&self, lib: &Library, part: &std::path::Path, x: &Xfer) -> anyhow::Result<()> {
+        let offered = crate::catalog::get().and_then(|c| c.char_item(&self.id));
+        let ours = lib.find_char(&self.id);
+        let ours = ours.and_then(|e| Some(lib.prepare_char(&e).ok()?.1));
+        if let Some(m) = &ours
+            && self.make_from(lib, m, part)?
+        {
+            return Ok(());
+        }
+        let item = offered.ok_or_else(|| anyhow::anyhow!("{} is not here", self.id))?;
+        let had = ours.and_then(|m| m.fingerprint);
+        anyhow::ensure!(
+            had.as_ref() != Some(&item.fingerprint),
+            "another copy of {}",
+            self.id
+        );
+        let m = match lib.find_fingerprint(&item.fingerprint) {
+            Some((_, m)) => m,
+            None => {
+                let tmp = part.with_extension("original");
+                let got = offered_file(&item, &tmp, x).and_then(|()| {
+                    let fp = &item.fingerprint;
+                    Ok(lib.install_package(&tmp, fp, MAX_UNPACKED)?.1)
+                });
+                let _ = std::fs::remove_file(&tmp);
+                got?
+            }
+        };
+        anyhow::ensure!(self.make_from(lib, &m, part)?, "came out different");
+        Ok(())
+    }
+
+    fn make_from(
+        &self,
+        lib: &Library,
+        m: &rugen_content::Manifest,
+        part: &std::path::Path,
+    ) -> anyhow::Result<bool> {
+        let (Some(content), Some(from)) = (&m.content, &m.fingerprint) else {
+            return Ok(false);
+        };
+        if let Some(dir) = part.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let out = part.with_extension("copy.rgc");
+        let limits = self.balanced.as_ref();
+        let fp = lib.copy_of(&self.id, content, from, limits, &out)?;
+        if fp != self.fingerprint {
+            std::fs::remove_file(&out)?;
+            return Ok(false);
+        }
+        std::fs::rename(&out, part)?;
+        Ok(true)
+    }
+}
+
+/// From the server, once its owner's upload is there (a file the catalogue
+/// failed to give may still be on its way up).
+fn from_server(
+    c: &OnlineClient,
+    fp: &str,
+    size: u64,
+    part: &std::path::Path,
+    x: &Xfer,
+) -> Result<(), String> {
+    let start = Instant::now();
+    while !x.progress.cancel.load(Ordering::Relaxed)
+        && start.elapsed() < Duration::from_secs(1800)
+        && !c.pkg_status(fp).map_err(|e| e.to_string())?.complete
+    {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    c.download_package(fp, size, part, &x.progress)
+        .map_err(|e| e.to_string())
+}
+
 struct Worker {
     client: OnlineClient,
     lib: Library,
@@ -232,6 +365,20 @@ struct Worker {
     ready_sent: bool,
     /// The server's fight mechanics, asked once, before we are ready.
     fight: Option<FightRules>,
+    brisk: bool,
+    /// When a brisk matchup was last confirmed by itself.
+    confirmed_at: Option<Instant>,
+}
+
+/// Does a brisk matchup confirm itself now? Only what the server calls fair:
+/// anything else is the players' to decide.
+fn confirms_itself(v: &MatchupView) -> bool {
+    v.phase == "confirm"
+        && matches!(v.side, 1 | 2)
+        && !v.accepted[usize::from(v.side == 2)]
+        && v.verdict
+            .as_ref()
+            .is_some_and(|x| x.kind == VerdictKind::Fair)
 }
 
 impl Worker {
@@ -277,7 +424,7 @@ impl Worker {
                 // error is harmless, the server already failed the matchup)
                 continue;
             }
-            if last_poll.elapsed() >= Duration::from_millis(400) {
+            if last_poll.elapsed() >= Duration::from_millis(if self.brisk { 200 } else { 400 }) {
                 last_poll = Instant::now();
                 match self.client.matchup(self.id) {
                     Ok(v) => self.update(v),
@@ -443,6 +590,9 @@ impl Worker {
             .lib
             .find_char(char_id)
             .ok_or_else(|| tf("matchup.is_not_installed", &[("name", &char_id)]))?;
+        if rugen_content::is_extra(&entry.id) {
+            return Err(crate::offline_only::why());
+        }
         if self.fight.as_ref().is_some_and(FightRules::catalog_only) {
             crate::catalog::wait_list(&self.lib);
             match crate::catalog::has_original(&self.lib, &entry) {
@@ -451,7 +601,11 @@ impl Worker {
                 Err(()) => return Err(t("fightrules.no_catalog").into()),
             }
         }
-        let copies = self.fight.as_ref().map(FightRules::copies);
+        let copies = self.fight.as_ref().map(if self.brisk {
+            FightRules::copies_unasked
+        } else {
+            FightRules::copies
+        });
         let (dir, m) = crate::verify::prepare_online(&self.lib, &entry, copies.unwrap_or_default())
             .map_err(|e| format!("{char_id}: {e}"))?;
         let decl = self.lib.declare(&dir, &m).ok_or_else(|| {
@@ -468,6 +622,10 @@ impl Worker {
                 ],
             )
         })?;
+        // (the same one, put among the others under any name)
+        if crate::offline_only::is_here(&self.lib, &decl.fingerprint) {
+            return Err(crate::offline_only::why());
+        }
         let card = m.card.as_ref().map(|c| dir.join(c));
         let mut out = vec![(decl, dir, m)];
         let p1 = self.view.as_ref().is_none_or(|v| v.side == 1);
@@ -602,7 +760,31 @@ impl Worker {
             self.fatal(msg.to_lowercase());
             return;
         }
-        if !matches!(v.phase.as_str(), "sync" | "started") {
+        // theirs is refused before we confirm, or a byte of it comes (a copy
+        // of one: once it is here)
+        let settled = v.phase == "sync" || (self.brisk && v.phase == "confirm");
+        if settled && !self.ready_sent && v.side <= 2 {
+            let theirs = v.fighters[usize::from(v.side == 1)].as_ref();
+            let out = |c: &rugen_proto::FighterCard| {
+                rugen_content::is_extra(&c.decl.id) || crate::offline_only::is(&c.decl.fingerprint)
+            };
+            if theirs.is_some_and(out) {
+                self.refuse_offline_only();
+                return;
+            }
+        }
+        if self.brisk
+            && confirms_itself(&v)
+            && self
+                .confirmed_at
+                .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            self.confirmed_at = Some(Instant::now());
+            self.accept();
+            return;
+        }
+        let early = self.brisk && matches!(v.phase.as_str(), "pick" | "confirm");
+        if !early && !matches!(v.phase.as_str(), "sync" | "started") {
             return;
         }
         let fps = v.fingerprints();
@@ -628,7 +810,7 @@ impl Worker {
                 continue;
             }
             all_local = false;
-            if v.offline.iter().any(|o| o == fp) {
+            if !early && v.offline.iter().any(|o| o == fp) {
                 // never coming: its owner plays without sending fighters
                 let name = if i < 2 { &v.fighters[i] } else { &v.stage }
                     .as_ref()
@@ -640,11 +822,21 @@ impl Worker {
                 self.fatal(missing_offline(&name));
                 return;
             }
-            if self.downloading.contains(*fp) || v.missing.iter().any(|m| m == fp) {
+            if self.downloading.contains(*fp) {
                 continue;
             }
+            // what the catalogue offers comes from there: no waiting for its
+            // owner to send it and for the server to pass it on
+            let offered = crate::catalog::by_fingerprint(fp);
+            // ... and a copy of a fighter we can have is made here
             let card = if i < 2 { &v.fighters[i] } else { &v.stage };
-            let Some(size) = card.as_ref().map(|c| c.decl.size) else {
+            let decl = card.as_ref().map(|c| &c.decl);
+            let twin = decl.and_then(|d| Twin::of(d, self.fight.as_ref()));
+            let here = offered.is_some() || twin.is_some();
+            if !here && v.missing.iter().any(|m| m == fp) {
+                continue;
+            }
+            let Some(size) = decl.map(|d| d.size) else {
                 continue;
             };
             self.downloading.insert(fp.to_string());
@@ -655,11 +847,13 @@ impl Worker {
             };
             let x = Xfer::new(label, fp);
             self.with(|s| s.downloads.push(x.clone()));
-            self.spawn_download(x, size);
+            self.spawn_download(x, size, offered, twin);
         }
         // a download that failed ends the matchup
         let failed = self.with(|s| {
             s.downloads.iter().find_map(|x| match &x.state {
+                // (of a pick that was changed since)
+                XferState::Failed(_) if !fps.contains(&Some(x.fingerprint.as_str())) => None,
                 XferState::Failed(e) if e == older_peer() => Some(e.clone()),
                 XferState::Failed(e) => Some(tf(
                     "matchup.could_not_download",
@@ -673,12 +867,19 @@ impl Worker {
             self.fatal(msg.to_lowercase());
             return;
         }
-        if !all_local {
+        if !all_local || early {
             return;
         }
         let fp = |i: usize| fps[i].unwrap_or_default().to_string();
         if !self.know_rules() {
             return;
+        }
+        if !self.ready_sent && v.side <= 2 {
+            let other = fp(usize::from(v.side == 1));
+            if crate::offline_only::is_here(&self.lib, &other) {
+                self.refuse_offline_only();
+                return;
+            }
         }
         let rules = self.fight.clone().unwrap_or_default();
         if !self.ready_sent && rules.catalog_only() && v.side <= 2 {
@@ -692,6 +893,19 @@ impl Worker {
                 );
                 let _ = self.client.leave_matchup(self.id);
                 self.fatal(t("fightrules.theirs_not_in_catalog").to_string());
+                return;
+            }
+        }
+        // what the server's analysis would say of their files, said here: it
+        // may not have them yet
+        if !self.ready_sent && !self.lenient() && v.side <= 2 {
+            let other = fp(usize::from(v.side == 1));
+            let files = self.lib.find_fingerprint(&other);
+            let theirs = files.and_then(|(dir, m)| self.lib.declare(&dir, &m)?.profile);
+            if theirs.is_some_and(|p| p.blocked()) {
+                log::warn!("matchup {}: {} is blocked here", self.id, short(&other));
+                let _ = self.client.leave_matchup(self.id);
+                self.fatal(t("online.their_fighter_is_blocked").to_string());
                 return;
             }
         }
@@ -745,6 +959,10 @@ impl Worker {
                         defs[1].display()
                     );
                     self.with(|s| {
+                        // (the line is the fight's now)
+                        for x in &s.uploads {
+                            x.progress.cancel.store(true, Ordering::Relaxed);
+                        }
                         s.ready = Some(Ready {
                             defs,
                             fight: fight.clone(),
@@ -758,7 +976,20 @@ impl Worker {
         }
     }
 
-    fn spawn_download(&self, x: Xfer, size: u64) {
+    /// The opponent brought a fighter that only plays offline.
+    fn refuse_offline_only(&mut self) {
+        log::warn!("matchup {}: theirs only plays offline", self.id);
+        let _ = self.client.leave_matchup(self.id);
+        self.fatal(crate::offline_only::why());
+    }
+
+    fn spawn_download(
+        &self,
+        x: Xfer,
+        size: u64,
+        offered: Option<Arc<crate::catalog::Item>>,
+        twin: Option<Twin>,
+    ) {
         let (c, lib, shared) = (self.client.clone(), self.lib.clone(), self.shared.clone());
         std::thread::spawn(move || {
             let fp = x.fingerprint.clone();
@@ -775,17 +1006,34 @@ impl Worker {
                 .join("net/partial")
                 .join(format!("{fp}.part"));
             let t = Instant::now();
-            let r = c
-                .download_package(&fp, size, &part, &x.progress)
-                .map_err(|e| e.to_string())
-                .and_then(|()| {
-                    // an RGPK / zip: the opponent's game predates .rgc
-                    if rugen_fair::package::is_legacy_file(&part) {
-                        return Err(older_peer().to_string());
+            let made = twin.is_some_and(|w| match w.make(&lib, &part, &x) {
+                Ok(()) => true,
+                Err(e) => {
+                    log::warn!("download {}: not made here: {e:#}", short(&fp));
+                    false
+                }
+            });
+            let from_catalogue = made
+                || offered.is_some_and(|i| match offered_file(&i, &part, &x) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        log::warn!("download {}: catalogue: {e:#}", short(&fp));
+                        false
                     }
-                    lib.install_package(&part, &fp, MAX_UNPACKED)
-                        .map_err(|e| e.to_string())
                 });
+            let r = if from_catalogue {
+                Ok(())
+            } else {
+                from_server(&c, &fp, size, &part, &x)
+            };
+            let r = r.and_then(|()| {
+                // an RGPK / zip: the opponent's game predates .rgc
+                if rugen_fair::package::is_legacy_file(&part) {
+                    return Err(older_peer().to_string());
+                }
+                lib.install_package(&part, &fp, MAX_UNPACKED)
+                    .map_err(|e| e.to_string())
+            });
             let _ = std::fs::remove_file(&part);
             match r {
                 Ok((dir, m)) => {
@@ -805,5 +1053,54 @@ impl Worker {
                 }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_made_by_the_rules_is_known_by_its_name() {
+        let of = |id: &str, name: &str| {
+            let d = FighterDecl {
+                kind: "char".into(),
+                id: id.into(),
+                name: name.into(),
+                ..Default::default()
+            };
+            let rules = FightRules::default();
+            Twin::of(&d, Some(&rules)).map(|t| (t.id, t.balanced.is_some()))
+        };
+        assert_eq!(of("Goku-online", "Goku (ON)"), Some(("Goku".into(), false)));
+        assert_eq!(of("Goku-online", "Goku (EQ)"), Some(("Goku".into(), true)));
+        assert_eq!(of("Goku", "Goku (ON)"), None);
+        assert_eq!(of("Goku-online", "Goku"), None);
+    }
+
+    #[test]
+    fn only_a_fair_match_not_yet_accepted_confirms_itself() {
+        let of = |phase: &str, side: u8, accepted: [bool; 2], kind: VerdictKind| {
+            let mut v = MatchupView {
+                phase: phase.into(),
+                accepted,
+                ..Default::default()
+            };
+            v.side = side;
+            v.verdict = Some(rugen_proto::Verdict {
+                kind,
+                ..Default::default()
+            });
+            confirms_itself(&v)
+        };
+        let fair = VerdictKind::Fair;
+        assert!(of("confirm", 1, [false, false], fair));
+        assert!(of("confirm", 2, [true, false], fair));
+        assert!(!of("confirm", 2, [false, true], fair), "already did");
+        assert!(!of("confirm", 0, [false, false], fair), "a spectator");
+        assert!(!of("pick", 1, [false, false], fair));
+        for kind in [VerdictKind::Unbalanced, VerdictKind::Blocked] {
+            assert!(!of("confirm", 1, [false, false], kind));
+        }
     }
 }

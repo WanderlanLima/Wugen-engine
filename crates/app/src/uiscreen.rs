@@ -31,6 +31,8 @@ pub enum UiKind {
     Select(Mode),
     /// VS screen before a fight (`ui/vs.toml`).
     Versus,
+    /// ... with both players' cards (`ui/meeting.toml`).
+    Meeting,
     /// Post-match result (`ui/result.toml`).
     Result,
     /// In-match pause menu (`ui/pause.toml`).
@@ -122,6 +124,12 @@ pub struct Profile {
     /// Character brought into online matches (empty = `[net] p1`).
     #[serde(default)]
     pub main_char: String,
+    /// Fighter on the player's card (empty: the one above).
+    #[serde(default)]
+    pub card_char: String,
+    /// XP, level and prizes last seen on each arena.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub arena_seen: std::collections::BTreeMap<String, (u32, u32, u32)>,
     /// Accounts on other servers, keyed by server address: (id, key). The
     /// key is all this file holds of an account: passwords are never stored.
     #[serde(default)]
@@ -248,6 +256,8 @@ impl Default for Profile {
             online_key: String::new(),
             online_id: 0,
             main_char: String::new(),
+            card_char: String::new(),
+            arena_seen: Default::default(),
             online_accounts: Default::default(),
             online_names: Default::default(),
             online_ranks: Default::default(),
@@ -404,6 +414,8 @@ pub enum MouseEvent {
     /// A finger on a scroller that follows it: down, moved by, lifted.
     Grab(f32, f32),
     Pull(f32, f32),
+    /// Two fingers there: how many times further apart they are.
+    Pinch(f32),
     Release,
 }
 
@@ -453,6 +465,12 @@ pub struct UiScreen {
     room: String,
     /// VS screen: the fight to start and the ticks left.
     versus: Option<(FightSetup, i32)>,
+    meeting: Option<Box<crate::playercard::Meeting>>,
+    /// The cards came up before the fight was arranged: the ticks they have
+    /// been up and how far the bar is (0 to 1).
+    meeting_from: Option<(i32, f32)>,
+    /// The stage's name, before there is a fight.
+    meeting_stage: String,
     /// Result screen.
     result: Option<ResultInfo>,
     /// In-memory images (`mem:p1`...) for portraits that are not files.
@@ -887,6 +905,14 @@ const SAVED_TOAST: u32 = 120;
 
 pub(crate) use rugen_ui::viewport;
 
+/// How long both cards stay on the screen at least, ticks. The fight loads
+/// meanwhile.
+const MEETING: i32 = 180;
+/// ... and the least once the fight is there, for cards that were already up.
+const MEETING_END: i32 = 45;
+/// Longest wait for a fight's files to be read ahead, ticks past the end.
+const PATIENCE: i32 = 20 * 60;
+
 impl UiScreen {
     /// True when the motif (or the flat `motif/` it falls back to) provides a TOML for this screen.
     pub fn available(motif: &Path, kind: UiKind) -> bool {
@@ -899,6 +925,7 @@ impl UiScreen {
             UiKind::Options => "options.toml",
             UiKind::Select(_) => "select.toml",
             UiKind::Versus => "vs.toml",
+            UiKind::Meeting => "meeting.toml",
             UiKind::Result => "result.toml",
             UiKind::Pause => "pause.toml",
             UiKind::Controls => "controls.toml",
@@ -938,8 +965,13 @@ impl UiScreen {
         setup: FightSetup,
         sides: [Portrait; 2],
     ) -> anyhow::Result<Self> {
-        let mut s = Self::load(UiKind::Versus, motif, root, sys, config, lib)?;
-        let [a, b] = sides;
+        let [mut a, b] = sides;
+        let meeting = a.meeting.take();
+        let kind = match meeting {
+            Some(_) if Self::available(motif, UiKind::Meeting) => UiKind::Meeting,
+            _ => UiKind::Versus,
+        };
+        let mut s = Self::load(kind, motif, root, sys, config, lib)?;
         for (i, p) in [a, b].into_iter().enumerate() {
             if let Some((w, h, rgba, _)) = p.image {
                 let img = (w, h, rgba);
@@ -949,9 +981,112 @@ impl UiScreen {
             s.mem
                 .insert(format!("name{}", i + 1), (0, 0, p.name.into_bytes()));
         }
-        s.versus = Some((setup, sys.versus.time.max(60)));
+        let time = match kind {
+            UiKind::Meeting => MEETING,
+            _ => sys.versus.time.max(60),
+        };
+        s.meeting = meeting;
+        for i in 0..2 {
+            let m = s.meeting.as_mut().filter(|_| kind == UiKind::Meeting);
+            if let Some(p) = m.and_then(|m| m.photos[i].take()) {
+                s.mem.insert(format!("face{}", i + 1), p);
+            }
+        }
+        s.versus = Some((setup, time));
         s.refresh_data(sys);
         Ok(s)
+    }
+
+    /// The cards' page of a match still being arranged (see
+    /// [`set_meeting`](Self::set_meeting), [`begin_fight`](Self::begin_fight)).
+    pub fn load_meeting(
+        motif: &Path,
+        root: &Path,
+        sys: &SystemData,
+        config: &Config,
+        lib: &rugen_content::Library,
+    ) -> anyhow::Result<Self> {
+        let mut s = Self::load(UiKind::Meeting, motif, root, sys, config, lib)?;
+        s.meeting_from = Some((0, 0.0));
+        s.refresh_data(sys);
+        Ok(s)
+    }
+
+    /// The cards' page waits for its match.
+    pub fn arranging(&self) -> bool {
+        self.kind == UiKind::Meeting && self.versus.is_none() && self.meeting_from.is_some()
+    }
+
+    /// The sides whose fighter's picture is here.
+    pub fn meeting_has(&self) -> [bool; 2] {
+        [1, 2].map(|i| self.mem.contains_key(&format!("p{i}")))
+    }
+
+    pub fn has_cards(&self) -> u8 {
+        let faces = [1, 2]
+            .iter()
+            .any(|i| self.mem.contains_key(&format!("face{i}")));
+        u8::from(self.meeting.is_some()) + u8::from(faces)
+    }
+
+    /// Both cards, as they arrive.
+    pub fn set_cards(&mut self, mut m: crate::playercard::Meeting) {
+        for (i, photo) in m.photos.iter_mut().enumerate() {
+            if let Some(p) = photo.take() {
+                self.mem.entry(format!("face{}", i + 1)).or_insert(p);
+            }
+        }
+        self.meeting = Some(Box::new(m));
+    }
+
+    /// How the match being arranged goes.
+    pub fn set_meeting(&mut self, w: crate::online::Wait, sys: &SystemData) {
+        for (i, s) in w.sides.into_iter().enumerate() {
+            let Some((name, def)) = s else { continue };
+            if let Some(def) = def {
+                let (_, image) = crate::game::char_card(&def);
+                self.set_picture(i, image);
+            }
+            self.mem
+                .insert(format!("name{}", i + 1), (0, 0, name.into_bytes()));
+        }
+        self.meeting_stage = w.stage;
+        if let Some((ticks, done)) = self.meeting_from.as_mut() {
+            *ticks += 1;
+            // (the bar never goes back)
+            *done = done.max(w.done);
+        }
+        let on = json!({ "on": true, "line": w.line, "progress": w.done });
+        if on != self.waiting || self.ticks % 4 == 0 {
+            self.waiting = on;
+            self.refresh_data(sys);
+        }
+    }
+
+    fn set_picture(&mut self, i: usize, image: Option<MemImage>) {
+        let key = format!("p{}", i + 1);
+        if let Some(img) = image.filter(|_| !self.mem.contains_key(&key)) {
+            self.plates[i] = crate::cardart::fills(&img);
+            self.mem.insert(key, img);
+        }
+    }
+
+    /// The match being arranged is `setup`: the same page counts down to it.
+    pub fn begin_fight(&mut self, setup: FightSetup, sides: [Portrait; 2], sys: &SystemData) {
+        for (i, p) in sides.into_iter().enumerate() {
+            self.set_picture(i, p.image.map(|(w, h, rgba, _)| (w, h, rgba)));
+            self.mem
+                .insert(format!("name{}", i + 1), (0, 0, p.name.into_bytes()));
+        }
+        let up = self.meeting_from.map_or(0, |m| m.0);
+        self.versus = Some((setup, (MEETING - up).max(MEETING_END)));
+        self.refresh_data(sys);
+    }
+
+    /// The online fight this page counts down to.
+    pub fn next_online(&self) -> Option<&FightSetup> {
+        let (setup, _) = self.versus.as_ref()?;
+        matches!(setup.net, Some(crate::play::NetMode::Relay { .. })).then_some(setup)
     }
 
     /// Stage select for the fight the fighter select lined up.
@@ -1065,6 +1200,14 @@ impl UiScreen {
             r.set_cpu(cpu);
             r.set_teams(teams);
             self.ui.set_dual(r.dual());
+        }
+        self.refresh_data(sys);
+    }
+
+    /// The fighter select opens with this fighter under the cursor.
+    pub fn light_fighter(&mut self, id: &str, sys: &SystemData) {
+        if let Some(r) = self.roster.as_mut() {
+            r.light(id);
         }
         self.refresh_data(sys);
     }
@@ -1769,6 +1912,9 @@ impl UiScreen {
                 t("common.local").into()
             },
             versus: None,
+            meeting: None,
+            meeting_from: None,
+            meeting_stage: String::new(),
             result: None,
             mem: HashMap::new(),
             settings: SettingsPage {
@@ -1880,7 +2026,9 @@ impl UiScreen {
                         _ => label(0),
                     };
                     d["pick_key"] = Value::from(pick);
-                    d["searching"] = json!(self.ui.text_focused());
+                    let typing = self.ui.text_focused();
+                    d["searching"] = json!(typing);
+                    d["sort_shut"] = json!(typing || d["apart_aside"] == true);
                     d
                 }
                 None => Value::Null,
@@ -1893,7 +2041,7 @@ impl UiScreen {
                 }
                 None => Value::Null,
             },
-            UiKind::Versus => {
+            UiKind::Versus | UiKind::Meeting => {
                 let (setup, left) = match &self.versus {
                     Some(v) => (Some(&v.0), v.1),
                     None => (None, 0),
@@ -1927,10 +2075,33 @@ impl UiScreen {
                 let (stage_name, stage_thumb) = setup
                     .and_then(|s| s.stage.as_ref())
                     .map(|p| stage_card(p))
-                    .unwrap_or_default();
+                    .unwrap_or_else(|| (self.meeting_stage.clone(), String::new()));
+                let card = |i: usize| {
+                    let art = format!("mem:p{}", i + 1);
+                    let has = self.mem.contains_key(&art[4..]);
+                    let m = self.meeting.as_ref()?;
+                    let face = format!("mem:face{}", i + 1);
+                    let photo = self.mem.contains_key(&face[4..]).then_some(&*face);
+                    let mut d =
+                        m.sides[i].data(has.then_some((art.as_str(), self.plates[i])), photo);
+                    d["fighter"] = json!(name(i + 1).to_uppercase());
+                    Some(d)
+                };
+                let meeting = self.meeting.as_ref().map(|m| {
+                    json!({
+                        "label": m.label,
+                        "score": m.score.map(|[a, b]| json!({ "a": a.to_string(), "b": b.to_string() })),
+                        "first": m.score == Some([0, 0]),
+                        "met": m.score.is_some_and(|s| s != [0, 0]),
+                        "pct": self.meeting_pct(left),
+                    })
+                });
                 json!({
                     "p1": side(1),
                     "p2": side(2),
+                    "card1": card(0),
+                    "card2": card(1),
+                    "meeting": meeting,
                     "stage": { "name": stage_name, "thumb": stage_thumb, "has_thumb": !stage_thumb.is_empty() },
                     "countdown": (left + 59) / 60,
                     "profile": self.profile_json(),
@@ -2460,6 +2631,17 @@ impl UiScreen {
         }
     }
 
+    /// The bar under the cards, percent, `left` ticks before the fight.
+    fn meeting_pct(&self, left: i32) -> i32 {
+        let (up, done) = self.meeting_from.unwrap_or_default();
+        let from = (done * 100.0) as i32;
+        if self.versus.is_none() {
+            return from;
+        }
+        let total = (MEETING - up).max(MEETING_END);
+        from + (total - left).clamp(0, total) * (100 - from) / total
+    }
+
     /// The versus screen waits for `waits` (stage?, id, progress): a ring
     /// and PREPARING <NAME> until they are ready (empty: done waiting).
     pub fn set_waiting(&mut self, waits: &[(bool, String, f32)], sys: &SystemData) {
@@ -2470,7 +2652,7 @@ impl UiScreen {
                 let remote = crate::prepare::get().and_then(|p| p.remote(*stage, id));
                 let name = remote
                     .as_ref()
-                    .map_or_else(|| id.replace('_', " "), |r| r.name.clone())
+                    .map_or_else(|| crate::prepare::name_until_ready(id), |r| r.name.clone())
                     .to_uppercase();
                 json!({
                     "on": true,
@@ -2713,6 +2895,7 @@ impl UiScreen {
             // the page waits for one of its answers
             UiKind::Keep => None,
             UiKind::Build => self.build_action("back", sys),
+            UiKind::Meeting if self.arranging() => Some(Transition::Online),
             // the setup and the podium leave; a cup in progress waits for LEAVE
             UiKind::Cup => {
                 let out = self.cup.as_mut().and_then(|p| p.action("back"));
@@ -2852,6 +3035,9 @@ impl UiScreen {
                     .is_some_and(crate::catalogscreen::Page::back) =>
             {
                 sfx(sys.title.cancel_snd);
+                if self.catalog.as_mut().is_some_and(|p| p.cleared()) {
+                    self.ui.set_input("search", "");
+                }
                 self.refresh_data(sys);
                 None
             }
@@ -2871,11 +3057,17 @@ impl UiScreen {
                 sfx(sys.title.cancel_snd);
                 Some(Transition::Title)
             }
+            // (nobody to fight yet: what can be done is on the ONLINE screen)
+            UiKind::Meeting if self.arranging() => {
+                sfx(sys.title.cancel_snd);
+                Some(Transition::Online)
+            }
             // B is a fight button: it must not quit the game, leave a result or the bindings page
             UiKind::Title
             | UiKind::Result
             | UiKind::Controls
             | UiKind::Versus
+            | UiKind::Meeting
             | UiKind::Stages
             | UiKind::Teams(_)
             | UiKind::Debug => None,
@@ -3006,6 +3198,7 @@ impl UiScreen {
                 let (x, y) = rugen_ui::window_to_virtual(self.window, x, y);
                 self.ui.grab(x, y);
             }
+            MouseEvent::Pinch(_) => {}
             MouseEvent::Pull(x, y) => {
                 let from = rugen_ui::window_to_virtual(self.window, 0.0, 0.0);
                 let to = rugen_ui::window_to_virtual(self.window, x, y);
@@ -3078,6 +3271,9 @@ impl UiScreen {
             } else {
                 p.action(rest);
             }
+            if p.cleared() {
+                self.ui.set_input("search", "");
+            }
             self.refresh_data(sys);
             return None;
         }
@@ -3123,6 +3319,9 @@ impl UiScreen {
             return t;
         }
         if let Some(r) = self.roster.as_mut() {
+            if a.starts_with("universe:") {
+                self.ui.set_input("search", "");
+            }
             if a == "search" {
                 self.ui.edit("search");
                 self.refresh_data(sys);
@@ -3733,16 +3932,32 @@ impl UiScreen {
             if *left <= 0 || nav.accept || nav2.accept || nav.back || nav2.back {
                 vs_done = Some(setup.clone());
             }
-            vs_refresh = *left % 60 == 0;
+            // (the cards' page has a bar that fills)
+            let every = if self.meeting.is_some() { 4 } else { 60 };
+            vs_refresh = *left % every == 0;
         }
         if let Some(s) = vs_done {
             // a pick still being prepared in the background: stay on the
             // versus screen with a ring until it is ready
             let waits = crate::prepare::waiting_for(&s);
-            if waits.is_empty() {
+            // an online fight: until the other player is reached and the
+            // files are read (the rest is quick)
+            let left = self.versus.as_ref().map_or(0, |v| v.1);
+            let net = self.next_online().is_some();
+            let reading = net && left > -PATIENCE && crate::prepare::preloading();
+            if waits.is_empty() && !reading && !crate::play::linking(&s) {
                 return Some(Transition::Fight(s));
             }
-            self.set_waiting(&waits, sys);
+            if waits.is_empty() {
+                let line = t("watch.connecting_to_the_match");
+                let on = json!({ "on": true, "line": line, "progress": 0.9 });
+                if on != self.waiting {
+                    self.waiting = on;
+                    self.refresh_data(sys);
+                }
+            } else {
+                self.set_waiting(&waits, sys);
+            }
         }
         if vs_refresh {
             self.refresh_data(sys);
@@ -4296,19 +4511,50 @@ impl Host<'_> {
         if key.starts_with("stagethumb:") {
             return None;
         }
+        // (the small ones come one by one)
+        if key
+            .strip_prefix("card:")
+            .is_some_and(|s| !crate::cardframe::may_load(s))
+        {
+            return None;
+        }
         let loaded: Cached = if let Some(name) = key.strip_prefix("mem:") {
             self.mem
                 .and_then(|m| m.get(name))
                 .filter(|(w, h, _)| *w > 0 && *h > 0)
                 .map(|(w, h, rgba)| {
                     // (the owner's pictures are no pixel art)
-                    let tex = if [*w, *h] == crate::cardart::SIZE {
+                    let smooth = [crate::cardart::SIZE, crate::cardimage::SIZE];
+                    let photo = name == crate::online::PHOTO;
+                    let tex = if photo || smooth.contains(&[*w, *h]) {
                         self.r.add_smooth(*w, *h, rgba)
                     } else {
                         self.r.add_rgba(*w, *h, rgba)
                     };
                     (tex, *w, *h, None)
                 })
+        } else if let Some(spec) = key.strip_prefix("card:") {
+            match crate::cardframe::load(spec) {
+                Ok((w, h, rgba)) => Some((self.r.add_smooth(w, h, &rgba), w, h, None)),
+                Err(e) => {
+                    log::warn!("card frame {spec}: {e:#}");
+                    None
+                }
+            }
+        } else if let Some((rank, file)) = key.strip_prefix("tier:").and_then(|s| s.split_once(':'))
+        {
+            let (path, _) = art_file(self.motif, file);
+            match load_image(&path) {
+                Ok((w, h, mut rgba)) => {
+                    crate::cardframe::dye(&mut rgba, rank);
+                    let tex = self.r.add_smooth(w, h, &rgba);
+                    Some((tex, w.div_ceil(2), h.div_ceil(2), None))
+                }
+                Err(e) => {
+                    log::warn!("ui asset {file}: {e}");
+                    None
+                }
+            }
         } else if let Some(spec) = key.strip_prefix("sff:") {
             let mut it = spec
                 .split(',')
@@ -4540,6 +4786,7 @@ impl Painter for Host<'_> {
             "veil" => Effect::Veil,
             "rift" => Effect::Rift,
             "strike" => Effect::Strike,
+            "trace" => Effect::Trace,
             _ => return,
         };
         let frame = self.frame(dst, fx.skew, clip);

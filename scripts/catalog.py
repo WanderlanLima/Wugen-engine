@@ -7,6 +7,10 @@ brings the release `catalogo` in line with them: every new file is converted
 and tried by the engine (`rugen catalog-item`), its content files, portraits
 and `catalog.json` go up, and what was taken off `conteudo` disappears.
 
+Each kind has a release of its own (`SORTED`); fighters are on `conteudo`.
+What was moved there may still lie on the old one: the copy is not read, and
+nothing is converted again.
+
 `universos.txt` on the same release sorts fighters into the groups of the
 character select, one a line: `SMASH LEAGUE: Kaito, Ryo`. A fighter goes by its
 file's name, its id or its shown name; a line starting with # is a note.
@@ -37,6 +41,9 @@ import zipfile
 
 SOURCE = "conteudo"
 OUTPUT = "catalogo"
+# stages and songs, by what the tag starts with (`conteudo-musicas-2` too)
+MODELS = "conteudo-mapas-3d"
+SORTED = ("conteudo-mapas-2d", MODELS, "conteudo-musicas")
 # GitHub takes 1000 files a release; some places stay free for catalog.json
 # and for what is replaced. When one is full the next is made: catalogo-2...
 # (never `conteudo...`: what the converter makes would be converted again)
@@ -79,6 +86,8 @@ arraste os arquivos e salve com **Update release**. O catálogo é refeito em se
 Para separar os personagens por universo, anexe um `universos.txt` com uma linha para cada: \
 `SMASH LEAGUE: Kaito, Ryo`.
 
+Mapas e músicas têm releases próprios: `conteudo-mapas-2d`, `conteudo-mapas-3d` e `conteudo-musicas`.
+
 Um release aceita até 1000 arquivos de até 2 GB. O Modo Adm do jogo cria o próximo sozinho; à mão, crie outro com a tag `conteudo-2`.
 """
 
@@ -119,6 +128,41 @@ def todo(catalog, assets):
     return [a for a in assets if wanted(a) and key(a) not in catalog["sources"]], [
         k for k in catalog["sources"] if k not in now
     ]
+
+
+def one_each(assets):
+    """(assets, {key of a copy: the asset it is a copy of}): the same file
+    under the same name on a release of `SORTED` and on another counts once.
+    By its bytes too: a fighter and a stage may share a name."""
+    same = lambda a: (a["name"].lower(), a.get("digest"))
+    home = lambda a: a.get("tag", "").startswith(SORTED)
+    there = {same(a): a for a in assets if a.get("digest") and wanted(a) and home(a)}
+    copies = {key(a): there[same(a)] for a in assets if not home(a) and same(a) in there}
+    return [a for a in assets if key(a) not in copies], copies
+
+
+def rehome(catalog, assets, copies):
+    """What came from a file that moved now comes from where it is. True when
+    something changed."""
+    moved = False
+    for old, asset in copies.items():
+        new = key(asset)
+        if old not in catalog["sources"] or any(i["source"] == new for i in catalog["items"]):
+            continue
+        moved = True
+        catalog["failed"] = [f for f in catalog["failed"] if f["source"] != new]
+        catalog["sources"][new] = catalog["sources"].pop(old)
+        for x in catalog["items"] + catalog["failed"]:
+            if x["source"] == old:
+                x["source"] = new
+                if x.get("kind") == "music":
+                    x["url"] = asset["url"]
+    # (what was converted before the engine said it itself)
+    models = {key(a) for a in assets if a.get("tag", "").startswith(MODELS)}
+    for i in catalog["items"]:
+        if i["kind"] == "stage" and "model" not in i and i["source"] in models:
+            i["model"] = moved = True
+    return moved
 
 
 def group_lists(assets):
@@ -417,7 +461,8 @@ def release_assets(rel):
     repo = os.environ["GH_REPO"]
     r = gh("api", "--paginate", f"repos/{repo}/releases/{rel['id']}/assets?per_page=100", "--jq", ".[]")
     return [
-        {"id": a["id"], "name": a["name"], "size": a["size"], "url": a["browser_download_url"], "tag": rel["tag_name"]}
+        {"id": a["id"], "name": a["name"], "size": a["size"], "url": a["browser_download_url"], "tag": rel["tag_name"],
+         "digest": a.get("digest")}
         for a in map(json.loads, r.stdout.splitlines())
         if a["state"] == "uploaded"
     ]
@@ -484,7 +529,8 @@ def sync(a):
     catalog = published()
     if a.retry:
         forget_failures(catalog)
-    assets = source_assets()
+    assets, copies = one_each(source_assets())
+    rehome(catalog, assets, copies)
     new, gone = todo(catalog, assets)
 
     def read(asset):
@@ -589,11 +635,15 @@ def local(a):
 def check(_):
     if release(SOURCE) is None or release(OUTPUT) is None:
         return
-    catalog, assets = published(), source_assets()
+    catalog = published()
+    assets, copies = one_each(source_assets())
+    homes = rehome(catalog, assets, copies)
     new, gone = todo(catalog, assets)
     moved = lists_moved(catalog, assets)
     print(f"{len(new)} novos, {len(gone)} removidos, universos {'mudaram' if moved else 'iguais'}")
-    moved = name_old(catalog) or moved
+    if homes:
+        print("arquivos mudaram de release")
+    moved = name_old(catalog) or moved or homes
     if not new and not gone and not moved:
         sys.exit(3)
 

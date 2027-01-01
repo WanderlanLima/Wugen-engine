@@ -151,6 +151,15 @@ impl FightRules {
         FIGHTERS.into_iter().find(|n| self.has(n))
     }
 
+    /// [`copies`](Self::copies) where nothing but the pick is asked: a
+    /// fighter that may not play as it is comes as its copy.
+    pub fn copies_unasked(&self) -> Copies {
+        match self.copies() {
+            Copies::Asked => Copies::Blocked,
+            c => c,
+        }
+    }
+
     /// When a fighter comes as a copy.
     pub fn copies(&self) -> Copies {
         match self.fighters() {
@@ -415,6 +424,19 @@ mod tests {
             .chain(&FIGHTERS)
             .chain([&CATALOG]);
         FightRules::new(names.map(|n| n.to_string()).collect())
+    }
+
+    #[test]
+    fn a_brisk_match_never_asks_about_a_copy() {
+        let mut names = vec![vec![]];
+        names.extend(FIGHTERS.map(|f| vec![f.to_string()]));
+        for n in names {
+            let r = FightRules::new(n);
+            assert!(r.copies_unasked() != Copies::Asked);
+            if r.copies() != Copies::Asked {
+                assert!(r.copies_unasked() == r.copies());
+            }
+        }
     }
 
     #[test]
