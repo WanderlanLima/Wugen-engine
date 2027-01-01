@@ -50,6 +50,7 @@ n = [0.94, 0.34, 0.3, 0.7]
 [[node]]
 kind = "hbox"
 visible = "not_matchup"
+beside = 30
 x = 48
 y = 24
 w = 860
@@ -77,6 +78,7 @@ gap = 16
 [[node]]
 kind = "panel"
 visible = "here_color"
+beside = 30
 x = 30
 y = 34
 w = 8

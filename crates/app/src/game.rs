@@ -931,18 +931,31 @@ impl Shell {
     /// The menu fingers tap (see [`crate::touch::Menu`]).
     fn touch_menu(&self) -> crate::touch::Menu {
         use crate::touch::Menu;
+        // (Strike's headings make way for it)
+        let strike = self.motif_dir.ends_with("strike");
         match &self.screen {
+            _ if self.pause.is_some() && strike => Menu::Aside,
             _ if self.pause.is_some() => Menu::Pause,
             // (over a notice the corner button closes it)
             Screen::Ui(u) if u.kind == UiKind::Title && !u.covered() => Menu::Title,
             Screen::Ui(u) if matches!(u.kind, UiKind::Select(_)) => Menu::Select,
+            // (Strike has a picture where the others have it)
+            Screen::Ui(u) if u.kind == UiKind::Versus && strike => Menu::Build,
+            Screen::Ui(u) if strike && u.kind != UiKind::Title && u.kind != UiKind::Build => {
+                Menu::Aside
+            }
             Screen::Ui(u) if u.kind == UiKind::Stages => Menu::Stages,
             Screen::Ui(u) if u.kind == UiKind::Build => Menu::Build,
-            // (Strike has a picture where the others have it)
-            Screen::Ui(u) if u.kind == UiKind::Versus && self.motif_dir.ends_with("strike") => {
-                Menu::Build
+            Screen::Online(o) => {
+                let (w, h) = self.gpu.as_ref().map_or((16, 9), |g| g.renderer.size());
+                match o.touch_menu() {
+                    // (on a wide screen the names leave the corner free)
+                    Menu::Matchup if strike && w * 9 >= h * 18 => Menu::Aside,
+                    Menu::Matchup => Menu::Matchup,
+                    _ if strike => Menu::Aside,
+                    menu => menu,
+                }
             }
-            Screen::Online(o) => o.touch_menu(),
             _ => Menu::Other,
         }
     }
@@ -4888,6 +4901,13 @@ impl Shell {
             m.refresh_gpu(&mut g.renderer);
         }
         let menu = self.touch_menu();
+        let size = self.gpu.as_ref().map(|g| g.renderer.size());
+        rugen_ui::make_way(match size {
+            Some((w, h)) if crate::touch::enabled() && !self.touch_pad => {
+                crate::touch::way(w as f32, h as f32, menu)
+            }
+            _ => 0.0,
+        });
         self.sync_fight();
         let sequences = self.macro_sequences();
         // a real gamepad in player 1's hands clears the glass until it is touched

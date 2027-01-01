@@ -684,6 +684,9 @@ pub enum Menu {
     Matchup,
     /// The BUILD page has the place for it drawn (`build.toml`, `leave`).
     Build,
+    /// The corner at the top left: the page's heading stands beside it
+    /// (`beside` in its TOML).
+    Aside,
     Other,
 }
 
@@ -707,10 +710,22 @@ pub fn corner(w: f32, h: f32, menu: Menu) -> (MenuAct, Disc) {
         // the foot, under the buttons
         Menu::Matchup => (MenuAct::Back, w / 2.0, h / 2.0 + 0.448 * u),
         Menu::Build => (MenuAct::Back, 0.033 * w + 0.05 * u, h / 2.0 - 0.425 * u),
+        Menu::Aside => (MenuAct::Back, 0.02 * w + 0.05 * u, 0.056 * u),
         Menu::Other => (MenuAct::Back, w / 2.0 + 0.444 * u, 0.062 * u),
     };
     let r = 0.052 * u;
     (act, Disc { x, y, r })
+}
+
+/// Where the headings of the pages begin beside BACK, in pixels of the
+/// menus' viewport (0: it is not beside them).
+pub fn way(w: f32, h: f32, menu: Menu) -> f32 {
+    if menu != Menu::Aside {
+        return 0.0;
+    }
+    let d = corner(w, h, menu).1;
+    let at = rugen_ui::window_to_virtual((w as u32, h as u32), d.x + d.r, 0.0);
+    at.0 + 10.0
 }
 
 impl Gesture {
@@ -723,7 +738,9 @@ impl Gesture {
 
     pub fn event(&mut self, f: Finger, w: f32, h: f32, menu: Menu) -> Vec<MenuAct> {
         let (act, d) = corner(w, h, menu);
-        let hit = |x: f32, y: f32| (d.dist(x, y) <= d.r * REACH).then_some(act);
+        // (what is under the corner's keeps its edge)
+        let reach = if menu == Menu::Aside { 1.05 } else { REACH };
+        let hit = |x: f32, y: f32| (d.dist(x, y) <= d.r * reach).then_some(act);
         let mut out = Vec::new();
         match f.phase {
             Phase::Down if self.finger.is_none() => {
@@ -1809,6 +1826,22 @@ mod tests {
             go(Phase::Up, 902.0, 500.0),
             [MenuAct::Release, MenuAct::Click(902.0, 500.0)]
         );
+    }
+
+    /// The corner's BACK is over the pages' tabs, which begin at 78 of their
+    /// 720, and the headings begin at its right.
+    #[test]
+    fn back_keeps_to_the_heading() {
+        for (w, h) in [(W, H), (1280.0, 720.0), (2560.0, 1600.0), (2176.0, 1812.0)] {
+            let d = corner(w, h, Menu::Aside).1;
+            let (vw, _) = rugen_ui::viewport((w as u32, h as u32));
+            let k = vw / w;
+            assert!(d.x > d.r && d.y > d.r, "{w}x{h}: on the glass");
+            assert!((d.y + d.r) * k < 78.0, "{w}x{h}: {}", (d.y + d.r) * k);
+            let way = way(w, h, Menu::Aside);
+            assert!(way > (d.x + d.r) * k && way < 130.0, "{w}x{h}: {way}");
+            assert_eq!(super::way(w, h, Menu::Other), 0.0);
+        }
     }
 
     #[test]

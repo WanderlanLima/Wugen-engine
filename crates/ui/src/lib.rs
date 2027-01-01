@@ -167,6 +167,20 @@ fn is_pct(d: &Option<Dim>) -> bool {
     matches!(d, Some(Dim::Pct(s)) if s.trim_end().ends_with('%'))
 }
 
+/// Where the headings may begin, as the bits of an `f32`.
+static WAY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The headings (`beside`) of every page begin at `x` at least, in pixels of
+/// the viewport (0: where they are).
+pub fn make_way(x: f32) {
+    WAY.store(x.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How far a heading whose left side is at `x` moves.
+fn aside(x: f32) -> f32 {
+    (f32::from_bits(WAY.load(std::sync::atomic::Ordering::Relaxed)) - x).max(0.0)
+}
+
 /// A size or position: a number of virtual pixels or a `"50%"` of the parent.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
@@ -500,6 +514,9 @@ pub struct NodeDef {
     pub scale_from: Option<String>,
     /// Particles: the length of each one along its way (`drift`).
     pub trail: Option<f32>,
+    /// Part of the page's heading, whose left side is at this `x`: the
+    /// heading moves aside for the fingers' BACK ([`make_way`]).
+    pub beside: Option<f32>,
     pub children: Vec<NodeDef>,
 }
 
@@ -1967,6 +1984,9 @@ impl Ui {
                 };
             let (frame, extra, grow) = self.dock_frame(n, parent);
             let mut rect = Self::node_rect(n, frame, ctx, p);
+            if let Some(left) = n.beside {
+                rect.x += aside(frame.x + left);
+            }
             if eased && near < 1.0 && (n.w_focus.is_some() || n.h_focus.is_some()) {
                 // on its way between the two sizes
                 let from = Self::node_rect(plain, frame, ctx, p);

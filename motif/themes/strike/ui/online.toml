@@ -50,6 +50,7 @@ n = [0.94, 0.34, 0.3, 0.7]
 [[node]]
 kind = "hbox"
 visible = "not_matchup"
+beside = 30
 x = 48
 y = 24
 w = 860
@@ -77,6 +78,7 @@ gap = 16
 [[node]]
 kind = "panel"
 visible = "here_color"
+beside = 30
 x = 30
 y = 34
 w = 8
@@ -11062,6 +11064,7 @@ visible = "is_arena"
 [[node]]
 kind = "text"
 text = "{arena.name}"
+beside = 48
 x = 48
 y = 18
 w = 560
@@ -11078,6 +11081,7 @@ visible = "is_arena"
 [[node]]
 kind = "text"
 text = "{arena.online}"
+beside = 48
 x = 48
 y = 62
 w = 400
@@ -13978,6 +13982,7 @@ visible = "is_card"
 [[node]]
 kind = "text"
 text = "@arena.my_card"
+beside = 48
 x = 48
 y = 18
 w = 560
@@ -13994,6 +13999,7 @@ visible = "is_card"
 [[node]]
 kind = "text"
 text = "@arena.card_sub"
+beside = 48
 x = 48
 y = 62
 w = 760
@@ -21058,6 +21064,7 @@ visible = "arena.photo.framing"
   [[node.children]]
   kind = "text"
   text = "@arena.photo_title"
+  beside = 72
   x = 72
   y = 18
   w = 900
@@ -21072,6 +21079,7 @@ visible = "arena.photo.framing"
   [[node.children]]
   kind = "text"
   text = "@arena.photo_hint"
+  beside = 72
   x = 72
   y = 64
   w = 1000
@@ -22337,6 +22345,7 @@ visible = "is_quests"
 [[node]]
 kind = "text"
 text = "@arena.quests"
+beside = 48
 x = 48
 y = 20
 w = 560
@@ -22353,6 +22362,7 @@ visible = "is_quests"
 [[node]]
 kind = "text"
 text = "@arena.quests_sub"
+beside = 48
 x = 48
 y = 62
 w = 760

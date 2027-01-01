@@ -577,7 +577,7 @@ impl StageSel {
     }
 
     /// The finger lifted: what it threw coasts on to a whole tile.
-    pub fn release(&mut self) {
+    pub fn let_go(&mut self) {
         let max = self.max_scroll();
         if let Some(s) = self.swipe.as_mut().filter(|s| s.held) {
             s.held = false;
@@ -1458,12 +1458,12 @@ mod tests {
         assert!((s.scroll - from - 5.0).abs() < 1e-3, "{}", s.scroll);
         assert_eq!(s.sel, s.middle(), "the middle one is on display");
         // ... and coasts on to a whole tile when thrown
-        s.release();
+        s.let_go();
         s.advance_scroll();
         // a touch that stops it picks nothing
         s.grab();
         assert!(s.click(9, &lib).is_none());
-        s.release();
+        s.let_go();
         for _ in 0..300 {
             s.advance_scroll();
         }
@@ -1474,13 +1474,13 @@ mod tests {
             s.grab();
             s.pull(dx);
             s.advance_scroll();
-            s.release();
+            s.let_go();
             assert_eq!(s.sel, end);
         }
         // a tap on any tile picks it, without the strip running off
         let still = s.scroll;
         s.grab();
-        s.release();
+        s.let_go();
         assert!(s.hover(s.count() - 3));
         s.advance_scroll();
         assert_eq!(s.scroll, still);

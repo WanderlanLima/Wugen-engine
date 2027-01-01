@@ -110,6 +110,7 @@ enter_time = 10
   [[node.children]]
   kind = "text"
   text = "@pause.pause"
+  beside = 28
   x = 28
   y = 12
   w = 300
@@ -122,6 +123,7 @@ enter_time = 10
   [[node.children]]
   kind = "text"
   text = "@pause.training"
+  beside = 28
   x = 28
   y = 12
   w = 300
@@ -133,6 +135,7 @@ enter_time = 10
 
   [[node.children]]
   kind = "panel"
+  beside = 28
   x = 30
   y = 72
   w = 26
@@ -175,6 +178,7 @@ enter_time = 10
   font = 2
   scale = 0.9
   bank = 11
+  beside = 28
   x = 74
   y = 67
   w = 250

@@ -25,6 +25,7 @@ h = "100%"
 
 [[node]]
 kind = "hbox"
+beside = 48
 x = 48
 y = 26
 w = 840

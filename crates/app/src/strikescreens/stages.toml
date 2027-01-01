@@ -28,6 +28,7 @@ n = [0.4, 0.5, 0.75, 0.9]
 [[node]]
 kind = "text"
 text = "{title}"
+beside = 48
 x = 48
 y = 14
 w = 380
@@ -40,6 +41,7 @@ enter_time = 12
 
 [[node]]
 kind = "panel"
+beside = 48
 x = 50
 y = 64
 w = 26
@@ -84,6 +86,7 @@ text = "{sub}"
 font = 2
 scale = 0.9
 bank = 12
+beside = 48
 x = 94
 y = 60
 w = 380

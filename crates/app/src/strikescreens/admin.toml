@@ -38,6 +38,7 @@ n = [0.86, 0.5, 0.55, 0.7]
 [[node]]
 kind = "panel"
 dock = "left"
+beside = 30
 x = 0
 y = 8
 w = 580

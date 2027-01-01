@@ -3198,7 +3198,7 @@ impl UiScreen {
                     let at = |x: f32| rugen_ui::window_to_virtual(self.window, x, 0.0).0;
                     return st.pull(at(x) - at(0.0));
                 }
-                MouseEvent::Release => return st.release(),
+                MouseEvent::Release => return st.let_go(),
                 _ => {}
             }
         }

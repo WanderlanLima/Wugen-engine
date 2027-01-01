@@ -33,6 +33,7 @@ color = [0.95, 0.94, 0.9, 0.9]
 [[node]]
 kind = "text"
 text = "{title}"
+beside = 48
 x = 48
 y = 26
 w = 840

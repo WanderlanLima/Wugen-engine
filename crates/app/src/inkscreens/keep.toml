@@ -17,6 +17,7 @@ h = "100%"
 [[node]]
 kind = "text"
 text = "{title}"
+beside = 48
 x = 48
 y = 26
 w = 840
