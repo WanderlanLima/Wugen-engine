@@ -143,7 +143,7 @@ const GRAVITY: f32 = 0.21;
 /// A fighter's half width and height, for what touches it.
 const BODY: [f32; 2] = [10.0, 58.0];
 /// It takes one this near, with its enemy no nearer than that.
-const REACH: f32 = 28.0;
+const REACH: f32 = 46.0;
 const PEACE: f32 = 70.0;
 /// A blow sends a light one this fast, along and up.
 const KICK: [f32; 2] = [8.0, 3.2];
