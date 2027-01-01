@@ -1287,4 +1287,16 @@ antigos.
   contra um objeto o quebra e perde 60; o barril explode e deixa fogo.
 - **Ordem:** `props_step` roda depois de `hit_detection`, que zera `gethit`: antes
   dela os acertos se perdiam.
-- **Falta:** chão e pedras do próprio mapa que quebram.
+
+### Chão e peças do mapa que quebram
+
+`crates/sim/src/ruin.rs` (regras), `ground.rs` (`find_things`, `dig`,
+`clear_thing`), `crates/app/src/ruin.rs` (corta e dobra os triângulos). Mesma
+chave `brawl_props`, agora OBJETOS E DESTRUIÇÃO.
+
+- **Crateras:** queda forte, super em quem está no chão, barril e pedra
+  arremessada. No máximo 24 por luta; menores ou nenhuma em ladeira.
+- **Peças:** pedaços soltos do modelo até 210 x 420, com chão por baixo; aguentam
+  `tough` golpes. Jogar o inimigo ou explodir um barril vale 4. As grandes deixam
+  uma pedra para arremessar. Modelos acima de 400 mil triângulos não têm peças.
+- **Duração:** até o fim da luta, entre os rounds também.
