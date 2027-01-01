@@ -13,6 +13,7 @@ background = [0.078, 0.071, 0.063, 1.0]
 [[node]]
 kind = "text"
 text = "{title}"
+beside = 14
 x = 18
 y = 14
 font = 2

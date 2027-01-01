@@ -17,6 +17,7 @@ blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
 [[node]]
 kind = "text"
 text = "{title}"
+beside = 14
 x = 18
 y = 14.575
 font = 2

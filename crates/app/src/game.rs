@@ -934,7 +934,7 @@ impl Shell {
         // (Strike's headings make way for it)
         let strike = self.motif_dir.ends_with("strike");
         match &self.screen {
-            _ if self.pause.is_some() && strike => Menu::Aside,
+            _ if (self.pause.is_some() || self.debug_ui.is_some()) && strike => Menu::Aside,
             _ if self.pause.is_some() => Menu::Pause,
             // (over a notice the corner button closes it)
             Screen::Ui(u) if u.kind == UiKind::Title && !u.covered() => Menu::Title,
