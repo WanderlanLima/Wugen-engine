@@ -938,6 +938,10 @@ impl Shell {
             Screen::Ui(u) if matches!(u.kind, UiKind::Select(_)) => Menu::Select,
             Screen::Ui(u) if u.kind == UiKind::Stages => Menu::Stages,
             Screen::Ui(u) if u.kind == UiKind::Build => Menu::Build,
+            // (Strike has a picture where the others have it)
+            Screen::Ui(u) if u.kind == UiKind::Versus && self.motif_dir.ends_with("strike") => {
+                Menu::Build
+            }
             Screen::Online(o) => o.touch_menu(),
             _ => Menu::Other,
         }

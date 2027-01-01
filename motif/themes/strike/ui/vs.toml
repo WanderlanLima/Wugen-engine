@@ -1,6 +1,6 @@
 # Strike: VERSUS. Coordinates are 1280x720.
-# One slash across the whole screen: P1 under it, P2 over it, their names in
-# opposite corners.
+# One slash across the whole screen, a side to each fighter, one the other's
+# mirror: picture, name at its foot. Where they fight is over the slash.
 # Data: p1/p2 {name name_up art has_art plate cutout team}, stage {name thumb has_thumb},
 # countdown, waiting {on line progress}.
 background = [0.04, 0.04, 0.048, 1.0]
@@ -222,10 +222,10 @@ h = "100%"
 
     [[node.children.children]]
     kind = "panel"
-    x = 70
-    y = 152
+    x = 193
+    y = 58
     w = 430
-    h = 540
+    h = 560
     skew = 123
     radius = 0
     anchor = "tr"
@@ -236,10 +236,10 @@ h = "100%"
     [[node.children.children]]
     kind = "image"
     image = "{p2.art}"
-    x = 96
-    y = 138
+    x = 219
+    y = 44
     w = 430
-    h = 540
+    h = 560
     skew = 123
     crop = "0 0 1 0.86"
     fit = "cover"
@@ -250,10 +250,10 @@ h = "100%"
 
     [[node.children.children]]
     kind = "panel"
-    x = 96
-    y = 138
+    x = 219
+    y = 44
     w = 430
-    h = 540
+    h = 560
     skew = 123
     radius = 0
     anchor = "tr"
@@ -371,9 +371,9 @@ enter_delay = 6
 
 [[node]]
 kind = "panel"
-dock = "right top"
+dock = "right bottom"
 x = 660
-y = 40
+y = 560
 w = 620
 h = 120
 enter = "right"
@@ -494,16 +494,16 @@ enter_delay = 10
 # where they fight
 [[node]]
 kind = "panel"
-dock = "right bottom"
-x = 850
-y = 650
-w = 400
-h = 42
+dock = "top"
+x = 450
+y = 5
+w = 380
+h = 36
 skew = 8
 color = [0.04, 0.04, 0.048, 0.92]
 border = 1.5
 border_color = [1.0, 1.0, 1.0, 0.4]
-enter = "up"
+enter = "fade"
 enter_time = 14
 enter_delay = 10
 visible = "!waiting.on"
@@ -512,7 +512,7 @@ visible = "!waiting.on"
   kind = "icon"
   glyph = "arena"
   x = 20
-  y = 11
+  y = 8
   w = 20
   h = 20
   color = [1.0, 0.31, 0.4, 1.0]
@@ -522,8 +522,8 @@ visible = "!waiting.on"
   text = "@vs.round_1_name"
   x = 52
   y = 0
-  w = 330
-  h = 42
+  w = 312
+  h = 36
   font = 1
   scale = 1.2
   bank = 11
@@ -531,12 +531,12 @@ visible = "!waiting.on"
 # the fight waits for a fighter (or stage) still converting in the background
 [[node]]
 kind = "panel"
-dock = "right bottom"
-x = 830
-y = 632
-w = 420
-h = 64
-skew = 9
+dock = "top"
+x = 450
+y = 5
+w = 380
+h = 36
+skew = 8
 color = [0.04, 0.04, 0.048, 0.94]
 border = 1.5
 border_color = [1.0, 0.31, 0.4, 0.9]
@@ -545,21 +545,21 @@ visible = "waiting.on"
   [[node.children]]
   kind = "ring"
   x = 16
-  y = 10
-  w = 44
-  h = 44
+  y = 5
+  w = 26
+  h = 26
   value = "waiting.progress"
-  border = 6
+  border = 4
   color = [1.0, 1.0, 1.0, 0.18]
   color2 = [1.0, 0.31, 0.4, 1.0]
 
   [[node.children]]
   kind = "text"
   text = "{waiting.line}"
-  font = 2
-  scale = 0.9
+  font = 1
+  scale = 1.2
   bank = 11
-  x = 76
+  x = 52
   y = 0
-  w = 310
-  h = 64
+  w = 312
+  h = 36
