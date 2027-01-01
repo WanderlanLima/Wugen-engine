@@ -569,7 +569,7 @@ mod tests {
     fn every_item_has_a_name_a_picture_and_a_word() {
         let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
         let picture = |key: &str| {
-            let twice = key.replace(".webp", "@2x.webp");
+            let twice = format!("{}@2x.webp", key.trim_end_matches(".webp"));
             let file = [key, &twice].map(|k| motif.join(k));
             let file = file.iter().find(|f| f.exists()).expect(key);
             crate::uiscreen::load_image(file).expect(key);
