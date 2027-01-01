@@ -1271,7 +1271,7 @@ apareciam como uma cor lisa, e a ranqueada rápida os sorteava.
 - **Adversário com mapa 3D:** a luta é a mesma, e o fundo desenhado é o Ink Dojo
   (`StageVisual::for_fight`, só imagem).
 
-## Objetos do Arena Brawl (01/01/2027, só no `modo-3d`)
+## Objetos do Arena Brawl (01/01/2027)
 
 `crates/sim/src/props.rs` (regras) e `crates/app/src/props.rs` (desenho), no
 espírito do `arenaprops` do BEYOND, com peças nossas. Chave `brawl_props`
