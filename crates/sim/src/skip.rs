@@ -133,7 +133,7 @@ impl World {
             channel: -1,
         });
         self.players[i].assert_flags &= !assert::INTRO;
-        self.to_mark(i);
+        self.stand_ready(i);
         self.self_state(i, 0, None, Some(false));
     }
 }

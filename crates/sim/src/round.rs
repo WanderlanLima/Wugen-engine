@@ -369,7 +369,7 @@ impl World {
     }
 
     /// After its intro `i` stands where the round starts.
-    pub(crate) fn to_mark(&mut self, i: usize) {
+    pub(crate) fn stand_ready(&mut self, i: usize) {
         if !self.players[i].asserted(assert::NOINTRORESET) {
             let (x, facing) = self.start_pos(i);
             let x = x / self.local_scale(i);
@@ -408,7 +408,7 @@ impl World {
         } else if self.round.intro > 0 {
             if self.round.intro == cfg.ctrl_time {
                 for &i in &roots {
-                    self.to_mark(i);
+                    self.stand_ready(i);
                 }
             }
             self.round.intro -= 1;
