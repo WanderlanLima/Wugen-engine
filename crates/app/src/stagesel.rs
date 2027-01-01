@@ -583,7 +583,12 @@ impl StageSel {
             s.held = false;
             let speed = s.speed * 0.45 + s.moved * 0.55;
             let to = self.scroll + if s.pulled { speed / COAST } else { 0.0 };
-            s.to = libm::roundf(to).clamp(0.0, max);
+            // (the end is rarely a whole tile)
+            s.to = if to > libm::floorf(max) {
+                max
+            } else {
+                libm::roundf(to).max(0.0)
+            };
         }
     }
 
@@ -1429,6 +1434,10 @@ mod tests {
         assert_eq!(item.thumb(), Some(snap.clone()));
         std::fs::remove_file(&snap).unwrap();
         // the mouse: hover selects, the wheel steps
+        let mut s = StageSel::new(
+            StagePlan::online("kfm".into(), false, ["A".into(), "B".into()]),
+            &lib,
+        );
         assert!(s.hover(3));
         assert_eq!(s.sel, 3);
         assert!(s.hover(5));
@@ -1459,7 +1468,7 @@ mod tests {
             s.advance_scroll();
         }
         assert!(s.scroll > from + 5.0);
-        assert_eq!(s.scroll, libm::roundf(s.scroll));
+        assert!(s.scroll == libm::roundf(s.scroll) || s.scroll == s.max_scroll());
         // both ends have their turn in the middle
         for (dx, end) in [(1e6, 0), (-1e6, s.count() - 1)] {
             s.grab();
