@@ -158,6 +158,10 @@ pub struct Profile {
     /// changes at every start; its key does not.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub online_keys: std::collections::BTreeMap<String, String>,
+    /// Servers an account was just made on, whose fight rules are still to
+    /// be told: once, on going in.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub rules_due: std::collections::BTreeMap<String, bool>,
 }
 
 /// Terms of the online consent dialog. Raise it when they change: every
@@ -225,6 +229,7 @@ impl Profile {
         moved(&mut self.online_ranks, from, to);
         moved(&mut self.online_consent, from, to);
         moved(&mut self.online_keys, from, to);
+        moved(&mut self.rules_due, from, to);
         for r in &mut self.recent_replays {
             if crate::official::same_server(&r.server, from) {
                 r.server = to.to_string();
@@ -265,6 +270,7 @@ impl Default for Profile {
             recent_replays: Vec::new(),
             online_consent: Default::default(),
             online_keys: Default::default(),
+            rules_due: Default::default(),
         }
     }
 }
@@ -3180,10 +3186,22 @@ impl UiScreen {
     /// A scroller that follows the finger is there (window pixels).
     pub fn glides_at(&self, x: f32, y: f32) -> bool {
         let (x, y) = rugen_ui::window_to_virtual(self.window, x, y);
-        self.ui.glides_at(x, y)
+        // (the stages follow a finger wherever it swipes)
+        self.stages.is_some() || self.ui.glides_at(x, y)
     }
 
     pub fn mouse(&mut self, ev: MouseEvent) {
+        if let Some(st) = self.stages.as_mut() {
+            match ev {
+                MouseEvent::Grab(..) => return st.grab(),
+                MouseEvent::Pull(x, _) => {
+                    let at = |x: f32| rugen_ui::window_to_virtual(self.window, x, 0.0).0;
+                    return st.pull(at(x) - at(0.0));
+                }
+                MouseEvent::Release => return st.release(),
+                _ => {}
+            }
+        }
         match ev {
             MouseEvent::Move(x, y) => self.mouse_px = Some((x, y)),
             MouseEvent::Left => {
@@ -3319,7 +3337,8 @@ impl UiScreen {
             return t;
         }
         if let Some(r) = self.roster.as_mut() {
-            if a.starts_with("universe:") {
+            if a.starts_with("universe:") || matches!(a, "sift:all" | "sift:starred" | "sift:here")
+            {
                 self.ui.set_input("search", "");
             }
             if a == "search" {
@@ -4066,7 +4085,7 @@ impl UiScreen {
         for e in events {
             // (the buttons beside the shelves leave the mark where it was)
             if let (Event::Action(a), Some(m)) = (&e, &marked)
-                && matches!(a.as_str(), "sort" | "search" | "random")
+                && matches!(a.as_str(), "sort" | "search" | "random" | "favourite")
             {
                 self.ui.set_focus(Some(m));
             }

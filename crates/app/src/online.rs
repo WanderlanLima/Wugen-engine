@@ -121,10 +121,6 @@ pub struct LastResult {
     pub ack: Option<ResultAck>,
 }
 
-/// The servers whose fight rules were shown since the game opened, with the
-/// rules they had then.
-static RULES_SHOWN: Mutex<Vec<(String, FightRules)>> = Mutex::new(Vec::new());
-
 static LAST_RESULT: Mutex<Option<LastResult>> = Mutex::new(None);
 
 /// The last online match we played, for REPLAYS (share it, save it);
@@ -4343,8 +4339,8 @@ impl OnlineScreen {
             .unwrap_or_else(|| self.server_label(&self.client.server))
     }
 
-    /// Entering a server whose host chose the mechanics: say which they are,
-    /// once, before anybody fights.
+    /// The first time in after making an account on a server whose host chose
+    /// the mechanics: say which they are. Never again after that.
     fn tell_fight_rules(&mut self) {
         let inside = matches!(self.state, State::Lobby | State::Room | State::Queue)
             // (before the search: a ranked match there asks for nothing)
@@ -4352,16 +4348,13 @@ impl OnlineScreen {
         if !inside || self.dialog.is_some() || self.auto.is_some() {
             return;
         }
-        let now = (self.client.server.clone(), self.fight_rules());
-        if now.1.official() {
+        // (they may not have come yet)
+        if self.fight_rules().official()
+            || self.profile.rules_due.remove(&self.client.server).is_none()
+        {
             return;
         }
-        if let Ok(mut l) = RULES_SHOWN.lock() {
-            if l.contains(&now) {
-                return;
-            }
-            l.push(now);
-        }
+        self.profile.save(&self.root);
         self.dialog = Some(self.rules_dialog(0));
     }
 
@@ -8438,6 +8431,9 @@ impl OnlineScreen {
                             self.profile
                                 .online_accounts
                                 .insert(self.client.server.clone(), (r.id, r.key.clone()));
+                            self.profile
+                                .rules_due
+                                .insert(self.client.server.clone(), true);
                             self.profile.save(&self.root);
                         }
                         self.client.key = Some(r.key);
@@ -9034,6 +9030,10 @@ impl OnlineScreen {
         use rugen_net::online::OnlineError;
         match r {
             Ok(s) => {
+                // (one claimed had its first time in already)
+                if kind == AcctForm::Create {
+                    self.profile.rules_due.insert(addr.to_string(), true);
+                }
                 remember_session(&mut self.profile, addr, &s);
                 self.profile.save(&self.root);
                 let view = self.accounts.entry(addr.to_string()).or_default();

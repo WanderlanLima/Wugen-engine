@@ -87,6 +87,7 @@ mod deck;
 mod dojogen;
 mod elements;
 mod events;
+mod favourites;
 mod fieldfont;
 mod fightfx;
 mod fightmsg;

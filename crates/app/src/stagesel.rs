@@ -30,6 +30,23 @@ use crate::versus::Portrait;
 pub const STRIP_TILE: f32 = 184.0;
 const STRIP_GAP: f32 = 12.0;
 const STRIP_PITCH: f32 = STRIP_TILE + STRIP_GAP;
+/// Share of the way left a strip that was thrown goes every tick.
+const COAST: f32 = 0.09;
+
+/// A finger drives the strip, or did last: the strip is where it left it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Swipe {
+    held: bool,
+    /// It moved (a tap does not).
+    pulled: bool,
+    /// It came down on a strip on its way.
+    caught: bool,
+    /// Tiles since the last tick, and the speed that makes.
+    moved: f32,
+    speed: f32,
+    /// Where the strip comes to rest.
+    to: f32,
+}
 /// Thumbnail textures kept alive.
 pub const THUMB_CAP: usize = 64;
 /// Thumbnails turned into textures per frame.
@@ -314,6 +331,7 @@ pub struct StageSel {
     pub sel: usize,
     /// Strip offset in slots (eased toward the selection).
     scroll: f32,
+    swipe: Option<Swipe>,
     strip_w: f32,
     /// Held ←/→ auto-repeat.
     repeat: crate::repeat::Repeat,
@@ -448,6 +466,7 @@ impl StageSel {
             items,
             sel: 0,
             scroll: 0.0,
+            swipe: None,
             strip_w: 1184.0,
             repeat: crate::repeat::Repeat::new(STRIP_REPEAT),
             thumb_tx: Some(thumb_tx),
@@ -512,7 +531,60 @@ impl StageSel {
         }
         self.sel = i;
         self.settle = 0;
+        // (the strip goes to it again, wherever a finger had left it)
+        self.swipe = None;
         true
+    }
+
+    /// How far the strip goes.
+    fn max_scroll(&self) -> f32 {
+        (self.count() as f32 - self.visible()).max(0.0)
+    }
+
+    /// The tile a finger has brought to the middle; near the ends the one
+    /// as far along the strip, so that the first and the last have a turn.
+    fn middle(&self) -> usize {
+        let max = self.max_scroll();
+        let far = if max > 0.0 { self.scroll / max } else { 0.5 };
+        let at = self.scroll + far * (self.visible() - 1.0).max(0.0);
+        (libm::roundf(at).max(0.0) as usize).min(self.count() - 1)
+    }
+
+    /// A finger came down: a strip still on its way stops there, and that
+    /// touch picks nothing.
+    pub fn grab(&mut self) {
+        let caught = self
+            .swipe
+            .as_ref()
+            .is_some_and(|s| !s.held && (s.to - self.scroll).abs() > 0.25);
+        self.swipe = Some(Swipe {
+            held: true,
+            caught,
+            to: self.scroll,
+            ..Default::default()
+        });
+    }
+
+    /// The finger moved `dx` pixels: the strip under it does too.
+    pub fn pull(&mut self, dx: f32) {
+        let max = self.max_scroll();
+        if let Some(s) = self.swipe.as_mut().filter(|s| s.held) {
+            let was = self.scroll;
+            self.scroll = (was - dx / STRIP_PITCH).clamp(0.0, max);
+            s.moved += self.scroll - was;
+            s.pulled = true;
+        }
+    }
+
+    /// The finger lifted: what it threw coasts on to a whole tile.
+    pub fn release(&mut self) {
+        let max = self.max_scroll();
+        if let Some(s) = self.swipe.as_mut().filter(|s| s.held) {
+            s.held = false;
+            let speed = s.speed * 0.45 + s.moved * 0.55;
+            let to = self.scroll + if s.pulled { speed / COAST } else { 0.0 };
+            s.to = libm::roundf(to).clamp(0.0, max);
+        }
     }
 
     /// One visible strip-width of stages.
@@ -529,18 +601,21 @@ impl StageSel {
     /// The mouse rests on strip tile `index` (0 = RANDOM): it becomes the
     /// selection. True when it moved.
     pub fn hover(&mut self, index: usize) -> bool {
-        self.select(index)
+        // (under a finger the strip stays where the finger left it)
+        let swipe = self.swipe.take();
+        let moved = !swipe.as_ref().is_some_and(|s| s.caught) && self.select(index);
+        self.swipe = swipe;
+        moved
     }
 
-    /// A click on strip tile `index`: picks it when it is the selection
-    /// (hover already made it one), else selects it.
+    /// A click or a tap on strip tile `index` picks it, unless that touch
+    /// only stopped the strip.
     pub fn click(&mut self, index: usize, lib: &Library) -> Option<Transition> {
-        if index == self.sel {
-            self.confirm(|| lib.default_stage())
-        } else {
-            self.select(index);
-            None
+        if self.swipe.as_ref().is_some_and(|s| s.caught) {
+            return None;
         }
+        self.hover(index);
+        self.confirm(|| lib.default_stage())
     }
 
     /// The wheel over the screen: one stage per notch (down = next). True
@@ -700,6 +775,27 @@ impl StageSel {
 
     /// Ease the strip toward the selection (~120 ms) and pick the tiles to show.
     fn advance_scroll(&mut self) {
+        if let Some(mut s) = self.swipe.take() {
+            let was = self.scroll;
+            let moving = if s.held {
+                s.speed = s.speed * 0.45 + s.moved * 0.55;
+                std::mem::take(&mut s.moved) != 0.0
+            } else {
+                let d = s.to - was;
+                self.scroll = if d.abs() < 0.002 {
+                    s.to
+                } else {
+                    was + d * COAST
+                };
+                self.scroll != was
+            };
+            // what comes to the middle is the one on display
+            if moving && s.pulled {
+                self.select(self.middle());
+            }
+            self.swipe = Some(s);
+            return;
+        }
         let target = self.target_scroll();
         let d = target - self.scroll;
         // 1 - e^(-dt/τ) with τ = 40 ms at 60 Hz: ~95 % of the way in 120 ms
@@ -1332,21 +1428,59 @@ mod tests {
         std::fs::write(&snap, b"png").unwrap();
         assert_eq!(item.thumb(), Some(snap.clone()));
         std::fs::remove_file(&snap).unwrap();
-        // the mouse: hover selects, a click on the selection picks, the wheel steps
-        let mut s = StageSel::new(
-            StagePlan::online("kfm".into(), false, ["A".into(), "B".into()]),
-            &lib,
-        );
+        // the mouse: hover selects, the wheel steps
         assert!(s.hover(3));
         assert_eq!(s.sel, 3);
-        assert!(s.click(5, &lib).is_none(), "a click elsewhere selects");
-        assert_eq!(s.sel, 5);
+        assert!(s.hover(5));
         assert!(s.wheel(-1.0));
         assert_eq!(s.sel, 6, "down = next");
         assert!(s.wheel(2.0));
         assert_eq!(s.sel, 4);
         assert!(s.wheel(0.4), "a small notch still steps");
         assert_eq!(s.sel, 3);
+        // a finger: the strip moves as far as it does ...
+        s.scroll = s.target_scroll();
+        let from = s.scroll;
+        s.grab();
+        for _ in 0..10 {
+            s.pull(-STRIP_PITCH / 2.0);
+            s.advance_scroll();
+        }
+        assert!((s.scroll - from - 5.0).abs() < 1e-3, "{}", s.scroll);
+        assert_eq!(s.sel, s.middle(), "the middle one is on display");
+        // ... and coasts on to a whole tile when thrown
+        s.release();
+        s.advance_scroll();
+        // a touch that stops it picks nothing
+        s.grab();
+        assert!(s.click(9, &lib).is_none());
+        s.release();
+        for _ in 0..300 {
+            s.advance_scroll();
+        }
+        assert!(s.scroll > from + 5.0);
+        assert_eq!(s.scroll, libm::roundf(s.scroll));
+        // both ends have their turn in the middle
+        for (dx, end) in [(1e6, 0), (-1e6, s.count() - 1)] {
+            s.grab();
+            s.pull(dx);
+            s.advance_scroll();
+            s.release();
+            assert_eq!(s.sel, end);
+        }
+        // a tap on any tile picks it, without the strip running off
+        let still = s.scroll;
+        s.grab();
+        s.release();
+        assert!(s.hover(s.count() - 3));
+        s.advance_scroll();
+        assert_eq!(s.scroll, still);
+        // (a key takes the strip along again)
+        assert_eq!(s.key(&Key::Named(NamedKey::Home)), Some(true));
+        for _ in 0..300 {
+            s.advance_scroll();
+        }
+        assert_eq!(s.scroll, 0.0);
         assert!(matches!(
             s.click(3, &lib),
             Some(Transition::OnlinePicked(..))

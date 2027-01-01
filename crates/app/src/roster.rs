@@ -108,6 +108,16 @@ enum Sort {
     Recent,
 }
 
+/// Which fighters the roster shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sift {
+    All,
+    /// Those with the player's star.
+    Starred,
+    /// Those kept on this device.
+    Here,
+}
+
 /// Each side's team: its mode and how many fighters it brings.
 pub type Team = (TeamMode, usize);
 
@@ -221,6 +231,10 @@ pub struct Roster {
     /// for, and ALL not tapped since.
     apart: bool,
     sort: Sort,
+    sift: Sift,
+    /// The window with what to show and in which order is open.
+    sift_open: bool,
+    starred: crate::favourites::Favourites,
     /// Cell under the cursor / focus (index into `cells`).
     hover: Option<usize>,
     /// Cell under the second player's cursor (dual select).
@@ -426,6 +440,9 @@ impl Roster {
             query: String::new(),
             apart: false,
             sort: Sort::Universe,
+            sift: Sift::All,
+            sift_open: false,
+            starred: crate::favourites::Favourites::load(&lib.root),
             hover: None,
             hover2: None,
             hover_slot: [Slot::Empty; 2],
@@ -624,6 +641,19 @@ impl Roster {
         let support = self.full(side).then_some(side);
         let extras = self.extras_on();
         let universe = self.universe.filter(|_| !extras);
+        // (when none of those can fight now: anyone)
+        if self.sifted() != Sift::All {
+            let ok = |&i: &usize| {
+                !is_broken(&self.cells[i].manifest)
+                    && self.cells[i].pending.is_none()
+                    && support.is_none_or(|s| !self.taken(s, i))
+            };
+            let pool: Vec<usize> = self.order.iter().copied().filter(ok).collect();
+            if !pool.is_empty() {
+                let k = self.rand(pool.len());
+                return Some(pool[k]);
+            }
+        }
         self.random_among(extras, universe, support)
     }
 
@@ -686,7 +716,25 @@ impl Roster {
 
     /// What is on show is one list, not the universes.
     fn one_list(&self) -> bool {
-        self.apart || !self.query.is_empty()
+        self.apart || !self.query.is_empty() || self.sifted() == Sift::Starred
+    }
+
+    /// What the fighters are sifted by now: a search looks at all of them.
+    fn sifted(&self) -> Sift {
+        if self.apart || !self.query.is_empty() {
+            Sift::All
+        } else {
+            self.sift
+        }
+    }
+
+    fn passes(&self, cell: usize, sift: Sift) -> bool {
+        let c = &self.cells[cell];
+        match sift {
+            Sift::All => true,
+            Sift::Starred => self.starred.has(&c.manifest.id),
+            Sift::Here => c.remote.is_none(),
+        }
     }
 
     /// Fighters of the list on show, before the search.
@@ -709,6 +757,13 @@ impl Roster {
 
     /// In the place of the cards: why there are none.
     fn notice(&self) -> &'static str {
+        if self.order.is_empty() {
+            match self.sifted() {
+                Sift::Starred => return t("select.no_favourites"),
+                Sift::Here => return t("select.no_downloads"),
+                Sift::All => {}
+            }
+        }
         let none = self.apart && self.total() == 0;
         let c = crate::catalog::get().filter(|_| none);
         c.map_or("", |c| c.extras_notice())
@@ -717,8 +772,9 @@ impl Roster {
     /// Forms share a card: on shelves with one cursor (a second player has no
     /// button to open them). What a search finds shares one too: the card
     /// shows the form that was found.
+    /// (Every favourite has a card of its own.)
     fn stacks(&self) -> bool {
-        self.shelved() && !self.dual()
+        self.shelved() && !self.dual() && self.sifted() != Sift::Starred
     }
 
     /// Sort the cells into cards again.
@@ -791,6 +847,14 @@ impl Roster {
         if !std::mem::take(&mut self.refocus) {
             return None;
         }
+        if self.sift_open {
+            let on = match self.sift {
+                Sift::All => "sift_all",
+                Sift::Starred => "sift_starred",
+                Sift::Here => "sift_here",
+            };
+            return Some(on.into());
+        }
         if self.forms_open {
             let c = self.hover?;
             let k = self.card(c).iter().position(|&i| i == c)?;
@@ -811,8 +875,12 @@ impl Roster {
         } else {
             &q
         };
+        let sift = self.sifted();
         let mut order: Vec<usize> = (0..self.cells.len())
             .filter(|&i| {
+                if !self.passes(i, sift) {
+                    return false;
+                }
                 if self.is_extra(i) != extras {
                     return false;
                 }
@@ -1176,7 +1244,10 @@ impl Roster {
     /// Back / Esc: take back `side`'s pick (None: the last pick made on this
     /// screen). False when there was nothing to take back (leave the screen).
     pub fn cancel(&mut self, side: Option<usize>) -> bool {
-        if self.joining.take().is_some() || std::mem::take(&mut self.forms_open) {
+        if std::mem::take(&mut self.sift_open)
+            || self.joining.take().is_some()
+            || std::mem::take(&mut self.forms_open)
+        {
             self.refocus = true;
             return true;
         }
@@ -1266,7 +1337,8 @@ impl Roster {
         let waiting = self.mode == Mode::Training
             && self.picking == 1
             && !self.done(1)
-            && self.colouring[1].is_none();
+            && self.colouring[1].is_none()
+            && !self.sift_open;
         if !waiting || active {
             self.partner_idle = 0;
             return Outcome::None;
@@ -1587,7 +1659,7 @@ impl Roster {
             }
             ("forms", "open") => {
                 self.colouring[self.picking.min(1)] = None;
-                self.forms_open = self.hover.is_some() && !self.dual();
+                self.forms_open = self.hover.is_some() && self.stacks();
                 self.refocus = true;
             }
             ("forms", _) => {
@@ -1646,6 +1718,89 @@ impl Roster {
         self.show(cell);
     }
 
+    /// The list changed: the fighter on display stays when it is one of it,
+    /// else CONFIRM takes the first one there.
+    fn land(&mut self) {
+        let there = |s: &Slot| self.shelved() && *s == self.hover_slot[0];
+        if self.slots.iter().any(there) {
+            return;
+        }
+        self.hover = self.slots.iter().find_map(|s| match s {
+            Slot::Char(c) => Some(*c),
+            _ => None,
+        });
+        self.hover2 = self.hover;
+        self.hover_slot = [self.hover.map_or(Slot::Random, Slot::Char); 2];
+    }
+
+    /// The window of what to show and in which order: a choice closes it.
+    fn sift_by(&mut self, what: &str) -> Outcome {
+        self.sift_open = what == "open" && self.joining.is_none();
+        self.refocus = true;
+        let (sift, sort) = match what {
+            "all" => (Some(Sift::All), None),
+            "starred" => (Some(Sift::Starred), None),
+            "here" => (Some(Sift::Here), None),
+            "universe" => (None, Some(Sort::Universe)),
+            "name" => (None, Some(Sort::Name)),
+            "author" => (None, Some(Sort::Author)),
+            "recent" => (None, Some(Sort::Recent)),
+            _ => return Outcome::Refresh,
+        };
+        self.colouring = Default::default();
+        if let Some(s) = sift {
+            self.sift = s;
+            self.universe = None;
+            self.query.clear();
+            self.apart = false;
+            // (the cards show what is kept, not what was looked at before)
+            self.form.clear();
+        }
+        self.sort = sort.unwrap_or(self.sort);
+        self.reorder();
+        self.land();
+        self.refocus = true;
+        Outcome::Refresh
+    }
+
+    /// The window, its counts, and what its button says.
+    fn sift_json(&self) -> Value {
+        let of = |s: Sift| {
+            (0..self.cells.len())
+                .filter(|&i| !self.is_extra(i) && self.passes(i, s))
+                .count()
+        };
+        let now = self.sifted();
+        json!({
+            "open": self.sift_open,
+            "line": match now {
+                Sift::All => self.sort_label(),
+                Sift::Starred => t("select.favourites"),
+                Sift::Here => t("select.downloaded"),
+            },
+            "on": now != Sift::All,
+            "all": now == Sift::All,
+            "starred": now == Sift::Starred,
+            "here": now == Sift::Here,
+            "n_all": of(Sift::All),
+            "n_starred": of(Sift::Starred),
+            "n_here": of(Sift::Here),
+            "universe": self.sort == Sort::Universe,
+            "name": self.sort == Sort::Name,
+            "author": self.sort == Sort::Author,
+            "recent": self.sort == Sort::Recent,
+        })
+    }
+
+    fn sort_label(&self) -> &'static str {
+        t(match self.sort {
+            Sort::Universe => "select.sort_universe",
+            Sort::Name => "select.sort_name",
+            Sort::Author => "select.sort_author",
+            Sort::Recent => "select.sort_recent",
+        })
+    }
+
     pub fn action(&mut self, a: &str) -> Outcome {
         let (head, arg) = a.split_once(':').unwrap_or((a, ""));
         match head {
@@ -1678,18 +1833,20 @@ impl Roster {
                 self.query.clear();
                 self.apart = false;
                 self.reorder();
-                // the fighter on display stays when it is one of these
-                let there = |s: &Slot| self.shelved() && *s == self.hover_slot[0];
-                if self.slots.iter().any(there) {
-                    return Outcome::Refresh;
+                self.land();
+                Outcome::Refresh
+            }
+            "sift" => self.sift_by(arg),
+            // the star of the fighter on display
+            "favourite" => {
+                if let Some(c) = self.hover {
+                    let id = self.cells[c].manifest.id.clone();
+                    self.starred.turn(&id, &self.lib.root);
+                    if self.sifted() == Sift::Starred {
+                        self.reorder();
+                        self.land();
+                    }
                 }
-                // CONFIRM takes the fighter on display: one of these
-                self.hover = self.slots.iter().find_map(|s| match s {
-                    Slot::Char(c) => Some(*c),
-                    _ => None,
-                });
-                self.hover2 = self.hover;
-                self.hover_slot = [self.hover.map_or(Slot::Random, Slot::Char); 2];
                 Outcome::Refresh
             }
             "unpick" => {
@@ -1765,6 +1922,7 @@ impl Roster {
             }
             // an empty slot: nothing to pick
             "search" | "empty" => Outcome::None,
+            "sort" if self.shelved() => self.sift_by("open"),
             "sort" => {
                 self.sort = match self.sort {
                     Sort::Universe => Sort::Name,
@@ -2078,6 +2236,7 @@ impl Roster {
                     && (said.is_some_and(|f| f.star)
                         || week == Some(crate::panel::id_key(&m.id).as_str()));
                 v["event"] = Value::from(event);
+                v["fav"] = Value::from(self.passes(c, Sift::Starred));
                 v["star"] = Value::from(star);
                 v["new"] = Value::from(!event && !star && said.is_some_and(|f| f.new));
                 v["name_up"] = Value::from(m.display_name.to_uppercase());
@@ -2201,7 +2360,7 @@ impl Roster {
         json!({
             "open": self.forms_open,
             "strip": many && picking && !self.forms_open && self.stacks(),
-            "can": picking && self.supporting(None).is_none(),
+            "can": picking && self.supporting(None).is_none() && self.stacks(),
             "many": many,
             "name": card.first().map_or(String::new(), |&c| name(c)),
             "count": tf("select.n_variants", &[("n", &card.len())]),
@@ -2820,12 +2979,12 @@ impl Roster {
             "beside2": lead == Some(0) && self.mode != Mode::Online,
             "query": self.query,
             "universes": self.universes_json(),
-            "sort": crate::lang::t(match self.sort {
-                Sort::Universe => "select.sort_universe",
-                Sort::Name => "select.sort_name",
-                Sort::Author => "select.sort_author",
-                Sort::Recent => "select.sort_recent",
-            }),
+            "sort": self.sort_label(),
+            "sift": self.sift_json(),
+            "starred": self.hover.is_some_and(|c| self.passes(c, Sift::Starred)),
+            "can_star": self.hover.is_some()
+                && self.supporting(None).is_none()
+                && self.joining.is_none(),
             "profile": serde_json::to_value(profile).unwrap_or(Value::Null),
             "rating": profile.rating_text(),
         })
@@ -3108,6 +3267,61 @@ mod tests {
         assert_eq!(rows(&two), rows(&r));
         two.set_cpu([false, false]);
         assert_eq!(two.slots.len(), 7);
+        clear_paper(&r);
+    }
+
+    /// The window sifts the roster, and a star is kept.
+    #[test]
+    fn a_window_sifts_and_sorts() {
+        let ids = ["Goku", "Naruto", "GokuSSB", "GokuUI", "Sasuke", "Piccolo"];
+        let mut r = paper(Mode::Arcade, &ids, "sift");
+        r.cells[1].remote = Some(1);
+        r.cells[2].remote = Some(1);
+        let flat = |r: &Roster| -> Vec<String> { rows(r).into_iter().flat_map(|w| w.1).collect() };
+        // its button opens it, BACK shuts it and leaves the rest alone
+        r.action("sort");
+        assert!(r.sift_open);
+        assert_eq!(r.take_refocus().as_deref(), Some("sift_all"));
+        assert!(r.cancel(None) && !r.sift_open);
+        // nobody has a star yet
+        r.action("sift:starred");
+        assert!(!r.sift_open, "a choice shuts it");
+        assert_eq!(flat(&r), ["?"]);
+        assert_eq!(r.hover, None);
+        assert!(!r.notice().is_empty());
+        // two forms of one fighter: both show
+        r.action("sift:all");
+        for c in [0, 3, 4] {
+            r.show(c);
+            r.action("favourite");
+        }
+        r.action("sift:starred");
+        assert_eq!(flat(&r), ["Goku", "GokuUI", "Sasuke", "?"]);
+        assert_eq!(r.hover, Some(4), "the one on display stays");
+        r.action("forms:open");
+        assert!(!r.forms_open);
+        // taking the star back takes it off the list, CONFIRM has another
+        r.action("favourite");
+        assert_eq!(flat(&r), ["Goku", "GokuUI", "?"]);
+        assert_eq!(r.hover, Some(0));
+        // kept for the next visit
+        let again = paper(Mode::Arcade, &ids, "sift");
+        assert!(again.passes(3, Sift::Starred) && !again.passes(4, Sift::Starred));
+        // what is on the device, in its universes, its forms on one card
+        r.action("sift:here");
+        assert_eq!(flat(&r), ["Goku", "Piccolo", "Sasuke", "?"]);
+        let d = r.data(&Profile::default(), "");
+        assert_eq!(d["sift"]["here"], true);
+        assert_eq!(d["sift"]["n_here"], 4);
+        for _ in 0..40 {
+            let c = r.random_shown(0).unwrap();
+            assert!(r.cells[c].remote.is_none());
+        }
+        r.action("sift:name");
+        assert_eq!(r.sort_label(), t("select.sort_name"));
+        assert_eq!(flat(&r), ["Goku", "Piccolo", "Sasuke", "?"]);
+        r.action("sift:all");
+        assert_eq!(flat(&r).len(), 5);
         clear_paper(&r);
     }
 
