@@ -112,6 +112,39 @@ impl Crater {
     }
 }
 
+/// The cells (of a map `w` wide) that `own` goes all around: a trunk is often
+/// a pipe with nothing in it.
+fn enclosed(own: &[u32], w: usize) -> Vec<u32> {
+    let at = |c: u32| (c as usize % w, c as usize / w);
+    let (mut lo, mut hi) = ((usize::MAX, usize::MAX), (0, 0));
+    for (x, z) in own.iter().map(|c| at(*c)) {
+        lo = (lo.0.min(x), lo.1.min(z));
+        hi = (hi.0.max(x), hi.1.max(z));
+    }
+    if own.is_empty() {
+        return Vec::new();
+    }
+    // with a margin all around, from whose corner the outside is filled
+    let (wide, deep) = (hi.0 - lo.0 + 3, hi.1 - lo.1 + 3);
+    let mut seen = vec![false; wide * deep];
+    for (x, z) in own.iter().map(|c| at(*c)) {
+        seen[(z - lo.1 + 1) * wide + x - lo.0 + 1] = true;
+    }
+    let mut next = vec![(0, 0)];
+    while let Some((x, z)) = next.pop() {
+        if x >= wide || z >= deep || std::mem::replace(&mut seen[z * wide + x], true) {
+            continue;
+        }
+        next.extend([(x + 1, z), (x, z + 1)]);
+        next.extend((x > 0).then(|| (x - 1, z)));
+        next.extend((z > 0).then(|| (x, z - 1)));
+    }
+    (0..seen.len())
+        .filter(|k| !seen[*k])
+        .map(|k| ((k / wide + lo.1 - 1) * w + k % wide + lo.0 - 1) as u32)
+        .collect()
+}
+
 /// What can break is no wider and no higher than this, with all that hangs
 /// together with it; and no lower than that.
 const THING: [f32; 2] = [210.0, 420.0];
@@ -498,6 +531,8 @@ impl Ground {
                     own[n].extend(low.map(|b| b.cell));
                 }
             }
+            let inside = enclosed(&own[n], size[0]);
+            own[n].extend(inside);
             own[n].sort_unstable();
             own[n].dedup();
             for c in &own[n] {

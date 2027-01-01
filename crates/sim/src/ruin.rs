@@ -401,6 +401,24 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_left_inside_a_hollow_trunk() {
+        let mut t = flat([0.0, 0.0], 900.0, 0.0).to_vec();
+        let mut trunk = block([100.0, 0.0], 40.0, 120.0);
+        trunk.truncate(8); // its sides only
+        t.extend(trunk);
+        let mut g = Ground::read(t.iter().copied(), 1.0).expect("a floor");
+        let all: Vec<_> = t.iter().map(|t| (*t, true)).collect();
+        g.find_things(&all, 1.0);
+        assert_eq!(g.things.len(), 1, "{:?}", g.things);
+        assert!(!g.open([100.0, 0.0]), "no way in");
+        g.clear_thing(0);
+        for x in 50..150 {
+            let at = [x as f32, 0.0];
+            assert!(g.open(at) && g.at(at) == Some(0.0), "{at:?}");
+        }
+    }
+
+    #[test]
     fn one_over_nothing_stays() {
         // a floor with a hole in it, and a block that hides that
         let mut t = Vec::new();
