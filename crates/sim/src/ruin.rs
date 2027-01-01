@@ -402,19 +402,22 @@ mod tests {
 
     #[test]
     fn nothing_is_left_inside_a_hollow_trunk() {
-        let mut t = flat([0.0, 0.0], 900.0, 0.0).to_vec();
-        let mut trunk = block([100.0, 0.0], 40.0, 120.0);
-        trunk.truncate(8); // its sides only
-        t.extend(trunk);
-        let mut g = Ground::read(t.iter().copied(), 1.0).expect("a floor");
-        let all: Vec<_> = t.iter().map(|t| (*t, true)).collect();
-        g.find_things(&all, 1.0);
-        assert_eq!(g.things.len(), 1, "{:?}", g.things);
-        assert!(!g.open([100.0, 0.0]), "no way in");
-        g.clear_thing(0);
-        for x in 50..150 {
-            let at = [x as f32, 0.0];
-            assert!(g.open(at) && g.at(at) == Some(0.0), "{at:?}");
+        // a low one may be jumped into, one that ends too high may not
+        for (high, up, way_in) in [(80.0, 0.0, true), (414.0, 8.0, false)] {
+            let mut t = flat([0.0, 0.0], 900.0, 0.0).to_vec();
+            let mut trunk = block([100.0, 0.0], 40.0, high);
+            trunk.truncate(8); // its sides only
+            t.extend(trunk.iter().map(|t| t.map(|[x, y, z]| [x, y + up, z])));
+            let mut g = Ground::read(t.iter().copied(), 1.0).expect("a floor");
+            let all: Vec<_> = t.iter().map(|t| (*t, true)).collect();
+            g.find_things(&all, 1.0);
+            assert_eq!(g.things.len(), 1, "{:?}", g.things);
+            assert_eq!(g.open([100.0, 0.0]), way_in, "{high}");
+            g.clear_thing(0);
+            for x in 50..150 {
+                let at = [x as f32, 0.0];
+                assert!(g.open(at) && g.at(at) == Some(0.0), "{high}: {at:?}");
+            }
         }
     }
 
