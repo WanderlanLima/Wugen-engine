@@ -757,6 +757,25 @@ impl Touch {
             if let Some(v) = item {
                 hud.pic(r, &item_pic(v.id), (d.x, d.y), [d.r * ITEM; 2], white);
             }
+            if i == 0 && (view.takes || view.throws) {
+                // (it is no blow now)
+                let word = if view.throws {
+                    t("special.throw")
+                } else {
+                    t("special.take")
+                };
+                let gold = [1.0, 0.85, 0.2, a.max(0.8 * solid)];
+                arc(r, d, [1.12, 0.09], [0.0, 1.0], gold);
+                write(
+                    r,
+                    art,
+                    (d.x, d.y + d.r * 0.62),
+                    [1.7, 0.42],
+                    d.r,
+                    word,
+                    gold,
+                );
+            }
             match i {
                 i if i < LETTERS => {
                     // how much of each side's ki is there

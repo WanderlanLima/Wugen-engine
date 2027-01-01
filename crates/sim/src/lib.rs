@@ -37,6 +37,7 @@ pub mod pad;
 pub mod perks;
 pub mod player;
 pub mod projectile;
+pub mod props;
 pub mod round;
 pub mod rush;
 pub mod scale;

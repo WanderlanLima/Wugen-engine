@@ -160,6 +160,10 @@ pub(crate) struct Bout {
     stuck: i32,
     /// How far it went last tick ([`crate::elements`]).
     pub slide: [f32; 2],
+    /// A is down, and is not for the fighter until it is let go
+    /// ([`crate::props`]).
+    pub grip: bool,
+    pub mute: bool,
 }
 
 impl Bout {
@@ -222,7 +226,7 @@ impl World {
     }
 
     /// The middle of the fight's ground.
-    fn brawl_home(&self) -> [f32; 2] {
+    pub(crate) fn brawl_home(&self) -> [f32; 2] {
         self.free.ground.as_ref().map_or([0.0; 2], |g| g.home)
     }
 
@@ -413,7 +417,7 @@ impl World {
     }
 
     /// How high `i`'s feet are, over everything.
-    fn feet(&self, i: usize) -> f32 {
+    pub(crate) fn feet(&self, i: usize) -> f32 {
         self.walker(i).y - self.players[i].pos[1].min(0.0) * self.local_scale(i)
     }
 

@@ -2027,6 +2027,10 @@ fight_messages_how = "Otomatis. Pesan hanya memberi tahu, tidak mengubah pertaru
 fight_messages_when = "Pesan bahaya muncul saat nyawa seperempat atau kurang: mainlah hati-hati. Pesan serangan balik berarti kamu mengenai lawan di tengah serangannya."
 
 [special]
+rule_props = "BENDA DAN BATU"
+rule_props_desc = "Ambil dan lempar batu, peti, dan tong; serangan menghancurkannya"
+take = "AMBIL"
+throw = "LEMPAR"
 watch_flat = "LAGA 2D"
 watch_desc = "Dua fighter CPU bermain dan kamu menggerakkan kamera"
 rules = "MEKANIK"

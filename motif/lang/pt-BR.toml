@@ -2027,6 +2027,10 @@ fight_messages_how = "É automático. Os avisos só informam: não mudam a luta.
 fight_messages_when = "PERIGO aparece com um quarto da vida ou menos: hora de jogar com cuidado. Contra-ataque avisa que você acertou o rival no meio do golpe dele."
 
 [special]
+rule_props = "OBJETOS E PEDRAS"
+rule_props_desc = "Pegue e jogue pedras, caixas e barris; golpes quebram tudo"
+take = "PEGAR"
+throw = "JOGAR"
 watch_flat = "LUTA 2D"
 watch_desc = "Dois lutadores da CPU lutam e você controla a câmera"
 rules = "MECÂNICAS"

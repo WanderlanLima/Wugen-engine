@@ -2029,6 +2029,10 @@ fight_messages_how = "Es automático. Los avisos solo informan: no cambian el co
 fight_messages_when = "PELIGRO aparece con un cuarto de vida o menos: juega con cuidado. Contraataque indica que alcanzaste al rival en medio de su golpe."
 
 [special]
+rule_props = "OBJETOS Y ROCAS"
+rule_props_desc = "Coge y lanza rocas, cajas y barriles; los golpes los rompen"
+take = "COGER"
+throw = "LANZAR"
 watch_flat = "COMBATE 2D"
 watch_desc = "Dos personajes de la CPU luchan y tú mueves la cámara"
 rules = "MECÁNICAS"

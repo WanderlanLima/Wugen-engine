@@ -132,6 +132,7 @@ mod play;
 mod playercard;
 mod practice;
 mod prepare;
+mod props;
 mod publiclist;
 mod reel;
 mod repeat;

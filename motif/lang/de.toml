@@ -2027,6 +2027,10 @@ fight_messages_how = "Automatisch. Die Hinweise informieren nur und ändern den 
 fight_messages_when = "Der Gefahr-Hinweis kommt ab einem Viertel Leben: Spiele vorsichtig. Der Konter-Hinweis heißt, du hast den Gegner mitten im Angriff erwischt."
 
 [special]
+rule_props = "OBJEKTE UND FELSEN"
+rule_props_desc = "Felsen, Kisten und Fässer aufheben und werfen; Schläge zerbrechen sie"
+take = "NEHMEN"
+throw = "WERFEN"
 watch_flat = "2D-KAMPF"
 watch_desc = "Zwei CPU-Charaktere kämpfen und du bewegst die Kamera"
 rules = "MECHANIKEN"

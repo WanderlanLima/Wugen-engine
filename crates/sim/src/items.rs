@@ -477,6 +477,18 @@ impl World {
 
     /// A thrown item hits `g`: a hard, knock-down hit from `owner`.
     fn item_hit(&mut self, owner: usize, g: usize, pos: [f32; 2], facing: f32) {
+        self.thing_hit(owner, g, pos, facing, THROW_DAMAGE);
+    }
+
+    /// The same of `damage`, by anything `owner` threw.
+    pub(crate) fn thing_hit(
+        &mut self,
+        owner: usize,
+        g: usize,
+        pos: [f32; 2],
+        facing: f32,
+        damage: i32,
+    ) {
         if self.players[g].unhittable_time > 0 {
             return;
         }
@@ -497,8 +509,8 @@ impl World {
         let mut hd = collision::eval_hitdef(self, owner, &spec);
         // velocities are in the thrower's local units
         let ls = 1.0 / self.local_scale(owner);
-        hd.damage = THROW_DAMAGE;
-        hd.guard_damage = THROW_DAMAGE / 7;
+        hd.damage = damage;
+        hd.guard_damage = damage / 7;
         hd.pausetime = [0, 12];
         hd.guard_pausetime = [0, 8];
         hd.ground_hittime = 18;

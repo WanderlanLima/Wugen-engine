@@ -2030,6 +2030,10 @@ fight_messages_how = "自動で出る。知らせるだけで、試合には影�
 fight_messages_when = "危険の表示は体力が4分の1以下で出る。落ち着いて戦おう。カウンターの表示は、相手の攻撃中に当てたことを知らせる。"
 
 [special]
+rule_props = "オブジェクト"
+rule_props_desc = "オブジェクトを取って投げる。攻撃で消える"
+take = "取る"
+throw = "投げ"
 watch_flat = "2D バトル"
 watch_desc = "CPU 同士の対戦を観戦します"
 rules = "メカニクス"

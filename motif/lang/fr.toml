@@ -2029,6 +2029,10 @@ fight_messages_how = "C'est automatique. Ils informent seulement : ils ne change
 fight_messages_when = "Le message de danger vient à un quart de vie ou moins : sois prudent. Celui de contre dit que tu as touché le rival en pleine attaque."
 
 [special]
+rule_props = "OBJETS ET ROCHERS"
+rule_props_desc = "Ramassez et lancez rochers, caisses et barils ; les coups les brisent"
+take = "PRENDRE"
+throw = "LANCER"
 watch_flat = "COMBAT 2D"
 watch_desc = "Deux combattants CPU jouent et vous bougez la caméra"
 rules = "MÉCANIQUES"

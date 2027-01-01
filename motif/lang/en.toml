@@ -2031,6 +2031,10 @@ fight_messages_how = "It is automatic. The notices only inform: they do not chan
 fight_messages_when = "DANGER shows at a quarter of life or less: time to play it safe. Counter hit means you caught the rival in the middle of an attack."
 
 [special]
+rule_props = "OBJECTS AND ROCKS"
+rule_props_desc = "Pick up and throw rocks, crates and barrels; blows break them"
+take = "TAKE"
+throw = "THROW"
 watch_flat = "2D FIGHT"
 watch_desc = "Two CPU fighters play and you move the camera"
 rules = "MECHANICS"

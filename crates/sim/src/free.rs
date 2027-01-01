@@ -151,7 +151,7 @@ impl Spot {
     }
 
     /// A place seen from the line: ahead along it, and to its side.
-    fn sees(&self, [x, z]: [f32; 2]) -> [f32; 2] {
+    pub(crate) fn sees(&self, [x, z]: [f32; 2]) -> [f32; 2] {
         let (dx, dz) = (x - self.x, z - self.z);
         let (s, c) = (libm::sinf(self.ang), libm::cosf(self.ang));
         [dx * c + dz * s, dz * c - dx * s]
@@ -190,6 +190,8 @@ pub struct Wild {
     /// Blows set the ground on fire, freeze or electrify it
     /// ([`crate::elements`]).
     pub elements: bool,
+    /// Things to throw and to break stand about ([`crate::props`]).
+    pub props: bool,
 }
 
 impl Default for Wild {
@@ -200,6 +202,7 @@ impl Default for Wild {
             launch: true,
             fast: true,
             elements: false,
+            props: false,
         }
     }
 }
@@ -259,6 +262,7 @@ pub struct Free {
     pub cam: Cam,
     pub feel: Feel,
     pub(crate) elements: crate::elements::Elements,
+    pub(crate) props: crate::props::Props,
     /// What was said of the fighters' moves, by data slot.
     pub paint: Vec<crate::elements::Paint>,
 }
@@ -711,6 +715,9 @@ impl World {
             b = Buttons::default();
         }
         let ai = self.players[i].ai_level > 0;
+        if (self.free.keys || ai) && self.round.round_state() == 2 {
+            self.prop_button(i, &mut b);
+        }
         let mut w = self.walker(i);
         w.stick = [0.0; 2];
         w.crouch = false;
@@ -851,6 +858,7 @@ impl World {
         }
         self.brawl_step();
         self.elements_step();
+        self.props_step();
         for i in 0..self.players.len() {
             let p = &self.players[i];
             if p.removed || p.pause_bool || p.hit_pause_time > 0 || p.helper_index > 0 {
@@ -1273,6 +1281,9 @@ impl World {
         }
         if self.brawl_stuck(i, w) {
             return Some(w.goal);
+        }
+        if let Some(to) = self.prop_goal(i, e) {
+            return Some(to);
         }
         if let Some(to) = self.brawl_way(i, e, w) {
             return Some(to);

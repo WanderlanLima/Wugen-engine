@@ -2027,6 +2027,10 @@ fight_messages_how = "Działa samo. Tylko informują, nie zmieniają walki."
 fight_messages_when = "Komunikat o zagrożeniu pojawia się od ćwierci życia: graj ostrożnie. Ten o kontrze mówi, że trafiłeś rywala w trakcie jego ataku."
 
 [special]
+rule_props = "PRZEDMIOTY I SKAŁY"
+rule_props_desc = "Podnoś i rzucaj skały, skrzynie i beczki; ciosy je rozbijają"
+take = "WEŹ"
+throw = "RZUĆ"
 watch_flat = "WALKA 2D"
 watch_desc = "Dwie postacie CPU walczą, a ty ruszasz kamerą"
 rules = "MECHANIKI"

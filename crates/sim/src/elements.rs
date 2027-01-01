@@ -343,7 +343,7 @@ fn tell(own: Option<&[Element]>, name: &str, hues: Hues) -> Option<Element> {
 }
 
 /// Boxes around who faces `f`, where it is.
-fn put(mut boxes: Vec<[f32; 4]>, [x, y]: [f32; 2], f: f32) -> Vec<[f32; 4]> {
+pub(crate) fn put(mut boxes: Vec<[f32; 4]>, [x, y]: [f32; 2], f: f32) -> Vec<[f32; 4]> {
     for b in &mut boxes {
         *b = [x + b[0] * f, y + b[1], x + b[2] * f, y + b[3]];
     }

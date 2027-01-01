@@ -285,6 +285,10 @@ pub struct PadView {
     pub form: bool,
     /// The items it took along.
     pub items: [Option<ItemView>; 2],
+    /// A takes a thing that stands near ([`crate::props`]), or throws the one
+    /// it holds.
+    pub takes: bool,
+    pub throws: bool,
 }
 
 /// An item on a button.
@@ -328,6 +332,8 @@ impl World {
             ultimate: ult.map(|_| bar),
             form: w.form > 0,
             items: self.item_view(i),
+            takes: self.prop_near(i).is_some(),
+            throws: self.prop_held(i).is_some(),
         })
     }
 

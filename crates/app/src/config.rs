@@ -306,6 +306,7 @@ pub struct GameCfg {
     pub brawl_launch: bool,
     pub brawl_fast: bool,
     pub brawl_elements: bool,
+    pub brawl_props: bool,
     /// Ikemen's dizzy (stun) in offline fights (`rugen_sim::stun`).
     pub dizzy: bool,
     /// Ikemen's guard break in offline fights.
@@ -427,6 +428,7 @@ impl GameCfg {
             launch: self.brawl_launch,
             fast: self.brawl_fast,
             elements: self.brawl_elements,
+            props: self.brawl_props,
         }
     }
 
@@ -438,6 +440,7 @@ impl GameCfg {
             "launch" => &mut self.brawl_launch,
             "fast" => &mut self.brawl_fast,
             "elements" => &mut self.brawl_elements,
+            "props" => &mut self.brawl_props,
             _ => return None,
         })
     }
@@ -476,6 +479,7 @@ impl Default for GameCfg {
             brawl_launch: true,
             brawl_fast: true,
             brawl_elements: true,
+            brawl_props: true,
             dizzy: true,
             guard_break: true,
             just_defend: true,

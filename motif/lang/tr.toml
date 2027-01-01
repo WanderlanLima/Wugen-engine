@@ -2027,6 +2027,10 @@ fight_messages_how = "Otomatiktir. Sadece bilgi verir, dövüşü değiştirmez.
 fight_messages_when = "Tehlike bildirimi dörtte bir can veya altında çıkar: dikkatli oyna. Karşı vuruş, rakibi saldırısının ortasında yakaladığını söyler."
 
 [special]
+rule_props = "NESNELER VE KAYALAR"
+rule_props_desc = "Kaya, sandık ve fıçıları al ve fırlat; vuruşlar onları kırar"
+take = "AL"
+throw = "FIRLAT"
 watch_flat = "2D DÖVÜŞ"
 watch_desc = "İki CPU dövüşçüsü oynar, kamerayı sen çevirirsin"
 rules = "MEKANİKLER"

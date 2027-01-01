@@ -4764,6 +4764,13 @@ impl Match {
         if let Some(sv) = stage_visual.as_ref().filter(|_| !no_bg) {
             self.draw_floor_fx(r, &items, ground - cam_y, sv.reflection, true);
             crate::elements::draw(&self.world, r, ground - cam_y);
+            if !self.world.props().is_empty() {
+                let me = (!self.watched())
+                    .then(|| self.world.side_leader(0))
+                    .flatten();
+                let near = me.and_then(|i| self.world.prop_near(i));
+                crate::props::Pen::new(&self.world, r, ground - cam_y, bg_tint).floor(near);
+            }
             let shadow = crate::stage::FloorFx {
                 soft: sv.shadow.soft || free.is_some(),
                 ..sv.shadow
@@ -4771,7 +4778,20 @@ impl Match {
             self.draw_floor_fx(r, &items, ground - cam_y, shadow, false);
         }
         let glows = self.world.side_leader(0).or(Some(0));
-        for it in &items {
+        // what stands about goes between the fighters, by how near it is
+        let mut props = crate::props::in_order(&self.world);
+        props.reverse();
+        let is_body = |it: &Item| it.who.0 == 'P' && it.layer >= 0;
+        let last = items.iter().rposition(is_body);
+        for (n, it) in items.iter().enumerate() {
+            // (in front of every fighter: before what is in front of them all)
+            let all = last.is_none_or(|l| n > l);
+            while !no_bg
+                && (all || is_body(it))
+                && let Some((_, q)) = props.pop_if(|q| all || q.0 < it.z)
+            {
+                crate::props::Pen::new(&self.world, r, ground - cam_y, bg_tint).draw(&q);
+            }
             let frame = &it.frame;
             let origin = [it.pos[0], ground + it.lift + it.pos[1] - cam_y];
             if let Some((tex, pal, axis)) = it.spr {
@@ -4876,6 +4896,9 @@ impl Match {
         }
         self.draw_debug_marker(r, u);
         self.draw_hazards(r, ground, cam_y, cam_x, screen_w * u);
+        while !no_bg && let Some((_, q)) = props.pop() {
+            crate::props::Pen::new(&self.world, r, ground - cam_y, bg_tint).draw(&q);
+        }
         self.draw_arena_items(r, ground, cam_y);
         if let Some(sv) = stage_visual
             .as_mut()

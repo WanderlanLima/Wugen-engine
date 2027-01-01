@@ -88,7 +88,7 @@ fn watched() -> Value {
 }
 
 /// The switches of an Arena Brawl ([`crate::config::GameCfg::brawl_rule`]).
-pub const RULES: [&str; 5] = ["fly", "clash", "launch", "fast", "elements"];
+pub const RULES: [&str; 6] = ["fly", "clash", "launch", "fast", "elements", "props"];
 
 /// Their page (`rules` is open): one row each.
 pub fn rules(game: &crate::config::GameCfg, page: &str) -> Value {
@@ -113,6 +113,11 @@ pub fn rules(game: &crate::config::GameCfg, page: &str) -> Value {
             "challenge",
             t("special.rule_elements"),
             t("special.rule_elements_desc"),
+        ),
+        (
+            "survival",
+            t("special.rule_props"),
+            t("special.rule_props_desc"),
         ),
     ];
     let row = |(id, (icon, title, desc)): (&str, (&str, &str, &str))| {
