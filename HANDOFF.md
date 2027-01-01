@@ -1270,3 +1270,21 @@ apareciam como uma cor lisa, e a ranqueada rápida os sorteava.
   cenários que vêm com o jogo.
 - **Adversário com mapa 3D:** a luta é a mesma, e o fundo desenhado é o Ink Dojo
   (`StageVisual::for_fight`, só imagem).
+
+## Objetos do Arena Brawl (01/01/2027, só no `modo-3d`)
+
+`crates/sim/src/props.rs` (regras) e `crates/app/src/props.rs` (desenho), no
+espírito do `arenaprops` do BEYOND, com peças nossas. Chave `brawl_props`
+(ARENA BRAWL › MECÂNICAS), ligada de fábrica; `Wild::props` é falso nos replays
+antigos.
+
+- **O que há:** 8 por round (pedra, caixa, barril, pilar) em chão plano perto do
+  centro; outro cai do céu 8 s depois de um quebrar. A sorte sai de `items.seed`
+  e do número do round, nunca de `World::rng`.
+- **Comandos:** A pega (perto do objeto, inimigo a mais de 70) e A arremessa;
+  defesa ou apanhar solta. O botão A mostra PEGAR/JOGAR (`PadView::takes/throws`).
+- **Golpes:** racham pedra e pilar, chutam caixa e barril; quem é arremessado
+  contra um objeto o quebra e perde 60; o barril explode e deixa fogo.
+- **Ordem:** `props_step` roda depois de `hit_detection`, que zera `gethit`: antes
+  dela os acertos se perdiam.
+- **Falta:** chão e pedras do próprio mapa que quebram.
