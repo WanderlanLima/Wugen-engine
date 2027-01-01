@@ -172,6 +172,7 @@ mod tests {
         w.add_player(d.clone(), 0, 1);
         w.add_player(d, 1, 2);
         w.skip.rule = rule;
+        w.start_round();
         Some(w)
     }
 
