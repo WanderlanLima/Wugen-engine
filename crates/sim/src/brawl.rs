@@ -254,7 +254,7 @@ impl World {
         let (p, w) = (&self.players[i], self.walker(i));
         let airborne = p.state_type == StateType::A || w.bout.fly;
         let step = if airborne { STEP * u / 3.0 } else { STEP * u };
-        let most = w.y - p.pos[1] * self.local_scale(i) + step;
+        let most = w.y - self.under(i) * self.local_scale(i) + step;
         let at = self.free_spot(i);
         let (sn, cs) = (libm::sinf(at.ang), libm::cosf(at.ang));
         let left = if p.helper_index == 0 && self.acts(i) {
@@ -275,6 +275,17 @@ impl World {
             wall.min(left)
         };
         (l.max(at.x - end(-1.0)), r.min(at.x + end(1.0)))
+    }
+
+    /// How low `i` is for the ground ahead. Some blows dip under the floor they
+    /// are on: that floor is no wall to them.
+    fn under(&self, i: usize) -> f32 {
+        let p = &self.players[i];
+        if p.move_type == MoveType::H {
+            p.pos[1]
+        } else {
+            p.pos[1].min(0.0)
+        }
     }
 
     /// Is `i` hit, held or in the middle of a blow?
@@ -984,7 +995,7 @@ impl World {
         let s = self.local_scale(i);
         let hurt = p.move_type == MoveType::H;
         let airborne = p.state_type == StateType::A;
-        let mut feet = w.y - p.pos[1] * s;
+        let mut feet = w.y - self.under(i) * s;
         let climbs = !airborne && !w.bout.fly;
         let step = if climbs { STEP * u } else { STEP * u / 3.0 };
         let (dx, dz) = (now[0] - from[0], now[1] - from[1]);
@@ -1226,6 +1237,27 @@ mod tests {
         w.free_put(i, x, z);
         w.walker_mut(i).bout.last = None;
         w.brawl_ground(i);
+    }
+
+    /// BEYOND JUMP's Akainu comes back from out of the picture on a curve that
+    /// goes under the floor; a cliff still stops it.
+    #[test]
+    fn a_blow_under_its_floor_goes_on() {
+        let text = "[Statedef 7000]\ntype = A\nmovetype = A\nphysics = N\nctrl = 0\nanim = 0\n\n\
+            [State 7000, go]\ntype = VelSet\ntrigger1 = 1\nx = 3\ny = 0\n\n\
+            [State 7000, low]\ntype = PosSet\ntrigger1 = 1\ny = 40\n";
+        for (from, least, far) in [(-150.0, 70.0, 250.0), (200.0, 0.0, 250.0)] {
+            let Some(mut w) = world() else { return };
+            stand(&mut w, 1, -400.0, 300.0);
+            stand(&mut w, 0, from, 0.0);
+            w.data[0] = w.data[0].with_states("low", text).unwrap();
+            w.change_state(0, 7000, None, Some(false));
+            w.free_struck(0, 0.0);
+            w.players[0].set_facing(1.0);
+            run(&mut w, 40, "");
+            let x = w.free_spot(0).x;
+            assert!(x - from >= least && x < far, "from {from} to {x}");
+        }
     }
 
     #[test]
