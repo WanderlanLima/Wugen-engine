@@ -111,7 +111,7 @@ const DAZED: i32 = 30;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Bout {
     /// Where it was last seen, and the last place there with ground.
-    last: Option<[f32; 2]>,
+    pub(crate) last: Option<[f32; 2]>,
     safe: Option<[f32; 2]>,
     pub fly: bool,
     /// The move it is at, or that made it, from 1; 0: none, `None`: not
