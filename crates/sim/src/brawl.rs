@@ -1465,6 +1465,8 @@ mod tests {
         w.free.ground = Some(Arc::new(g));
         stand(&mut w, 0, 500.0, 0.0);
         stand(&mut w, 1, 0.0, 0.0);
+        // (the camera gets to where they were put)
+        run(&mut w, 90, "");
         let mut most = 0.0f32;
         for _ in 0..600 {
             let was = w.free.cam;

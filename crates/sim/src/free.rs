@@ -1914,8 +1914,16 @@ mod tests {
         assert_eq!(w.ground_at([0.0, 0.0]), Some(y));
         assert_eq!(w.free_spot(0).y, y);
         let walls = w.free_walls();
-        assert!(walls[0] >= l && walls[1] <= r, "{walls:?}");
-        assert!(walls[2] >= far && walls[3] <= near, "{walls:?}");
+        // (to the nearest square of the floor)
+        let edge = 8.0 * u;
+        assert!(
+            walls[0] >= l - edge && walls[1] <= r + edge,
+            "{walls:?} {u}"
+        );
+        assert!(
+            walls[2] >= far - edge && walls[3] <= near + edge,
+            "{walls:?} {u}"
+        );
         // the camera comes along: the feet are back where they were
         run(&mut w, 120, "");
         let s = w.free_spot(0);

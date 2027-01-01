@@ -155,13 +155,14 @@ fn kfm_matches_are_bit_identical() {
 // Again when Player gained `power_shared` and Teams `power` (one bar a Tag
 // side), checked the same way.
 // (`-w3`: Player gained `anim_set` and its Bind `grab`; only the deep ones moved)
+// (`-w4`: the world gained what the arenas and the skipped intros need; the same)
 const GOLDEN_KFM: [(u64, u32, [u8; 2], u64); 4] = [
-    (0xeaf07d0ce97df321, 12000, [1, 0], 0xe19be5bd645ca624),
-    (0x24a46a57967e1c02, 20000, [2, 1], 0x1480d54384f740bc),
-    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x4983c9050f05e28a),
+    (0xeaf07d0ce97df321, 12000, [1, 0], 0xf6cf73c265225ee6),
+    (0x24a46a57967e1c02, 20000, [2, 1], 0xef696790960c2a5e),
+    (0x3dc3e1c20fc7b2fa, 12000, [0, 1], 0x7b891adb9c412f8e),
     // examples/arena has items and hazards (moving / dropping platforms,
     // wind) since those features, on purpose
-    (0xc540f0b530e524f5, 4000, [0, 0], 0xc09a3e070c84f824),
+    (0xc540f0b530e524f5, 4000, [0, 0], 0x7388106cee42cfaa),
 ];
 
 /// The same with real community fighters (Naruto, Sasuke and Goku have
