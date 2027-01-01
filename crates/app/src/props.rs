@@ -95,7 +95,7 @@ impl<'a> Pen<'a> {
         let center: V3 = [0, 1, 2].map(|k| (c[0][k] + c[1][k] + c[2][k] + c[3][k]) / 4.0);
         // (two corners may be one)
         let mut n = cross(sub(c[2], c[0]), sub(c[3], c[1]));
-        let long = dot(n, n).sqrt();
+        let long = libm::sqrtf(dot(n, n));
         if long < 1e-4 {
             return false;
         }

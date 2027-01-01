@@ -1431,6 +1431,9 @@ impl World {
         collision::push_detection(self);
         collision::hit_detection(self);
         collision::projectile_hit_detection(self);
+        // an Arena Brawl's rocks and crates: what they hit is a hit of this
+        // tick as well (props.rs)
+        self.props_step();
 
         // 6. bounds
         self.update_camera();

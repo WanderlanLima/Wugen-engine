@@ -130,7 +130,7 @@ const SET: [Kind; 8] = [
     Kind::Rock,
 ];
 /// How far from the middle they stand, from each other and from the fighters.
-const AROUND: [f32; 2] = [80.0, 480.0];
+const AROUND: [f32; 2] = [65.0, 440.0];
 const ROOM: f32 = 70.0;
 /// No slope or step under one is more than this.
 const EVEN: f32 = 8.0;
@@ -158,8 +158,8 @@ const BLAST_HURTS: i32 = 80;
 const BLAST_BURNS: i32 = 240;
 /// The computer: how far its enemy is when it takes one or goes for one, how
 /// far it goes, and for how long it holds it.
-const WANTS: [f32; 2] = [130.0, 700.0];
-const GOES: f32 = 170.0;
+const WANTS: [f32; 2] = [100.0, 700.0];
+const GOES: f32 = 240.0;
 const HOLDS: [i32; 2] = [25, 150];
 
 impl World {
@@ -282,7 +282,7 @@ impl World {
         });
     }
 
-    /// Before the states run.
+    /// After the hits of a tick.
     pub(crate) fn props_step(&mut self) {
         if !self.props_on() {
             if self.free.props.round.is_some() {
@@ -792,14 +792,14 @@ impl World {
         if !self.props_on()
             || self.flies(i)
             || self.prop_held(i).is_some()
-            || self.free_dist(i, e) < (WANTS[0] + 50.0) * u
+            || self.free_dist(i, e) < (WANTS[0] + 15.0) * u
         {
             return None;
         }
         let mood = (self.frame / 200)
             .wrapping_add(i as u32 * 7)
             .wrapping_mul(0x9e37_79b9);
-        if mood >> 30 != 0 {
+        if mood >> 31 != 0 {
             return None;
         }
         let at = self.free_spot(i);
@@ -941,8 +941,14 @@ mod tests {
         only(&mut w, Kind::Crate, -36.0);
         press(&mut w, 2, true);
         assert_eq!(w.prop_held(0), Some(0));
-        w.prop_hurts(1, 0, 10, 0.0);
-        press(&mut w, 2, false);
+        let comes = Prop {
+            state: State::Flies(Some(1)),
+            at: [30.0 * u, 0.0, 30.0 * u],
+            vel: [-6.0 * u, 0.0, 0.0],
+            ..w.props()[0]
+        };
+        w.free.props.list.push(comes);
+        press(&mut w, 8, false);
         assert_eq!(w.prop_held(0), None);
         press(&mut w, 90, false);
         assert_eq!(w.props()[0].state, State::Rest, "it falls and stays");
@@ -1018,6 +1024,8 @@ mod tests {
             let mut w = world()?;
             w.players[0].ai_level = 8;
             w.players[1].ai_level = 8;
+            let u = w.depth_unit();
+            stand(&mut w, 1, 300.0 * u, 0.0);
             let (mut held, mut broke) = (0, 0);
             for _ in 0..3600 {
                 w.step(&[]);

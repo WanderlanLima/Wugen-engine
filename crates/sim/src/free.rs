@@ -858,7 +858,6 @@ impl World {
         }
         self.brawl_step();
         self.elements_step();
-        self.props_step();
         for i in 0..self.players.len() {
             let p = &self.players[i];
             if p.removed || p.pause_bool || p.hit_pause_time > 0 || p.helper_index > 0 {

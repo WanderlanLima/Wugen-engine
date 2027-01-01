@@ -4788,7 +4788,8 @@ impl Match {
             let all = last.is_none_or(|l| n > l);
             while !no_bg
                 && (all || is_body(it))
-                && let Some((_, q)) = props.pop_if(|q| all || q.0 < it.z)
+                && props.last().is_some_and(|q| all || q.0 < it.z)
+                && let Some((_, q)) = props.pop()
             {
                 crate::props::Pen::new(&self.world, r, ground - cam_y, bg_tint).draw(&q);
             }
