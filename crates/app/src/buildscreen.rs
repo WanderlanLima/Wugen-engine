@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use rugen_sim::pad;
 use rugen_sim::skills::{Bonus, Build, ITEMS};
@@ -55,6 +56,15 @@ fn store(root: &Path, id: &str, s: &Saved) {
     }
 }
 
+/// Ticks between two looks at the page's effects ([`BuildPage::tick`]).
+pub const EVERY: u32 = 2;
+/// The pictures of an effect, four by four in its sheet, and how many of them
+/// pass in a second: the light along a card, the one in a ring, a burst.
+const SHOTS: u32 = 16;
+const EDGE_RATE: u32 = 16;
+const GLOW_RATE: u32 = 20;
+const HIT_RATE: u32 = 30;
+
 /// What the line under the cards tells of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum About {
@@ -70,6 +80,11 @@ struct Side {
     name: String,
     saved: Saved,
     about: Option<About>,
+    /// What was chosen a moment ago, and the tick it was: it bursts.
+    hit: Option<(About, u32)>,
+    /// The fighter standing, once it was read.
+    sprite: Option<PathBuf>,
+    reading: Option<Receiver<Option<PathBuf>>>,
 }
 
 impl Side {
@@ -110,12 +125,24 @@ impl Side {
         self.keep(b);
     }
 
+    /// Take this passive along; the one it has is left.
     fn bonus(&mut self, bonus: Bonus) {
         self.about = Some(About::Bonus(bonus));
         let b = self.build();
-        if b.bonus != bonus {
-            self.keep(Build { bonus, ..b });
+        let bonus = if b.bonus == bonus { Bonus::None } else { bonus };
+        self.keep(Build { bonus, ..b });
+    }
+
+    fn takes(&self, a: About) -> bool {
+        let b = self.build();
+        match a {
+            About::Item(n) => b.items.contains(&Some(n)),
+            About::Bonus(o) => b.bonus == o,
         }
+    }
+
+    fn bursts(&self, a: About) -> bool {
+        self.hit.is_some_and(|h| h.0 == a)
     }
 }
 
@@ -124,6 +151,7 @@ pub struct BuildPage {
     fight: Option<(FightSetup, [Portrait; 2])>,
     sides: Vec<Side>,
     at: usize,
+    ticks: u32,
 }
 
 /// Does a fight like `setup` begin with this page? (Once: the builds are in
@@ -145,15 +173,46 @@ fn players(setup: &FightSetup) -> Vec<usize> {
         .collect()
 }
 
+/// The part of a sheet with picture `n` of an effect.
+fn shot(n: u32) -> String {
+    let n = n % SHOTS;
+    let at = |v: u32| f64::from(v) / 4.0;
+    format!("{} {} 0.25 0.25", at(n % 4), at(n / 4))
+}
+
+/// Read the fighter `def` as it stands, once for each version of it: the
+/// picture is kept in `cache`.
+fn stand(def: PathBuf, cache: &Path) -> Receiver<Option<PathBuf>> {
+    use std::hash::{Hash, Hasher};
+    let mut of = std::hash::DefaultHasher::new();
+    def.hash(&mut of);
+    // (one in a package has no file of its own: then the package's)
+    if let Some(m) = def.ancestors().find_map(|p| std::fs::metadata(p).ok()) {
+        (m.len(), m.modified().ok()).hash(&mut of);
+    }
+    let dir = cache.join("standing").join(format!("{:016x}", of.finish()));
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        let file = dir.join("stand.png");
+        let there = file.exists()
+            || rugen_content::standing_look(&def, &dir).unwrap_or_else(|e| {
+                log::warn!("{}: standing: {e}", def.display());
+                false
+            });
+        let _ = tx.send(there.then_some(file));
+    });
+    rx
+}
+
 impl BuildPage {
-    pub fn new(root: &Path, setup: FightSetup, portraits: [Portrait; 2]) -> Self {
+    pub fn new(root: &Path, cache: &Path, setup: FightSetup, portraits: [Portrait; 2]) -> Self {
         let all = load(root);
         let sides = players(&setup)
             .into_iter()
             .map(|player| {
                 let mut id = setup.ids[player].clone();
+                let def = if player == 0 { &setup.p1 } else { &setup.p2 };
                 if id.is_empty() {
-                    let def = if player == 0 { &setup.p1 } else { &setup.p2 };
                     id = def
                         .file_stem()
                         .map(|n| n.to_string_lossy().into_owned())
@@ -166,6 +225,9 @@ impl BuildPage {
                     saved: saved.cloned().unwrap_or_default(),
                     id,
                     about: None,
+                    hit: None,
+                    sprite: None,
+                    reading: Some(stand(def.clone(), cache)),
                 }
             })
             .collect();
@@ -174,7 +236,42 @@ impl BuildPage {
             fight: Some((setup, portraits)),
             sides,
             at: 0,
+            ticks: 0,
         }
+    }
+
+    /// [`EVERY`] ticks went by. True when there is more to show than the next
+    /// picture of the effects ([`BuildPage::effects`]).
+    pub fn tick(&mut self) -> bool {
+        self.ticks += EVERY;
+        let now = self.ticks;
+        let mut news = false;
+        for s in &mut self.sides {
+            if s.hit.is_some_and(|h| (now - h.1) * HIT_RATE / 60 >= SHOTS) {
+                s.hit = None;
+                news = true;
+            }
+            if let Some(rx) = &s.reading {
+                match rx.try_recv() {
+                    Err(TryRecvError::Empty) => {}
+                    got => {
+                        s.sprite = got.ok().flatten();
+                        s.reading = None;
+                        news = true;
+                    }
+                }
+            }
+        }
+        news
+    }
+
+    pub fn effects(&self) -> Value {
+        let hit = self.sides.get(self.at).and_then(|s| s.hit);
+        json!({
+            "edge": shot(self.ticks * EDGE_RATE / 60),
+            "glow": shot(self.ticks * GLOW_RATE / 60),
+            "hit": shot(hit.map_or(0, |h| (self.ticks - h.1) * HIT_RATE / 60)),
+        })
     }
 
     /// `build:<what>[:<n>]` without the prefix.
@@ -192,8 +289,15 @@ impl BuildPage {
                 side.saved.using = n;
                 side.about = None;
             }
-            ("item", Some(n)) if ITEMS.iter().any(|i| usize::from(*i) == n) => side.item(n as u8),
-            ("bonus", Some(n)) => side.bonus(*Bonus::ALL.get(n)?),
+            ("item" | "bonus", Some(n)) => {
+                if what == "bonus" {
+                    side.bonus(*Bonus::ALL.get(n)?);
+                } else {
+                    side.item(*ITEMS.iter().find(|i| usize::from(**i) == n)?);
+                }
+                let on = side.about.filter(|a| side.takes(*a));
+                side.hit = on.map(|a| (a, self.ticks));
+            }
             ("go", _) => {
                 store(&self.root, &side.id, &side.saved);
                 self.at += 1;
@@ -247,10 +351,11 @@ impl BuildPage {
                 let at = build.items.iter().position(|i| i.as_ref() == Some(n));
                 json!({
                     "name": t(&format!("items.{n}")),
-                    "pic": item_pic(*n),
+                    "pic": big_pic(*n),
                     "place": at.map(|k| (k + 1).to_string()).unwrap_or_default(),
                     "on": at.is_some(),
                     "off": at.is_none(),
+                    "hit": side.bursts(About::Item(*n)),
                     "action": format!("build:item:{n}"),
                 })
             })
@@ -259,27 +364,62 @@ impl BuildPage {
             .iter()
             .enumerate()
             .map(|(n, b)| {
-                let (name, does) = bonus_name(*b);
+                let w = words(*b);
                 json!({
-                    "name": name,
-                    "does": does,
+                    "name": w.name,
+                    "big": w.big,
+                    "does": w.short,
+                    "pic": bonus_pic(n),
                     "on": *b == build.bonus,
                     "off": *b != build.bonus,
+                    "hit": side.bursts(About::Bonus(*b)),
                     "action": format!("build:bonus:{n}"),
                 })
             })
             .collect();
-        let (name, does) = match side.about {
+        let mut slots: Vec<Value> = (build.items.iter().enumerate())
+            .map(|(k, i)| {
+                let place = tf("build.slot_item", &[("n", &(k + 1))]);
+                json!({
+                    "name": match i {
+                        Some(n) => t(&format!("items.{n}")).to_string(),
+                        None => format!("{place} {}", t("build.no_item")),
+                    },
+                    "kind": "",
+                    "pic": i.map(big_pic).unwrap_or_default(),
+                    "on": i.is_some(),
+                    "off": i.is_none(),
+                    "blue": i.is_some(),
+                    "gold": false,
+                    "plus": i.is_none(),
+                })
+            })
+            .collect();
+        let taken = Bonus::ALL.iter().position(|b| *b == build.bonus);
+        slots.push(json!({
+            "name": if taken.is_some() { words(build.bonus).name } else { t("build.no_passive") },
+            "kind": t("build.passive"),
+            "pic": taken.map(bonus_pic).unwrap_or_default(),
+            "on": taken.is_some(),
+            "off": taken.is_none(),
+            "blue": false,
+            "gold": taken.is_some(),
+            "plus": false,
+        }));
+        let (name, pic, does) = match side.about {
             Some(About::Item(n)) => (
-                t(&format!("items.{n}")).to_string(),
+                t(&format!("items.{n}")),
+                big_pic(n),
                 t(&format!("build_items.{n}")).to_string(),
             ),
             Some(About::Bonus(b)) => {
-                let (name, does) = bonus_name(b);
-                (name.to_string(), does)
+                let w = words(b);
+                let at = Bonus::ALL.iter().position(|o| *o == b);
+                (w.name, bonus_pic(at.unwrap_or_default()), w.does)
             }
-            None => (String::new(), t("build.how").to_string()),
+            None => ("", String::new(), t("build.how").to_string()),
         };
+        let taken_items = build.items.iter().flatten().count();
         json!({
             "name": side.name,
             "who": if self.sides.len() > 1 {
@@ -287,35 +427,82 @@ impl BuildPage {
             } else {
                 String::new()
             },
+            "sprite": side.sprite.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
             "tabs": tabs,
+            "slots": slots,
             "items": items,
+            "items_n": format!("{taken_items} / {}", build.items.len()),
             "bonuses": bonuses,
-            "about": name,
+            "bonus_n": format!("{} / 1", i32::from(taken.is_some())),
+            "about": {
+                "name": name,
+                "pic": pic,
+                "blue": !matches!(side.about, Some(About::Bonus(_))),
+                "gold": matches!(side.about, Some(About::Bonus(_))),
+            },
             "does": does,
+            "fx": self.effects(),
         })
     }
 }
 
-/// The picture of item `n`, in the motif.
+/// The picture of item `n` on the touch pad, in the motif.
 pub fn item_pic(n: u8) -> String {
     format!("hud3d/item_{n}.webp")
 }
 
-/// A bonus' name and what it does.
-fn bonus_name(b: Bonus) -> (&'static str, String) {
-    let than = |v: i32| (v - 100).abs();
-    let (name, does, n) = match b {
-        Bonus::None => return ("", String::new()),
-        Bonus::Power => ("build.power", "build.power_does", than(pad::POWER)),
-        Bonus::Guard => ("build.guard", "build.guard_does", than(pad::GUARD)),
-        Bonus::Speed => ("build.speed", "build.speed_does", than(pad::SPEED)),
-        Bonus::Focus => ("build.focus", "build.focus_does", than(pad::FOCUS)),
-        Bonus::Energy => ("build.energy", "build.energy_does", than(pad::ENERGY)),
-        Bonus::Drain => ("build.drain", "build.drain_does", pad::DRAIN),
-        Bonus::Fury => ("build.fury", "build.fury_does", than(pad::FURY)),
-        Bonus::Last => ("build.last", "build.last_does", 0),
+/// The same on this page.
+fn big_pic(n: u8) -> String {
+    format!("build/item_{n}.webp")
+}
+
+/// The picture of the passive `n` of [`Bonus::ALL`].
+fn bonus_pic(n: usize) -> String {
+    format!("build/bonus_{n}.webp")
+}
+
+/// What is said of a passive: all of it, and on its card a number and what
+/// that is of.
+struct Words {
+    name: &'static str,
+    does: String,
+    big: String,
+    short: String,
+}
+
+fn words(b: Bonus) -> Words {
+    let pct = |v: i32| format!("{:+}%", v - 100);
+    // (what comes back in less time is that much faster)
+    let (key, n, big) = match b {
+        Bonus::None => {
+            return Words {
+                name: "",
+                does: String::new(),
+                big: String::new(),
+                short: String::new(),
+            };
+        }
+        Bonus::Power => ("power", pad::POWER, pct(pad::POWER)),
+        Bonus::Guard => ("guard", pad::GUARD, pct(pad::GUARD)),
+        Bonus::Speed => (
+            "speed",
+            pad::SPEED,
+            format!("+{}%", (pad::SPEED - 100).abs()),
+        ),
+        Bonus::Focus => ("focus", pad::FOCUS, pct(pad::FOCUS)),
+        Bonus::Energy => ("energy", pad::ENERGY, pct(pad::ENERGY)),
+        Bonus::Drain => ("drain", 100 + pad::DRAIN, format!("{}%", pad::DRAIN)),
+        Bonus::Fury => ("fury", pad::FURY, pct(pad::FURY)),
+        Bonus::Last => ("last", 100, "1x".to_string()),
     };
-    (t(name), tf(does, &[("n", &n), ("life", &pad::FURY_AT)]))
+    let n = (n - 100).abs();
+    let say = |k: String| tf(&k, &[("n", &n), ("life", &pad::FURY_AT)]);
+    Words {
+        name: t(&format!("build.{key}")),
+        does: say(format!("build.{key}_does")),
+        big,
+        short: say(format!("build.{key}_short")),
+    }
 }
 
 #[cfg(test)]
@@ -329,6 +516,9 @@ mod tests {
             name: "KFM".into(),
             saved: Saved::default(),
             about: None,
+            hit: None,
+            sprite: None,
+            reading: None,
         }
     }
 
@@ -346,9 +536,9 @@ mod tests {
         assert_eq!((s.saved.using, s.build().bonus), (1, Bonus::Last));
         s.saved.using = 0;
         assert_eq!(s.build(), USUAL);
-        // the next change is another one's; the same passive is no change
+        // the next change is another one's; the same passive again leaves it
         s.bonus(USUAL.bonus);
-        assert_eq!(s.saved.using, 0);
+        assert_eq!((s.saved.using, s.build().bonus), (2, Bonus::None));
         s.bonus(Bonus::Fury);
         assert_eq!((s.saved.using, s.build().items), (2, USUAL.items));
     }
@@ -383,15 +573,34 @@ mod tests {
     #[test]
     fn every_item_has_a_name_a_picture_and_a_word() {
         let motif = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../motif");
+        let picture = |key: &str| {
+            let twice = key.replace(".webp", "@2x.webp");
+            let file = [key, &twice].map(|k| motif.join(k));
+            let file = file.iter().find(|f| f.exists()).expect(key);
+            crate::uiscreen::load_image(file).expect(key);
+        };
         for n in ITEMS {
             for key in [format!("items.{n}"), format!("build_items.{n}")] {
                 assert!(!t(&key).is_empty() && t(&key) != key, "{key}");
             }
-            crate::uiscreen::load_image(&motif.join(item_pic(n))).expect("its picture");
+            picture(&item_pic(n));
+            picture(&big_pic(n));
         }
-        for b in Bonus::ALL {
-            let (name, does) = bonus_name(b);
-            assert!(!name.contains('.') && !does.contains('{'), "{name}: {does}");
+        for (n, b) in Bonus::ALL.into_iter().enumerate() {
+            picture(&bonus_pic(n));
+            let w = words(b);
+            for text in [w.name, &w.does, &w.short, &w.big] {
+                let key = text.starts_with("build.") || text.contains('{');
+                assert!(!text.is_empty() && !key, "{b:?}: {text}");
+            }
         }
+        assert_eq!(words(Bonus::Focus).big, format!("{}%", pad::FOCUS - 100));
+    }
+
+    #[test]
+    fn an_effect_passes_through_its_sheet() {
+        assert_eq!(shot(0), "0 0 0.25 0.25");
+        assert_eq!(shot(7), "0.75 0.25 0.25 0.25");
+        assert_eq!(shot(16 + 12), "0 0.75 0.25 0.25");
     }
 }

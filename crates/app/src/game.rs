@@ -2148,7 +2148,8 @@ impl Shell {
         let Some(sys) = self.system.as_ref() else {
             return;
         };
-        let page = crate::buildscreen::BuildPage::new(&self.lib.root, setup, sides);
+        let page =
+            crate::buildscreen::BuildPage::new(&self.lib.root, &self.lib.cache_dir(), setup, sides);
         match UiScreen::load_build(
             &self.motif_dir,
             &self.lib.root,

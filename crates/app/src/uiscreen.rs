@@ -3536,6 +3536,16 @@ impl UiScreen {
                 self.ui.data_mut()["film"]["crop"] = json!(crop);
             }
         }
+        if self.ticks % u64::from(crate::buildscreen::EVERY) == 0
+            && let Some(p) = self.build.as_mut()
+        {
+            if p.tick() {
+                self.refresh_data(sys);
+            } else {
+                // (all that changes many times a second)
+                self.ui.data_mut()["fx"] = p.effects();
+            }
+        }
         // a day may begin with the game open: marks and launches follow
         if self.ticks % 600 == 0 {
             crate::panel::turn();

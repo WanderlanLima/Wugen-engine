@@ -1,431 +1,956 @@
-# Strike: BUILD, before a fight in a Free Arena or an Arena Brawl. 1280x720.
+# Strike: BUILD, before a fight in a Free Arena or an Arena Brawl. Made for a
+# 20:9 phone: the columns are parts of the width (`fill-x`), all else 1280x720.
 # Two items and a passive to take along; changes make a build of one's own.
-# Data: name who about does tabs[] {label on off empty action}
-#   items[] {name pic place on off action}, bonuses[] {name does on off action}.
-background = [0.04, 0.04, 0.048, 1.0]
+# Data: name who sprite does items_n bonus_n about {name pic blue gold},
+#   tabs[] {label on off empty action}, slots[] {name kind pic on off blue gold plus},
+#   items[] {name pic place on off hit action},
+#   bonuses[] {name big does pic on off hit action}, and the part of each sheet
+#   of effects on show: fx {edge glow hit}.
+background = [0.027, 0.031, 0.05, 1.0]
 exit_time = 14
 focus_time = 5
 radius = 2
 blades = [[0.93, 0.09, 0.25, 1.0], [0.15, 0.33, 1.0, 1.0]]
 
 [[node]]
-kind = "fx"
-fx = "strike"
+kind = "image"
+image = "build/back.webp"
 w = "100%"
 h = "100%"
-color = [0.93, 0.09, 0.25, 1.0]
-color2 = [0.15, 0.33, 1.0, 1.0]
-speed = 0.6
-n = [0.86, 0.5, 0.7, 0.9]
+fit = "cover"
+fit_x = 1
+fit_y = 0.5
+
+[[node]]
+kind = "button"
+id = "leave"
+dock = "fill-x"
+x = "3.3%"
+y = 14
+w = 80
+h = 80
+on_press = "build:back"
+enter = "left"
+enter_time = 12
+
+  [[node.children]]
+  kind = "image"
+  image = "build/ring.webp"
+  anchor = "center"
+  w = 116
+  h = 116
+
+  [[node.children]]
+  kind = "panel"
+  anchor = "center"
+  w = 72
+  h = 72
+  radius = 36
+  color = [1.0, 1.0, 1.0, 0.0]
+  border = 3
+  border_color = [1.0, 1.0, 1.0, 1.0]
+  when = "focus"
+
+  [[node.children]]
+  kind = "text"
+  text = "<"
+  anchor = "center"
+  w = 72
+  h = 64
+  font = 3
+  scale = 1.5
+  bank = 11
+  align = "center"
 
 [[node]]
 kind = "text"
 text = "@build.title"
-x = 48
-y = 12
-w = 700
-h = 46
+dock = "fill-x"
+x = "9.4%"
+y = 22
+w = "38%"
+h = 52
 font = 3
-scale = 1.8
+scale = 1.75
 bank = 19
 enter = "left"
 enter_time = 12
 
 [[node]]
 kind = "panel"
-x = 50
-y = 62
-w = 26
-h = 13
-radius = 0
+dock = "fill-x"
+x = "9.5%"
+y = 80
+w = 140
+h = 5
 enter = "left"
 enter_time = 16
 
   [[node.children]]
   kind = "panel"
-  x = 0.0
+  x = 0
   y = 0
-  w = 4.7
-  h = 13
+  w = 40
+  h = 5
   color = [0.93, 0.09, 0.25, 1.0]
-  skew = 4.2
+  skew = 3
   radius = 0
 
   [[node.children]]
   kind = "panel"
-  x = 8.06
+  x = 44
   y = 0
-  w = 4.7
-  h = 13
+  w = 40
+  h = 5
   color = [1.0, 1.0, 1.0, 1.0]
-  skew = 4.2
+  skew = 3
   radius = 0
 
   [[node.children]]
   kind = "panel"
-  x = 16.12
+  x = 88
   y = 0
-  w = 4.7
-  h = 13
+  w = 40
+  h = 5
   color = [0.15, 0.33, 1.0, 1.0]
-  skew = 4.2
+  skew = 3
   radius = 0
-
-[[node]]
-kind = "text"
-text = "{name}   {who}"
-x = 94
-y = 58
-w = 700
-h = 22
-font = 2
-scale = 0.9
-bank = 12
-enter = "left"
-enter_time = 16
 
 [[node]]
 kind = "hbox"
 id = "tabs"
-x = 48
-y = 94
-w = 1184
-h = 46
-gap = 12
+dock = "fill-x"
+x = "48.6%"
+y = 30
+w = "48.4%"
+h = 54
+gap = 0
 items = "tabs"
+enter = "right"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  w = "25%"
+  h = 54
+
+    [[node.children.children]]
+    kind = "button"
+    id = "tab"
+    x = "1.5%"
+    y = 0
+    w = "97%"
+    h = 54
+    on_press = "{item.action}"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = "100%"
+      color = [0.1, 0.11, 0.145, 0.96]
+      skew = 12
+      border = 1.5
+      border_color = [1.0, 1.0, 1.0, 0.2]
+      visible = "item.off"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = "100%"
+      color = [1.0, 0.25, 0.37, 1.0]
+      color_to = [0.82, 0.05, 0.19, 1.0]
+      skew = 12
+      glow = [0.93, 0.09, 0.25, 0.5]
+      border = 1.5
+      border_color = [1.0, 0.6, 0.68, 1.0]
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = "100%"
+      color = [1.0, 1.0, 1.0, 0.0]
+      skew = 12
+      border = 3
+      border_color = [1.0, 1.0, 1.0, 1.0]
+      when = "focus"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.label}"
+      x = 0
+      y = 0
+      w = "100%"
+      h = "100%"
+      font = 2
+      scale = 0.92
+      bank = 11
+      align = "center"
+      ellipsis = true
+
+# the fighter and what it takes
+[[node]]
+kind = "image"
+image = "build/card_fighter.webp"
+dock = "fill-x"
+x = "3.75%"
+y = 111
+w = "19.56%"
+h = 486
 enter = "left"
 enter_time = 14
 
   [[node.children]]
-  kind = "button"
-  id = "tab"
-  w = 228
-  h = 46
-  on_press = "{item.action}"
+  kind = "image"
+  image = "build/stand.webp"
+  anchor = "top"
+  y = 205
+  w = "88%"
+  h = 56
+
+  [[node.children]]
+  kind = "image"
+  image = "{sprite}"
+  anchor = "top"
+  y = 16
+  w = "92%"
+  h = 220
+  fit = "contain"
+  fit_y = 1
+  visible = "sprite"
+
+  [[node.children]]
+  kind = "text"
+  text = "{who}"
+  x = 10
+  y = 10
+  w = "60%"
+  h = 20
+  font = 1
+  scale = 0.8
+  bank = 13
+
+  [[node.children]]
+  kind = "text"
+  text = "{name}"
+  x = "4%"
+  y = 262
+  w = "92%"
+  h = 30
+  font = 2
+  scale = 1.05
+  bank = 11
+  align = "center"
+  ellipsis = true
+
+  [[node.children]]
+  kind = "panel"
+  x = "6%"
+  y = 300
+  w = "88%"
+  h = 1
+  color = [1.0, 1.0, 1.0, 0.14]
+  radius = 0
+
+  [[node.children]]
+  kind = "hbox"
+  x = "1%"
+  y = 312
+  w = "98%"
+  h = 152
+  gap = 0
+  items = "slots"
 
     [[node.children.children]]
     kind = "panel"
-    x = 0
-    y = 0
-    w = 228
-    h = 46
-    color = [0.098, 0.098, 0.112, 0.97]
-    skew = 10
-    border = 1.5
-    border_color = [1.0, 1.0, 1.0, 0.16]
-    visible = "item.off"
+    w = "33.333%"
+    h = 152
 
-    [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 228
-    h = 46
-    color = [0.93, 0.09, 0.25, 1.0]
-    skew = 10
-    visible = "item.on"
+      [[node.children.children.children]]
+      kind = "image"
+      image = "build/ring.webp"
+      anchor = "top"
+      y = -12
+      w = 128
+      h = 128
+      visible = "item.off"
 
-    [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 228
-    h = 46
-    color = [1.0, 1.0, 1.0, 0.0]
-    skew = 10
-    border = 3
-    border_color = [1.0, 1.0, 1.0, 1.0]
-    when = "focus"
+      [[node.children.children.children]]
+      kind = "image"
+      image = "build/ring_item.webp"
+      anchor = "top"
+      y = -12
+      w = 128
+      h = 128
+      visible = "item.blue"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "build/ring_bonus.webp"
+      anchor = "top"
+      y = -12
+      w = 128
+      h = 128
+      visible = "item.gold"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "build/fx_item_glow.webp"
+      anchor = "top"
+      y = -12
+      w = 128
+      h = 128
+      crop = "{fx.glow}"
+      visible = "item.blue"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "build/fx_bonus_glow.webp"
+      anchor = "top"
+      y = -24
+      w = 152
+      h = 152
+      crop = "{fx.glow}"
+      visible = "item.gold"
+
+      [[node.children.children.children]]
+      kind = "image"
+      image = "{item.pic}"
+      anchor = "top"
+      y = 14
+      w = 76
+      h = 76
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "+"
+      anchor = "top"
+      y = 22
+      w = 60
+      h = 56
+      font = 3
+      scale = 1.3
+      bank = 8
+      align = "center"
+      visible = "item.plus"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = "3%"
+      y = 100
+      w = "94%"
+      h = 34
+      font = 1
+      scale = 0.8
+      bank = 11
+      align = "center"
+      wrap = true
+      max_lines = 2
+      line_h = 17
+      visible = "item.on"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = "3%"
+      y = 100
+      w = "94%"
+      h = 34
+      font = 1
+      scale = 0.8
+      bank = 8
+      align = "center"
+      wrap = true
+      max_lines = 2
+      line_h = 17
+      visible = "item.off"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.kind}"
+      x = "3%"
+      y = 134
+      w = "94%"
+      h = 17
+      font = 1
+      scale = 0.76
+      bank = 14
+      align = "center"
+      ellipsis = true
+
+[[node]]
+kind = "panel"
+dock = "fill-x"
+x = "24.9%"
+y = 113
+w = 5
+h = 21
+color = [0.93, 0.09, 0.25, 1.0]
+skew = 5
+radius = 0
+enter = "left"
+enter_time = 14
+
+[[node]]
+kind = "hbox"
+dock = "fill-x"
+x = "24.9%"
+y = 111
+w = "30%"
+h = 26
+gap = 12
+pad = 0
+align = "center"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  w = 4
+  h = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.items"
+  pad = 1
+  h = 26
+  font = 2
+  scale = 1.05
+  bank = 11
+
+  [[node.children]]
+  kind = "panel"
+  w = 46
+  h = 22
+  color = [1.0, 0.77, 0.16, 1.0]
+  radius = 2
 
     [[node.children.children]]
     kind = "text"
-    text = "{item.label}"
+    text = "{items_n}"
     x = 0
     y = 0
-    w = 228
-    h = 46
+    w = "100%"
+    h = "100%"
     font = 1
-    scale = 1.2
-    bank = 11
+    scale = 0.88
+    bank = 15
     align = "center"
 
 [[node]]
-kind = "text"
-text = "@build.pick_items"
-x = 48
-y = 150
-w = 750
-h = 26
-font = 2
-scale = 0.94
-bank = 14
+kind = "panel"
+dock = "fill-x"
+x = "64.5%"
+y = 113
+w = 5
+h = 21
+color = [0.93, 0.09, 0.25, 1.0]
+skew = 5
+radius = 0
 enter = "left"
-enter_time = 16
+enter_time = 14
 
+[[node]]
+kind = "hbox"
+dock = "fill-x"
+x = "64.5%"
+y = 111
+w = "30%"
+h = 26
+gap = 12
+pad = 0
+align = "center"
+enter = "left"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  w = 4
+  h = 10
+
+  [[node.children]]
+  kind = "text"
+  text = "@build.passive"
+  pad = 1
+  h = 26
+  font = 2
+  scale = 1.05
+  bank = 11
+
+  [[node.children]]
+  kind = "panel"
+  w = 46
+  h = 22
+  color = [1.0, 0.77, 0.16, 1.0]
+  radius = 2
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{bonus_n}"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    font = 1
+    scale = 0.88
+    bank = 15
+    align = "center"
+
+# the items, and over them the light of those chosen
 [[node]]
 kind = "grid"
 id = "items"
-x = 48
-y = 182
-w = 752
-h = 380
+dock = "fill-x"
+x = "25%"
+y = 145
+w = "38.6%"
+h = 465
 columns = 5
-cell_w = 142
-cell_h = 120
-gap = 10
+cell_h = 155
+gap = 0
+bleed = 60
 items = "items"
-stagger = 1
-enter = "left"
+enter = "down"
 enter_time = 14
 
   [[node.children]]
   kind = "button"
   id = "item"
-  w = 142
-  h = 120
+  x = 0
+  y = 0
+  w = "91.5%"
+  h = 143
   on_press = "{item.action}"
 
     [[node.children.children]]
-    kind = "panel"
+    kind = "image"
+    image = "build/card_item.webp"
     x = 0
     y = 0
-    w = 142
-    h = 120
-    color = [0.098, 0.098, 0.112, 0.97]
-    color_to = [0.04, 0.04, 0.048, 0.94]
-    border = 1.5
-    border_color = [1.0, 1.0, 1.0, 0.16]
+    w = "100%"
+    h = "100%"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "build/ring.webp"
+    anchor = "top"
+    y = -11
+    w = 137
+    h = 137
     visible = "item.off"
 
     [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 142
-    h = 120
-    color = [0.16, 0.2, 0.42, 1.0]
-    color_to = [0.04, 0.04, 0.048, 0.94]
-    border = 2.5
-    border_color = [0.15, 0.33, 1.0, 1.0]
+    kind = "image"
+    image = "build/ring_item.webp"
+    anchor = "top"
+    y = -11
+    w = 137
+    h = 137
     visible = "item.on"
 
     [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 142
-    h = 120
-    color = [1.0, 1.0, 1.0, 0.0]
-    border = 3
-    border_color = [1.0, 1.0, 1.0, 1.0]
-    when = "focus"
+    kind = "image"
+    image = "build/fx_item_glow.webp"
+    anchor = "top"
+    y = -11
+    w = 137
+    h = 137
+    crop = "{fx.glow}"
+    visible = "item.on"
 
     [[node.children.children]]
     kind = "image"
     image = "{item.pic}"
-    x = 39
-    y = 6
-    w = 64
-    h = 64
-    fit = "contain"
+    anchor = "top"
+    y = 14
+    w = 88
+    h = 88
 
     [[node.children.children]]
     kind = "text"
     text = "{item.name}"
-    x = 6
-    y = 72
-    w = 130
-    h = 44
-    font = 2
-    scale = 0.8
-    bank = 9
+    x = "2%"
+    y = 107
+    w = "96%"
+    h = 32
+    font = 1
+    scale = 0.84
+    bank = 11
     align = "center"
     wrap = true
-    line_h = 20
     max_lines = 2
+    line_gap = -1
+
+    [[node.children.children]]
+    kind = "image"
+    image = "build/focus_item.webp"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    alpha = 0.8
+    when = "focus"
+
+[[node]]
+kind = "grid"
+id = "items_lit"
+dock = "fill-x"
+x = "25%"
+y = 145
+w = "38.6%"
+h = 465
+columns = 5
+cell_h = 155
+gap = 0
+bleed = 60
+items = "items"
+enter = "down"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "91.5%"
+  h = 143
+  visible = "item.on"
 
     [[node.children.children]]
     kind = "panel"
-    x = 110
-    y = 6
-    w = 26
-    h = 26
-    color = [0.15, 0.33, 1.0, 1.0]
-    visible = "item.on"
+    anchor = "tr"
+    x = 1
+    y = 1
+    w = 32
+    h = 27
+    color = [0.22, 0.55, 1.0, 0.95]
+    radius = 0
 
     [[node.children.children]]
     kind = "text"
     text = "{item.place}"
-    x = 110
-    y = 6
-    w = 26
-    h = 26
-    font = 1
-    scale = 1.0
+    anchor = "tr"
+    x = 1
+    y = 1
+    w = 32
+    h = 27
+    font = 2
+    scale = 0.9
     bank = 11
     align = "center"
-    visible = "item.on"
 
-[[node]]
-kind = "text"
-text = "@build.pick_bonus"
-x = 816
-y = 150
-w = 416
-h = 26
-font = 2
-scale = 0.94
-bank = 14
-enter = "left"
-enter_time = 16
+    [[node.children.children]]
+    kind = "image"
+    image = "build/fx_item_edge.webp"
+    x = "-26%"
+    y = -29
+    w = "152%"
+    h = 201
+    crop = "{fx.edge}"
 
+    [[node.children.children]]
+    kind = "image"
+    image = "build/fx_item_hit.webp"
+    anchor = "top"
+    y = -80
+    w = 275
+    h = 275
+    crop = "{fx.hit}"
+    visible = "item.hit"
+
+# the passives
 [[node]]
 kind = "grid"
 id = "bonuses"
-x = 816
-y = 182
-w = 416
-h = 380.0
+dock = "fill-x"
+x = "64.6%"
+y = 145
+w = "33.1%"
+h = 464
 columns = 2
-cell_w = 203
-cell_h = 87.5
-gap = 10
+cell_h = 116
+gap = 0
+bleed = 60
 items = "bonuses"
-stagger = 1
-enter = "left"
+enter = "down"
 enter_time = 14
 
   [[node.children]]
   kind = "button"
   id = "bonus"
-  w = 203
-  h = 87.5
+  x = 0
+  y = 0
+  w = "96.2%"
+  h = 105
   on_press = "{item.action}"
 
     [[node.children.children]]
-    kind = "panel"
+    kind = "image"
+    image = "build/card_bonus.webp"
     x = 0
     y = 0
-    w = 203
-    h = 87.5
-    color = [0.098, 0.098, 0.112, 0.97]
-    color_to = [0.04, 0.04, 0.048, 0.94]
-    border = 1.5
-    border_color = [1.0, 1.0, 1.0, 0.16]
+    w = "100%"
+    h = "100%"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "build/ring.webp"
+    anchor = "left"
+    x = -9
+    w = 105
+    h = 105
     visible = "item.off"
 
     [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 203
-    h = 87.5
-    color = [0.3, 0.24, 0.04, 1.0]
-    color_to = [0.04, 0.04, 0.048, 0.94]
-    border = 2.5
-    border_color = [1.0, 0.85, 0.2, 1.0]
+    kind = "image"
+    image = "build/ring_bonus.webp"
+    anchor = "left"
+    x = -9
+    w = 105
+    h = 105
     visible = "item.on"
 
     [[node.children.children]]
+    kind = "image"
+    image = "build/fx_bonus_glow.webp"
+    anchor = "left"
+    x = -9
+    w = 105
+    h = 105
+    crop = "{fx.glow}"
+    visible = "item.on"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "{item.pic}"
+    anchor = "left"
+    x = 13
+    w = 61
+    h = 61
+
+    [[node.children.children]]
     kind = "panel"
+    x = 86
+    y = 0
+    w = "64%"
+    h = 105
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      x = 0
+      y = 8
+      w = "100%"
+      h = 20
+      font = 2
+      scale = 0.76
+      bank = 11
+      ellipsis = true
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.big}"
+      x = 0
+      y = 28
+      w = "100%"
+      h = 28
+      font = 2
+      scale = 1.1
+      bank = 14
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.does}"
+      x = 0
+      y = 58
+      w = "100%"
+      h = 40
+      font = 1
+      scale = 0.8
+      bank = 9
+      wrap = true
+      max_lines = 3
+      line_h = 16
+
+    [[node.children.children]]
+    kind = "image"
+    image = "build/focus_bonus.webp"
     x = 0
     y = 0
-    w = 203
-    h = 87.5
-    color = [1.0, 1.0, 1.0, 0.0]
-    border = 3
-    border_color = [1.0, 1.0, 1.0, 1.0]
+    w = "100%"
+    h = "100%"
+    alpha = 0.8
     when = "focus"
 
-    [[node.children.children]]
-    kind = "text"
-    text = "{item.name}"
-    x = 10
-    y = 4
-    w = 183
-    h = 24
-    font = 1
-    scale = 0.96
-    bank = 11
-
-    [[node.children.children]]
-    kind = "text"
-    text = "{item.does}"
-    x = 10
-    y = 28
-    w = 183
-    h = 57
-    font = 2
-    scale = 0.78
-    bank = 9
-    wrap = true
-    line_h = 19
-    max_lines = 3
-
 [[node]]
-kind = "panel"
-x = 48
-y = 574
-w = 1184
-h = 46
-color = [0.055, 0.055, 0.07, 1.0]
-border = 1.5
-border_color = [1.0, 1.0, 1.0, 0.3]
-enter = "left"
-enter_time = 16
+kind = "grid"
+id = "bonuses_lit"
+dock = "fill-x"
+x = "64.6%"
+y = 145
+w = "33.1%"
+h = 464
+columns = 2
+cell_h = 116
+gap = 0
+bleed = 60
+items = "bonuses"
+enter = "down"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 0
+  w = "96.2%"
+  h = 105
+  visible = "item.on"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "build/fx_bonus_edge.webp"
+    x = "-11.5%"
+    y = -29
+    w = "123%"
+    h = 164
+    crop = "{fx.edge}"
+
+    [[node.children.children]]
+    kind = "image"
+    image = "build/fx_bonus_hit.webp"
+    anchor = "left"
+    x = -62
+    w = 211
+    h = 211
+    crop = "{fx.hit}"
+    visible = "item.hit"
+
+# what the one touched last does
+[[node]]
+kind = "image"
+image = "build/card_about.webp"
+dock = "fill-x"
+x = "3.75%"
+y = 618
+w = "70.8%"
+h = 74
+enter = "up"
+enter_time = 14
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 8
+  w = 5
+  h = 66
+  color = [0.25, 0.56, 1.0, 1.0]
+  radius = 0
+  visible = "about.blue"
+
+  [[node.children]]
+  kind = "panel"
+  x = 0
+  y = 8
+  w = 5
+  h = 66
+  color = [1.0, 0.77, 0.16, 1.0]
+  radius = 0
+  visible = "about.gold"
+
+  [[node.children]]
+  kind = "image"
+  image = "{about.pic}"
+  anchor = "left"
+  x = 20
+  w = 54
+  h = 54
+  visible = "about.name"
 
   [[node.children]]
   kind = "text"
-  text = "{about}"
-  x = 14
+  text = "{about.name}"
+  x = 90
   y = 0
-  w = 250
-  h = 46
-  font = 1
+  w = "22%"
+  h = 74
+  font = 2
   scale = 1.0
   bank = 11
-  visible = "about"
+  wrap = true
+  max_lines = 2
+  visible = "about.name"
 
   [[node.children]]
   kind = "text"
   text = "{does}"
-  x = 276
+  x = "32%"
   y = 0
-  w = 896
-  h = 46
-  font = 2
-  scale = 0.84
+  w = "66%"
+  h = 74
+  font = 1
+  scale = 1.0
   bank = 14
   wrap = true
-  line_h = 20
-  max_lines = 2
+  max_lines = 3
+  line_gap = 2
+  visible = "about.name"
+
+  [[node.children]]
+  kind = "text"
+  text = "{does}"
+  x = "3%"
+  y = 0
+  w = "94%"
+  h = 74
+  font = 1
+  scale = 1.0
+  bank = 9
+  wrap = true
+  max_lines = 3
+  line_gap = 2
+  visible = "!about.name"
 
 [[node]]
 kind = "button"
 id = "go"
-x = 972
-y = 632
-w = 260
-h = 56
+dock = "fill-x"
+x = "76.2%"
+y = 618
+w = "20.8%"
+h = 74
 on_press = "build:go"
+enter = "up"
+enter_time = 14
+hover_scale = 1.02
 
   [[node.children]]
   kind = "panel"
   x = 0
   y = 0
-  w = 260
-  h = 56
-  color = [0.93, 0.09, 0.25, 1.0]
-  skew = 13
+  w = "100%"
+  h = 74
+  color = [1.0, 0.27, 0.38, 1.0]
+  color_to = [0.8, 0.03, 0.17, 1.0]
+  skew = 18
+  glow = [0.93, 0.09, 0.25, 0.55]
+  border = 2
+  border_color = [1.0, 0.62, 0.7, 1.0]
 
   [[node.children]]
   kind = "panel"
   x = 0
   y = 0
-  w = 260
-  h = 56
+  w = "100%"
+  h = 74
   color = [1.0, 1.0, 1.0, 0.0]
-  skew = 13
+  skew = 18
   border = 3
   border_color = [1.0, 1.0, 1.0, 1.0]
   when = "focus"
@@ -435,53 +960,21 @@ on_press = "build:go"
   text = "@build.fight"
   x = 0
   y = 0
-  w = 260
-  h = 56
+  w = "100%"
+  h = 74
   font = 3
-  scale = 1.5
+  scale = 1.75
   bank = 19
   align = "center"
 
 [[node]]
-kind = "button"
-id = "leave"
-x = 48
-y = 632
-w = 180
-h = 56
-on_press = "build:back"
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 180
-  h = 56
-  color = [0.098, 0.098, 0.112, 0.97]
-  skew = 13
-  border = 1.5
-  border_color = [1.0, 1.0, 1.0, 0.16]
-
-  [[node.children]]
-  kind = "panel"
-  x = 0
-  y = 0
-  w = 180
-  h = 56
-  color = [1.0, 1.0, 1.0, 0.0]
-  skew = 13
-  border = 3
-  border_color = [1.0, 1.0, 1.0, 1.0]
-  when = "focus"
-
-  [[node.children]]
-  kind = "text"
-  text = "@common.back"
-  x = 0
-  y = 0
-  w = 180
-  h = 56
-  font = 1
-  scale = 1.2
-  bank = 11
-  align = "center"
+kind = "text"
+text = "@build.icons_by"
+dock = "fill-x"
+x = "3.75%"
+y = 698
+w = "70%"
+h = 16
+font = 1
+scale = 0.62
+bank = 8
