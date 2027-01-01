@@ -2088,6 +2088,27 @@ mod tests {
         assert_eq!(w.pad_view(1).unwrap().items, [None; 2]);
     }
 
+    #[test]
+    fn a_berry_goes_through_a_guard() {
+        for (berry, kept) in [(0, true), (5, false)] {
+            let Some(mut w) = world(false) else { return };
+            w.combat.items = true;
+            let u = w.depth_unit();
+            w.free_put(0, 0.0, 0.0);
+            w.free_put(1, 30.0 * u, 0.0);
+            let life = w.players[1].life;
+            w.perk_mut(0).berry = berry;
+            let mut kept_it = false;
+            for t in 0..40 {
+                let blow = keys(if (10..12).contains(&t) { "a" } else { "" });
+                w.step(&[blow, keys("y")]);
+                kept_it |= w.players[1].ghv.guarded;
+            }
+            assert!(w.players[1].life < life, "{berry}: it touched");
+            assert_eq!(kept_it, kept, "{berry}");
+        }
+    }
+
     /// The two that move somebody know the floor's two ways.
     #[test]
     fn a_topaz_brings_the_enemy_and_a_bomb_reaches_round() {

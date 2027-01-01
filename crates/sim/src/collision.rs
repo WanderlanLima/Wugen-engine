@@ -802,7 +802,10 @@ pub(crate) fn hit_result(w: &mut World, c: usize, g: usize, hd: &HitDef, src: Hi
     }
     let getter_in_combo =
         (w.players[g].move_type == MoveType::H || w.players[g].gethit) && !w.players[g].ghv.guarded;
-    let can_guard = w.players[g].guarding && (!w.players[g].gethit || w.players[g].ghv.guarded);
+    // (nobody guards against a crit berry of an arena: perks.rs)
+    let can_guard = w.players[g].guarding
+        && (!w.players[g].gethit || w.players[g].ghv.guarded)
+        && !w.berry_breaks(c);
     let mut result: i32 = 1;
     w.players[g].ghv.kill = hd.kill;
     // a block right as back was pressed: no chip damage (stun.rs)

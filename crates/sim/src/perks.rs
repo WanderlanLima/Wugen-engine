@@ -1797,6 +1797,13 @@ impl World {
         d
     }
 
+    /// Do blows of `c` (a fighter, a helper) go through a guard?
+    pub(crate) fn berry_breaks(&self, c: usize) -> bool {
+        let p = &self.players[c];
+        let root = if p.helper_index > 0 { p.root } else { c };
+        self.arena_keys() && self.perks.get(root).berry > 0
+    }
+
     /// The crit berry: a critical hit three times in five.
     pub(crate) fn perk_berry(&mut self, c: usize) -> bool {
         if self.perks.get(c).berry <= 0 || self.rng.below(100) >= 60 {
