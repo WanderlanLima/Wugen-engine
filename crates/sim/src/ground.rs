@@ -492,7 +492,9 @@ impl Ground {
             for k in &q.tris {
                 let (t, solid) = &tris[*k as usize];
                 if *solid {
-                    let low = cells(t).into_iter().filter(|b| b.lo < low);
+                    // (or its top is what was taken for the ground there)
+                    let top = |b: &Bit| (self.h[b.cell as usize] - b.hi * u).abs() < 0.5 * u;
+                    let low = cells(t).into_iter().filter(|b| b.lo < low || top(b));
                     own[n].extend(low.map(|b| b.cell));
                 }
             }
