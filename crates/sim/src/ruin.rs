@@ -223,7 +223,6 @@ impl World {
     }
 
     fn ruin_blows(&mut self) {
-        let u = self.depth_unit();
         for (by, line, boxes) in self.prop_boxes() {
             let wide = boxes
                 .iter()
