@@ -2026,6 +2026,8 @@ fight_messages_how = "È automatico. Gli avvisi informano soltanto: non cambiano
 fight_messages_when = "L'avviso di pericolo compare a un quarto di vita o meno: gioca con cautela. Quello di contrattacco dice che hai colpito il rivale durante la sua mossa."
 
 [special]
+watch_flat = "INCONTRO 2D"
+watch_desc = "Due personaggi CPU combattono e tu muovi la camera"
 rules = "MECCANICHE"
 rules_desc = "Attiva o disattiva ciò che rende selvaggia l'Arena Brawl"
 rules_note = "VOLO · SCONTRI · LANCI · VELOCITÀ · ELEMENTI"

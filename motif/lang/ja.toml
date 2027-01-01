@@ -2027,6 +2027,8 @@ fight_messages_how = "自動で出る。知らせるだけで、試合には影�
 fight_messages_when = "危険の表示は体力が4分の1以下で出る。落ち着いて戦おう。カウンターの表示は、相手の攻撃中に当てたことを知らせる。"
 
 [special]
+watch_flat = "2D バトル"
+watch_desc = "CPU 同士の対戦を観戦します"
 rules = "メカニクス"
 rules_desc = "アリーナブロウルの特別なルールをオン・オフ"
 rules_note = "飛行・相殺・吹き飛ばし・速度・属性"

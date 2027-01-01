@@ -2024,6 +2024,8 @@ fight_messages_how = "Automatisch. Die Hinweise informieren nur und ändern den 
 fight_messages_when = "Der Gefahr-Hinweis kommt ab einem Viertel Leben: Spiele vorsichtig. Der Konter-Hinweis heißt, du hast den Gegner mitten im Angriff erwischt."
 
 [special]
+watch_flat = "2D-KAMPF"
+watch_desc = "Zwei CPU-Charaktere kämpfen und du bewegst die Kamera"
 rules = "MECHANIKEN"
 rules_desc = "Schalte an oder aus, was den Arena Brawl wild macht"
 rules_note = "FLUG · ZUSAMMENSTOSS · WÜRFE · TEMPO · ELEMENTE"

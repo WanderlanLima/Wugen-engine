@@ -36,6 +36,14 @@ fn ways(arena: &str, input: &crate::config::Input) -> Value {
             "action": format!("mode:{arena}_arcade"),
         }),
     ];
+    out.push(json!({
+        "id": "watch",
+        "icon": "watch",
+        "title": t("practice.watch"),
+        "desc": t("special.watch_desc"),
+        "note": t("fight.watch_hint"),
+        "action": format!("mode:{arena}_watch"),
+    }));
     if brawl {
         out.push(json!({
             "id": "rules",
@@ -47,6 +55,36 @@ fn ways(arena: &str, input: &crate::config::Input) -> Value {
         }));
     }
     Value::Array(out)
+}
+
+/// Where two computers can be watched (`watch`, opened from PRACTICE).
+fn watched() -> Value {
+    json!([
+        {
+            "id": "flat",
+            "icon": "versus",
+            "title": t("special.watch_flat"),
+            "desc": t("practice.watch_desc"),
+            "note": t("practice.pick_2_fighters_stage"),
+            "action": "mode:watch",
+        },
+        {
+            "id": "free",
+            "icon": "star",
+            "title": t("special.free"),
+            "desc": t("special.watch_desc"),
+            "note": t("fight.watch_hint"),
+            "action": "mode:free_watch",
+        },
+        {
+            "id": "brawl",
+            "icon": "bolt",
+            "title": t("special.brawl"),
+            "desc": t("special.watch_desc"),
+            "note": t("fight.watch_hint"),
+            "action": "mode:brawl_watch",
+        },
+    ])
 }
 
 /// The switches of an Arena Brawl ([`crate::config::GameCfg::brawl_rule`]).
@@ -93,6 +131,9 @@ pub fn rules(game: &crate::config::GameCfg, page: &str) -> Value {
 pub fn cards(input: &crate::config::Input, arena: &str) -> Value {
     if arena == "rules" {
         return json!([]);
+    }
+    if arena == "watch" {
+        return watched();
     }
     if !arena.is_empty() {
         return ways(arena, input);

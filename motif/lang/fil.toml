@@ -2024,6 +2024,8 @@ fight_messages_how = "Awtomatiko. Nagbibigay-alam lang, hindi binabago ang laban
 fight_messages_when = "Lumalabas ang abiso ng panganib sa sangkapat ng buhay o mas mababa: mag-ingat. Ang sa counter ay nagsasabing natamaan mo ang kalaban habang umaatake siya."
 
 [special]
+watch_flat = "LABAN NA 2D"
+watch_desc = "Dalawang CPU fighter ang maglalaro at ikaw ang gagalaw ng kamera"
 rules = "MGA MEKANIKA"
 rules_desc = "I-on o i-off ang nagpapabangis sa Arena Brawl"
 rules_note = "LIPAD · SALPUKAN · HAGIS · BILIS · ELEMENTO"

@@ -2024,6 +2024,8 @@ fight_messages_how = "Otomatiktir. Sadece bilgi verir, dövüşü değiştirmez.
 fight_messages_when = "Tehlike bildirimi dörtte bir can veya altında çıkar: dikkatli oyna. Karşı vuruş, rakibi saldırısının ortasında yakaladığını söyler."
 
 [special]
+watch_flat = "2D DÖVÜŞ"
+watch_desc = "İki CPU dövüşçüsü oynar, kamerayı sen çevirirsin"
 rules = "MEKANİKLER"
 rules_desc = "Arena Brawl'ı vahşi yapan şeyleri aç veya kapat"
 rules_note = "UÇUŞ · ÇARPIŞMA · FIRLATMA · HIZ · ELEMENTLER"

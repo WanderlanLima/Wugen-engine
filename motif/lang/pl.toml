@@ -2024,6 +2024,8 @@ fight_messages_how = "Działa samo. Tylko informują, nie zmieniają walki."
 fight_messages_when = "Komunikat o zagrożeniu pojawia się od ćwierci życia: graj ostrożnie. Ten o kontrze mówi, że trafiłeś rywala w trakcie jego ataku."
 
 [special]
+watch_flat = "WALKA 2D"
+watch_desc = "Dwie postacie CPU walczą, a ty ruszasz kamerą"
 rules = "MECHANIKI"
 rules_desc = "Włącz lub wyłącz to, co czyni Arena Brawl dzikim"
 rules_note = "LOT · ZDERZENIA · WYRZUTY · SZYBKOŚĆ · ŻYWIOŁY"

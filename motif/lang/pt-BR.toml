@@ -2024,6 +2024,8 @@ fight_messages_how = "É automático. Os avisos só informam: não mudam a luta.
 fight_messages_when = "PERIGO aparece com um quarto da vida ou menos: hora de jogar com cuidado. Contra-ataque avisa que você acertou o rival no meio do golpe dele."
 
 [special]
+watch_flat = "LUTA 2D"
+watch_desc = "Dois lutadores da CPU lutam e você controla a câmera"
 rules = "MECÂNICAS"
 rules_desc = "Ligue ou desligue o que deixa o Arena Brawl mais selvagem"
 rules_note = "VOO · CHOQUES · ARREMESSOS · VELOCIDADE · ELEMENTOS"

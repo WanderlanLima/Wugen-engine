@@ -1,7 +1,7 @@
 //! PRACTICE (`ui/practice.toml`): the title's one entry for everything
 //! offline that is not a fight to win. Three cards: TRAINING (its pause
 //! menu holds the LESSONS, the dummy and the display tools), WATCH (CPU vs
-//! CPU, team modes too) and the fighter DEBUGGER.
+//! CPU, team modes and the 3D arenas too) and the fighter DEBUGGER.
 
 use serde_json::{Value, json};
 
@@ -33,7 +33,7 @@ pub fn cards() -> Value {
             "chip_l": t("practice.pick_2_fighters_stage"),
             "chip_r": t("practice.cpu_level_options"),
             "new": false,
-            "action": "mode:watch",
+            "action": "watch",
         },
         {
             "id": "debugger",

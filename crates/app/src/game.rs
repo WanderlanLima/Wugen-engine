@@ -64,6 +64,9 @@ pub enum Mode {
     /// The arcade ladder in a Free Arena, and in an Arena Brawl.
     FreeArcade,
     BrawlArcade,
+    /// Two computers in a Free Arena or an Arena Brawl, for whoever watches.
+    FreeWatch,
+    BrawlWatch,
     Netplay,
     Options,
     Exit,
@@ -101,6 +104,7 @@ impl Mode {
             Mode::Brawl => t("special.brawl"),
             Mode::FreeArcade => t("special.free_arcade"),
             Mode::BrawlArcade => t("special.brawl_arcade"),
+            Mode::FreeWatch | Mode::BrawlWatch => t("practice.watch"),
             Mode::Online => t("online.online"),
             Mode::Survival => t("common.survival"),
             Mode::BossRush => t("common.boss_rush"),
@@ -132,6 +136,15 @@ impl Mode {
         match self {
             Mode::FreeArcade => Some(Mode::Free),
             Mode::BrawlArcade => Some(Mode::Brawl),
+            _ => None,
+        }
+    }
+
+    /// The 3D arena two computers are watched in.
+    pub fn watched_floor(self) -> Option<Mode> {
+        match self {
+            Mode::FreeWatch => Some(Mode::Free),
+            Mode::BrawlWatch => Some(Mode::Brawl),
             _ => None,
         }
     }
@@ -223,6 +236,8 @@ pub enum Transition {
     Challenge,
     /// The SPECIAL modes' page: ARENA, DEPTH VERSUS (`ui/special.toml`).
     Special,
+    /// The same, with one of its pages open (`free`, `brawl`, `watch`).
+    SpecialAt(&'static str),
     /// PRACTICE page: TRAINING, WATCH, DEBUGGER (`ui/practice.toml`).
     Practice,
     /// The content catalogue ([`crate::catalog`]).
@@ -3152,6 +3167,12 @@ impl Shell {
                     }
                 }
             }
+            Transition::SpecialAt(page) => {
+                self.transition(Transition::Special);
+                if let (Screen::Ui(u), Some(sys)) = (&mut self.screen, self.system.as_ref()) {
+                    u.open_special(page, sys);
+                }
+            }
             Transition::Challenge
             | Transition::Special
             | Transition::Practice
@@ -3553,6 +3574,9 @@ impl Shell {
                 }
             }
             Transition::StageSelect(mut plan) => {
+                if let Some(floor) = plan.mode.watched_floor() {
+                    plan.list = floor;
+                }
                 if plan.mode == Mode::Training {
                     if self.training_cfg.brawl {
                         plan.list = Mode::Brawl;

@@ -98,7 +98,12 @@ impl SelectScreen {
             | Mode::BossRush
             | Mode::TimeAttack
             | Mode::Tournament => [true, false],
-            Mode::Watch | Mode::Netplay | Mode::Options | Mode::Exit => [false, false],
+            Mode::Watch
+            | Mode::FreeWatch
+            | Mode::BrawlWatch
+            | Mode::Netplay
+            | Mode::Options
+            | Mode::Exit => [false, false],
         };
         let s = &sys.select;
         let n = cells.len() as i32;
@@ -369,7 +374,7 @@ impl SelectScreen {
             Mode::Arcade => t("select.arcade"),
             Mode::Versus => t("select.vs_mode"),
             Mode::Training => t("select.training"),
-            Mode::Watch => t("select.watch"),
+            Mode::Watch | Mode::FreeWatch | Mode::BrawlWatch => t("select.watch"),
             Mode::Arena => t("select.arena"),
             Mode::Depth => t("special.depth"),
             Mode::Free => t("special.free"),

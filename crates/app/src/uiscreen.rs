@@ -816,6 +816,12 @@ fn select_exit(mode: Mode, motif: &Path) -> Transition {
         {
             Transition::Practice
         }
+        Mode::FreeWatch if UiScreen::available(motif, UiKind::Special) => {
+            Transition::SpecialAt("free")
+        }
+        Mode::BrawlWatch if UiScreen::available(motif, UiKind::Special) => {
+            Transition::SpecialAt("brawl")
+        }
         Mode::Arena
         | Mode::Depth
         | Mode::Free
@@ -1035,6 +1041,12 @@ impl UiScreen {
         s.refresh_data(sys);
         s.ui.set_focus(Some("go"));
         Ok(s)
+    }
+
+    /// The SPECIAL page with one of its pages open.
+    pub fn open_special(&mut self, page: &'static str, sys: &SystemData) {
+        self.special = page;
+        self.refresh_data(sys);
     }
 
     /// What `a` does on the BUILD page.
@@ -2334,7 +2346,11 @@ impl UiScreen {
             UiKind::Special => json!({
                 "cards": crate::special::cards(&self.config.input, self.special),
                 "rules": crate::special::rules(&self.config.game, self.special),
-                "pick": if self.special == "rules" { t("special.rules") } else { t("special.pick") },
+                "pick": match self.special {
+                    "rules" => t("special.rules"),
+                    "watch" => t("practice.watch"),
+                    _ => t("special.pick"),
+                },
                 "profile": self.profile_json(),
                 "keys": self.keys_json(),
                 "version": env!("CARGO_PKG_VERSION"),
@@ -2840,6 +2856,11 @@ impl UiScreen {
                 None
             }
             // from an arena's ways to fight back to the modes
+            // (it was opened from PRACTICE)
+            UiKind::Special if self.special == "watch" => {
+                sfx(sys.title.cancel_snd);
+                Some(Transition::Practice)
+            }
             UiKind::Special if !self.special.is_empty() => {
                 sfx(sys.title.cancel_snd);
                 self.special = if self.special == "rules" { "brawl" } else { "" };
@@ -3353,6 +3374,11 @@ impl UiScreen {
             "challenge" => Some(Transition::Challenge),
             "special" => Some(Transition::Special),
             "practice" => Some(Transition::Practice),
+            // (a theme without the page has the plain one only)
+            "watch" if UiScreen::available(&self.motif, UiKind::Special) => {
+                Some(Transition::SpecialAt("watch"))
+            }
+            "watch" => Some(Transition::Select(Mode::Watch)),
             "catalog" => Some(Transition::Catalog),
             "look" => Some(Transition::Admin),
             "back" | "title" if matches!(self.kind, UiKind::Options) => {
@@ -3370,6 +3396,8 @@ impl UiScreen {
                 "brawl" => Transition::Select(Mode::Brawl),
                 "free_arcade" => Transition::Select(Mode::FreeArcade),
                 "brawl_arcade" => Transition::Select(Mode::BrawlArcade),
+                "free_watch" => Transition::Select(Mode::FreeWatch),
+                "brawl_watch" => Transition::Select(Mode::BrawlWatch),
                 "tutorial" => Transition::Select(Mode::Tutorial),
                 "watch" => Transition::Select(Mode::Watch),
                 "survival" => Transition::Select(Mode::Survival),

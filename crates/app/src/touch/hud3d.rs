@@ -27,6 +27,8 @@ use crate::uiscreen::MemImage;
 const SLIDE: f32 = 40.0;
 const STILL: f32 = 12.0;
 const WAIT: u32 = 12;
+/// How far a finger goes before it is no tap any more.
+const DRAG: f32 = 24.0;
 /// A finger counts for a button this far beyond its rim.
 const REACH: f32 = 10.0;
 /// Ticks a press lasts for the fight, and is let go of before the next.
@@ -139,8 +141,6 @@ enum Step {
     /// The moves are on show.
     Held,
     Aims(Option<Side>),
-    /// Nothing more comes of it.
-    Over,
 }
 
 /// A finger on a letter.
@@ -240,19 +240,18 @@ impl super::Pad {
         let (dx, dy) = (x - s.from[0], y - s.from[1]);
         let side =
             (dx.abs() >= SLIDE * unit).then_some(if dx < 0.0 { Side::Back } else { Side::Forward });
-        let quick = s.step == Step::New;
+        // (one that slides sees them too: what it is about to do, and that the
+        // other way or the middle is still open to it)
+        let far = libm::hypotf(dx, dy) > DRAG * unit;
         s.step = match s.step {
             Step::New | Step::Held if !busy && side.is_some() && dx.abs() > dy.abs() => {
                 Step::Aims(side)
             }
+            Step::New if !busy && far => Step::Held,
             Step::Aims(_) => Step::Aims(side),
             step => step,
         };
-        if quick && let Step::Aims(Some(side)) = s.step {
-            s.step = Step::Over;
-            let letter = s.letter;
-            self.presses.send(Did::Move(letter, side));
-        } else if phase == Phase::Up {
+        if phase == Phase::Up {
             let (letter, step) = (s.letter, s.step);
             match step {
                 Step::New | Step::Held => self.presses.send(Did::Blow(letter)),
@@ -912,12 +911,14 @@ mod tests {
         p.event(f(1, Phase::Move, d.x - 60.0, d.y), &l);
         p.event(f(1, Phase::Up, d.x - 60.0, d.y), &l);
         assert_eq!(sent(&mut p, &l, 30), [1 << 4 | Z | Y]);
-        // a quick one does not wait for the finger to leave
+        // a slide shows them at once, and may still turn to the other side
         p.event(f(1, Phase::Down, d.x, d.y), &l);
         p.event(f(1, Phase::Move, d.x + 60.0, d.y), &l);
-        assert_eq!(sent(&mut p, &l, 30), [1 << 4 | Z]);
-        p.event(f(1, Phase::Up, d.x + 60.0, d.y), &l);
+        assert_eq!(p.opened(), Some((0, Some(Side::Forward))));
         assert_eq!(sent(&mut p, &l, 30), [0u16; 0]);
+        p.event(f(1, Phase::Move, d.x - 60.0, d.y), &l);
+        p.event(f(1, Phase::Up, d.x - 60.0, d.y), &l);
+        assert_eq!(sent(&mut p, &l, 30), [1 << 4 | Z | Y]);
         // taken away by the system
         p.event(f(1, Phase::Down, d.x, d.y), &l);
         sent(&mut p, &l, 30);

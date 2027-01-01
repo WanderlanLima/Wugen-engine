@@ -2028,6 +2028,8 @@ fight_messages_how = "It is automatic. The notices only inform: they do not chan
 fight_messages_when = "DANGER shows at a quarter of life or less: time to play it safe. Counter hit means you caught the rival in the middle of an attack."
 
 [special]
+watch_flat = "2D FIGHT"
+watch_desc = "Two CPU fighters play and you move the camera"
 rules = "MECHANICS"
 rules_desc = "Turn on or off what makes the Arena Brawl wild"
 rules_note = "FLIGHT · CLASHES · LAUNCHES · SPEED · ELEMENTS"

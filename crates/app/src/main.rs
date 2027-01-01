@@ -1286,6 +1286,7 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
                 (None, Some("practice")) => game::Transition::Practice,
                 (None, Some("challenge")) => game::Transition::Challenge,
                 (None, Some("special")) => game::Transition::Special,
+                (None, Some("watch")) => game::Transition::SpecialAt("watch"),
                 (None, Some("options")) => game::Transition::Options,
                 (None, Some("controls")) => game::Transition::Controls(0),
                 _ => game::Transition::Title,

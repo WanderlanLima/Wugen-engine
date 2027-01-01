@@ -362,13 +362,17 @@ impl Roster {
             | Mode::TimeAttack
             | Mode::Tournament
             | Mode::Netplay => [true, false],
-            Mode::Watch | Mode::Options | Mode::Exit => [false, false],
+            Mode::Watch | Mode::FreeWatch | Mode::BrawlWatch | Mode::Options | Mode::Exit => {
+                [false, false]
+            }
         };
         // training, arena and watch: the cursor also picks the other side
         let chooses = match mode {
             Mode::Versus
             | Mode::Training
             | Mode::Watch
+            | Mode::FreeWatch
+            | Mode::BrawlWatch
             | Mode::Arena
             | Mode::Depth
             | Mode::Free
@@ -1776,8 +1780,11 @@ impl Roster {
             sim: crate::play::SimRules {
                 picked: (picked != crate::play::Colours::default()).then_some(picked),
                 depth: self.mode == Mode::Depth,
-                free: matches!(self.mode, Mode::Free | Mode::FreeArcade),
-                brawl: matches!(self.mode, Mode::Brawl | Mode::BrawlArcade),
+                free: matches!(self.mode, Mode::Free | Mode::FreeArcade | Mode::FreeWatch),
+                brawl: matches!(
+                    self.mode,
+                    Mode::Brawl | Mode::BrawlArcade | Mode::BrawlWatch
+                ),
                 ..Default::default()
             },
             life: None,
@@ -2593,8 +2600,12 @@ impl Roster {
             }
         } else if self.picking < 2 && !self.human[self.picking] {
             match (self.mode, self.picking) {
-                (Mode::Watch, 0) => t("select.choose_the_1p_fighter_cpu").to_string(),
-                (Mode::Watch, _) => t("select.choose_the_2p_fighter_cpu").to_string(),
+                (Mode::Watch | Mode::FreeWatch | Mode::BrawlWatch, 0) => {
+                    t("select.choose_the_1p_fighter_cpu").to_string()
+                }
+                (Mode::Watch | Mode::FreeWatch | Mode::BrawlWatch, _) => {
+                    t("select.choose_the_2p_fighter_cpu").to_string()
+                }
                 (Mode::Versus, 0) => t("select.choose_the_1p_fighter_cpu").to_string(),
                 (Mode::Versus, _) if !self.human[0] => {
                     t("select.choose_the_2p_fighter_cpu").to_string()
