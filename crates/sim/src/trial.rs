@@ -99,7 +99,12 @@ fn ready(range: &World, k: usize, apart: f32, hurt: bool) -> (World, Buttons) {
     let skills = crate::skills::read(&range.data[range.players[0].data]);
     let ult = crate::skills::ultimate(&skills) == Some(k as u8);
     let mut w = near(range, apart);
-    w.players[0].power = if ult { w.players[0].power_max } else { 0 };
+    let max = w.players[0].power_max;
+    w.players[0].power = if ult {
+        max
+    } else {
+        crate::pad::cost_of(k as u8, Default::default(), max)
+    };
     if hurt {
         w.players[0].life = w.players[0].life_max * LOW / 100;
     }

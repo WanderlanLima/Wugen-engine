@@ -18,7 +18,7 @@ use crate::versus::Portrait;
 /// Builds of one's own for each fighter.
 const OWN: usize = 3;
 const FILE: &str = "builds.json";
-/// The recommended build: life, ki, and moves that are back sooner.
+/// The recommended build: life, ki, and moves that cost less of it.
 const USUAL: Build = Build {
     items: [Some(0), Some(1)],
     bonus: Bonus::Focus,

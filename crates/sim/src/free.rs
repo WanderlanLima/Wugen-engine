@@ -229,6 +229,8 @@ pub struct Free {
     /// special ones do, by data slot.
     pub keys: bool,
     pub(crate) skills: Vec<(usize, Arc<crate::skills::Skills>)>,
+    /// The ki its files ask for its blows ([`crate::skills::blows`]).
+    pub(crate) blows: Vec<(usize, [i32; 3])>,
     /// What the players take along; `None`: [`crate::skills::Build::auto`].
     pub builds: [Option<crate::skills::Build>; 2],
     /// Training: used items come back.
@@ -434,6 +436,7 @@ impl Free {
             keys: self.keys,
             ground: self.ground.take(),
             skills: std::mem::take(&mut self.skills),
+            blows: std::mem::take(&mut self.blows),
             doors: std::mem::take(&mut self.doors),
             builds: self.builds,
             again: self.again,

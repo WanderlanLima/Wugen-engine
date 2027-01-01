@@ -622,7 +622,7 @@ impl Touch {
         for did in std::mem::take(&mut self.pad.presses.did) {
             match did {
                 Did::Blow(k) => hud.flash(&BLUE, place_of(k), FLASH),
-                // (one that waits still does nothing)
+                // (one there is too little ki for does nothing)
                 Did::Move(k, side) if view.skills[side.of(k)].is_some_and(|p| p >= 1.0) => {
                     let sheet = if side == Side::Back { &PURPLE } else { &GREEN };
                     hud.flash(sheet, small(k, side, 1.0, SMALL[0]), FLASH);
@@ -715,6 +715,10 @@ impl Touch {
                     _ => 1.0,
                 };
             }
+            // a blow that costs more ki than there is
+            if view.poor.get(i).is_some_and(|p| *p) {
+                a *= IDLE;
+            }
             // (the ultimate asks to be seen)
             if !on && !ult {
                 a *= 1.0 - super::GIVE * given[i];
@@ -756,7 +760,7 @@ impl Touch {
             }
             match i {
                 i if i < LETTERS => {
-                    // what each side still waits for
+                    // how much of each side's ki is there
                     for (side, color, way) in [
                         (Side::Back, COLOURS[0], -1.0),
                         (Side::Forward, COLOURS[1], 1.0),
@@ -811,16 +815,16 @@ impl Touch {
                 let on = aimed == Some(side);
                 let d = small(letter, side, out, SMALL[usize::from(on)]);
                 let name = skill_pic(letter, side, on);
-                // (one that waits is dark, with the seconds it needs)
+                // (one without its ki is dark, with what it takes of the bar)
                 let c = if part < 1.0 { 0.42 } else { 1.0 };
                 let color = [c, c, c, a];
                 if !hud.pic(r, &name, (d.x, d.y), [d.r * ROOM; 2], color) {
                     disc(r, &glass, art, d, a, ARENA[letter].word);
                 }
                 if part < 1.0 {
-                    let left = ((view.left[k] + 59) / 60).to_string();
+                    let cost = format!("{}%", view.cost[k]);
                     let white = [1.0, 1.0, 1.0, a];
-                    write(r, art, (d.x, d.y), [1.3, 0.95], d.r, &left, white);
+                    write(r, art, (d.x, d.y), [1.5, 0.7], d.r, &cost, white);
                 }
             }
         }

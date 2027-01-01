@@ -36,15 +36,16 @@ pub const REFILL: i32 = 100;
 pub(crate) const DASH: i32 = 11;
 pub(crate) const DASH_SPEED: f32 = 10.0;
 const SAFE: i32 = 6;
-/// Ticks a move of the build takes to come back once it is over: a special, a
-/// super.
-pub const COOL: [i32; 2] = [300, 780];
+/// What a move takes of a whole power bar, in hundredths: a special, a super.
+/// (An ultimate takes all of it.) Nothing comes back by itself: who has spent
+/// its ki hits, guards or finds the time to charge.
+pub const COST: [i32; 2] = [25, 50];
 /// What the fourth and the fifth blow of a chain still do, in hundredths.
 pub const WORN: [i32; 2] = [80, 65];
 /// Blows of a chain that do all they can.
 const WHOLE: usize = 3;
-/// The bonus of a build ([`Bonus`]), in hundredths: what its blows do, what a hit still does to it, how long dashes and moves take to
-/// come back, the ki it gets.
+/// The bonus of a build ([`Bonus`]), in hundredths: what its blows do, what a hit still does to it, how long a dash takes to come
+/// back, what its moves cost, the ki it gets.
 pub const POWER: i32 = 112;
 pub const GUARD: i32 = 90;
 pub const SPEED: i32 = 70;
@@ -124,12 +125,10 @@ pub(crate) struct Pad {
     pub guard: bool,
     /// The buttons last tick.
     held: u16,
-    /// The move asked for and how long that counts; the one that is on, from
-    /// 1; and what is left of each one's wait.
+    /// The move asked for and how long that counts; the one that is on, from 1.
     want: u8,
     want_time: i32,
     on: u8,
-    cool: [i32; MOVES],
     /// The ultimate's button is held to charge; the power that began with,
     /// and the ticks it was at it.
     fill: bool,
@@ -182,7 +181,6 @@ impl Default for Pad {
             want: 0,
             want_time: 0,
             on: 0,
-            cool: [0; MOVES],
             fill: false,
             fill_from: 0,
             fill_time: 0,
@@ -242,9 +240,9 @@ impl Pad {
     }
 }
 
-/// The wait after move `k` of [`Skills`] in a build with `bonus`.
-pub fn cool_of(k: u8, bonus: Bonus) -> i32 {
-    let c = COOL[usize::from(usize::from(k) >= SPECIALS)];
+/// What move `k` of [`Skills`] costs of a bar of `max`, in a build with `bonus`.
+pub fn cost_of(k: u8, bonus: Bonus, max: i32) -> i32 {
+    let c = max * COST[usize::from(usize::from(k) >= SPECIALS)] / 100;
     match bonus {
         Bonus::Focus => c * FOCUS / 100,
         _ => c,
@@ -272,10 +270,12 @@ pub struct PadView {
     pub charges: u8,
     /// How much of the next charge is there, 0 to 1.
     pub filling: f32,
-    /// Its moves: how much of the wait is over (1: ready).
+    /// Its moves: how much of their price is there (1: ready).
     pub skills: [Option<f32>; MOVES],
-    /// What is left of each wait, in ticks.
-    pub left: [i32; MOVES],
+    /// That price, in hundredths of the bar.
+    pub cost: [i32; MOVES],
+    /// The blows `a b c` it has too little ki for.
+    pub poor: [bool; 3],
     /// How full its power bar is, and whether it is being charged.
     pub power: f32,
     pub charging: bool,
@@ -310,16 +310,19 @@ impl World {
         let w = self.walker(i).pad;
         let skills = self.pad_skills(i);
         let (ult, bonus) = (crate::skills::ultimate(&skills), self.pad_bonus(i));
+        let blows = self.pad_blows(i);
         let p = &self.players[self.power_owner(i)];
-        let bar = p.power as f32 / p.power_max.max(1) as f32;
+        let (power, max) = (p.power, p.power_max.max(1));
+        let bar = power as f32 / max as f32;
         Some(PadView {
             charges: w.charges,
             filling: w.refill as f32 / refill_of(bonus) as f32,
             skills: std::array::from_fn(|k| {
-                let most = cool_of(k as u8, bonus);
-                Self::pad_has(&skills, k as u8).then(|| 1.0 - w.cool[k] as f32 / most as f32)
+                let cost = cost_of(k as u8, bonus, max).max(1);
+                Self::pad_has(&skills, k as u8).then(|| (power as f32 / cost as f32).min(1.0))
             }),
-            left: w.cool,
+            cost: std::array::from_fn(|k| cost_of(k as u8, bonus, 100)),
+            poor: blows.map(|n| power < n),
             power: bar,
             charging: w.fill && Self::pad_charges(&self.players[i]),
             ultimate: ult.map(|_| bar),
@@ -478,6 +481,18 @@ impl World {
         }
     }
 
+    /// Has `i` the ki for move `k`?
+    fn pad_affords(&self, i: usize, k: u8) -> bool {
+        let p = &self.players[self.power_owner(i)];
+        p.power >= cost_of(k, self.pad_bonus(i), p.power_max)
+    }
+
+    fn pad_pays(&mut self, i: usize, cost: i32) {
+        // (what is on is paid for: [`World::pad_paid`])
+        self.walker_mut(i).pad.on = 0;
+        self.power_add_pub(i, -cost);
+    }
+
     /// `i` is about to begin state `no`: may it, if that is one of its moves?
     /// It is on from here, and paid for.
     pub(crate) fn pad_begins(&mut self, i: usize, no: i32, door: bool) -> bool {
@@ -515,16 +530,14 @@ impl World {
             if !self.pad_full(i) {
                 return false;
             }
-            self.walker_mut(i).pad.on = 0;
             let owner = self.power_owner(i);
-            let left = self.players[owner].power;
-            self.power_add_pub(i, -left);
+            self.pad_pays(i, self.players[owner].power);
         } else {
-            let k = usize::from(slot);
-            if pad.cool[k] > 0 {
+            if !self.pad_affords(i, slot) {
                 return false;
             }
-            pad.cool[k] = cool_of(slot, bonus);
+            let max = self.players[self.power_owner(i)].power_max;
+            self.pad_pays(i, cost_of(slot, bonus, max));
         }
         (pad.on, pad.want_time) = (slot + 1, 0);
         self.walker_mut(i).pad = pad;
@@ -594,7 +607,8 @@ impl World {
         }
     }
 
-    /// Is `i` in one of its moves, whose price was its wait?
+    /// Is `i` in one of its moves, whose price it paid as that began? (What its
+    /// own files ask for it is not taken again.)
     pub(crate) fn pad_paid(&self, i: usize) -> bool {
         self.pad_rules(i) && self.walker(i).pad.on > 0
     }
@@ -623,17 +637,12 @@ impl World {
         }
     }
 
-    /// The move that is on ends; the waits of the others go by.
-    fn pad_cools(&mut self, i: usize) {
+    /// The move that is on ends.
+    fn pad_ends(&mut self, i: usize) {
         let mut pad = self.walker(i).pad;
         let p = &self.players[i];
         if pad.on > 0 && (p.ctrl || p.move_type == MoveType::H || p.state_no < 200) {
             pad.on = 0;
-        }
-        for (k, c) in pad.cool.iter_mut().enumerate() {
-            if usize::from(pad.on) != k + 1 {
-                *c = (*c - 1).max(0);
-            }
         }
         self.walker_mut(i).pad = pad;
     }
@@ -648,8 +657,17 @@ impl World {
         self.free.doors.push((d, Arc::new(doors)));
         let forms = crate::skills::forms(&self.data[d]);
         self.free.forms.push((d, Arc::new(forms)));
+        let blows = crate::skills::blows(&self.data[d]);
+        self.free.blows.push((d, blows));
         self.free.skills.push((d, s.clone()));
         s
+    }
+
+    /// The ki its files ask for its blows `a b c`.
+    fn pad_blows(&self, i: usize) -> [i32; 3] {
+        let d = self.players[i].data;
+        let known = self.free.blows.iter().find(|(k, _)| *k == d);
+        known.map(|k| k.1).unwrap_or_default()
     }
 
     /// Is `i` ready for another form? Asked of its own rules while it stands;
@@ -866,12 +884,11 @@ impl World {
             return;
         }
         let skills = self.pad_skills(i);
-        let k = usize::from(pad.want);
         let (pick, ready) = if pad.want == ULT {
             (crate::skills::ultimate(&skills), self.pad_full(i))
         } else {
             let has = Self::pad_has(&skills, pad.want);
-            (has.then_some(pad.want), pad.cool[k] == 0)
+            (has.then_some(pad.want), self.pad_affords(i, pad.want))
         };
         let skill = pick.and_then(|k| skills[usize::from(k)].as_ref());
         let p = &mut self.players[i];
@@ -891,7 +908,7 @@ impl World {
         if !self.arena_keys() {
             return;
         }
-        self.pad_cools(i);
+        self.pad_ends(i);
         self.pad_forms(i);
         self.pad_fills(i);
         self.pad_let_go(i);
@@ -1304,7 +1321,7 @@ mod tests {
     }
 
     #[test]
-    fn each_move_has_its_button_and_asks_for_no_power() {
+    fn each_move_has_its_button_and_its_price() {
         let Some(w) = world(false) else { return };
         let full = w.players[0].power_max;
         let skills = w.clone().pad_skills(0);
@@ -1313,7 +1330,10 @@ mod tests {
                 continue;
             };
             for stick in ["", "U", "L"] {
-                let no = begins(&w, &format!("{keys}{stick}"), 0);
+                let keys = format!("{keys}{stick}");
+                let cost = cost_of(k as u8, Bonus::None, full);
+                assert!(begins(&w, &keys, cost - 20).is_empty(), "{keys}");
+                let no = begins(&w, &keys, cost);
                 assert!(
                     no.first().is_some_and(|n| states.contains(n)),
                     "{keys} {no:?} {states:?}"
@@ -1330,28 +1350,35 @@ mod tests {
     }
 
     #[test]
-    fn a_move_waits_and_an_ultimate_takes_the_bar() {
+    fn a_move_takes_its_price_and_an_ultimate_the_bar() {
         let Some(mut w) = world(false) else { return };
-        w.players[0].power = 1500;
+        let full = w.players[0].power_max;
+        let cost = cost_of(4, Bonus::None, full);
+        assert_eq!(cost, full / 2);
+        w.players[0].power = cost;
+        let v = w.pad_view(0).unwrap();
+        assert_eq!((v.skills[4], v.cost[4], v.cost[0]), (Some(1.0), 50, 25));
         run(&mut w, 2, "zc");
         run(&mut w, 2, "");
         assert_eq!(w.players[0].state_no, 3000);
-        assert!(w.players[0].power >= 1500, "it is free");
-        assert_eq!(w.pad_view(0).unwrap().skills[4], Some(0.0));
-        assert_eq!(w.pad_view(0).unwrap().skills[0], Some(1.0));
+        assert!(w.players[0].power < full / 20, "{}", w.players[0].power);
+        assert!(w.pad_view(0).unwrap().skills[0].unwrap() < 0.2);
         for _ in 0..600 {
             run(&mut w, 1, "");
             if w.players[0].ctrl {
                 break;
             }
         }
-        // not yet, however often it is asked for
-        let mut waited = 0;
-        while w.players[0].state_no != 3000 && waited < 2000 {
-            run(&mut w, 1, if waited % 4 < 2 { "zc" } else { "" });
-            waited += 1;
+        // no time brings it back, only ki
+        w.players[0].power = cost - 1;
+        for t in 0..1000 {
+            run(&mut w, 1, if t % 4 < 2 { "zc" } else { "" });
+            assert_ne!(w.players[0].state_no, 3000, "{t}");
         }
-        assert!((COOL[1] - 5..COOL[1] + 10).contains(&waited), "{waited}");
+        w.players[0].power = cost;
+        run(&mut w, 2, "zc");
+        run(&mut w, 2, "");
+        assert_eq!(w.players[0].state_no, 3000);
         let Some(mut w) = world(false) else { return };
         w.players[0].power = w.players[0].power_max;
         assert_eq!(w.pad_view(0).unwrap().ultimate, Some(1.0));
@@ -1360,7 +1387,23 @@ mod tests {
     }
 
     #[test]
-    fn the_computer_keeps_the_same_waits() {
+    fn a_blow_that_costs_ki_says_so() {
+        let Some(mut w) = world(false) else { return };
+        assert_eq!(w.pad_view(0).unwrap().poor, [false; 3]);
+        let more = "[Statedef -2]\n\
+             [State -2, c]\ntype = ChangeState\ntriggerall = command = \"c\"\n\
+             triggerall = power >= 200\ntrigger1 = ctrl\nvalue = 200\n";
+        w.data[0] = w.data[0].with_states("c.cns", more).unwrap();
+        w.free.skills.clear();
+        w.free.blows.clear();
+        w.players[0].power = 199;
+        assert_eq!(w.pad_view(0).unwrap().poor, [false, false, true]);
+        w.players[0].power = 200;
+        assert_eq!(w.pad_view(0).unwrap().poor, [false; 3]);
+    }
+
+    #[test]
+    fn the_computer_pays_the_same() {
         let Some(mut w) = world(false) else { return };
         w.players[1].ai_level = 8;
         // (as its own state -1 would)
@@ -1370,13 +1413,17 @@ mod tests {
             w.players[1].minus = 0;
             may
         };
+        let cost = cost_of(0, Bonus::None, w.players[1].power_max);
+        w.players[1].power = cost * 2;
         assert!(begin(&mut w, 1000));
+        assert_eq!(w.players[1].power, cost);
+        assert!(begin(&mut w, 1000), "still the same one");
+        assert_eq!(w.players[1].power, cost);
         w.walker_mut(1).pad.on = 0;
-        assert!(!begin(&mut w, 1000), "it waits");
         assert!(begin(&mut w, 1010));
-        assert!(begin(&mut w, 200), "a blow is no move");
         w.walker_mut(1).pad.on = 0;
-        assert!(begin(&mut w, 1020), "it has them all");
+        assert!(!begin(&mut w, 1020), "nothing left");
+        assert!(begin(&mut w, 200), "a blow is no move");
         w.players[1].power = 0;
         assert!(!begin(&mut w, 3050));
         w.players[1].power = w.players[1].power_max;
@@ -1390,6 +1437,7 @@ mod tests {
     #[test]
     fn a_move_asked_for_in_a_blow_comes_after_it() {
         let Some(mut w) = world(false) else { return };
+        w.players[0].power = w.players[0].power_max / 2;
         let mut asked = false;
         for t in 0..200 {
             let p = &w.players[0];
@@ -2032,7 +2080,7 @@ mod tests {
         assert_eq!(look(&mut w, Bonus::Energy), (100, 100, ENERGY));
         assert_eq!(w.arena_ki(0, -100), -100, "it pays the same");
         assert_eq!(look(&mut w, Bonus::Focus), (100, 100, 100));
-        assert_eq!(cool_of(0, Bonus::Focus), COOL[0] * FOCUS / 100);
+        assert_eq!(cost_of(0, Bonus::Focus, 1000), COST[0] * FOCUS / 10);
         // a move does not do more
         with(&mut w, Bonus::Power);
         w.players[0].state_no = 1000;

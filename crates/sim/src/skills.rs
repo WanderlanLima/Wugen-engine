@@ -124,6 +124,33 @@ fn begins(data: &CharData, skills: &mut Skills) {
     }
 }
 
+/// The ki `data` asks for its blows, by the letter alone (`power >= 200` next
+/// to `command = "c"`): the least of them, 0 where one asks for none.
+pub fn blows(data: &CharData) -> [i32; 3] {
+    let mut out = [None::<i32>; 3];
+    let ctrls = [-3, -2, -1]
+        .iter()
+        .filter_map(|no| data.states.get(no))
+        .flat_map(|s| &s.ctrls)
+        .filter(|c| matches!(c.op, Sctrl::ChangeState { .. }));
+    for c in ctrls {
+        for group in &c.triggers {
+            let codes = || c.triggerall.iter().chain(group);
+            let mut names = Vec::new();
+            codes().for_each(|t| asks(t, &mut names));
+            let [name] = names.as_slice() else {
+                continue;
+            };
+            let Some(k) = ["a", "b", "c"].iter().position(|n| n == name) else {
+                continue;
+            };
+            let cost = codes().filter_map(costs).max().unwrap_or(0);
+            out[k] = Some(out[k].map_or(cost, |n| n.min(cost)));
+        }
+    }
+    out.map(Option::unwrap_or_default)
+}
+
 /// Controllers: a state and the place in it.
 pub type Doors = Vec<(i32, usize)>;
 
@@ -193,7 +220,7 @@ pub enum Bonus {
     Guard,
     /// Its dashes are back sooner.
     Speed,
-    /// Its moves are back sooner.
+    /// Its moves cost less ki.
     Focus,
     /// It gets more ki.
     Energy,
