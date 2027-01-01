@@ -1139,3 +1139,12 @@ medidores `medidor` e `terreno`).
 - **Passo no golpe:** `LUNGE` foi de 45 para 70 e, nos especiais (estado 1000 em diante), 100. Só para quem joga; o computador anda por si.
 - **Afundar:** quem é posto num estado de chão que não é de apanhado (Naruto, 375) para no chão (`brawl_sinks`).
 - **De propósito igual:** o Naruto parado no Rasengan gigante é do lutador (carga, voo e 150 quadros de explosão).
+
+## Energia, apresentação, assistir e tela da build (01/01/2027)
+
+Pedido do dono depois do APK 185. Só no `modo-3d`.
+
+- **Energia** (`sim/src/pad.rs`): nas arenas as habilidades não têm espera; gastam ki. `COST` = 25 % da barra no especial e 50 % no super; a ultimate pede a barra cheia. FOCO = 15 % a menos. Vale também para o computador. A, B e C que pedem ki apagam quando falta. Os custos são palpite.
+- **Pular a apresentação** (`sim/src/skip.rs`), em todos os modos: START acaba com a do lutador que está na tela; no online os dois pedem (`Rule::Both`), uma vez por lutador. Nos estados 5900 a 5999 dos lutadores do BEYOND o jogador escolhe a cor com esquerda e direita e START confirma: isso não é pulado. Os avisos ficam embaixo da tela (`play.rs`, `before_line`). `ONLINE_VERSION` = `-w4`; `LAN_PROTOCOL` 10: **só joga com quem tem a mesma versão**.
+- **Assistir:** replay, `--watch`, espectador e computador contra computador não desenham botões; um toque mostra START por 3 s. Nas arenas um dedo gira a câmera, dois dão zoom, dois toques voltam (`touch/glance.rs`, `World::free_watch`): a câmera emprestada não muda a luta. As arenas não são jogadas no online, então lá não há espectador 3D.
+- **Tela da build** (`buildscreen.rs`, `build.toml`): refeita com o modelo e as peças do dono (`motif/build/`, folhas de 4 x 4 quadros tocadas por `BuildPage::tick`). As colunas são porcentagens da largura. O lutador parado é lido uma vez e guardado em `cache/standing`. Tocar na passiva escolhida a tira. Os ícones das passivas são do game-icons.net (CC BY 3.0) e **o crédito no rodapé da tela não pode sair** (`build.icons_by`).
