@@ -1331,8 +1331,18 @@ impl World {
         if !self.in_free() || (p.helper_index == 0 && p.screen_bound) {
             return (l, r);
         }
-        let half = self.stage.width / 2.0 / self.free.cam.zoom.max(0.05);
-        let mid = self.eye_x(i);
+        // (a fighter that leaves would take the camera along and never be out
+        // of its picture: a 2D camera stays with the opponent)
+        let foe = (p.helper_index == 0)
+            .then(|| self.nearest_enemy(i))
+            .flatten();
+        let (mid, half) = if let Some(e) = foe {
+            let (s, at) = (self.free_spot(i), self.free_spot(e));
+            (s.x + s.sees([at.x, at.z])[0], self.stage.width / 2.0)
+        } else {
+            let half = self.stage.width / 2.0 / self.free.cam.zoom.max(0.05);
+            (self.eye_x(i), half)
+        };
         (l.max(mid - half), r.min(mid + half))
     }
 
@@ -1975,6 +1985,10 @@ mod tests {
         assert!(r - l <= w.stage.width / w.free.cam.zoom + 1.0, "{l} {r}");
         w.players[0].helper_index = 0;
         w.players[0].screen_bound = false;
+        // (a fighter's own goes by its enemy, whatever the camera does)
+        let (l, r) = w.free_edges(0);
+        assert!((r - l - w.stage.width).abs() < 1.0, "{l} {r}");
+        w.free.cam.x += 500.0;
         assert_eq!(w.free_edges(0), (l, r));
     }
 
