@@ -789,7 +789,7 @@ combo saíram).
    menores que os originais, por memória; o dragão pede crédito, `LICENSE.txt`).
    - A, B e C: tocar = golpe; deslizar para a esquerda = especial para trás,
      direita = para a frente (sempre na tela, sem olhar o lado do lutador);
-     o golpe sai quando o dedo solta; deslize rápido solta o especial na hora;
+     o golpe sai quando o dedo solta; desde 01/01/2027 deslizar mostra as duas opções na hora e o especial sai ao soltar;
      parado 12 ticks abre as opções (aí solta ao levantar; voltar ao meio
      cancela). Antes o golpe saía ao segurar e atrasava 70 de 81 deslizes do dono.
    - Especial pedido no meio de um golpe espera ele acabar; e o especial segue o
@@ -1142,12 +1142,18 @@ medidores `medidor` e `terreno`).
 
 ## Energia, apresentação, assistir e tela da build (01/01/2027)
 
-Pedido do dono depois do APK 185. Só no `modo-3d`.
+Pedido do dono depois do APK 185.
 
 - **Energia** (`sim/src/pad.rs`): nas arenas as habilidades não têm espera; gastam ki. `COST` = 25 % da barra no especial e 50 % no super; a ultimate pede a barra cheia. FOCO = 15 % a menos. Vale também para o computador. A, B e C que pedem ki apagam quando falta. Os custos são palpite.
 - **Pular a apresentação** (`sim/src/skip.rs`), em todos os modos: START acaba com a do lutador que está na tela; no online os dois pedem (`Rule::Both`), uma vez por lutador. Nos estados 5900 a 5999 dos lutadores do BEYOND o jogador escolhe a cor com esquerda e direita e START confirma: isso não é pulado. Os avisos ficam embaixo da tela (`play.rs`, `before_line`). `ONLINE_VERSION` = `-w4`; `LAN_PROTOCOL` 10: **só joga com quem tem a mesma versão**.
 - **Assistir:** replay, `--watch`, espectador e computador contra computador não desenham botões; um toque mostra START por 3 s. Nas arenas um dedo gira a câmera, dois dão zoom, dois toques voltam (`touch/glance.rs`, `World::free_watch`): a câmera emprestada não muda a luta. As arenas não são jogadas no online, então lá não há espectador 3D.
 - **Tela da build** (`buildscreen.rs`, `build.toml`): refeita com o modelo e as peças do dono (`motif/build/`, folhas de 4 x 4 quadros tocadas por `BuildPage::tick`). As colunas são porcentagens da largura. O lutador parado é lido uma vez e guardado em `cache/standing`. Tocar na passiva escolhida a tira. Os ícones das passivas são do game-icons.net (CC BY 3.0) e **o crédito no rodapé da tela não pode sair** (`build.icons_by`).
+
+## Assistir nas arenas e junção com a main (01/01/2027)
+
+- **Modos** `FreeWatch` e `BrawlWatch`: computador contra computador, com a escolha dos dois lutadores e de um mapa 3D. TREINO › ASSISTIR abre a página `SpecialAt("watch")` (`special.rs`: luta 2D, Free Arena, Arena Brawl); as páginas das arenas também têm ASSISTIR.
+- **Junção:** tudo que a main tinha só de dela entrou. O que ela fazia para esconder os mapas 3D saiu, porque aqui eles são desenhados (`for_fight`, `in_units` e os filtros do catálogo). O sorteio da ranqueada continua só com mapas 2D.
+- Texto japonês novo nos dois lados: as sete `*-ja.sff` não se juntam, geram-se de novo.
 
 ## Arena: telas próprias dos servidores do Wugen (29/12/2026), etapa 1
 
@@ -1249,6 +1255,8 @@ entre si não recusam. Conferido com o rugen-server real na regra Livre. A lista
 está com 1613 personagens.
 
 ## Mapas 3D separados (30/12/2026)
+
+**Vale de antes de 01/01/2027, quando o `modo-3d` entrou na main.** Hoje os 3D são desenhados e listados nos modos 3D e no catálogo; só a pasta e o sorteio continuam assim.
 
 Os mapas 3D do catálogo (87, `[BGdef] model`) só têm fundo no `modo-3d`; aqui
 apareciam como uma cor lisa, e a ranqueada rápida os sorteava.
