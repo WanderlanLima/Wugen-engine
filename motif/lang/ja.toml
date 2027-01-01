@@ -179,6 +179,7 @@ step_back_n = "コマ戻し ({n})"
 variables_changed_in_red = "変数 (変化は赤)"
 
 [fight]
+watch_hint = "ドラッグ: カメラ  ·  2本指: ズーム  ·  2回タップ: リセット"
 choose_colour = "← →: カラー変更  ·  {key}: 決定"
 skip_intro = "{key}: スキップ"
 skip_wait = "相手を待っています…"

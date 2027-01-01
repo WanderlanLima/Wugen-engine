@@ -176,6 +176,7 @@ step_back_n = "GERİ ADIM ({n})"
 variables_changed_in_red = "DEĞİŞKENLER (DEĞİŞENLER KIRMIZI)"
 
 [fight]
+watch_hint = "SÜRÜKLE: KAMERAYI ÇEVİR  ·  İKİ PARMAK: ZOOM  ·  İKİ DOKUNUŞ: SIFIRLA"
 choose_colour = "SOL / SAĞ: RENK  ·  {key}: ONAYLA"
 skip_intro = "{key}: TANITIMI GEÇ"
 skip_wait = "DİĞER OYUNCU BEKLENİYOR"

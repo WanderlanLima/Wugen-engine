@@ -23,6 +23,7 @@ use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use rugen_render::{Camera, Draw, Frame, Light, Renderer, Shape, TextureId};
 
 use crate::config::{TouchCfg, TouchMacro, TouchPlace};
+pub mod glance;
 mod hud3d;
 use hud3d::{ARENA, FORM as ARENA_FORM, ITEMS as ARENA_ITEMS, START as ARENA_START};
 pub use hud3d::{AURA_FEET, AURA_SIDE, Aura};
@@ -871,6 +872,8 @@ const WORD_PX: f32 = 56.0;
 #[derive(Default)]
 pub struct Touch {
     pub pad: Pad,
+    /// Fingers on a fight that is only watched.
+    pub glance: glance::Glance,
     pub gesture: Gesture,
     pub macros: Macros,
     /// What TAG is called in a fight that needs it (Depth Versus, Free
@@ -902,6 +905,7 @@ impl Touch {
     /// Forget the fingers (another kind of screen, the focus went away).
     pub fn release(&mut self) {
         self.pad = Pad::default();
+        self.glance = Default::default();
         self.gesture = Gesture::default();
         self.macros = Macros::default();
     }
@@ -1025,6 +1029,25 @@ impl Touch {
             let on = if held & (1 << i) != 0 { 1.8 } else { 1.0 };
             let a = m.opacity.unwrap_or(cfg.opacity).clamp(0.1, 1.0);
             disc(r, cam, art, *d, a * on, &macro_label(m));
+        }
+    }
+
+    /// Where START is.
+    pub fn start_disc(l: &Layout) -> Option<Disc> {
+        let i = BUTTONS.iter().position(|b| b.1 == "START")?;
+        l.buttons.get(i).copied()
+    }
+
+    /// A fight that is watched: only START, while a tap shows it.
+    pub fn draw_watched(&mut self, r: &mut Renderer, cam: &Camera, cfg: &TouchCfg) {
+        if !self.glance.shows(std::time::Instant::now()) {
+            return;
+        }
+        let (w, h) = r.size();
+        let l = self.layout(w as f32, h as f32, cfg);
+        if let Some(d) = Self::start_disc(&l) {
+            let a = if self.glance.start_held() { 1.0 } else { 0.8 };
+            self.draw_disc(r, cam, d, a, "START");
         }
     }
 

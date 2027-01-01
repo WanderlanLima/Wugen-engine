@@ -176,6 +176,7 @@ step_back_n = "VOLTAR PASSO ({n})"
 variables_changed_in_red = "VARIÁVEIS (ALTERADAS EM VERMELHO)"
 
 [fight]
+watch_hint = "ARRASTE: GIRAR A CÂMERA  ·  DOIS DEDOS: ZOOM  ·  DOIS TOQUES: VOLTAR"
 choose_colour = "ESQUERDA / DIREITA: COR  ·  {key}: CONFIRMAR"
 skip_intro = "{key}: PULAR APRESENTAÇÃO"
 skip_wait = "ESPERANDO O OUTRO JOGADOR PULAR"

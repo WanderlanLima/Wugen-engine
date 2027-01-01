@@ -535,6 +535,9 @@ pub struct Shell {
     touch: crate::touch::Touch,
     /// The on-screen pad is what fingers drive right now.
     touch_pad: bool,
+    /// The mouse over a fight that is watched: where it was, and 1 while its
+    /// button is down.
+    mouse_drag: Option<[f32; 3]>,
     /// The pad's editor, over everything else while it is open.
     touch_edit: Option<crate::touchedit::Editor>,
     /// The text box Android's dialog was opened for.
@@ -727,6 +730,7 @@ impl Shell {
             mouse_releases: Vec::new(),
             touch,
             touch_pad: false,
+            mouse_drag: None,
             touch_edit: None,
             #[cfg(target_os = "android")]
             text_dialog: None,
@@ -792,17 +796,48 @@ impl Shell {
     /// Hand a mouse event to the screen that takes it: the pause menu over
     /// a match, a UI screen or the online screen.
     fn mouse_to_screen(&mut self, ev: MouseEvent) {
+        let mut watching = None;
         match &mut self.screen {
             Screen::Match(_) => {
                 if let Some(p) = self.pause.as_mut() {
                     p.mouse(ev);
                 } else if let Some(du) = self.debug_ui.as_mut() {
                     du.mouse(ev);
+                } else {
+                    watching = Some(ev);
                 }
             }
             Screen::Ui(u) => u.mouse(ev),
             Screen::Online(o) => o.mouse(ev),
             _ => {}
+        }
+        if let Some(ev) = watching {
+            self.mouse_watches(ev);
+        }
+    }
+
+    /// The mouse over a fight that is only watched: dragging turns an arena's
+    /// camera, the wheel brings it nearer.
+    fn mouse_watches(&mut self, ev: MouseEvent) {
+        use crate::touch::glance::Seen;
+        let h = self.gpu.as_ref().map_or(1, |g| g.renderer.size().1).max(1) as f32;
+        let Screen::Match(m) = &mut self.screen else {
+            return;
+        };
+        match ev {
+            MouseEvent::Move(x, y) => {
+                if let Some(from) = self.mouse_drag.as_mut().filter(|d| d[2] > 0.0) {
+                    m.look(Seen::Turn([(x - from[0]) / h, (y - from[1]) / h]));
+                }
+                let down = self.mouse_drag.map_or(0.0, |d| d[2]);
+                self.mouse_drag = Some([x, y, down]);
+            }
+            MouseEvent::Button(down) => {
+                let [x, y, _] = self.mouse_drag.unwrap_or_default();
+                self.mouse_drag = Some([x, y, f32::from(down)]);
+            }
+            MouseEvent::Wheel(l) => m.look(Seen::Near(libm::powf(1.1, l))),
+            _ => self.mouse_drag = None,
         }
     }
 
@@ -859,7 +894,7 @@ impl Shell {
         self.touch.depth = self.depth_fight();
         self.touch.look = self.config.game.arena_still;
         self.touch.arena = match &mut self.screen {
-            Screen::Match(m) => {
+            Screen::Match(m) if !m.watched() => {
                 let i = m.world.side_leader(0).unwrap_or(0);
                 m.world.pad_view(i)
             }
@@ -900,6 +935,23 @@ impl Shell {
             return;
         }
         self.sync_touch();
+        if self.touch_pad
+            && let Screen::Match(m) = &mut self.screen
+            && m.watched()
+        {
+            self.touch.arena = None;
+            let l = self.touch.layout(w, h, &self.config.touch);
+            let start = crate::touch::Touch::start_disc(&l);
+            let on = start.is_some_and(|d| libm::hypotf(f.x - d.x, f.y - d.y) <= d.r * 1.3);
+            let now = Instant::now();
+            if let Some(seen) = self.touch.glance.event(f, h, on, now) {
+                m.look(seen);
+            }
+            let start = self.touch.glance.start_held();
+            self.input
+                .set_touch(if start { crate::input::START_BIT } else { 0 });
+            return;
+        }
         if self.touch_pad {
             if !self.config.touch.pad {
                 return;
@@ -4406,6 +4458,9 @@ impl Shell {
                     m.toggle_flee_menu();
                 }
                 let mut now = now;
+                if m.watched() {
+                    m.look_keys(now[0]);
+                }
                 if m.is_netplay_seat() {
                     // one local fighter: every local control drives it,
                     // whichever seat the server gave us
@@ -4687,7 +4742,7 @@ impl Shell {
             Device::Keyboard | Device::Pad(PadKind::Touch)
         );
         if let Screen::Match(m) = &mut self.screen {
-            let pad = self.config.touch.pad && show_pad;
+            let pad = self.config.touch.pad && show_pad && !m.watched();
             m.on_glass = crate::touch::enabled() && pad;
         }
         let Some(gpu) = self.gpu.as_mut() else { return };
@@ -4767,6 +4822,8 @@ impl Shell {
             let cfg = &self.config.touch;
             if !self.touch_pad {
                 self.touch.draw_corner(r, &cam, menu);
+            } else if matches!(&self.screen, Screen::Match(m) if m.watched()) {
+                self.touch.draw_watched(r, &cam, cfg);
             } else if cfg.pad && show_pad {
                 self.touch.under = match &self.screen {
                     Screen::Match(m) if self.touch.arena.is_some() => m.bodies(),

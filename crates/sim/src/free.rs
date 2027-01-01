@@ -65,6 +65,8 @@ const STILL_BACK: f32 = 0.12;
 /// way it turns there a tick.
 const TILT: (f32, f32) = (8.0 * PI / 180.0, 60.0 * PI / 180.0);
 const STILL_TURN: f32 = 0.35;
+/// How far and how near somebody who watches may go.
+const WATCH: (f32, f32) = (0.16, 1.1);
 /// The most an attack turns to the enemy with [`Feel::soft`].
 const SOFT: f32 = PI / 9.0;
 /// Ours: steeper to look over a hill, and as far.
@@ -297,6 +299,21 @@ impl Default for Cam {
 }
 
 impl Cam {
+    /// A step of a watcher's camera from here to `to`, `k` of the way.
+    pub fn eased(&self, to: &Self, k: f32) -> Self {
+        let go = |a: f32, b: f32| a + (b - a) * k;
+        Self {
+            x: go(self.x, to.x),
+            z: go(self.z, to.z),
+            yaw: wrap(self.yaw + wrap(to.yaw - self.yaw) * k),
+            zoom: go(self.zoom, to.zoom),
+            up: go(self.up, to.up),
+            y: go(self.y, to.y),
+            pitch: go(self.pitch, to.pitch),
+            ..*to
+        }
+    }
+
     /// See [`World::free_point`].
     fn point(&self, [x, z, y]: [f32; 3], u: f32) -> [f32; 4] {
         let (dx, dz) = (x - self.x, z - self.z);
@@ -1648,6 +1665,78 @@ impl World {
         self.free.scene > 0
     }
 
+    /// The camera of somebody who only watches, turned to `yaw`, tilted by
+    /// `pitch` and `near` times as near as it would be: everybody is in it
+    /// until `near` takes it closer. `None` while a super shows a picture made
+    /// for the fight's own camera. The fight knows nothing of this one.
+    pub fn free_watch(&self, yaw: f32, pitch: f32, near: f32) -> Option<Cam> {
+        if !self.in_free() || self.free.scene > 0 {
+            return None;
+        }
+        let u = self.depth_unit();
+        let who = (0..self.players.len()).filter(|&i| {
+            let p = &self.players[i];
+            !p.removed && !p.standby && p.helper_index == 0 && p.player_type
+        });
+        let seen: Vec<([f32; 3], f32)> = who
+            .map(|i| {
+                let (at, up) = (self.free_spot(i), self.players[i].pos[1].min(0.0));
+                let feet = self.walker(i).y - up * self.local_scale(i);
+                ([at.x, at.z, feet], TALL * u)
+            })
+            .collect();
+        let n = seen.len().max(1) as f32;
+        let mid = |k: usize| seen.iter().map(|s| s.0[k]).sum::<f32>() / n;
+        let mut cam = Cam {
+            x: mid(0),
+            z: mid(1),
+            y: seen.iter().map(|s| s.0[2]).fold(f32::MAX, f32::min),
+            yaw: wrap(yaw),
+            pitch: pitch.clamp(TILT.0, TILT.1),
+            zoom: WIDE.1,
+            up: 0.0,
+            placed: true,
+            ..self.free.cam
+        };
+        if seen.is_empty() {
+            return None;
+        }
+        cam.fit(&seen, u, [SIDE, ABOVE, ROOM], WATCH.0, 0.99);
+        cam.zoom = (cam.zoom * near).clamp(WATCH.0, WATCH.1);
+        cam.up = 0.0;
+        cam.slide(&seen, u, [SIDE, ABOVE, ROOM]);
+        Some(cam)
+    }
+
+    /// Draw from `cam` what the fight sees from its own: everything that
+    /// looks the other way from there is turned round. Called again with what
+    /// it gives back, all is as it was.
+    pub fn free_lend(&mut self, cam: Cam) -> Cam {
+        let was = std::mem::replace(&mut self.free.cam, cam);
+        self.cam_x = cam.x;
+        let side = |ang: f32, c: &Cam| libm::cosf(ang - c.yaw) >= 0.0;
+        let turned = |ang: f32| side(ang, &was) != side(ang, &cam);
+        for i in 0..self.players.len() {
+            if turned(self.walker(i).ang) {
+                let p = &mut self.players[i];
+                p.facing = -p.facing;
+                let after = p.afterimage.iter_mut().flat_map(|a| &mut a.imgs);
+                after.flatten().for_each(|a| a.facing = -a.facing);
+            }
+        }
+        for (e, at) in self.explods.iter_mut().zip(&self.free.fx) {
+            if turned(at.ang) {
+                e.facing = -e.facing;
+            }
+        }
+        for (p, at) in self.projs.iter_mut().zip(&self.free.shots) {
+            if turned(at.ang) {
+                p.facing = -p.facing;
+            }
+        }
+        was
+    }
+
     /// The camera for a 3D scene: yaw, tilt, distance and zoom, and how far
     /// over the ground line it aims.
     pub fn free_view(&self) -> FreeView {
@@ -1839,6 +1928,36 @@ mod tests {
         let u = w.depth_unit();
         w.free_put(0, 0.0, 0.0);
         w.free_put(1, ahead * u, side * u);
+    }
+
+    /// Who watches may look from anywhere: both are in the picture, one from
+    /// behind sees them the other way round, and the fight never knows.
+    #[test]
+    fn a_watchers_camera_leaves_the_fight_alone() {
+        let Some(mut w) = world(true) else { return };
+        place(&mut w, 120.0, 20.0);
+        run(&mut w, 30, "");
+        let before = w.deep_checksum();
+        let own = w.free.cam;
+        let facing = |w: &World| [0, 1].map(|i| w.players[i].facing);
+        let was = facing(&w);
+        for k in 0..8 {
+            let yaw = own.yaw + k as f32 * PI / 4.0;
+            let cam = w.free_watch(yaw, 0.5, 1.0).expect("a camera");
+            assert_eq!(w.free_lend(cam), own);
+            for i in 0..2 {
+                let s = w.free_spot(i);
+                let [x, ..] = w.free_point([s.x, s.z, s.y]);
+                let x = (x - w.free.cam.x) / w.depth_unit();
+                assert!(x.abs() < 150.0, "{k}: P{} at {x}", i + 1);
+            }
+            let back = k == 4;
+            assert!(!back || facing(&w) == was.map(|f| -f), "from behind");
+            w.free_lend(own);
+            assert_eq!((facing(&w), w.deep_checksum()), (was, before), "{k}");
+        }
+        let near = w.free_watch(own.yaw, 0.5, 2.0).unwrap();
+        assert!(near.zoom > w.free_watch(own.yaw, 0.5, 1.0).unwrap().zoom * 1.5);
     }
 
     /// Minato's super 1 with the camera turned: whoever is held in the air goes

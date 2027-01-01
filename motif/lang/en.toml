@@ -180,6 +180,7 @@ step_back_n = "STEP BACK ({n})"
 variables_changed_in_red = "VARIABLES (CHANGED IN RED)"
 
 [fight]
+watch_hint = "DRAG: TURN THE CAMERA  ·  TWO FINGERS: ZOOM  ·  TWO TAPS: RESET"
 choose_colour = "LEFT / RIGHT: COLOUR  ·  {key}: CONFIRM"
 skip_intro = "{key}: SKIP INTRO"
 skip_wait = "WAITING FOR THE OTHER PLAYER TO SKIP"

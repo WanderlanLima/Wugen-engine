@@ -176,6 +176,7 @@ step_back_n = "STEP BACK ({n})"
 variables_changed_in_red = "MGA VARIABLE (PULA ANG NAGBAGO)"
 
 [fight]
+watch_hint = "I-DRAG: IKUTIN ANG KAMERA  ·  DALAWANG DALIRI: ZOOM  ·  DALAWANG TAP: IBALIK"
 choose_colour = "KALIWA / KANAN: KULAY  ·  {key}: KUMPIRMAHIN"
 skip_intro = "{key}: LAKTAWAN ANG INTRO"
 skip_wait = "HINIHINTAY ANG KABILANG MANLALARO"

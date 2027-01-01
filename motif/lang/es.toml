@@ -178,6 +178,7 @@ step_back_n = "PASO ATRÁS ({n})"
 variables_changed_in_red = "VARIABLES (CAMBIADAS EN ROJO)"
 
 [fight]
+watch_hint = "ARRASTRA: GIRAR LA CÁMARA  ·  DOS DEDOS: ZOOM  ·  DOS TOQUES: VOLVER"
 choose_colour = "IZQUIERDA / DERECHA: COLOR  ·  {key}: CONFIRMAR"
 skip_intro = "{key}: SALTAR PRESENTACIÓN"
 skip_wait = "ESPERANDO A QUE EL OTRO JUGADOR SALTE"

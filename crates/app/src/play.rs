@@ -1112,6 +1112,59 @@ impl EarlyEnd {
     }
 }
 
+/// The camera of who only watches an arena: where it looks from once it was
+/// turned, how near, and where it was in the last picture. Nothing of it
+/// reaches the fight.
+#[derive(Clone, Copy, Debug)]
+struct Viewer {
+    from: Option<[f32; 2]>,
+    near: f32,
+    cam: Option<rugen_sim::free::Cam>,
+    /// Pictures of the fight that still say how.
+    told: u16,
+}
+
+impl Default for Viewer {
+    fn default() -> Self {
+        Self {
+            from: None,
+            near: 1.0,
+            cam: None,
+            told: 360,
+        }
+    }
+}
+
+impl Viewer {
+    fn look(&mut self, fight: &rugen_sim::free::Cam, seen: crate::touch::glance::Seen) {
+        use crate::touch::glance::Seen;
+        use std::f32::consts::PI;
+        self.told = 0;
+        let now = self.cam.as_ref().unwrap_or(fight);
+        let from = self.from.get_or_insert([now.yaw, now.pitch]);
+        match seen {
+            Seen::Turn([x, y]) => {
+                from[0] += x * PI;
+                from[1] = (from[1] + y * PI / 3.0).clamp(0.1, PI / 3.0);
+            }
+            Seen::Near(k) => self.near = (self.near * k).clamp(0.5, 4.0),
+            Seen::Back => (self.from, self.near) = (None, 1.0),
+        }
+    }
+
+    /// The camera of the next picture; `None`: the fight's own.
+    fn next(&mut self, w: &rugen_sim::World) -> Option<rugen_sim::free::Cam> {
+        if w.round.round_state() == 2 {
+            self.told = self.told.saturating_sub(1);
+        }
+        let to = self
+            .from
+            .and_then(|[yaw, pitch]| w.free_watch(yaw, pitch, self.near));
+        self.cam = to.map(|to| self.cam.unwrap_or(w.free.cam).eased(&to, 0.25));
+        self.cam
+    }
+}
+
 /// Ticks the "opponent fled" victory stays up (skippable after a second).
 const EARLY_LINGER: u32 = 300;
 
@@ -1242,6 +1295,8 @@ pub struct Match {
     /// Eases rollback corrections on screen (display only).
     smooth: crate::smooth::Smoother,
     paused: bool,
+    /// The camera of who only watches an arena.
+    viewer: Viewer,
     /// Ticks START still counts as the fighters' own (S), per side.
     start_held: [u8; 2],
     step: bool,
@@ -1775,6 +1830,7 @@ impl Match {
             smooth: Default::default(),
             paused: false,
             start_held: [0; 2],
+            viewer: Viewer::default(),
             step: false,
             zoom: 1.0,
             show_boxes: false,
@@ -2555,6 +2611,40 @@ impl Match {
         self.world.players.get(i).is_none_or(|p| p.facing >= 0.0)
     }
 
+    /// Nobody here plays: a match followed, a replay, or the computer against
+    /// itself. The glass stays clear.
+    pub fn watched(&self) -> bool {
+        let alone = self.net.is_none() && self.training.is_none() && self.tutorial.is_none();
+        self.is_watch()
+            || self.playback.is_some()
+            || self.net.as_ref().is_some_and(|n| n.is_spectator())
+            || (alone && self.setup.ai.iter().all(|a| *a > 0))
+    }
+
+    /// Turn, tilt or bring nearer the camera of who watches an arena.
+    pub fn look(&mut self, seen: crate::touch::glance::Seen) {
+        if self.world.in_free() && self.watched() {
+            self.viewer.look(&self.world.free.cam, seen);
+        }
+    }
+
+    /// The same with keys or a pad: the stick turns it, A and B go nearer
+    /// and further, C puts it back.
+    pub fn look_keys(&mut self, b: Buttons) {
+        use crate::touch::glance::Seen;
+        let axis = |plus: bool, minus: bool| f32::from(plus) - f32::from(minus);
+        let by = [axis(b.r, b.l) * 0.012, axis(b.d, b.u) * 0.016];
+        if by != [0.0; 2] {
+            self.look(Seen::Turn(by));
+        }
+        if b.a != b.b {
+            self.look(Seen::Near(if b.a { 1.02 } else { 1.0 / 1.02 }));
+        }
+        if b.c {
+            self.look(Seen::Back);
+        }
+    }
+
     /// Watching a match from the server's input log.
     pub fn is_watch(&self) -> bool {
         self.stream.is_some()
@@ -3205,6 +3295,10 @@ impl Match {
     /// [`Match::watching`] over a fight whose HUD is not a screen.
     /// What START does before the fight, for who plays here.
     fn before_line(&self) -> Option<String> {
+        let told = self.world.round.round_state() != 2 || self.viewer.told == 0;
+        if !told && self.world.in_free() && self.watched() {
+            return Some(t("fight.watch_hint").into());
+        }
         if self.playback.is_some() || self.stream.is_some() || self.tutorial.is_some() {
             return None;
         }
@@ -4439,6 +4533,18 @@ impl Match {
 
     /// Queue this frame's draws; the shell calls `begin` before and `end` after.
     pub fn render(&mut self, r: &mut Renderer) -> (Camera, [f64; 4]) {
+        // who watches sees it from a camera of its own; the fight goes on
+        // from the other (what the stick means depends on it)
+        let seen = self.viewer.next(&self.world).filter(|_| self.watched());
+        let was = seen.map(|cam| self.world.free_lend(cam));
+        let out = self.render_fight(r);
+        if let Some(cam) = was {
+            self.world.free_lend(cam);
+        }
+        out
+    }
+
+    fn render_fight(&mut self, r: &mut Renderer) -> (Camera, [f64; 4]) {
         self.prefetch(r, fight_upload_budget());
         let (ground, stage_w, stage_h) = (
             self.world.stage.zoffset,

@@ -176,6 +176,7 @@ step_back_n = "SCHRITT ZURÜCK ({n})"
 variables_changed_in_red = "VARIABLEN (GEÄNDERTE IN ROT)"
 
 [fight]
+watch_hint = "ZIEHEN: KAMERA DREHEN  ·  ZWEI FINGER: ZOOM  ·  ZWEIMAL TIPPEN: ZURÜCK"
 choose_colour = "LINKS / RECHTS: FARBE  ·  {key}: BESTÄTIGEN"
 skip_intro = "{key}: INTRO ÜBERSPRINGEN"
 skip_wait = "WARTEN AUF DEN ANDEREN SPIELER"
