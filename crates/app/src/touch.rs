@@ -678,6 +678,8 @@ pub enum Menu {
     Bracket,
     /// The online matchup: both fighters' names fill the header.
     Matchup,
+    /// The BUILD page has the place for it drawn (`build.toml`, `leave`).
+    Build,
     Other,
 }
 
@@ -700,6 +702,7 @@ pub fn corner(w: f32, h: f32, menu: Menu) -> (MenuAct, Disc) {
         Menu::Bracket => (MenuAct::Back, w / 2.0 + 0.18 * u, 0.062 * u),
         // the foot, under the buttons
         Menu::Matchup => (MenuAct::Back, w / 2.0, h / 2.0 + 0.448 * u),
+        Menu::Build => (MenuAct::Back, 0.033 * w + 0.05 * u, h / 2.0 - 0.425 * u),
         Menu::Other => (MenuAct::Back, w / 2.0 + 0.444 * u, 0.062 * u),
     };
     let r = 0.052 * u;

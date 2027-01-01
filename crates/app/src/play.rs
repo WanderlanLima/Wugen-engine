@@ -3344,7 +3344,14 @@ impl Match {
             return;
         };
         let s = (1.1 * self.text_size.call_out() * w / 320.0).min(w * 0.6 / tw.max(1.0));
-        let (cx, cy) = (w / 2.0, h * 0.9);
+        // (under the thumbs before a fight, so up where the bars are yet to
+        // come; who watches has no buttons)
+        let high = if self.before_fight() && !self.watched() {
+            0.09
+        } else {
+            0.9
+        };
+        let (cx, cy) = (w / 2.0, h * high);
         let (hw, hh) = (
             tw * s / 2.0 + 9.0 * w / 320.0,
             th * s / 2.0 + 4.0 * w / 320.0,

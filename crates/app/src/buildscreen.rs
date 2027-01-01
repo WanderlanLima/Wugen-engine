@@ -221,7 +221,10 @@ impl BuildPage {
                 let saved = all.get(&id.to_ascii_lowercase());
                 Side {
                     player,
-                    name: portraits[player].name.to_uppercase(),
+                    name: match portraits[player].name.as_str() {
+                        "" => id.to_uppercase(),
+                        name => name.to_uppercase(),
+                    },
                     saved: saved.cloned().unwrap_or_default(),
                     id,
                     about: None,
