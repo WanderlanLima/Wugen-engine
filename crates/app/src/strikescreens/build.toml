@@ -259,17 +259,20 @@ enter_time = 14
   radius = 0
 
   [[node.children]]
-  kind = "hbox"
+  kind = "grid"
   x = "1%"
   y = 312
   w = "98%"
   h = 152
+  columns = 3
+  cell_h = 152
   gap = 0
+  bleed = 30
   items = "slots"
 
     [[node.children.children]]
     kind = "panel"
-    w = "33.333%"
+    w = "100%"
     h = 152
 
       [[node.children.children.children]]
@@ -737,9 +740,9 @@ enter_time = 14
 
     [[node.children.children]]
     kind = "panel"
-    x = 86
+    x = 82
     y = 0
-    w = "64%"
+    w = "59%"
     h = 105
 
       [[node.children.children.children]]
@@ -769,15 +772,15 @@ enter_time = 14
       kind = "text"
       text = "{item.does}"
       x = 0
-      y = 58
+      y = 55
       w = "100%"
-      h = 40
+      h = 45
       font = 2
-      scale = 0.72
+      scale = 0.68
       bank = 9
       wrap = true
       max_lines = 3
-      line_h = 16
+      line_h = 15
 
     [[node.children.children]]
     kind = "image"
