@@ -817,7 +817,10 @@ impl Painter for CutPainter<'_> {
         }
     }
     fn draw_symbol(&mut self, name: &str, r: Rect, color: [f32; 4], clip: Option<Rect>) -> bool {
-        self.inner.draw_symbol(name, r, color, clip)
+        // (an upright edge is enough for something this small)
+        let b = self.quad.bounds();
+        let c = Some(clip.map_or(b, |c| c.intersect(&b)));
+        self.inner.draw_symbol(name, r, color, c)
     }
     fn smooth_font(&mut self, font: i32) -> bool {
         self.inner.smooth_font(font)
