@@ -39,6 +39,7 @@ pub mod player;
 pub mod projectile;
 pub mod props;
 pub mod round;
+pub mod ruin;
 pub mod rush;
 pub mod scale;
 pub mod sctrl;

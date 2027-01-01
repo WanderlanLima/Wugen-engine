@@ -4714,7 +4714,7 @@ impl Match {
                     sv.free_floor(self.world.free_walls(), self.world.depth_unit());
                     let half = [screen_w * u / 2.0, screen_h * u / 2.0];
                     let aim = [self.world.cam_x - cam_x, ground + v.lift - cam_y - center_y];
-                    sv.draw_free(r, v, half, aim, bg_tint);
+                    sv.draw_free(r, v, half, aim, bg_tint, &self.world);
                 }
                 None => sv.draw_bg(r, 0, &bg_view, bg_tint),
             },

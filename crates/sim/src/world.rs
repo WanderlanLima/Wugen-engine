@@ -1434,6 +1434,7 @@ impl World {
         // an Arena Brawl's rocks and crates: what they hit is a hit of this
         // tick as well (props.rs)
         self.props_step();
+        self.ruin_step();
 
         // 6. bounds
         self.update_camera();

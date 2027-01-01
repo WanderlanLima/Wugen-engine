@@ -637,6 +637,10 @@ impl<T> Slots<T> {
     fn get(&self, i: usize) -> Option<&T> {
         self.items.get(i).and_then(Option::as_ref)
     }
+
+    fn get_mut(&mut self, i: usize) -> Option<&mut T> {
+        self.items.get_mut(i).and_then(Option::as_mut)
+    }
     fn live(&self) -> usize {
         self.items.len() - self.free.len()
     }

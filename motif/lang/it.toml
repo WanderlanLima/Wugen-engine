@@ -2029,8 +2029,8 @@ fight_messages_how = "È automatico. Gli avvisi informano soltanto: non cambiano
 fight_messages_when = "L'avviso di pericolo compare a un quarto di vita o meno: gioca con cautela. Quello di contrattacco dice che hai colpito il rivale durante la sua mossa."
 
 [special]
-rule_props = "OGGETTI E ROCCE"
-rule_props_desc = "Prendi e lancia rocce, casse e barili; i colpi li rompono"
+rule_props = "OGGETTI E DISTRUZIONE"
+rule_props_desc = "Rocce e barili da lanciare; i colpi forti rompono lo scenario e aprono crateri"
 take = "PRENDI"
 throw = "LANCIA"
 watch_flat = "INCONTRO 2D"

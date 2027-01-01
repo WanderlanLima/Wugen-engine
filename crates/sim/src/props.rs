@@ -168,7 +168,7 @@ impl World {
         &self.free.props.list
     }
 
-    fn props_on(&self) -> bool {
+    pub(crate) fn props_on(&self) -> bool {
         self.in_brawl() && self.free.feel.wild.props
     }
 
@@ -215,7 +215,7 @@ impl World {
     }
 
     /// The fighters themselves.
-    fn prop_bodies(&self) -> Vec<usize> {
+    pub(crate) fn prop_bodies(&self) -> Vec<usize> {
         let there = |i: &usize| {
             let p = &self.players[*i];
             !p.removed && !p.standby && p.helper_index == 0 && p.player_type
@@ -315,6 +315,11 @@ impl World {
             q.cool = (q.cool - 1).max(0);
             match q.state {
                 State::Rest if q.life <= 0 => self.prop_break(&mut q, None),
+                // (a crater is under it now)
+                State::Rest => {
+                    let y = self.ground_at([q.at[0], q.at[1]]);
+                    q.at[2] = y.unwrap_or(q.at[2]);
+                }
                 State::Held(i) => self.prop_carried(&mut q, i),
                 State::Flies(by) => self.prop_flies(&mut q, by),
                 _ => {}
@@ -331,19 +336,7 @@ impl World {
                 Kind::Barrel => self.prop_blast(at, by),
                 // what is left of it can still be thrown
                 Kind::Pillar => {
-                    let seed = self.free.props.dice ^ at[0].to_bits();
-                    self.free.props.list.push(Prop {
-                        kind: Kind::Rock,
-                        state: State::Flies(None),
-                        at: [at[0], at[1], at[2] + 30.0 * self.depth_unit()],
-                        vel: [0.0; 3],
-                        turn: 0.0,
-                        roll: 0.0,
-                        life: Kind::Rock.tough(),
-                        age: 0,
-                        cool: COOL,
-                        seed,
-                    });
+                    self.prop_left([at[0], at[1]], at[2] + 30.0 * self.depth_unit());
                 }
                 _ => {}
             }
@@ -436,6 +429,9 @@ impl World {
             }
             q.at[2] = g;
             if by.is_some() {
+                if q.kind == Kind::Rock {
+                    self.dig([q.at[0], q.at[1]], crate::ruin::STONE);
+                }
                 q.life -= 1;
                 if q.kind.light() || q.life <= 0 {
                     self.prop_break(q, by);
@@ -514,6 +510,8 @@ impl World {
                 self.prop_hurts(b, g, BLAST_HURTS, libm::atan2f(d[1], d[0]));
             }
         }
+        self.ruin_blast(at, BLAST * u * 0.7, by.unwrap_or(0));
+        self.dig([at[0], at[1]], crate::ruin::BLAST);
         // (what stands by goes with it)
         for q in &mut self.free.props.list {
             let d = libm::hypotf(q.at[0] - at[0], q.at[1] - at[1]);
@@ -531,9 +529,8 @@ impl World {
         self.art_shake(18, 190.0, 6.0);
     }
 
-    /// The blows of this tick on what they reach.
-    fn prop_blows(&mut self) {
-        let u = self.depth_unit();
+    /// The blows of this tick: whose, along which line, and their boxes.
+    pub(crate) fn prop_boxes(&self) -> Vec<(usize, Spot, Vec<[f32; 4]>)> {
         let mut blows: Vec<(usize, Spot, Vec<[f32; 4]>)> = Vec::new();
         for i in 0..self.players.len() {
             let p = &self.players[i];
@@ -557,7 +554,22 @@ impl World {
             blows.push((root, self.free_shot(k), boxes));
         }
         blows.retain(|b| !b.2.is_empty());
-        for (by, line, boxes) in blows {
+        blows
+    }
+
+    /// The light blows one of `by`'s counts for now.
+    pub(crate) fn prop_force(&self, by: usize) -> i32 {
+        if self.players[by].state_no >= 1000 {
+            HEAVY
+        } else {
+            1
+        }
+    }
+
+    /// The blows of this tick on what they reach.
+    fn prop_blows(&mut self) {
+        let u = self.depth_unit();
+        for (by, line, boxes) in self.prop_boxes() {
             for k in 0..self.free.props.list.len() {
                 let mut q = self.free.props.list[k];
                 let struck = match q.state {
@@ -584,9 +596,8 @@ impl World {
                 if !meets {
                     continue;
                 }
-                let heavy = self.players[by].state_no >= 1000;
                 q.cool = COOL;
-                q.life -= if heavy { HEAVY } else { 1 };
+                q.life -= self.prop_force(by);
                 if q.life <= 0 || q.state != State::Rest {
                     self.prop_break(&mut q, Some(by));
                 } else if q.kind.light() {
@@ -651,17 +662,7 @@ impl World {
                     let by = self.nearest_enemy(i);
                     self.prop_break(&mut q, by);
                     self.free.props.list[k] = q;
-                    let s = self.local_scale(i);
-                    let p = &mut self.players[i];
-                    if p.alive() {
-                        // (it never takes the last)
-                        p.life = (p.life - SMASH).max(1).min(p.life);
-                    }
-                    p.vel[0] *= 0.35;
-                    p.hit_pause_time = p.hit_pause_time.max(6);
-                    let pos = [p.pos[0] * s, p.pos[1] * s - 30.0 * u];
-                    let f = p.facing;
-                    self.prop_spark(i, pos, f);
+                    self.prop_smashed(i);
                     break;
                 }
                 let mut way = if far > 0.01 {
@@ -690,6 +691,41 @@ impl World {
             [s.x, s.z]
         }));
         self.free.props.was = was;
+    }
+
+    /// `i` went through something.
+    pub(crate) fn prop_smashed(&mut self, i: usize) {
+        let u = self.depth_unit();
+        let s = self.local_scale(i);
+        let p = &mut self.players[i];
+        if p.alive() {
+            // (it never takes the last)
+            p.life = (p.life - SMASH).max(1).min(p.life);
+        }
+        p.vel[0] *= 0.35;
+        p.hit_pause_time = p.hit_pause_time.max(6);
+        let (pos, f) = ([p.pos[0] * s, p.pos[1] * s - 30.0 * u], p.facing);
+        self.prop_spark(i, pos, f);
+    }
+
+    /// A rock falls where something large broke.
+    pub(crate) fn prop_left(&mut self, at: [f32; 2], y: f32) {
+        if self.free.props.list.len() > SET.len() + 4 {
+            return;
+        }
+        let seed = self.free.props.dice ^ at[0].to_bits();
+        self.free.props.list.push(Prop {
+            kind: Kind::Rock,
+            state: State::Flies(None),
+            at: [at[0], at[1], y],
+            vel: [0.0; 3],
+            turn: 0.0,
+            roll: 0.0,
+            life: Kind::Rock.tough(),
+            age: 0,
+            cool: COOL,
+            seed,
+        });
     }
 
     fn prop_take(&mut self, i: usize, k: usize) {

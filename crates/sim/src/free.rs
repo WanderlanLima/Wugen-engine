@@ -263,6 +263,7 @@ pub struct Free {
     pub feel: Feel,
     pub(crate) elements: crate::elements::Elements,
     pub(crate) props: crate::props::Props,
+    pub(crate) ruin: crate::ruin::Ruin,
     /// What was said of the fighters' moves, by data slot.
     pub paint: Vec<crate::elements::Paint>,
 }

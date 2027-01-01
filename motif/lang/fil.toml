@@ -2027,8 +2027,8 @@ fight_messages_how = "Awtomatiko. Nagbibigay-alam lang, hindi binabago ang laban
 fight_messages_when = "Lumalabas ang abiso ng panganib sa sangkapat ng buhay o mas mababa: mag-ingat. Ang sa counter ay nagsasabing natamaan mo ang kalaban habang umaatake siya."
 
 [special]
-rule_props = "MGA BAGAY AT BATO"
-rule_props_desc = "Pulutin at ihagis ang bato, kahon at bariles; nababasag sila ng suntok"
+rule_props = "MGA BAGAY AT PAGWASAK"
+rule_props_desc = "Mga bato at bariles na maihahagis; sinisira ng malalakas na suntok ang arena"
 take = "KUNIN"
 throw = "IHAGIS"
 watch_flat = "LABAN NA 2D"

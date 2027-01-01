@@ -311,6 +311,8 @@ struct Scenery {
     /// Read ([`StageVisual::load_model`]) and waiting for the GPU.
     model: Option<rugen_formats::glb::Model>,
     scene: Option<rugen_render::SceneId>,
+    /// What the fight did to it, as it is on the GPU.
+    ruined: crate::ruin::Ruined,
     /// [`Self::painted`] of the model, for the 3D modes.
     light: f32,
     gain: f32,
@@ -367,6 +369,7 @@ impl Scenery {
             model: None,
             scene: None,
             spent: false,
+            ruined: Default::default(),
             light: 1.0,
             gain: 1.0,
         })
@@ -545,6 +548,17 @@ impl Scenery {
     /// A plain floor for a Free Arena on a stage that is only a picture:
     /// tiles up to the walls (left, right, far, near) and past them, under
     /// an evening sky.
+    /// Where the model is in the fight.
+    fn place(&self, [height, zoffset]: [f32; 2]) -> crate::ruin::Place {
+        let tan = libm::tanf(self.fov.to_radians() / 2.0);
+        let unit = tan * -self.offset[2] / (height / 2.0);
+        let lift = self.offset[1] + self.rest.unwrap_or(zoffset - height / 2.0) * unit;
+        crate::ruin::Place {
+            by: self.scale.map(|v| v / unit),
+            off: [self.offset[0] / unit, lift / unit, 0.0],
+        }
+    }
+
     fn plain([height, zoffset]: [f32; 2], walls: [f32; 4], u: f32) -> Self {
         use rugen_formats::glb::{Alpha, Model, Part, Vertex};
         let fov = 40.0f32;
@@ -643,6 +657,7 @@ impl Scenery {
             model: Some(m),
             scene: None,
             spent: false,
+            ruined: Default::default(),
             light: 1.0,
             gain: 1.0,
         }
@@ -1227,19 +1242,8 @@ impl StageVisual {
         use rugen_formats::glb::Alpha;
         let s = self.scenery.as_ref()?;
         let m = s.model.as_ref()?;
-        let [height, zoffset] = [self.localcoord[1], self.framing.zoffset];
-        let tan = libm::tanf(s.fov.to_radians() / 2.0);
-        let unit = tan * -s.offset[2] / (height / 2.0);
-        let lift = s.offset[1] + s.rest.unwrap_or(zoffset - height / 2.0) * unit;
-        let place = |i: u32| {
-            let p = m.vertices[i as usize].pos;
-            let p = [0, 1, 2].map(|k| p[k] * s.scale[k]);
-            [
-                (p[0] + s.offset[0]) / unit,
-                (p[1] + lift) / unit,
-                p[2] / unit,
-            ]
-        };
+        let to = s.place([self.localcoord[1], self.framing.zoffset]);
+        let place = |i: u32| to.of(m.vertices[i as usize].pos);
         let u = width / 320.0;
         // leaves and glass are no floor, unless there is nothing else
         let read = |all: bool| {
@@ -1261,11 +1265,24 @@ impl StageVisual {
         };
         let t = std::time::Instant::now();
         let central = |g: &rugen_sim::ground::Ground| g.home.iter().all(|v| v.abs() < 300.0 * u);
-        let g = match read(false) {
+        let mut g = match read(false) {
             Some(g) if central(&g) => Some(g),
             other => read(true).or(other),
         };
         log::info!("stage ground: {g:?} in {:?}", t.elapsed());
+        // (the parts follow one another and are all the model has)
+        if let Some(g) = &mut g {
+            let t = std::time::Instant::now();
+            let mut all = vec![([[f32::NAN; 3]; 3], false); m.indices.len() / 3];
+            for p in &m.parts {
+                let solid = p.alpha == Alpha::Opaque && !p.no_depth;
+                for (k, t) in crate::ruin::part_tris(p, m) {
+                    all[k] = ([place(t[0]), place(t[1]), place(t[2])], solid);
+                }
+            }
+            g.find_things(&all, u);
+            log::info!("stage things: {} in {:?}", g.things.len(), t.elapsed());
+        }
         g
     }
 
@@ -1298,8 +1315,10 @@ impl StageVisual {
         half: [f32; 2],
         aim: [f32; 2],
         tint: Tint,
+        world: &rugen_sim::world::World,
     ) {
         self.upload_model(r);
+        self.follow_ruin(r, world);
         let size = [self.localcoord[1], self.framing.zoffset];
         if let Some(s) = &self.scenery
             && let Some(id) = s.scene
@@ -1309,6 +1328,40 @@ impl StageVisual {
                 &s.free_view(v, half, aim, size, self.localcoord[0] / 320.0),
                 tint,
             );
+        }
+    }
+
+    /// What the fight did to the ground, done to the model.
+    fn follow_ruin(&mut self, r: &mut Renderer, world: &rugen_sim::world::World) {
+        let size = [self.localcoord[1], self.framing.zoffset];
+        let (Some(s), Some(g)) = (self.scenery.as_mut(), &world.free.ground) else {
+            return;
+        };
+        let to = s.place(size);
+        let (Some(m), Some(id)) = (&s.model, s.scene) else {
+            return;
+        };
+        let u = world.depth_unit();
+        let t = std::time::Instant::now();
+        let Some(c) = s.ruined.follow(m, to, u, &g.things, world.ruin()) else {
+            return;
+        };
+        if c.again {
+            r.scene_whole(id);
+        }
+        let (craters, broken) = world.ruin();
+        log::info!(
+            "stage ruin: {} craters, {} broken, {} triangles go, in {:?}",
+            craters.len(),
+            broken.len(),
+            c.gone.len(),
+            t.elapsed()
+        );
+        r.scene_hide(id, &c.gone);
+        if c.bent {
+            let lists = s.ruined.bent().iter();
+            let lists: Vec<_> = lists.map(|(n, v)| (&m.parts[*n], &v[..])).collect();
+            r.scene_extra(id, &lists);
         }
     }
 
@@ -1328,6 +1381,7 @@ impl StageVisual {
             && let Some(m) = &mut s.model
         {
             s.scene = Some(r.add_scene(m));
+            s.ruined = Default::default();
             // the GPU has them now; the shape is still asked for the ground
             // (a plain floor has no file to read them from again)
             if !plain {
@@ -2324,6 +2378,7 @@ mod tests {
             model: None,
             scene: None,
             spent: false,
+            ruined: Default::default(),
             light: 1.0,
             gain: 1.0,
         };

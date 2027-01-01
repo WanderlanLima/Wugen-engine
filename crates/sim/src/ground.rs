@@ -61,7 +61,67 @@ pub struct Ground {
     /// last places it does.
     shut: Vec<Shut>,
     pub span: [f32; 4],
+    /// What stands on it and can break ([`Self::find_things`]).
+    pub things: std::sync::Arc<Vec<Thing>>,
 }
+
+/// A rock, a tree or a pillar of the stage's model, apart from the ground it
+/// stands on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    /// Its middle, how wide it is from there, its foot and its top.
+    pub at: [f32; 2],
+    pub r: f32,
+    pub lo: f32,
+    pub hi: f32,
+    /// The light blows it takes.
+    pub tough: i32,
+    /// Its triangles, as they were given.
+    pub tris: Vec<u32>,
+    /// Its cells, and the floor under it there.
+    cells: Vec<(u32, f32)>,
+}
+
+/// A hole in the floor: its middle, the floor's height there before, how
+/// wide and how deep it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crater {
+    pub at: [f32; 2],
+    pub y: f32,
+    pub r: f32,
+    pub deep: f32,
+}
+
+impl Crater {
+    /// Its edge is a little higher than the floor was, out to this many of
+    /// its radius.
+    pub const EDGE: f32 = 1.3;
+
+    /// How much higher the floor at `x`, `z`, `y` high, is for it.
+    pub fn change(&self, [x, y, z]: [f32; 3]) -> f32 {
+        let t = libm::hypotf(x - self.at[0], z - self.at[1]) / self.r;
+        if t >= Self::EDGE {
+            return 0.0;
+        }
+        // (not what is over or under this floor)
+        let off = ((y - self.y).abs() - self.r * 0.6) / (self.r * 0.3);
+        let part = 1.0 - off.clamp(0.0, 1.0);
+        let hole = (1.0 - t * t).max(0.0);
+        let edge = libm::sinf(((t - 0.7) / 0.6).clamp(0.0, 1.0) * std::f32::consts::PI);
+        self.deep * part * (0.16 * edge * edge - hole * hole)
+    }
+}
+
+/// What can break is no wider and no higher than this, with all that hangs
+/// together with it; and no lower than that.
+const THING: [f32; 2] = [210.0, 420.0];
+const LOW: f32 = 16.0;
+/// The floor under it is no further than this from the floor around it, and
+/// missing in no more than so much of it.
+const UNDER: f32 = 26.0;
+const BARE: f32 = 0.12;
+/// A model of more triangles is not looked through.
+const LOOKED: usize = 400_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shut {
@@ -309,7 +369,272 @@ impl Ground {
             round,
             shut,
             span,
+            things: Default::default(),
         })
+    }
+
+    /// Look for what can break among all the triangles of the model, each
+    /// with whether it is solid: pieces that share no corner with the rest,
+    /// small enough, standing in somebody's way, with floor under them.
+    pub fn find_things(&mut self, tris: &[([[f32; 3]; 3], bool)], u: f32) {
+        if tris.len() > LOOKED {
+            return;
+        }
+        fn top(up: &mut [u32], mut a: u32) -> u32 {
+            while up[a as usize] != a {
+                up[a as usize] = up[up[a as usize] as usize];
+                a = up[a as usize];
+            }
+            a
+        }
+        // triangles that share a corner are one piece
+        let mut up: Vec<u32> = (0..tris.len() as u32).collect();
+        let mut corner = std::collections::HashMap::with_capacity(tris.len());
+        for (k, (t, _)) in tris.iter().enumerate() {
+            for p in t {
+                let p = p.map(|v| libm::roundf(v / u * 8.0) as i32);
+                let o = *corner.entry(p).or_insert(k as u32);
+                let (a, b) = (top(&mut up, k as u32), top(&mut up, o));
+                up[a.max(b) as usize] = a.min(b);
+            }
+        }
+        drop(corner);
+        struct Piece {
+            lo: [f32; 3],
+            hi: [f32; 3],
+            tris: Vec<u32>,
+            solid: bool,
+        }
+        let fits = |lo: [f32; 3], hi: [f32; 3]| {
+            hi[0] - lo[0] <= THING[0] * u
+                && hi[2] - lo[2] <= THING[0] * u
+                && hi[1] - lo[1] <= THING[1] * u
+        };
+        let mut which = vec![u32::MAX; tris.len()];
+        let mut pieces: Vec<Piece> = Vec::new();
+        for (k, (t, solid)) in tris.iter().enumerate() {
+            let a = top(&mut up, k as u32) as usize;
+            if which[a] == u32::MAX {
+                which[a] = pieces.len() as u32;
+                pieces.push(Piece {
+                    lo: [f32::MAX; 3],
+                    hi: [f32::MIN; 3],
+                    tris: Vec::new(),
+                    solid: false,
+                });
+            }
+            let q = &mut pieces[which[a] as usize];
+            for p in t {
+                for (i, v) in p.iter().enumerate() {
+                    (q.lo[i], q.hi[i]) = (q.lo[i].min(*v), q.hi[i].max(*v));
+                }
+            }
+            q.tris.push(k as u32);
+            q.solid |= solid;
+        }
+        let [l, r, far, near] = self.walls;
+        pieces.retain(|q| {
+            fits(q.lo, q.hi)
+                && q.hi[0] > l
+                && q.lo[0] < r
+                && q.hi[2] > far
+                && q.lo[2] < near
+                // (what lies flat on the floor is part of it)
+                && q.hi[1] - q.lo[1] > 3.0 * u
+        });
+        // what is in the same place is one: a trunk and its leaves
+        for _ in 0..3 {
+            let before = pieces.len();
+            let mut all: Vec<Piece> = Vec::new();
+            for q in pieces {
+                let meets = |o: &&mut Piece| {
+                    let over = (0..3).all(|i| o.lo[i] <= q.hi[i] && q.lo[i] <= o.hi[i]);
+                    let lo = [0, 1, 2].map(|i| o.lo[i].min(q.lo[i]));
+                    let hi = [0, 1, 2].map(|i| o.hi[i].max(q.hi[i]));
+                    over && fits(lo, hi)
+                };
+                if let Some(o) = all.iter_mut().find(meets) {
+                    for i in 0..3 {
+                        (o.lo[i], o.hi[i]) = (o.lo[i].min(q.lo[i]), o.hi[i].max(q.hi[i]));
+                    }
+                    o.tris.extend(q.tris);
+                    o.solid |= q.solid;
+                } else {
+                    all.push(q);
+                }
+            }
+            pieces = all;
+            if pieces.len() == before {
+                break;
+            }
+        }
+        pieces.retain(|q| q.solid && q.hi[1] - q.lo[1] >= LOW * u);
+        which.fill(u32::MAX);
+        for (n, q) in pieces.iter().enumerate() {
+            for k in &q.tris {
+                which[*k as usize] = n as u32;
+            }
+        }
+        // the cells each one has something in, low enough to be in the way
+        let (size, cell, from) = (self.size, self.cell, self.from);
+        let cells = |t: &[[f32; 3]; 3]| {
+            let t = t.map(|[x, y, z]| [(x - from[0]) / cell, y / u, (z - from[1]) / cell]);
+            let mut bits = Vec::new();
+            if t.iter().flatten().all(|v| v.is_finite()) {
+                cover(t, size, &mut bits);
+            }
+            bits
+        };
+        let mut own: Vec<Vec<u32>> = vec![Vec::new(); pieces.len()];
+        let mut wanted = vec![false; self.h.len()];
+        for (n, q) in pieces.iter().enumerate() {
+            let low = q.lo[1] / u + BODY + STEP;
+            for k in &q.tris {
+                let (t, solid) = &tris[*k as usize];
+                if *solid {
+                    let low = cells(t).into_iter().filter(|b| b.lo < low);
+                    own[n].extend(low.map(|b| b.cell));
+                }
+            }
+            own[n].sort_unstable();
+            own[n].dedup();
+            for c in &own[n] {
+                wanted[*c as usize] = true;
+            }
+        }
+        // and the floors there: (cell, whose, how high)
+        let mut floors: Vec<(u32, u32, f32)> = Vec::new();
+        for (k, (t, solid)) in tris.iter().enumerate() {
+            if *solid {
+                let here = cells(t)
+                    .into_iter()
+                    .filter(|b| !b.side && wanted[b.cell as usize]);
+                floors.extend(here.map(|b| (b.cell, which[k], b.lo * u)));
+            }
+        }
+        floors.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+        let [w, _] = size;
+        let mut things = Vec::new();
+        for (n, q) in pieces.iter().enumerate() {
+            // the floor around it
+            let mut ring: Vec<f32> = Vec::new();
+            for &c in &own[n] {
+                let (x, z) = (c as usize % w, c as usize / w);
+                if x == 0 || z == 0 || x + 1 >= w || z + 1 >= size[1] {
+                    continue;
+                }
+                let c = c as usize;
+                for o in [c - 1, c + 1, c - w, c + w] {
+                    if own[n].binary_search(&(o as u32)).is_err()
+                        && self.shut[o] == Shut::Open
+                        && !self.h[o].is_nan()
+                    {
+                        ring.push(self.h[o]);
+                    }
+                }
+            }
+            if ring.is_empty() {
+                continue;
+            }
+            ring.sort_by(f32::total_cmp);
+            let level = ring[ring.len() / 2];
+            let mut bare = 0;
+            let ground: Vec<(u32, f32)> = own[n]
+                .iter()
+                .map(|&c| {
+                    let at = floors.partition_point(|f| f.0 < c);
+                    let under = floors[at..]
+                        .iter()
+                        .take_while(|f| f.0 == c)
+                        .filter(|f| f.1 != n as u32 && (f.2 - level).abs() <= UNDER * u)
+                        .map(|f| f.2)
+                        .max_by(f32::total_cmp);
+                    bare += usize::from(under.is_none());
+                    (c, under.unwrap_or(level))
+                })
+                .collect();
+            let stops = |&(c, y): &(u32, f32)| {
+                let h = self.h[c as usize];
+                h.is_nan() || h > y + STEP * 0.5 * u
+            };
+            if bare as f32 > ground.len() as f32 * BARE
+                || q.lo[1] > level + LOW * u
+                || q.hi[1] < level + LOW * u
+                || !ground.iter().any(stops)
+            {
+                continue;
+            }
+            // (what stands in the way: not how far a tree's leaves go)
+            let mid = |c: u32| {
+                [
+                    from[0] + ((c as usize % w) as f32 + 0.5) * cell,
+                    from[1] + ((c as usize / w) as f32 + 0.5) * cell,
+                ]
+            };
+            let mut at = [0.0; 2];
+            for c in &own[n] {
+                let p = mid(*c);
+                at = [at[0] + p[0], at[1] + p[1]];
+            }
+            let at = at.map(|v| v / own[n].len() as f32);
+            let wide = own[n]
+                .iter()
+                .map(|c| mid(*c))
+                .map(|p| libm::hypotf(p[0] - at[0], p[1] - at[1]))
+                .fold(0.0, f32::max)
+                + cell / 2.0;
+            let large = wide / u + (q.hi[1] - level) / u * 0.3;
+            let mut tris = q.tris.clone();
+            tris.sort_unstable();
+            things.push(Thing {
+                at,
+                r: wide,
+                lo: level,
+                hi: q.hi[1],
+                tough: 2 + (large / 22.0) as i32,
+                tris,
+                cells: ground,
+            });
+        }
+        self.things = std::sync::Arc::new(things);
+    }
+
+    /// A thing is gone: what it stood on is floor.
+    pub(crate) fn clear_thing(&mut self, k: usize) {
+        let things = self.things.clone();
+        let Some(t) = things.get(k) else {
+            return;
+        };
+        for &(c, y) in &t.cells {
+            let c = c as usize;
+            self.h[c] = y;
+            if self.shut[c] == Shut::Wall {
+                self.shut[c] = Shut::Open;
+            }
+        }
+    }
+
+    pub(crate) fn dig(&mut self, crater: &Crater) {
+        let by = crater.r * Crater::EDGE;
+        let [w, d] = self.size;
+        let span = |k: usize, most: usize| {
+            let at = |v: f32| libm::floorf((v - self.from[k]) / self.cell);
+            let lo = at(crater.at[k] - by).clamp(0.0, most as f32) as usize;
+            let hi = (at(crater.at[k] + by) + 1.0).clamp(0.0, most as f32) as usize;
+            lo..hi
+        };
+        let (across, along) = (span(0, w), span(1, d));
+        for z in along {
+            for x in across.clone() {
+                let c = z * w + x;
+                let h = self.h[c];
+                if !h.is_nan() {
+                    let x = self.from[0] + (x as f32 + 0.5) * self.cell;
+                    let z = self.from[1] + (z as f32 + 0.5) * self.cell;
+                    self.h[c] = h + crater.change([x, h, z]);
+                }
+            }
+        }
     }
 
     fn shut(&self, [x, z]: [f32; 2]) -> Shut {

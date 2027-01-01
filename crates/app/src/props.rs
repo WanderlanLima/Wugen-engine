@@ -4,6 +4,7 @@
 
 use rugen_render::{Blend, Quad, Renderer, Tint};
 use rugen_sim::props::{Kind, PIECES, Prop, State};
+use rugen_sim::ruin::{FALLS, Fall};
 use rugen_sim::world::World;
 use std::f32::consts::TAU;
 
@@ -319,6 +320,58 @@ impl<'a> Pen<'a> {
         }
     }
 
+    /// What is left of a thing of the stage for a while.
+    pub fn fall(&mut self, f: &Fall) {
+        let u = self.u;
+        let (r, high) = (f.r / u, f.high / u);
+        // from its top down, so that it seems to come down
+        let n = (r * 0.5 + high * 0.12).clamp(8.0, 34.0) as u32;
+        let a = ((FALLS - f.age) as f32 / 25.0).clamp(0.0, 1.0);
+        let t = f.age as f32;
+        for k in 0..n {
+            let s = f.seed.wrapping_add(k * 91);
+            let (turn, fast) = (chance(s) * TAU, 0.3 + 1.6 * chance(s + 1));
+            let y =
+                high.min(150.0) * chance(s + 2) + (1.0 + 2.2 * chance(s + 3)) * t - 0.12 * t * t;
+            let size = (r * 0.18).clamp(3.0, 11.0) * (0.5 + chance(s + 4));
+            let far = r * chance(s + 5) + fast * t;
+            let at = [
+                f.at[0] + libm::cosf(turn) * far * u,
+                f.at[1] + libm::sinf(turn) * far * u,
+            ];
+            let floor = self.w.ground_at(at).unwrap_or(f.at[2]);
+            let at = [at[0], at[1], (f.at[2] + y * u).max(floor + size * 0.4 * u)];
+            self.chip(at, size * u, t * 0.16 + chance(s + 6) * TAU, STONE, a);
+        }
+        for k in 0..10u32 {
+            let s = f.seed.wrapping_add(500 + k);
+            let turn = chance(s) * TAU;
+            let far = r * (0.4 + 0.9 * chance(s + 1)) + 14.0 * (1.0 - 1.0 / (1.0 + t * 0.1));
+            let at = [
+                f.at[0] + libm::cosf(turn) * far * u,
+                f.at[1] + libm::sinf(turn) * far * u,
+                f.at[2] + (high.min(90.0) * chance(s + 2) * 0.7 + 8.0 + t * 0.1) * u,
+            ];
+            let size = (r * 0.35).clamp(9.0, 30.0) + t * 0.25;
+            self.puff(at, size * u, [0.68, 0.62, 0.54, 0.24 * a], false);
+        }
+    }
+
+    /// A chip of something, turned by `spin`.
+    fn chip(&mut self, at: V3, size: f32, spin: f32, color: V3, a: f32) {
+        let tall = size * 0.7;
+        let (c, z) = (libm::cosf(spin) * size, libm::sinf(spin) * size);
+        let tip = [at[0], at[1], at[2] + tall];
+        let foot = [at[0], at[1], at[2] - tall];
+        let ring = [[c, z], [-z, c], [-c, -z], [z, -c]].map(|[x, z]| [at[0] + x, at[1] + z]);
+        for j in 0..4 {
+            let (b, d) = (ring[j], ring[(j + 1) % 4]);
+            let (b, d) = ([b[0], b[1], at[2]], [d[0], d[1], at[2]]);
+            self.face([tip, b, d, d], at, color, a);
+            self.face([foot, b, d, d], at, color, a);
+        }
+    }
+
     /// What flies off one that broke.
     fn pieces(&mut self, q: &Prop) {
         let t = q.age as f32;
@@ -344,17 +397,7 @@ impl<'a> Pen<'a> {
                 q.at[2].max(floor) + y * u,
             ];
             let size = (2.2 + 4.2 * chance(s + 4)) * u;
-            let (spin, tall) = (t * 0.25 + chance(s + 5) * TAU, size * 0.7);
-            let (c, z) = (libm::cosf(spin) * size, libm::sinf(spin) * size);
-            let tip = [at[0], at[1], at[2] + tall];
-            let foot = [at[0], at[1], at[2] - tall];
-            let ring = [[c, z], [-z, c], [-c, -z], [z, -c]].map(|[x, z]| [at[0] + x, at[1] + z]);
-            for j in 0..4 {
-                let (b, d) = (ring[j], ring[(j + 1) % 4]);
-                let (b, d) = ([b[0], b[1], at[2]], [d[0], d[1], at[2]]);
-                self.face([tip, b, d, d], at, color, a);
-                self.face([foot, b, d, d], at, color, a);
-            }
+            self.chip(at, size, t * 0.25 + chance(s + 5) * TAU, color, a);
         }
         // dust
         let mid = q.at[2].max(floor) + h * 0.4 * u;
@@ -402,7 +445,14 @@ impl<'a> Pen<'a> {
         }
     }
 
-    pub fn draw(&mut self, q: &Prop) {
+    pub fn draw(&mut self, s: &Seen) {
+        match s {
+            Seen::Prop(q) => self.prop(q),
+            Seen::Fall(f) => self.fall(f),
+        }
+    }
+
+    fn prop(&mut self, q: &Prop) {
         match (q.state, q.kind) {
             (State::Broken, _) => return self.pieces(q),
             (_, Kind::Rock) => self.rock(q),
@@ -485,8 +535,14 @@ impl Spin {
     }
 }
 
+/// Something to draw among the fighters.
+pub enum Seen {
+    Prop(Prop),
+    Fall(Fall),
+}
+
 /// Each with how near it is to the camera, the farthest first.
-pub fn in_order(w: &World) -> Vec<(f32, Prop)> {
+pub fn in_order(w: &World) -> Vec<(f32, Seen)> {
     let u = w.depth_unit();
     let near = |q: &Prop| {
         let near = w.free_point(q.at)[3] / u;
@@ -497,7 +553,10 @@ pub fn in_order(w: &World) -> Vec<(f32, Prop)> {
             0.0
         }
     };
-    let mut all: Vec<_> = w.props().iter().map(|q| (near(q), *q)).collect();
+    let props = w.props().iter().map(|q| (near(q), Seen::Prop(*q)));
+    let falls = w.falls().iter();
+    let falls = falls.map(|f| (w.free_point(f.at)[3] / u, Seen::Fall(*f)));
+    let mut all: Vec<_> = props.chain(falls).collect();
     all.sort_by(|a, b| a.0.total_cmp(&b.0));
     all
 }

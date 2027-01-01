@@ -162,26 +162,24 @@ fn blocks(m: &Model, most: usize, tris: &mut [Tri], out: &mut Vec<(usize, Bounds
 
 /// The parts of a model in the order they are drawn, large ones in blocks,
 /// and the triangles to go with them.
-fn cut(m: &Model) -> (Vec<Part>, Vec<u32>) {
+///
+/// Last, where each of the model's triangles went.
+fn cut(m: &Model) -> (Vec<Part>, Vec<u32>, Vec<u32>) {
     let mut whole: Vec<_> = m
         .parts
         .iter()
         .map(|p| {
-            let bind = p.image.filter(|i| *i < m.images.len()).map_or(0, |i| i + 1);
-            let pipe = match (p.alpha, p.no_depth) {
-                (Alpha::Opaque, false) => 0,
-                (Alpha::Mask, false) => 1,
-                (Alpha::Blend, _) | (Alpha::Mask, true) => 2,
-                (Alpha::Opaque, true) => 3,
-            };
-            (pipe, bind, p.start as usize..p.end as usize)
+            let bind = bind_of(p, m.images.len());
+            (pipe_of(p), bind, p.start as usize..p.end as usize)
         })
         .collect();
     // what can be seen through goes over the rest, in the file's order
     whole.sort_by_key(|p| [0, 1, 3, 2][p.0]);
     let (mut parts, mut indices) = (Vec::new(), Vec::with_capacity(m.indices.len()));
+    let mut place = vec![u32::MAX; m.indices.len() / 3];
     let most = BLOCK.max(m.indices.len() / 3 / BLOCKS);
     for (pipe, bind, range) in whole {
+        let first = range.start / 3;
         let mut tris: Vec<Tri> = m.indices[range]
             .chunks_exact(3)
             .zip(0..)
@@ -203,9 +201,14 @@ fn cut(m: &Model) -> (Vec<Part>, Vec<u32>) {
                 bounds,
             });
         }
-        indices.extend(tris.into_iter().flat_map(|t| t.1));
+        for (n, t) in tris.into_iter() {
+            if let Some(p) = place.get_mut(first + n as usize) {
+                *p = (indices.len() / 3) as u32;
+            }
+            indices.extend(t);
+        }
     }
-    (parts, indices)
+    (parts, indices, place)
 }
 
 impl Uniform {
@@ -259,6 +262,27 @@ struct Scene {
     /// The white texture, then the model's.
     binds: Vec<wgpu::BindGroup>,
     parts: Vec<Part>,
+    /// As they were uploaded, and where each of the model's went
+    /// ([`Renderer::scene_hide`]).
+    indices: Vec<u32>,
+    place: Vec<u32>,
+    hidden: bool,
+    /// What is drawn besides ([`Renderer::scene_extra`]).
+    extra: Option<(wgpu::Buffer, Vec<Part>)>,
+}
+
+/// How a part is drawn.
+fn pipe_of(p: &rugen_formats::glb::Part) -> usize {
+    match (p.alpha, p.no_depth) {
+        (Alpha::Opaque, false) => 0,
+        (Alpha::Mask, false) => 1,
+        (Alpha::Blend, _) | (Alpha::Mask, true) => 2,
+        (Alpha::Opaque, true) => 3,
+    }
+}
+
+fn bind_of(p: &rugen_formats::glb::Part, pictures: usize) -> usize {
+    p.image.filter(|i| *i < pictures).map_or(0, |i| i + 1)
 }
 
 /// Opaque, cut out, blended, and decals (blended or not, no depth written).
@@ -474,8 +498,11 @@ impl Renderer {
                 })
         };
         let vbuf = buffer(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
-        let (parts, indices) = cut(m);
-        let ibuf = buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX);
+        let (parts, indices, place) = cut(m);
+        let ibuf = buffer(
+            bytemuck::cast_slice(&indices),
+            wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+        );
         let (n, b) = self.uploads.get();
         self.uploads.set((n + m.images.len() as u64, b + bytes));
         SceneId(self.scenes.list.insert(Scene {
@@ -483,7 +510,96 @@ impl Renderer {
             ibuf,
             binds,
             parts,
+            indices,
+            place,
+            hidden: false,
+            extra: None,
         }))
+    }
+
+    /// Draw these of the model's triangles no more.
+    pub fn scene_hide(&mut self, id: SceneId, tris: &[u32]) {
+        let Some(s) = self.scenes.list.get_mut(id.0) else {
+            return;
+        };
+        let mut at: Vec<u32> = tris
+            .iter()
+            .filter_map(|t| s.place.get(*t as usize).copied())
+            .filter(|p| *p != u32::MAX)
+            .collect();
+        at.sort_unstable();
+        // (those side by side go in one)
+        let mut k = 0;
+        while k < at.len() {
+            let mut n = k + 1;
+            while n < at.len() && at[n] <= at[n - 1] + 1 {
+                n += 1;
+            }
+            let many = (at[n - 1] - at[k] + 1) as usize;
+            let none = vec![0u32; many * 3];
+            self.queue
+                .write_buffer(&s.ibuf, u64::from(at[k]) * 12, bytemuck::cast_slice(&none));
+            s.hidden = true;
+            k = n;
+        }
+    }
+
+    /// Triangles to draw with a model, each list as a part of it is.
+    pub fn scene_extra(
+        &mut self,
+        id: SceneId,
+        lists: &[(&rugen_formats::glb::Part, &[rugen_formats::glb::Vertex])],
+    ) {
+        let Some(s) = self.scenes.list.get_mut(id.0) else {
+            return;
+        };
+        let mut lists: Vec<_> = lists.iter().filter(|l| !l.1.is_empty()).collect();
+        lists.sort_by_key(|l| [0, 1, 3, 2][pipe_of(l.0)]);
+        let mut verts: Vec<Vertex> = Vec::new();
+        let mut parts = Vec::new();
+        for (p, list) in lists {
+            let start = verts.len() as u32;
+            let mut b = [[f32::MAX; 3], [f32::MIN; 3]];
+            for v in *list {
+                for (k, x) in v.pos.iter().enumerate() {
+                    (b[0][k], b[1][k]) = (b[0][k].min(*x), b[1][k].max(*x));
+                }
+                verts.push(Vertex {
+                    pos: v.pos,
+                    uv: v.uv,
+                    color: v.color,
+                });
+            }
+            parts.push(Part {
+                indices: start..verts.len() as u32,
+                bind: bind_of(p, s.binds.len() - 1),
+                pipe: pipe_of(p),
+                bounds: b,
+            });
+        }
+        s.extra = (!verts.is_empty()).then(|| {
+            let buf = self
+                .device
+                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("scene extra"),
+                    contents: bytemuck::cast_slice(&verts),
+                    usage: wgpu::BufferUsages::VERTEX,
+                });
+            (buf, parts)
+        });
+    }
+
+    /// The model as it was uploaded.
+    pub fn scene_whole(&mut self, id: SceneId) {
+        let Some(s) = self.scenes.list.get_mut(id.0) else {
+            return;
+        };
+        if s.hidden {
+            self.queue
+                .write_buffer(&s.ibuf, 0, bytemuck::cast_slice(&s.indices));
+            s.hidden = false;
+        }
+        s.extra = None;
     }
 
     pub fn free_scene(&mut self, id: SceneId) {
@@ -613,6 +729,18 @@ impl Renderer {
             }
         }
         draw(&mut pass, next);
+        if let Some((buf, parts)) = &scene.extra {
+            pass.set_vertex_buffer(0, buf.slice(..));
+            for p in parts {
+                let Some(before) = uniform.sees(&p.bounds) else {
+                    continue;
+                };
+                let own = if p.pipe == 0 && before { OPEN } else { p.pipe };
+                pass.set_pipeline(&gpu.pipes[own]);
+                pass.set_bind_group(1, &scene.binds[p.bind], &[]);
+                pass.draw(p.indices.clone(), 0..1);
+            }
+        }
         log::trace!("scene: {drawn:?} of {} triangles", scene.ibuf.size() / 12);
     }
 }
@@ -699,7 +827,11 @@ mod tests {
             part(0, 6000, Alpha::Blend),
             part(6000, n * 3, Alpha::Opaque),
         ];
-        let (parts, indices) = cut(&m);
+        let (parts, indices, place) = cut(&m);
+        for (t, p) in place.iter().enumerate() {
+            let (t, p) = (t * 3, *p as usize * 3);
+            assert_eq!(m.indices[t..t + 3], indices[p..p + 3]);
+        }
         // the solid one first, in blocks one after the other
         assert!(parts.len() > 2 && parts.last().is_some_and(|p| p.pipe == 2));
         let mut at = 0;

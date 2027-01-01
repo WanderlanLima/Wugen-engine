@@ -139,6 +139,7 @@ mod repeat;
 mod replay;
 mod riftgen;
 mod roster;
+mod ruin;
 mod schedule;
 mod screeninfo;
 mod screenpack;
