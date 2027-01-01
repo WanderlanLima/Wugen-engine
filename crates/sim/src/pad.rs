@@ -2104,7 +2104,7 @@ mod tests {
                 w.step(&[blow, keys("y")]);
                 kept_it |= w.players[1].ghv.guarded;
             }
-            assert!(w.players[1].life < life, "{berry}: it touched");
+            assert_eq!(w.players[1].life == life, kept, "{berry}: the life");
             assert_eq!(kept_it, kept, "{berry}");
         }
     }
