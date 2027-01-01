@@ -1017,7 +1017,11 @@ impl World {
         let held = p.bind.is_some()
             || self.free.scene > 0
             || self.supertime > 0
-            || foe.is_some_and(|e| (3000..5000).contains(&self.players[e].state_no));
+            || foe.is_some_and(|e| {
+                // (another form's has a number of its own: its button says so)
+                (3000..5000).contains(&self.players[e].state_no)
+                    || usize::from(self.walker(e).pad.on) > SPECIALS
+            });
         let go = w.stun >= LONG && !w.clear && !held;
         let falling = (5050..5120).contains(&p.state_no);
         w.clear |= go;
@@ -1899,6 +1903,36 @@ mod tests {
         let p = &w.players[1];
         assert!(p.unhittable_time > 0, "and left alone");
         assert_eq!(w.walker(1).pad.stun, 0);
+    }
+
+    /// A super's last blow still finds who it has held all along, whatever
+    /// its state's number; a special does not hold anybody that long.
+    #[test]
+    fn a_long_super_is_not_cut() {
+        for (on, let_go) in [(1, true), (SPECIALS as u8 + 1, false), (ULT + 1, false)] {
+            let Some(mut w) = facing_off(true, 40.0) else {
+                return;
+            };
+            let mut cleared = false;
+            for t in 0..LONG + 60 {
+                if t % 10 == 0 && w.players[1].unhittable_time == 0 {
+                    w.players[1].ghv.hittime = 20;
+                    w.change_state(1, 5001, None, Some(false));
+                    w.players[1].move_type = MoveType::H;
+                }
+                if t % 50 == 0 {
+                    w.change_state(0, 250, None, Some(false));
+                    w.players[0].ctrl = false;
+                }
+                if t == 2 {
+                    w.walker_mut(0).pad.on = on;
+                }
+                run(&mut w, 1, "");
+                cleared |= w.walker(1).pad.clear;
+            }
+            assert_eq!(w.walker(0).pad.on, on, "still at it");
+            assert_eq!(cleared, let_go, "{on}");
+        }
     }
 
     #[test]
