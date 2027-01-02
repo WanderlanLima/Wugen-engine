@@ -134,6 +134,20 @@ impl World {
             .then(|| self.players.iter().find(own).map(|p| p.team))?
     }
 
+    /// Whose life the big bar of `side` shows: two a side, the player (its
+    /// partner once it is down) and the enemy it is at.
+    pub fn shown_leader(&self, side: usize) -> Option<usize> {
+        let own = self.free_team().then(|| {
+            let main = self.free_main()?;
+            if usize::from(self.players[main].team) == side {
+                Some(main)
+            } else {
+                self.free_foe(main)
+            }
+        });
+        own.flatten().or_else(|| self.side_leader(side))
+    }
+
     /// How far beside the middle of its side `i` begins.
     pub(crate) fn foes_beside(&self, i: usize) -> f32 {
         let p = &self.players[self.players[i].root];
@@ -248,6 +262,8 @@ mod tests {
         assert!(!w.players[0].alive());
         assert_eq!(w.round.round_state(), 2, "the partner is still there");
         assert_eq!(w.free_main(), Some(2), "and is the one to watch");
+        assert_eq!(w.shown_leader(0), Some(2));
+        assert_eq!(w.shown_leader(1), w.free_foe(2));
         w.players[2].life = 0;
         for _ in 0..200 {
             w.step(&[]);

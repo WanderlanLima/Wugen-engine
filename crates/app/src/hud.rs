@@ -367,7 +367,7 @@ impl Hud {
         self.age_call();
         let mut lives = [None; 2];
         for (side, s) in self.sides.iter_mut().enumerate() {
-            let Some(i) = w.side_leader(side) else {
+            let Some(i) = w.shown_leader(side) else {
                 continue;
             };
             let p = &w.players[i];
@@ -601,7 +601,7 @@ impl Hud {
         more: &Extras,
         window: [f32; 2],
     ) -> Value {
-        let Some(i) = w.side_leader(side) else {
+        let Some(i) = w.shown_leader(side) else {
             return json!({});
         };
         let s = &self.sides[side];
@@ -727,7 +727,7 @@ impl Hud {
         let c = &self.sides[side].combo;
         let on = c.hits >= 2 && c.left > 0;
         let landing = w
-            .side_leader(1 - side)
+            .shown_leader(1 - side)
             .is_some_and(|i| w.players[i].received_hits >= 1);
         let damage = libm::roundf(c.damage * 100.0) as i32;
         // it comes in from its side's edge
