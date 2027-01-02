@@ -5701,9 +5701,9 @@ impl OnlineScreen {
                 );
                 let line = format!(
                     "{} · {} · {}",
-                    fit(&fighters, 34),
-                    tf("watch.seconds_played", &[("seconds", &(f.frames / 60))]),
                     tf("online.n_watching", &[("n", &f.viewers)]),
+                    tf("watch.seconds_played", &[("seconds", &(f.frames / 60))]),
+                    fit(&fighters, 34),
                 );
                 let watch = format!("room:watch:{}", f.match_id);
                 row(pair(f), line, t("online.watch"), watch, "fight")
