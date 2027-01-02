@@ -116,7 +116,7 @@ visible = "bars"
       kind = "text"
       text = "{p1.name}"
       x = 26
-      y = 8
+      y = 10
       w = "50%"
       h = 24
       align = "left"
@@ -464,7 +464,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "@online.power"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 21
@@ -477,7 +477,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "MAX"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 21
@@ -572,7 +572,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "@online.power"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 38
@@ -585,7 +585,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "MAX"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 38
@@ -691,7 +691,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "@fight.rush_dash"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 17
@@ -1524,7 +1524,7 @@ visible = "bars"
       kind = "text"
       text = "{p2.name}"
       x = 26
-      y = 8
+      y = 10
       w = "50%"
       h = 24
       align = "right"
@@ -1819,7 +1819,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "@online.power"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 21
@@ -1833,7 +1833,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "MAX"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 21
@@ -1931,7 +1931,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "@online.power"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 38
@@ -1945,7 +1945,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "MAX"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 38
@@ -2044,7 +2044,7 @@ visible = "bars"
               [[node.children.children.children.children.children.children.children]]
               kind = "text"
               text = "@fight.rush_dash"
-              x = 4
+              x = 8
               y = -4
               w = 58
               h = 17
