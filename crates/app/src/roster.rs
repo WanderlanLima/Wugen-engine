@@ -1231,6 +1231,13 @@ impl Roster {
         true
     }
 
+    /// Online: the team the room asks for.
+    pub fn set_online_team(&mut self, team: Team) {
+        if self.mode == Mode::Online {
+            self.team[0] = (team.0, team.1.max(1));
+        }
+    }
+
     /// Team modes can be chosen on this screen.
     pub fn teams_ok(&self) -> bool {
         self.teams_ok
@@ -1614,8 +1621,8 @@ impl Roster {
                 _ => self.choose(s, cell),
             }
         }
-        // online: one pick and back to the matchup
-        if self.mode == Mode::Online && !self.picks[0].is_empty() {
+        // online: one pick (or the team's) and back to the matchup
+        if self.mode == Mode::Online && self.full(0) {
             return self.go();
         }
         Outcome::Refresh
@@ -1991,8 +1998,11 @@ impl Roster {
     fn setup(&mut self) -> Option<Transition> {
         if self.mode == Mode::Online {
             // the host picks the stage on its own screen next
-            let id = self.cells.get(*self.picks[0].first()?)?.manifest.id.clone();
-            return Some(Transition::OnlineFighter(id));
+            // (a team: a line each, see `matchup::team_ids`)
+            let id = |&i: &usize| Some(self.cells.get(i)?.manifest.id.clone());
+            let ids: Option<Vec<String>> = self.picks[0].iter().map(id).collect();
+            let ids = ids.filter(|ids| !ids.is_empty())?;
+            return Some(Transition::OnlineFighter(ids.join("\n")));
         }
         let of_cell = |me: &Self, cell: usize| -> Option<(PathBuf, String)> {
             let c = me.cells.get(cell)?;

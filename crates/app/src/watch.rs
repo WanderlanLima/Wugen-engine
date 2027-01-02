@@ -169,6 +169,8 @@ pub struct PrepState {
     pub progress: Vec<(String, f32)>,
     /// P1, P2 and stage `.def` once every file is local.
     pub defs: Option<[PathBuf; 3]>,
+    /// The rest of each side's team.
+    pub partners: [Vec<PathBuf>; 2],
     pub error: Option<String>,
 }
 
@@ -181,22 +183,32 @@ impl Prep {
         let prep = Self::default();
         let st = prep.0.clone();
         std::thread::spawn(move || {
-            let items = [
-                (
-                    header.fighters[0].name.to_uppercase(),
-                    header.fighters[0].clone(),
-                ),
-                (
-                    header.fighters[1].name.to_uppercase(),
-                    header.fighters[1].clone(),
-                ),
-                (t("stages.stage").to_string(), header.stage.clone()),
-            ];
-            if let Ok(mut s) = st.lock() {
-                s.progress = items.iter().map(|(l, _)| (l.clone(), 0.0)).collect();
+            // P1's, P2's and the stage; a team is one line of fingerprints
+            let sides = [&header.fighters[0], &header.fighters[1], &header.stage];
+            let mut items = Vec::new();
+            for (i, c) in sides.into_iter().enumerate() {
+                let names: Vec<&str> = c.name.split(" + ").collect();
+                let fps: Vec<&str> = c.fingerprint.split('+').collect();
+                for (k, fp) in fps.iter().enumerate() {
+                    let label = match (i, names.len() == fps.len()) {
+                        (2, _) => t("stages.stage").to_string(),
+                        (_, true) => names[k].to_uppercase(),
+                        _ => c.name.to_uppercase(),
+                    };
+                    let one = rugen_proto::stream::StreamContent {
+                        fingerprint: (*fp).into(),
+                        name: label.clone(),
+                        // (of a team only the sum is known)
+                        size: if fps.len() == 1 { c.size } else { 0 },
+                    };
+                    items.push((label, one, i));
+                }
             }
-            let mut defs = Vec::new();
-            for (i, (label, c)) in items.iter().enumerate() {
+            if let Ok(mut s) = st.lock() {
+                s.progress = items.iter().map(|(l, ..)| (l.clone(), 0.0)).collect();
+            }
+            let mut defs = [Vec::new(), Vec::new(), Vec::new()];
+            for (i, (label, c, side)) in items.iter().enumerate() {
                 let done = |f: f32| {
                     if let Ok(mut s) = st.lock()
                         && let Some(p) = s.progress.get_mut(i)
@@ -221,8 +233,12 @@ impl Prep {
                             std::thread::sleep(Duration::from_millis(100));
                         }
                     });
+                    let size = match c.size {
+                        0 => client.pkg_status(&c.fingerprint).map_or(0, |p| p.size),
+                        n => n,
+                    };
                     let r = client
-                        .download_package(&c.fingerprint, c.size, &part, &t)
+                        .download_package(&c.fingerprint, size, &part, &t)
                         .map_err(|e| e.to_string())
                         .and_then(|()| {
                             lib.install_package(&part, &c.fingerprint, 1 << 30)
@@ -244,7 +260,7 @@ impl Prep {
                 }
                 done(1.0);
                 match lib.def_for_fingerprint(&c.fingerprint) {
-                    Some(d) => defs.push(d),
+                    Some(d) => defs[*side].push(d),
                     None => {
                         if let Ok(mut s) = st.lock() {
                             s.error = Some(tf(
@@ -256,8 +272,10 @@ impl Prep {
                     }
                 }
             }
-            if let (Ok(mut s), Ok(d)) = (st.lock(), <[PathBuf; 3]>::try_from(defs)) {
-                s.defs = Some(d);
+            let [mut a, mut b, mut stage] = defs;
+            if let Ok(mut s) = st.lock() {
+                s.defs = Some([a.remove(0), b.remove(0), stage.remove(0)]);
+                s.partners = [a, b];
             }
         });
         prep

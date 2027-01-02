@@ -1233,6 +1233,14 @@ impl UiScreen {
         self.refresh_data(sys);
     }
 
+    /// Online fighter pick: the team the room asks for.
+    pub fn set_online_team(&mut self, team: crate::roster::Team, sys: &SystemData) {
+        if let Some(r) = self.roster.as_mut() {
+            r.set_online_team(team);
+            self.refresh_data(sys);
+        }
+    }
+
     /// Online fighter pick: who the opponent is (and their fighter once picked).
     pub fn set_online_foe(&mut self, name: String, fighter: Option<String>, sys: &SystemData) {
         let Some(r) = self.roster.as_mut() else {

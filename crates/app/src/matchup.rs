@@ -106,6 +106,8 @@ impl Xfer {
 pub struct Ready {
     /// P1, P2 and stage .def (local or downloaded into cache/net).
     pub defs: [PathBuf; 3],
+    /// The rest of each side's team (rooms of teams).
+    pub partners: [Vec<PathBuf>; 2],
     pub ticket: SessionTicket,
     /// The mechanics both players declared.
     pub fight: FightRules,
@@ -141,6 +143,11 @@ impl Shared {
             .and_then(|v| v.verdict.as_ref())
             .map(|v| v.kind)
     }
+}
+
+/// The fighters of a pick: one id, or a team's, a line each.
+pub fn team_ids(pick: &str) -> impl Iterator<Item = &str> {
+    pick.split('\n').filter(|id| !id.is_empty())
 }
 
 enum Cmd {
@@ -503,7 +510,7 @@ impl Worker {
         }
         // mirror rule: P2 brings nothing
         if v.mirror && v.side == 2 && v.fighters[1].is_none() && v.phase == "pick" {
-            let _ = self.client.pick(self.id, None, None);
+            let _ = self.client.pick(self.id, None, &[], None);
         }
         self.view = Some(v);
     }
@@ -527,7 +534,7 @@ impl Worker {
             self.with(|s| s.preparing = false);
             return;
         }
-        let r = self.prepare_pick(char_id, stage_id);
+        let r = self.prepare_team(char_id, stage_id);
         self.with(|s| s.preparing = false);
         let (decls, card) = match r {
             Ok(x) => x,
@@ -538,10 +545,14 @@ impl Worker {
                 return;
             }
         };
-        let fighter = decls.first().map(|d| &d.0);
-        let stage = decls.get(1).map(|d| &d.0);
+        let (stages, team): (Vec<_>, Vec<_>) =
+            decls.iter().map(|d| &d.0).partition(|d| d.kind == "stage");
+        let (fighter, stage) = (team.first().copied(), stages.first().copied());
         let t = Instant::now();
-        match self.client.pick(self.id, fighter, stage) {
+        match self
+            .client
+            .pick(self.id, fighter, team.get(1..).unwrap_or_default(), stage)
+        {
             Ok(v) => {
                 log::info!(
                     "matchup {}: picked {} ({}), verdict {:?} in {:?}",
@@ -571,6 +582,34 @@ impl Worker {
         }
         self.mine = decls;
         self.start_uploads();
+    }
+
+    /// Our fighters, as many as the room plays with (too few begin again),
+    /// then the stage.
+    #[allow(clippy::type_complexity)]
+    fn prepare_team(
+        &self,
+        pick: &str,
+        stage_id: Option<String>,
+    ) -> Result<
+        (
+            Vec<(FighterDecl, PathBuf, rugen_content::Manifest)>,
+            Option<PathBuf>,
+        ),
+        String,
+    > {
+        let size = self.view.as_ref().map_or(1, |v| v.rules.team_size());
+        let ids: Vec<&str> = team_ids(pick).collect();
+        let first = ids.first().copied().unwrap_or(pick);
+        let (mut decls, card) = self.prepare_pick(first, stage_id)?;
+        for i in 1..size {
+            let id = ids.get(i % ids.len().max(1)).copied().unwrap_or(first);
+            let mut more = self.prepare_pick(id, None)?.0;
+            more.truncate(1);
+            let at = i.min(decls.len());
+            decls.splice(at..at, more);
+        }
+        Ok((decls, card))
     }
 
     /// Prepare (import + verify + fingerprint) our fighter and, as P1, the stage.
@@ -660,7 +699,13 @@ impl Worker {
                 // never ship what can never be played
                 continue;
             }
-            let label = if i == 0 {
+            if self.mine[..i]
+                .iter()
+                .any(|x| x.0.fingerprint == d.fingerprint)
+            {
+                continue;
+            }
+            let label = if d.kind != "stage" {
                 t("matchup.your_fighter")
             } else {
                 t("stages.stage")
@@ -764,11 +809,10 @@ impl Worker {
         // of one: once it is here)
         let settled = v.phase == "sync" || (self.brisk && v.phase == "confirm");
         if settled && !self.ready_sent && v.side <= 2 {
-            let theirs = v.fighters[usize::from(v.side == 1)].as_ref();
-            let out = |c: &rugen_proto::FighterCard| {
-                rugen_content::is_extra(&c.decl.id) || crate::offline_only::is(&c.decl.fingerprint)
+            let out = |d: &FighterDecl| {
+                rugen_content::is_extra(&d.id) || crate::offline_only::is(&d.fingerprint)
             };
-            if theirs.is_some_and(out) {
+            if v.team(usize::from(v.side == 1)).any(out) {
                 self.refuse_offline_only();
                 return;
             }
@@ -787,15 +831,19 @@ impl Worker {
         if !early && !matches!(v.phase.as_str(), "sync" | "started") {
             return;
         }
-        let fps = v.fingerprints();
-        let mut all_local = true;
-        for (i, fp) in fps.iter().enumerate() {
-            let Some(fp) = fp else {
-                all_local = false;
-                continue;
-            };
+        // everybody of both sides (0, 1) and the stage (2)
+        let mut wants: Vec<(usize, &FighterDecl)> = Vec::new();
+        let mut all_local = v.stage.is_some();
+        for i in 0..2 {
+            let before = wants.len();
+            wants.extend(v.team(i).map(|d| (i, d)));
+            all_local &= wants.len() - before >= v.rules.team_size();
+        }
+        wants.extend(v.stage.as_ref().map(|c| (2, &c.decl)));
+        for &(i, decl) in &wants {
+            let fp = &decl.fingerprint;
             if self.lib.find_fingerprint(fp).is_some() {
-                if !self.downloading.contains(*fp) && i < 2 && v.side as usize != i + 1 {
+                if !self.downloading.contains(fp) && i < 2 && v.side as usize != i + 1 {
                     // the opponent's fighter is already in our cache
                     self.downloading.insert(fp.to_string());
                     let label = if i < 2 {
@@ -812,33 +860,26 @@ impl Worker {
             all_local = false;
             if !early && v.offline.iter().any(|o| o == fp) {
                 // never coming: its owner plays without sending fighters
-                let name = if i < 2 { &v.fighters[i] } else { &v.stage }
-                    .as_ref()
-                    .map(|c| c.decl.name.to_uppercase())
-                    .unwrap_or_else(|| t("matchup.a_fighter").into());
+                let name = decl.name.to_uppercase();
                 if v.side <= 2 {
                     let _ = self.client.leave_matchup_missing(self.id, fp);
                 }
                 self.fatal(missing_offline(&name));
                 return;
             }
-            if self.downloading.contains(*fp) {
+            if self.downloading.contains(fp) {
                 continue;
             }
             // what the catalogue offers comes from there: no waiting for its
             // owner to send it and for the server to pass it on
             let offered = crate::catalog::by_fingerprint(fp);
             // ... and a copy of a fighter we can have is made here
-            let card = if i < 2 { &v.fighters[i] } else { &v.stage };
-            let decl = card.as_ref().map(|c| &c.decl);
-            let twin = decl.and_then(|d| Twin::of(d, self.fight.as_ref()));
+            let twin = Twin::of(decl, self.fight.as_ref());
             let here = offered.is_some() || twin.is_some();
             if !here && v.missing.iter().any(|m| m == fp) {
                 continue;
             }
-            let Some(size) = decl.map(|d| d.size) else {
-                continue;
-            };
+            let size = decl.size;
             self.downloading.insert(fp.to_string());
             let label = if i < 2 {
                 t("select.opponent")
@@ -853,7 +894,9 @@ impl Worker {
         let failed = self.with(|s| {
             s.downloads.iter().find_map(|x| match &x.state {
                 // (of a pick that was changed since)
-                XferState::Failed(_) if !fps.contains(&Some(x.fingerprint.as_str())) => None,
+                XferState::Failed(_) if !wants.iter().any(|w| w.1.fingerprint == x.fingerprint) => {
+                    None
+                }
                 XferState::Failed(e) if e == older_peer() => Some(e.clone()),
                 XferState::Failed(e) => Some(tf(
                     "matchup.could_not_download",
@@ -870,22 +913,26 @@ impl Worker {
         if !all_local || early {
             return;
         }
-        let fp = |i: usize| fps[i].unwrap_or_default().to_string();
+        let side_fps = |i: usize| -> Vec<String> {
+            let of = wants.iter().filter(|w| w.0 == i);
+            of.map(|w| w.1.fingerprint.clone()).collect()
+        };
+        // (a team in one line, as the server compares it)
+        let fp = |i: usize| side_fps(i).join("+");
+        let theirs = side_fps(usize::from(v.side == 1));
         if !self.know_rules() {
             return;
         }
         if !self.ready_sent && v.side <= 2 {
-            let other = fp(usize::from(v.side == 1));
-            if crate::offline_only::is_here(&self.lib, &other) {
+            if (theirs.iter()).any(|o| crate::offline_only::is_here(&self.lib, o)) {
                 self.refuse_offline_only();
                 return;
             }
         }
         let rules = self.fight.clone().unwrap_or_default();
         if !self.ready_sent && rules.catalog_only() && v.side <= 2 {
-            let other = fp(usize::from(v.side == 1));
-            let of = self.lib.original_of(&other);
-            if crate::catalog::has(&of) != Ok(true) {
+            let mut of = theirs.iter().map(|o| self.lib.original_of(o));
+            if let Some(of) = of.find(|of| crate::catalog::has(of) != Ok(true)) {
                 log::warn!(
                     "matchup {}: {} is not in the catalogue",
                     self.id,
@@ -899,11 +946,13 @@ impl Worker {
         // what the server's analysis would say of their files, said here: it
         // may not have them yet
         if !self.ready_sent && !self.lenient() && v.side <= 2 {
-            let other = fp(usize::from(v.side == 1));
-            let files = self.lib.find_fingerprint(&other);
-            let theirs = files.and_then(|(dir, m)| self.lib.declare(&dir, &m)?.profile);
-            if theirs.is_some_and(|p| p.blocked()) {
-                log::warn!("matchup {}: {} is blocked here", self.id, short(&other));
+            let blocked = |o: &&String| {
+                let files = self.lib.find_fingerprint(o);
+                let p = files.and_then(|(dir, m)| self.lib.declare(&dir, &m)?.profile);
+                p.is_some_and(|p| p.blocked())
+            };
+            if let Some(other) = theirs.iter().find(blocked) {
+                log::warn!("matchup {}: {} is blocked here", self.id, short(other));
                 let _ = self.client.leave_matchup(self.id);
                 self.fatal(t("online.their_fighter_is_blocked").to_string());
                 return;
@@ -911,9 +960,12 @@ impl Worker {
         }
         // the server does not know the limits: each game sees to the other's
         if !self.ready_sent && rules.balanced() && v.side <= 2 {
-            let other = fp(usize::from(v.side == 1));
-            if let Err(why) = self.lib.keeps_balance(&other, &rules.fighter_limits()) {
-                log::warn!("matchup {}: {} is over: {why}", self.id, short(&other));
+            let limits = rules.fighter_limits();
+            let over = theirs
+                .iter()
+                .find_map(|o| Some((o, self.lib.keeps_balance(o, &limits).err()?)));
+            if let Some((other, why)) = over {
+                log::warn!("matchup {}: {} is over: {why}", self.id, short(other));
                 let _ = self.client.leave_matchup(self.id);
                 self.fatal(t("fightrules.not_balanced").to_string());
                 return;
@@ -946,11 +998,15 @@ impl Worker {
             return;
         };
         if let Some(ticket) = v.ticket.clone() {
-            let defs: Option<Vec<PathBuf>> = (0..3)
-                .map(|i| self.lib.def_for_fingerprint(&fp(i)))
-                .collect();
-            match defs.and_then(|d| <[PathBuf; 3]>::try_from(d).ok()) {
-                Some(defs) => {
+            let defs = [0, 1, 2].map(|i| -> Option<Vec<PathBuf>> {
+                let fps = side_fps(i).into_iter();
+                let found = fps.map(|f| self.lib.def_for_fingerprint(&f));
+                found.collect::<Option<Vec<_>>>().filter(|d| !d.is_empty())
+            });
+            match defs {
+                [Some(mut a), Some(mut b), Some(mut st)] => {
+                    let defs = [a.remove(0), b.remove(0), st.remove(0)];
+                    let partners = [a, b];
                     log::info!(
                         "matchup {}: started, session {:08x}: {} vs {}",
                         self.id,
@@ -965,13 +1021,14 @@ impl Worker {
                         }
                         s.ready = Some(Ready {
                             defs,
+                            partners,
                             fight: fight.clone(),
                             ticket,
                             view: v,
                         })
                     });
                 }
-                None => self.fatal(t("matchup.synced_files_vanished").into()),
+                _ => self.fatal(t("matchup.synced_files_vanished").into()),
             }
         }
     }

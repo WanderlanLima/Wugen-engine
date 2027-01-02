@@ -3470,6 +3470,9 @@ impl Shell {
                         if let Some(sys) = self.system.as_ref() {
                             let (name, fighter) = o.opponent();
                             u.set_online_foe(name, fighter, sys);
+                            if let Some(team) = o.room_team() {
+                                u.set_online_team(team, sys);
+                            }
                             if o.brisk() {
                                 u.light_fighter(&o.usual(), sys);
                             }
@@ -4729,6 +4732,7 @@ impl Shell {
                                     p1: setup.p1.clone(),
                                     p2: setup.p2.clone(),
                                     stage: setup.stage.clone(),
+                                    teams: setup.teams.clone(),
                                     seed: setup.seed.unwrap_or(rugen_sim::headless::LEGACY_SEED),
                                     rules: om.rules.clone(),
                                     inputs: rugen_proto::stream::inputs_from_bytes(&ev.inputs),

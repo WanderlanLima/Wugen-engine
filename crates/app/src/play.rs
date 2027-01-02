@@ -712,7 +712,21 @@ impl RunRules {
     }
 }
 
-/// The teams of an offline team match: `FightSetup::p1` / `p2` are each
+/// The level of a team's partners online, if the computer ever moves one.
+const ONLINE_PARTNERS: i32 = 4;
+
+/// The teams of a room that plays in them (`rules`), with the partners each
+/// player brought.
+pub fn room_teams(rules: &rugen_proto::Rules, partners: &[Vec<PathBuf>; 2]) -> Option<TeamSetup> {
+    let (kind, _) = rules.team()?;
+    Some(TeamSetup {
+        mode: [TeamMode::parse(kind)?; 2],
+        partners: partners.clone(),
+        ..Default::default()
+    })
+}
+
+/// The teams of a team match: `FightSetup::p1` / `p2` are each
 /// side's first fighter, `partners` the others in pick order.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TeamSetup {
@@ -1621,13 +1635,17 @@ impl Match {
             fighter_size,
             seed,
         };
-        // team modes are offline only: online stays 1v1
-        let teams = setup.teams.as_ref().filter(|_| setup.net.is_none());
+        // (online: the room's, without supports)
+        let teams = setup.teams.as_ref();
         let supports = [0, 1].map(|s| teams.and_then(|t| t.supports[s].as_deref()));
         let quick_supports = teams.is_some_and(|t| t.quick_supports);
         let teams = teams.filter(|t| t.is_team());
         // a replay's recorded partner level, else the options'
-        let partner_level = setup.sim.ai_level.unwrap_or(cfg.game.ai_level);
+        // (online: the same for everybody)
+        let partner_level = setup.sim.ai_level.unwrap_or(match setup.net {
+            None => cfg.game.ai_level,
+            Some(_) => ONLINE_PARTNERS,
+        });
         let team = teams.map(|t| rugen_sim::headless::TeamSpec {
             mode: t.mode,
             partners: [0, 1].map(|s| t.partners[s].iter().map(PathBuf::as_path).collect()),

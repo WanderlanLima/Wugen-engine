@@ -306,6 +306,69 @@ impl Default for Rules {
     }
 }
 
+/// Fighters a side brings at most in a room of teams.
+pub const TEAM_MAX: usize = 4;
+
+impl Rules {
+    /// The room's teams from its `mode`: `classic+turns3` and
+    /// `classic+tag2` are three that take turns and a tag team of two
+    /// (`None`: one against one).
+    pub fn team(&self) -> Option<(&str, usize)> {
+        let team = self.mode.strip_prefix("classic+")?;
+        let (kind, size) = team.split_at_checked(team.len().checked_sub(1)?)?;
+        let size = size.parse().ok().filter(|n| (2..=TEAM_MAX).contains(n))?;
+        matches!(kind, "turns" | "tag").then_some((kind, size))
+    }
+
+    /// Fighters each side brings.
+    pub fn team_size(&self) -> usize {
+        self.team().map_or(1, |t| t.1)
+    }
+
+    /// `kind` is `turns` or `tag`, anything else one against one.
+    pub fn set_team(&mut self, kind: &str, size: usize) {
+        self.mode = match kind {
+            "turns" | "tag" => format!("classic+{kind}{}", size.clamp(2, TEAM_MAX)),
+            _ => "classic".into(),
+        };
+    }
+}
+
+/// One fight of an open room.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct RoomFight {
+    /// Its log is `GET /v1/live/{match_id}` once `fighting`.
+    pub match_id: u64,
+    pub players: [u64; 2],
+    pub chars: [String; 2],
+    /// Else its players are still picking.
+    pub fighting: bool,
+    pub frames: u32,
+    pub viewers: u32,
+}
+
+/// What an open room adds to [`RoomInfo`] (Wugen Server): any number of
+/// members, fights at once, and whoever is free challenges who is free.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct OpenRoom {
+    pub host: u64,
+    pub fights: Vec<RoomFight>,
+    /// Who asked whom for a fight.
+    pub asks: Vec<[u64; 2]>,
+}
+
+impl OpenRoom {
+    pub fn fight_of(&self, account: u64) -> Option<&RoomFight> {
+        self.fights.iter().find(|f| f.players.contains(&account))
+    }
+
+    pub fn asked(&self, from: u64, to: u64) -> bool {
+        self.asks.contains(&[from, to])
+    }
+}
+
 /// [`Rules::life`] of rooms that do not say, and of quick match.
 pub const LIFE_DEFAULT: u16 = 5000;
 
@@ -372,6 +435,14 @@ pub struct RoomSummary {
     /// viewers open it with `GET /v1/live/{id}` (0: none, or an older server).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub live_match: u64,
+    /// A room of many fights ([`OpenRoom`]).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open: bool,
+    /// Everybody in an open room, and its fights.
+    #[serde(default)]
+    pub people: u32,
+    #[serde(default)]
+    pub fights: u32,
 }
 
 /// A tournament room in the lobby list.
@@ -501,6 +572,9 @@ pub struct RoomInfo {
     /// bracket is drawn by an admin and every match is called by the server.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub server_hosted: bool,
+    /// A room of many fights (absent: one fight, or an older server).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<OpenRoom>,
 }
 
 impl RoomInfo {

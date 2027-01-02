@@ -73,6 +73,7 @@ use crate::verify::Copies;
 use crate::versus::Portrait;
 use rugen_net::online::{BotPair, CardInfo, InfoExtra, Progress, RoomBots, SignedBlob};
 use rugen_net::online::{FighterCard, VerdictKind};
+use rugen_proto::{OpenRoom, RoomFight, RoomMember};
 use rugen_sim::scale::FighterSize;
 
 /// Which online match a fight belongs to, for result reporting.
@@ -137,6 +138,9 @@ pub struct Played {
     pub p1: PathBuf,
     pub p2: PathBuf,
     pub stage: Option<PathBuf>,
+    /// A room of teams.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teams: Option<crate::play::TeamSetup>,
     pub seed: u64,
     pub rules: Rules,
     pub inputs: Vec<[u16; 2]>,
@@ -217,7 +221,7 @@ fn played_replay(p: &Played) -> crate::replay::Replay {
         fighter_size: None,
         arena_ai: None,
         round_time: None,
-        teams: None,
+        teams: p.teams.clone(),
         run: None,
         seed: Some(p.seed),
     };
@@ -487,11 +491,15 @@ static LAST_SET: Mutex<Option<[String; 3]>> = Mutex::new(None);
 
 /// The fingerprints of a matchup, once everything is picked.
 fn picked_set(v: &rugen_net::online::MatchupView) -> Option<[String; 3]> {
-    let fp = |c: &Option<FighterCard>| c.as_ref().map(|c| c.decl.fingerprint.clone());
+    let side = |i: usize| {
+        v.fighters[i].as_ref()?;
+        let fps: Vec<&str> = v.team(i).map(|d| d.fingerprint.as_str()).collect();
+        Some(fps.join("+"))
+    };
     // a mirror match: P2 fights with P1's
-    let p1 = fp(&v.fighters[0])?;
-    let p2 = fp(&v.fighters[1]).or_else(|| v.mirror.then(|| p1.clone()))?;
-    Some([p1, p2, fp(&v.stage)?])
+    let p1 = side(0)?;
+    let p2 = side(1).or_else(|| v.mirror.then(|| p1.clone()))?;
+    Some([p1, p2, v.stage.as_ref()?.decl.fingerprint.clone()])
 }
 
 /// A match we played is over: the room asks what comes next.
@@ -822,6 +830,8 @@ struct ServerRow {
     bots: bool,
     /// It gives codes for forgotten passwords.
     recovery: bool,
+    /// Its rooms hold any number of people and fights, and teams.
+    open_rooms: bool,
     /// The mechanics its host turned on (none: the official rules).
     fight: FightRules,
 }
@@ -1418,8 +1428,20 @@ fn rules_tags(r: &Rules) -> Vec<String> {
             Some(l) => tf("online.life_n", &[("life", &l)]),
             None => t("online.own_life").into(),
         },
-        r.mode.to_uppercase(),
+        match r.team() {
+            Some((kind, n)) => format!("{} {n}", kind.to_uppercase()),
+            None => r.mode.to_uppercase(),
+        },
     ]
+}
+
+/// The MODE of the form: single, turns, tag, arena.
+fn form_mode(r: &Rules) -> usize {
+    match r.team() {
+        Some(("turns", _)) => 1,
+        Some(_) => 2,
+        None => 3 * usize::from(r.mode == "arena"),
+    }
 }
 
 /// The room's LIFE as the match simulates it (`None`: each fighter's own).
@@ -2607,7 +2629,15 @@ impl OnlineScreen {
             .as_ref()
             .map(|a| a.char_id.clone())
             .or_else(|| LAST_PICK.lock().ok().and_then(|l| l.clone()))
-            .filter(|c| again != Some(Again::Change) && self.lib.find_char(c).is_some())
+            .filter(|c| {
+                let mut ids = crate::matchup::team_ids(c);
+                again != Some(Again::Change) && ids.all(|id| self.lib.find_char(id).is_some())
+            })
+            // (a team as big as the room's; the command line brings one)
+            .filter(|c| {
+                let size = self.room_rules().map_or(1, Rules::team_size);
+                self.auto.is_some() || crate::matchup::team_ids(c).count() == size
+            })
             // (a brisk match asks for the fighter every time)
             .filter(|_| !brisk);
         let stage = self
@@ -2757,6 +2787,7 @@ impl OnlineScreen {
             return;
         };
         let feed = w.feed.clone();
+        let teams = crate::play::room_teams(&h.rules, &prep.partners);
         let (id, room) = (w.match_id, w.room.clone());
         self.watch = None;
         if let Ok(mut r) = RESUME.lock() {
@@ -2788,7 +2819,7 @@ impl OnlineScreen {
             fighter_size: None,
             arena_ai: None,
             round_time: None,
-            teams: None,
+            teams,
             run: None,
             seed: Some(h.seed),
         });
@@ -3196,9 +3227,24 @@ impl OnlineScreen {
             .is_some_and(|v| v.rules.mode == "arena")
     }
 
+    /// The rules of the match being prepared, else the room's.
+    fn room_rules(&self) -> Option<&Rules> {
+        let seen = self.mx.as_ref().and_then(|m| m.snap.view.as_ref());
+        let room = self.room.as_ref();
+        let next = room.and_then(|r| r.matchup.as_ref());
+        seen.or(next).map(|v| &v.rules).or(room.map(|r| &r.rules))
+    }
+
+    /// The team a room of teams asks for.
+    pub fn room_team(&self) -> Option<crate::roster::Team> {
+        let (kind, size) = self.room_rules()?.team()?;
+        Some((rugen_sim::team::TeamMode::parse(kind)?, size))
+    }
+
     /// Names the host's stage pick shows: our fighter `char_id`, then the
     /// opponent's fighter (or the opponent).
     pub fn stage_names(&self, char_id: &str) -> [String; 2] {
+        let char_id = crate::matchup::team_ids(char_id).next().unwrap_or(char_id);
         let mine = self
             .lib
             .find_char(char_id)
@@ -3647,7 +3693,7 @@ impl OnlineScreen {
             fighter_size: None,
             arena_ai: None,
             round_time: None,
-            teams: None,
+            teams: crate::play::room_teams(&v.rules, &ready.partners),
             run: None,
             // both peers, spectators and the server's re-simulation derive it
             seed: Some(rugen_sim::headless::online_seed(v.id)),
@@ -4552,6 +4598,16 @@ impl OnlineScreen {
 
     /// BOTS stands in the create form (a bracket has its own seats to
     /// watch): the server we are on completes brackets with them.
+    fn form_open(&self) -> bool {
+        let here = |r: &&ServerRow| r.addr == self.client.server;
+        let knows = self.servers.iter().find(here).is_some_and(|r| r.open_rooms);
+        match (&self.editing, &self.room) {
+            (Some(_), Some(r)) => r.open.is_some(),
+            _ => knows && self.form.tournament == 0,
+        }
+    }
+
+    /// A bracket the server completes with bots.
     fn form_bots(&self) -> bool {
         self.editing.is_none()
             && self.form.tournament > 0
@@ -4660,6 +4716,7 @@ impl OnlineScreen {
             }
             State::Room => {
                 let r = self.room.as_ref();
+                let r = r.filter(|r| r.open.is_none());
                 let host = r.is_some_and(|r| r.side == 1);
                 if r.is_some_and(|r| r.opponent.is_some() && r.side <= 2) {
                     push(enter, t("online.rematch"));
@@ -4667,7 +4724,7 @@ impl OnlineScreen {
                 if host && r.is_some_and(|r| r.opponent.is_some()) {
                     push(key("kick"), t("online.kick"));
                 }
-                if self.clipboard && r.is_some() {
+                if self.clipboard && self.room.is_some() {
                     push(key("copy"), t("online.copy_code"));
                 }
                 push(esc, t("online.leave"));
@@ -5145,7 +5202,7 @@ impl OnlineScreen {
             .iter()
             .map(|r| {
                 let off = room_error(r).is_some();
-                let full = r.players >= 2;
+                let full = r.players >= 2 && !r.open;
                 let tag = if off {
                     rugen_proto::release_of(r.api).to_uppercase()
                 } else if r.locked {
@@ -5171,7 +5228,7 @@ impl OnlineScreen {
                     } else {
                         // classic mode and normal size are the usual: only others are worth the room
                         let mut t = rules_tags(&r.rules);
-                        if r.rules.mode != "arena" {
+                        if r.rules.mode == "classic" {
                             t.pop();
                         }
                         if room_size(&r.rules) == FighterSize::Normal {
@@ -5179,15 +5236,19 @@ impl OnlineScreen {
                         }
                         t.join(" · ")
                     },
-                    "seats": format!("{}/2", r.players),
-                    "watching": format!("{}/{}", r.spectators, r.max_spectators),
+                    "seats": if r.open { r.people.to_string() } else { format!("{}/2", r.players) },
+                    "watching": if r.open {
+                        r.people.saturating_sub(2 * r.fights).to_string()
+                    } else {
+                        format!("{}/{}", r.spectators, r.max_spectators)
+                    },
                     "live": r.in_match,
                     "off": off,
                     "on": !off,
                     "full": full && !off,
                     "open": !full && !off,
                     // a streamed match has no seat limit
-                    "can_watch": !off && (r.live_match > 0 || r.spectators < r.max_spectators),
+                    "can_watch": !off && (r.live_match > 0 || r.open || r.spectators < r.max_spectators),
                     "action": if !off && r.live_match > 0 && full {
                         format!("lobby:live:{}", r.live_match)
                     } else if off || full {
@@ -5519,6 +5580,9 @@ impl OnlineScreen {
         if !r.public {
             tags.push(t("online.private").into());
         }
+        if let Some(open) = &r.open {
+            return self.open_room_json(r, open, &tags);
+        }
         let host = r.side == 1;
         let player = r.side <= 2;
         let opp = r.opponent.is_some();
@@ -5527,6 +5591,8 @@ impl OnlineScreen {
         let rules = self.fight_rules();
         json!({
             "has": true,
+            "one": true,
+            "open": false,
             "code": r.code,
             "cells": r.code.chars().map(|c| json!({ "c": c.to_string() })).collect::<Vec<_>>(),
             "name": r.name.to_uppercase(),
@@ -5569,9 +5635,158 @@ impl OnlineScreen {
         })
     }
 
+    /// A room of many fights: the fights to watch, then everybody, who is
+    /// free first, with what a press does.
+    fn open_room_json(&self, r: &RoomInfo, open: &OpenRoom, tags: &[String]) -> Value {
+        let me = self.my_id();
+        let name = |id: u64| {
+            let m = r.members.iter().find(|m| m.profile.id == id);
+            m.map_or("?".into(), |m| fit(&badge_name(&m.profile), 17))
+        };
+        let pair = |f: &RoomFight| {
+            tf(
+                "online.a_vs_b",
+                &[("a", &name(f.players[0])), ("b", &name(f.players[1]))],
+            )
+        };
+        let row = |name: String, line: String, chip: &str, action: String, kind: &str| {
+            json!({
+                "name": name,
+                "line": line,
+                "chip": chip,
+                "action": action,
+                "fight": kind == "fight",
+                "you": kind == "you",
+                "asks": kind == "asks",
+                "go": matches!(kind, "fight" | "free" | "asks") && !chip.is_empty(),
+                "busy": matches!(kind, "busy" | "asked") && !chip.is_empty(),
+            })
+        };
+        let mut rows: Vec<Value> = Vec::new();
+        for f in &open.fights {
+            rows.push(if f.fighting {
+                let fighters = tf(
+                    "online.a_vs_b",
+                    &[
+                        ("a", &f.chars[0].to_uppercase()),
+                        ("b", &f.chars[1].to_uppercase()),
+                    ],
+                );
+                let line = format!(
+                    "{} · {} · {}",
+                    fit(&fighters, 34),
+                    tf("watch.seconds_played", &[("seconds", &(f.frames / 60))]),
+                    tf("online.n_watching", &[("n", &f.viewers)]),
+                );
+                let watch = format!("room:watch:{}", f.match_id);
+                row(pair(f), line, t("online.watch"), watch, "fight")
+            } else {
+                let picking = t("online.picking_fighters").to_string();
+                row(pair(f), picking, "", String::new(), "busy")
+            });
+        }
+        let host = open.host == me;
+        let free = |id: u64| open.fight_of(id).is_none();
+        let mut people: Vec<&RoomMember> = r.members.iter().collect();
+        let order = |m: &&RoomMember| {
+            let id = m.profile.id;
+            (id == me, !open.asked(id, me), !free(id))
+        };
+        people.sort_by_key(order);
+        for m in people {
+            let id = m.profile.id;
+            let mut line = tf(
+                "online.rank_rating_w_l",
+                &[
+                    ("rank", &self.tier(&m.profile.rank)),
+                    ("rating", &m.profile.rating),
+                    ("wins", &m.profile.wins),
+                    ("losses", &m.profile.losses),
+                ],
+            );
+            if id == open.host {
+                line = format!("{} · {line}", t("online.host"));
+            }
+            if let Some(p) = m.rtt_ms {
+                line = format!("{line} · {p} MS");
+            }
+            let member = |what: &str| format!("room:{what}:{id}");
+            let (chip, action, kind) = if id == me {
+                (t("online.you"), String::new(), "you")
+            } else if !free(id) {
+                let act = if host {
+                    member("member")
+                } else {
+                    String::new()
+                };
+                (t("online.fighting"), act, "busy")
+            } else if !free(me) {
+                ("", String::new(), "free")
+            } else if open.asked(id, me) {
+                (t("online.accept"), member("duel"), "asks")
+            } else if open.asked(me, id) {
+                (t("online.asked"), member("unduel"), "asked")
+            } else if host {
+                (t("online.challenge"), member("member"), "free")
+            } else {
+                (t("online.challenge"), member("duel"), "free")
+            };
+            rows.push(row(
+                fit(&badge_name(&m.profile), 17),
+                line,
+                chip,
+                action,
+                kind,
+            ));
+        }
+        json!({
+            "has": true,
+            "one": false,
+            "open": true,
+            "code": r.code,
+            "cells": r.code.chars().map(|c| json!({ "c": c.to_string() })).collect::<Vec<_>>(),
+            "name": r.name.to_uppercase(),
+            "tags": tags,
+            "host_card": { "present": false },
+            "chal_card": { "present": false },
+            "waiting": false,
+            "can_rematch": false,
+            "can_kick": false,
+            "can_edit": host,
+            "copy": self.clipboard,
+            "has_note": false,
+            "rows": rows,
+            "count": format!(
+                "{} · {}",
+                tn(r.members.len(), "online.person", "online.people"),
+                tn(open.fights.len(), "online.fight", "online.fights"),
+            ),
+        })
+    }
+
+    /// The host pressed a member: a fight with them, or out of the room.
+    fn member_dialog(&self, id: u64) -> Option<Dialog> {
+        let r = self.room.as_ref()?;
+        let m = r.members.iter().find(|m| m.profile.id == id)?;
+        let open = r.open.as_ref()?;
+        let free = open.fight_of(id).is_none() && open.fight_of(self.my_id()).is_none();
+        let kick = (t("online.kick").to_string(), format!("room:kick:{id}"));
+        let close = (t("common.cancel").to_string(), "dialog:close".to_string());
+        let duel = (t("online.challenge").to_string(), format!("room:duel:{id}"));
+        Some(Dialog {
+            kicker: t("online.room").into(),
+            title: badge_name(&m.profile),
+            body: t("online.member_dialog").into(),
+            primary: if free { duel } else { close },
+            secondary: Some(kick),
+            ..Default::default()
+        })
+    }
+
     fn create_json(&self) -> Value {
         let f = &self.form;
         let bots = self.form_bots();
+        let open = self.form_open();
         let host = self
             .me
             .as_ref()
@@ -5593,16 +5808,22 @@ impl OnlineScreen {
             });
         let note = match self.ui.focused() {
             Some("cr_mode") if f.rules.mode == "arena" => t("online.create_note_arena"),
+            Some("cr_mode") if f.rules.team().is_some_and(|t| t.0 == "turns") => {
+                t("online.create_note_turns")
+            }
+            Some("cr_mode") if f.rules.team().is_some() => t("online.create_note_tag"),
             Some("cr_mode") => t("online.create_note_classic"),
             Some("cr_join") if !f.public => t("online.create_note_code_only"),
             Some("cr_join") => t("online.create_note_anyone"),
             Some("cr_spect") if bots && f.bots == 0 => t("online.create_note_bots_off"),
             Some("cr_spect") if bots => t("online.create_note_bots"),
+            Some("cr_spect") if open => t("online.create_note_team_size"),
             Some("cr_spect") => t("online.create_note_spectators"),
             Some("cr_pass") if f.password == KEPT_PASSWORD => t("online.create_note_password_kept"),
             Some("cr_pass") => t("online.create_note_password"),
             Some("cr_format") if bots => t("online.create_note_bracket_bots"),
             Some("cr_format") if f.tournament > 0 => t("online.create_note_bracket"),
+            Some("cr_format") if open => t("online.create_note_open"),
             Some("cr_format") => t("online.create_note_1_vs_1"),
             Some("cr_life") => t("online.create_note_life"),
             Some("cr_size") => t("online.create_note_size"),
@@ -5637,8 +5858,16 @@ impl OnlineScreen {
             "rounds_sel": FORM_ROUNDS.iter().position(|r| *r == f.rules.rounds).unwrap_or(1),
             "times": ["60 S", "99 S", t("online.no_limit")],
             "times_sel": FORM_TIMES.iter().position(|t| *t == f.rules.round_time).unwrap_or(1),
-            "modes": [t("stages.classic"), t("common.arena")],
-            "modes_sel": usize::from(f.rules.mode == "arena"),
+            "modes": if open {
+                vec!["SINGLE", "TURNS", "TAG", t("common.arena")]
+            } else {
+                vec![t("stages.classic"), t("common.arena")]
+            },
+            "modes_sel": if open {
+                form_mode(&f.rules)
+            } else {
+                usize::from(f.rules.mode == "arena")
+            },
             "chars": [t("online.free_pick"), t("online.mirror")],
             "chars_sel": usize::from(f.rules.chars == "mirror"),
             "sizes": FighterSize::ALL.iter().map(|v| v.label()).collect::<Vec<_>>(),
@@ -5654,14 +5883,31 @@ impl OnlineScreen {
             "lifes_sel": 1,
             "joins": [t("online.anyone"), t("online.code_only")],
             "joins_sel": usize::from(!f.public),
-            "spect_label": if bots { t("online.bots") } else { t("online.spectators") },
-            "spects": if bots { bot_levels() } else { [t("common.off"), "2", "4", "6"] },
-            "spects_sel": if bots {
+            "spect_label": if open {
+                t("online.fighters_each")
+            } else if bots {
+                t("online.bots")
+            } else {
+                t("online.spectators")
+            },
+            "spects": if open {
+                match f.rules.team() {
+                    Some(_) => vec!["2", "3", "4"],
+                    None => vec!["1"],
+                }
+            } else if bots {
+                bot_levels().to_vec()
+            } else {
+                vec![t("common.off"), "2", "4", "6"]
+            },
+            "spects_sel": if open {
+                f.rules.team_size().saturating_sub(2)
+            } else if bots {
                 usize::from(f.bots.min(3))
             } else {
                 FORM_SPECTATORS.iter().position(|s| *s == f.spectators).unwrap_or(1)
             },
-            "formats": [t("online.one_vs_one"), tf("online.bracket_n", &[("n", &8)]), tf("online.bracket_n", &[("n", &16)])],
+            "formats": [if open { t("online.open_room") } else { t("online.one_vs_one") }, tf("online.bracket_n", &[("n", &8)]), tf("online.bracket_n", &[("n", &16)])],
             "formats_sel": match f.tournament { 8 => 1, 16 => 2, _ => 0 },
             "preview_name": if f.name.trim().is_empty() { tf("online.someones_room", &[("name", &self.my_name())]) } else { f.name.to_uppercase() },
             "preview_host": host,
@@ -6268,7 +6514,10 @@ impl OnlineScreen {
 
     /// LEAVE in the room: asked first, and a host closes it for all.
     fn leave_room_dialog(&self) -> Dialog {
-        let host = self.room.as_ref().is_some_and(|r| r.side == 1);
+        let host = self
+            .room
+            .as_ref()
+            .is_some_and(|r| r.side == 1 && r.open.is_none());
         Dialog {
             kicker: t("online.room").into(),
             title: t("afterfight.leave_title").into(),
@@ -6396,7 +6645,7 @@ impl OnlineScreen {
                 if self
                     .room
                     .as_ref()
-                    .is_some_and(|r| r.side == 1 && !r.is_server_hosted()) =>
+                    .is_some_and(|r| r.side == 1 && !r.is_server_hosted() && r.open.is_none()) =>
             {
                 "room:kick".into()
             }
@@ -7015,7 +7264,9 @@ impl OnlineScreen {
                 self.hist = self.history_json();
             }
             ("room", "options") => {
-                let r = self.room.as_ref().filter(|_| self.can_edit)?;
+                let me = self.my_id();
+                let hosts = |r: &&RoomInfo| r.open.as_ref().is_some_and(|o| o.host == me);
+                let r = (self.room.as_ref()).filter(|r| self.can_edit || hosts(r))?;
                 self.form = Form {
                     name: r.name.chars().take(24).collect(),
                     password: if r.locked { KEPT_PASSWORD } else { "" }.into(),
@@ -7067,6 +7318,7 @@ impl OnlineScreen {
                 let pick = |n: usize, cur: usize| form_choice(dir, n, cur);
                 let fallback = tf("online.someones_room", &[("name", &self.my_name())]);
                 let bots = self.form_bots();
+                let open = self.form_open();
                 let f = &mut self.form;
                 match what {
                     "public" => f.public = pick(2, usize::from(!f.public)) == 0,
@@ -7077,6 +7329,15 @@ impl OnlineScreen {
                     "time" => {
                         let cur = FORM_TIMES.iter().position(|t| *t == f.rules.round_time);
                         f.rules.round_time = FORM_TIMES[pick(FORM_TIMES.len(), cur.unwrap_or(1))];
+                    }
+                    "mode" if open => {
+                        let size = f.rules.team_size();
+                        match pick(4, form_mode(&f.rules)) {
+                            1 => f.rules.set_team("turns", size),
+                            2 => f.rules.set_team("tag", size),
+                            3 => f.rules.mode = "arena".into(),
+                            _ => f.rules.set_team("", 1),
+                        }
                     }
                     "mode" => {
                         let arena = pick(2, usize::from(f.rules.mode == "arena")) == 1;
@@ -7091,6 +7352,12 @@ impl OnlineScreen {
                         let cur = all.iter().position(|v| *v == room_size(&f.rules));
                         f.rules.fighter_size =
                             all[pick(all.len(), cur.unwrap_or(3))].as_str().into();
+                    }
+                    "spect" if open => {
+                        if let Some((kind, size)) = f.rules.team() {
+                            let (kind, n) = (kind.to_string(), pick(3, size - 2) + 2);
+                            f.rules.set_team(&kind, n);
+                        }
                     }
                     "spect" if bots => f.bots = pick(4, usize::from(f.bots.min(3))) as u8,
                     "spect" => {
@@ -7113,6 +7380,10 @@ impl OnlineScreen {
                     "format" => {
                         let cur = FORM_FORMATS.iter().position(|t| *t == f.tournament);
                         f.tournament = FORM_FORMATS[pick(FORM_FORMATS.len(), cur.unwrap_or(0))];
+                        // (a bracket is fought one against one)
+                        if f.tournament > 0 && f.rules.team().is_some() {
+                            f.rules.set_team("", 1);
+                        }
                     }
                     "go" if self.editing.is_some() => {
                         let code = self.editing.take().unwrap_or_default();
@@ -7199,7 +7470,40 @@ impl OnlineScreen {
             ("room", rest) => {
                 let code = self.room.as_ref().map(|r| r.code.clone())?;
                 let c = self.client.clone();
-                if rest == "kick" {
+                let (what, id) = rest.split_once(':').unwrap_or((rest, ""));
+                let id = id.parse::<u64>().ok();
+                if let Some(id) = id {
+                    self.dialog = None;
+                    let me = self.my_id();
+                    let asked = (self.room.as_ref())
+                        .and_then(|r| r.open.as_ref())
+                        .and_then(|o| o.asks.iter().find(|a| a[0] == me))
+                        .map(|a| a[1]);
+                    match what {
+                        "member" => self.dialog = self.member_dialog(id),
+                        "kick" => self
+                            .jobs
+                            .push(Job::RoomAsk(Pending::spawn(move || c.kick(&code, id)))),
+                        "duel" | "unduel" => {
+                            let on = what == "duel";
+                            self.error.clear();
+                            self.jobs.push(Job::RoomAsk(Pending::spawn(move || {
+                                c.challenge(&code, id, on)
+                            })));
+                        }
+                        "watch" => {
+                            // (nobody begins a fight with who is watching one)
+                            if let Some(foe) = asked {
+                                let code = code.clone();
+                                self.jobs.push(Job::RoomAsk(Pending::spawn(move || {
+                                    c.challenge(&code, foe, false)
+                                })));
+                            }
+                            self.start_live_watch(id, Some(code));
+                        }
+                        _ => {}
+                    }
+                } else if rest == "kick" {
                     let target = self
                         .room
                         .as_ref()
@@ -8249,6 +8553,31 @@ impl OnlineScreen {
         }
     }
 
+    /// Somebody of an open room asks us for a fight.
+    fn room_news(&mut self, r: &RoomInfo) {
+        let (Some(now), me) = (&r.open, self.my_id()) else {
+            return;
+        };
+        let old = self.room.as_ref().filter(|o| o.code == r.code);
+        let old = old.and_then(|o| o.open.as_ref());
+        let new = |a: &&[u64; 2]| a[1] == me && old.is_none_or(|o| !o.asked(a[0], me));
+        let Some(ask) = now.asks.iter().find(new) else {
+            return;
+        };
+        let foe = r.members.iter().find(|m| m.profile.id == ask[0]);
+        if self.state == State::Matchup || self.after.is_some() {
+            return;
+        }
+        if let Some(foe) = foe {
+            let name = fit(&badge_name(&foe.profile), 17);
+            self.chime = true;
+            self.notice(
+                &tf("online.name_challenges_you", &[("name", &name)]),
+                t("online.press_their_name_to_accept"),
+            );
+        }
+    }
+
     fn room_update(&mut self, r: RoomInfo) {
         if r.side != 1
             && self.state == State::Room
@@ -8263,6 +8592,7 @@ impl OnlineScreen {
             );
             self.chime = true;
         }
+        self.room_news(&r);
         let host = r
             .members
             .iter()
@@ -8273,6 +8603,9 @@ impl OnlineScreen {
             .iter()
             .find(|m| m.role == 1)
             .map_or(0, |m| m.profile.id);
+        // an open room: the two of our fight
+        let ours = r.open.as_ref().and_then(|o| o.fight_of(self.my_id()));
+        let (host, chal) = ours.map_or((host, chal), |f| (f.players[0], f.players[1]));
         // a bracket: the called pair plays (P1 = the higher seed)
         let (host, chal) = match r.tournament.as_ref().and_then(|t| {
             let [round, i] = t.live?;
@@ -8328,7 +8661,7 @@ impl OnlineScreen {
                 println!("ROOM CODE: {}", r.code);
             }
         }
-        if r.tournament.is_some() {
+        if r.tournament.is_some() || r.open.is_some() {
             self.status.clear();
         } else if self.error.is_empty() || !self.error.starts_with("MATCHUP") {
             self.status = if r.opponent.is_none() && r.side <= 2 {
@@ -8550,6 +8883,7 @@ impl OnlineScreen {
                                     row.color = extra.color.as_deref().and_then(server_color);
                                     row.bots = extra.bots;
                                     row.recovery = extra.recovery;
+                                    row.open_rooms = extra.open_rooms;
                                     row.fight = FightRules::new(extra.fight_rules);
                                     row.info = Some(info);
                                     row.ping = Some(ping);

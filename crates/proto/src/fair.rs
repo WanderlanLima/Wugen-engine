@@ -236,9 +236,22 @@ pub struct MatchupView {
     /// so only a member who already has them can play or watch. Empty
     /// from older servers.
     pub offline: Vec<String>,
+    /// The rest of each side's team (rooms of teams, Wugen Server).
+    #[serde(skip_serializing_if = "no_partners")]
+    pub partners: [Vec<FighterDecl>; 2],
+}
+
+fn no_partners(p: &[Vec<FighterDecl>; 2]) -> bool {
+    p.iter().all(Vec::is_empty)
 }
 
 impl MatchupView {
+    /// Everybody side `i` brings, the first one first.
+    pub fn team(&self, i: usize) -> impl Iterator<Item = &FighterDecl> {
+        let first = self.fighters[i].as_ref().map(|c| &c.decl);
+        first.into_iter().chain(&self.partners[i])
+    }
+
     /// Fingerprints of P1, P2 and the stage once known.
     pub fn fingerprints(&self) -> [Option<&str>; 3] {
         fn fp(c: &Option<FighterCard>) -> Option<&str> {

@@ -207,6 +207,7 @@ impl OnlineClient {
             color: v.get("color").and_then(Value::as_str).map(str::to_string),
             bots: v.get("bots").and_then(Value::as_bool) == Some(true),
             recovery: v.get("recovery").and_then(Value::as_bool) == Some(true),
+            open_rooms: v.get("open_rooms").and_then(Value::as_bool) == Some(true),
             fight_rules: v
                 .get("fight_rules")
                 .and_then(Value::as_array)
@@ -363,6 +364,8 @@ impl OnlineClient {
             "public": opts.public,
             "rules": opts.rules,
             "max_spectators": opts.max_spectators, "fight_rules": true,
+            // any number of people and of fights (older servers: one fight)
+            "open": true,
         }))?;
         if !opts.password.is_empty() {
             b["password"] = json!(opts.password);
@@ -390,7 +393,7 @@ impl OnlineClient {
         // the mechanics a server's host chose
         let mut b = self.with_key(json!({
             "char": char_id, "spectate": spectate, "tournament": true, "bots": true,
-            "fight_rules": true,
+            "fight_rules": true, "open": true,
         }))?;
         if !password.is_empty() {
             b["password"] = json!(password);
@@ -441,6 +444,14 @@ impl OnlineClient {
     pub fn kick(&self, code: &str, id: u64) -> OnlineResult<RoomInfo> {
         let b = self.with_key(json!({ "id": id }))?;
         Self::decode(self.call("POST", &format!("/room/{}/kick", code.trim()), Some(b))?)
+    }
+
+    /// Ask member `id` of an open room for a fight (`on` false takes it
+    /// back); it begins once both asked each other.
+    pub fn challenge(&self, code: &str, id: u64, on: bool) -> OnlineResult<RoomInfo> {
+        let b = self.with_key(json!({ "id": id, "on": on }))?;
+        let path = format!("/room/{}/challenge", code.trim());
+        Self::decode(self.call("POST", &path, Some(b))?)
     }
 
     /// Ask for another match in the room (starts once both players asked).
@@ -579,17 +590,22 @@ impl OnlineClient {
         Self::decode(self.call("GET", &format!("/matchup/{id}?key={k}"), None)?)
     }
 
-    /// Declare the fighter we bring (and, as P1, the stage).
+    /// Declare the fighter we bring (and, as P1, the stage), with the rest
+    /// of the team in a room of teams.
     pub fn pick(
         &self,
         id: u64,
         fighter: Option<&FighterDecl>,
+        partners: &[&FighterDecl],
         stage: Option<&FighterDecl>,
     ) -> OnlineResult<MatchupView> {
         // `uploads: false`: we play without online consent, so the server
         // never gets our files (servers without it ignore the field)
-        let b =
+        let mut b =
             self.with_key(json!({ "fighter": fighter, "stage": stage, "uploads": self.consent }))?;
+        if !partners.is_empty() {
+            b["partners"] = json!(partners);
+        }
         Self::decode(self.call("POST", &format!("/matchup/{id}/pick"), Some(b))?)
     }
 
@@ -1222,6 +1238,8 @@ pub struct InfoExtra {
     pub bots: bool,
     /// It gives codes for forgotten passwords.
     pub recovery: bool,
+    /// Its rooms hold any number of people and fights, and teams.
+    pub open_rooms: bool,
     /// The fight mechanics its host turned on, by name (none: official).
     pub fight_rules: Vec<String>,
 }
