@@ -421,6 +421,7 @@ impl AiInput {
             s: self.st != 0,
             t: false,
             f: false,
+            v: 0,
         }
     }
 }

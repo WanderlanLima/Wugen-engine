@@ -75,7 +75,7 @@ pub use world::{Stage, World};
 /// servers only let equal ones meet. Wugen's simulation is not that of the
 /// rugen it comes from, so it adds `-w<N>`: raise N whenever online matches
 /// simulate differently (`golden_tests` pins them and says when).
-pub const ONLINE_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-w4");
+pub const ONLINE_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-w5");
 
 /// Deterministic PRNG living inside simulation state (xorshift64*).
 #[derive(Clone, Debug, PartialEq, Eq)]

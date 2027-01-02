@@ -95,6 +95,18 @@ pub struct OnlineMatch {
     pub server_name: String,
 }
 
+impl OnlineMatch {
+    /// Both players fight the computer's, side by side.
+    pub fn together(&self) -> bool {
+        matches!(self.rules.arena(), Some((_, 2)))
+    }
+
+    /// The side of the fight we stand on.
+    pub fn stands(&self) -> usize {
+        if self.together() { 0 } else { self.my_side }
+    }
+}
+
 /// Where the ONLINE screen resumes after a match: the session it was fought
 /// in (with the account id) and the room code.
 static RESUME: Mutex<Option<(OnlineClient, u64, Option<String>)>> = Mutex::new(None);
@@ -504,7 +516,7 @@ fn picked_set(v: &rugen_net::online::MatchupView) -> Option<[String; 3]> {
 
 /// A match we played is over: the room asks what comes next.
 pub fn fight_over(m: &OnlineMatch, winner: Option<usize>, wins: [u32; 2]) {
-    let me = m.my_side.min(1);
+    let me = m.stands().min(1);
     if let Ok(mut a) = AFTER.lock() {
         *a = (!m.spectator).then(|| After {
             score: [wins[me], wins[1 - me]],
@@ -832,6 +844,8 @@ struct ServerRow {
     recovery: bool,
     /// Its rooms hold any number of people and fights, and teams.
     open_rooms: bool,
+    /// Players a 3D arena holds there (0: none are played).
+    arenas: usize,
     /// The mechanics its host turned on (none: the official rules).
     fight: FightRules,
 }
@@ -1428,9 +1442,13 @@ fn rules_tags(r: &Rules) -> Vec<String> {
             Some(l) => tf("online.life_n", &[("life", &l)]),
             None => t("online.own_life").into(),
         },
-        match r.team() {
-            Some((kind, n)) => format!("{} {n}", kind.to_uppercase()),
-            None => r.mode.to_uppercase(),
+        match (r.team(), r.arena()) {
+            (Some((kind, n)), _) => format!("{} {n}", kind.to_uppercase()),
+            (_, Some((kind, n))) => {
+                let who = ARENA_SIZES.iter().find(|a| a.0 == n).map_or("", |a| a.1);
+                format!("{} {who}", kind.to_uppercase())
+            }
+            _ => r.mode.to_uppercase(),
         },
     ]
 }
@@ -1446,12 +1464,17 @@ pub fn harness_room() -> Option<&'static str> {
 /// LIFE of a new room on the players' own servers (1000, as offline).
 const ROOM_LIFE: u16 = 1000;
 
-/// The MODE of the form: single, turns, tag, arena.
+/// Who fights in a room's 3D arena, and how the form writes it.
+const ARENA_SIZES: [(usize, &str); 2] = [(1, "1 X 1"), (2, "2 X CPU")];
+
+/// The MODE of the form: single, turns, tag, arena, and the 3D arenas.
 fn form_mode(r: &Rules) -> usize {
-    match r.team() {
-        Some(("turns", _)) => 1,
-        Some(_) => 2,
-        None => 3 * usize::from(r.mode == "arena"),
+    match (r.team(), r.arena()) {
+        (Some(("turns", _)), _) => 1,
+        (Some(_), _) => 2,
+        (_, Some(("free", _))) => 4,
+        (_, Some(_)) => 5,
+        _ => 3 * usize::from(r.mode == "arena"),
     }
 }
 
@@ -2661,6 +2684,13 @@ impl OnlineScreen {
             .as_ref()
             .and_then(|a| a.stage.clone())
             .or_else(|| LAST_STAGE.lock().ok().and_then(|l| l.clone()));
+        // (who brings the stage chooses again when the last is not this room's)
+        let preset = preset.filter(|_| {
+            self.auto.is_some()
+                || players[0] != self.my_id()
+                || stage.as_deref().is_none_or(|s| self.stage_suits(s))
+                    && (stage.is_some() || self.room_rules().is_none_or(|r| r.arena().is_none()))
+        });
         if let Some(c) = &preset {
             driver.pick(c, stage);
         }
@@ -3235,12 +3265,35 @@ impl OnlineScreen {
         }
     }
 
-    /// The matchup is an arena room (only arena stages).
-    pub fn arena_room(&self) -> bool {
-        self.mx
-            .as_ref()
-            .and_then(|m| m.snap.view.as_ref())
-            .is_some_and(|v| v.rules.mode == "arena")
+    /// Whose stages the matchup's are: an arena room has only its own, and so
+    /// have the 3D arenas.
+    pub fn room_mode(&self) -> crate::game::Mode {
+        use crate::game::Mode;
+        let Some(r) = self.room_rules() else {
+            return Mode::Online;
+        };
+        match r.arena() {
+            Some(("free", _)) => Mode::Free,
+            Some(_) => Mode::Brawl,
+            None if r.mode == "arena" => Mode::Arena,
+            None => Mode::Online,
+        }
+    }
+
+    /// Is stage `id` one of this room's?
+    fn stage_suits(&self, id: &str) -> bool {
+        use crate::game::Mode;
+        let all = self.lib.every_stage();
+        let Some(e) = all.iter().find(|e| e.id.eq_ignore_ascii_case(id)) else {
+            return false;
+        };
+        let ready = crate::prepare::ready_stage(&self.lib, e);
+        let solid = ready.map(|(d, m)| rugen_content::def_is_3d(&m.def_path(&d)));
+        match self.room_mode() {
+            // (the fight's own page sees to these)
+            Mode::Arena => true,
+            mode => crate::stage3d::listed(mode, id, solid),
+        }
     }
 
     /// The rules of the match being prepared, else the room's.
@@ -3253,6 +3306,10 @@ impl OnlineScreen {
 
     /// The team a room of teams asks for.
     pub fn room_team(&self) -> Option<crate::roster::Team> {
+        // (our own fighter, then one of the computer's)
+        if let Some((_, 2)) = self.room_rules()?.arena() {
+            return Some((rugen_sim::team::TeamMode::Simul, 2));
+        }
         let (kind, size) = self.room_rules()?.team()?;
         Some((rugen_sim::team::TeamMode::parse(kind)?, size))
     }
@@ -4632,6 +4689,12 @@ impl OnlineScreen {
         }
     }
 
+    /// Players a 3D arena holds in the room being made (0: none there).
+    fn form_arenas(&self) -> usize {
+        let here = |r: &&ServerRow| r.addr == self.client.server;
+        self.servers.iter().find(here).map_or(0, |r| r.arenas)
+    }
+
     /// A bracket the server completes with bots.
     fn form_bots(&self) -> bool {
         self.editing.is_none()
@@ -5607,7 +5670,7 @@ impl OnlineScreen {
         }
         if let Some(open) = &r.open {
             // what it plays, first (most themes have room for five)
-            if r.rules.team().is_some() {
+            if r.rules.team().is_some() || r.rules.arena().is_some() {
                 let team = tags.remove(5);
                 tags.insert(0, team);
                 tags.retain(|t| t != crate::lang::t("online.free_pick"));
@@ -5818,10 +5881,9 @@ impl OnlineScreen {
         let f = &self.form;
         let bots = self.form_bots();
         let open = self.form_open();
-        let old_server = !open
-            && self.editing.is_none()
-            && f.tournament == 0
-            && !self.trust_of(&self.client.server).is_official();
+        let arenas = self.form_arenas();
+        let official = self.trust_of(&self.client.server).is_official();
+        let old_server = !open && self.editing.is_none() && f.tournament == 0 && !official;
         let host = self
             .me
             .as_ref()
@@ -5843,6 +5905,14 @@ impl OnlineScreen {
             });
         let note = match self.ui.focused() {
             Some("cr_mode") if old_server => t("online.create_note_old_server"),
+            Some("cr_mode" | "cr_spect") if matches!(f.rules.arena(), Some((_, 2))) => {
+                t("online.create_note_cpus")
+            }
+            Some("cr_mode") if matches!(f.rules.arena(), Some(("free", _))) => {
+                t("online.create_note_free")
+            }
+            Some("cr_mode") if f.rules.arena().is_some() => t("online.create_note_brawl"),
+            Some("cr_spect") if f.rules.arena().is_some() => t("online.create_note_who_fights"),
             Some("cr_mode") if f.rules.mode == "arena" => t("online.create_note_arena"),
             Some("cr_mode") if f.rules.team().is_some_and(|t| t.0 == "turns") => {
                 t("online.create_note_turns")
@@ -5895,7 +5965,8 @@ impl OnlineScreen {
             "times": ["60 S", "99 S", t("online.no_limit")],
             "times_sel": FORM_TIMES.iter().position(|t| *t == f.rules.round_time).unwrap_or(1),
             "modes": if open {
-                vec!["SINGLE", "TURNS", "TAG", t("common.arena")]
+                let all = ["SINGLE", "TURNS", "TAG", t("common.arena"), "FREE", "BRAWL"];
+                all[..if arenas > 0 { 6 } else { 4 }].to_vec()
             } else {
                 vec![t("stages.classic"), t("common.arena")]
             },
@@ -5919,7 +5990,9 @@ impl OnlineScreen {
             "lifes_sel": 1,
             "joins": [t("online.anyone"), t("online.code_only")],
             "joins_sel": usize::from(!f.public),
-            "spect_label": if open {
+            "spect_label": if open && f.rules.arena().is_some() {
+                t("online.who_fights")
+            } else if open {
                 t("online.fighters_each")
             } else if bots {
                 t("online.bots")
@@ -5927,16 +6000,19 @@ impl OnlineScreen {
                 t("online.spectators")
             },
             "spects": if open {
-                match f.rules.team() {
-                    Some(_) => vec!["2", "3", "4"],
-                    None => vec!["1"],
+                match (f.rules.team(), f.rules.arena()) {
+                    (_, Some(_)) => ARENA_SIZES.iter().map(|a| a.1).collect(),
+                    (Some(_), _) => vec!["2", "3", "4"],
+                    _ => vec!["1"],
                 }
             } else if bots {
                 bot_levels().to_vec()
             } else {
                 vec![t("common.off"), "2", "4", "6"]
             },
-            "spects_sel": if open {
+            "spects_sel": if let Some((_, n)) = f.rules.arena().filter(|_| open) {
+                ARENA_SIZES.iter().position(|a| a.0 == n).unwrap_or(0)
+            } else if open {
                 f.rules.team_size().saturating_sub(2)
             } else if bots {
                 usize::from(f.bots.min(3))
@@ -7360,6 +7436,7 @@ impl OnlineScreen {
                 let fallback = tf("online.someones_room", &[("name", &self.my_name())]);
                 let bots = self.form_bots();
                 let open = self.form_open();
+                let modes = if self.form_arenas() > 0 { 6 } else { 4 };
                 let f = &mut self.form;
                 match what {
                     "public" => f.public = pick(2, usize::from(!f.public)) == 0,
@@ -7372,11 +7449,13 @@ impl OnlineScreen {
                         f.rules.round_time = FORM_TIMES[pick(FORM_TIMES.len(), cur.unwrap_or(1))];
                     }
                     "mode" if open => {
-                        let size = f.rules.team_size();
-                        match pick(4, form_mode(&f.rules)) {
+                        let size = f.rules.arena().map_or(f.rules.team_size(), |a| a.1);
+                        match pick(modes, form_mode(&f.rules)) {
                             1 => f.rules.set_team("turns", size),
                             2 => f.rules.set_team("tag", size),
                             3 => f.rules.mode = "arena".into(),
+                            4 => f.rules.set_team("free", size),
+                            5 => f.rules.set_team("brawl", size),
                             _ => f.rules.set_team("", 1),
                         }
                     }
@@ -7393,6 +7472,13 @@ impl OnlineScreen {
                         let cur = all.iter().position(|v| *v == room_size(&f.rules));
                         f.rules.fighter_size =
                             all[pick(all.len(), cur.unwrap_or(3))].as_str().into();
+                    }
+                    "spect" if open && f.rules.arena().is_some() => {
+                        if let Some((kind, n)) = f.rules.arena() {
+                            let cur = ARENA_SIZES.iter().position(|a| a.0 == n).unwrap_or(0);
+                            let (kind, i) = (kind.to_string(), pick(ARENA_SIZES.len(), cur));
+                            f.rules.set_team(&kind, ARENA_SIZES[i].0);
+                        }
                     }
                     "spect" if open => {
                         if let Some((kind, size)) = f.rules.team() {
@@ -7422,7 +7508,7 @@ impl OnlineScreen {
                         let cur = FORM_FORMATS.iter().position(|t| *t == f.tournament);
                         f.tournament = FORM_FORMATS[pick(FORM_FORMATS.len(), cur.unwrap_or(0))];
                         // (a bracket is fought one against one)
-                        if f.tournament > 0 && f.rules.team().is_some() {
+                        if f.tournament > 0 && f.rules.mode.starts_with("classic+") {
                             f.rules.set_team("", 1);
                         }
                     }
@@ -8944,6 +9030,7 @@ impl OnlineScreen {
                                     row.bots = extra.bots;
                                     row.recovery = extra.recovery;
                                     row.open_rooms = extra.open_rooms;
+                                    row.arenas = extra.arenas;
                                     row.fight = FightRules::new(extra.fight_rules);
                                     row.info = Some(info);
                                     row.ping = Some(ping);
@@ -9987,7 +10074,7 @@ pub fn report_result(
             match_id: id,
             me: m.players[m.my_side],
             ranked: m.ranked,
-            won: winner_side == m.my_side,
+            won: winner_side == m.stands(),
             ending: evidence.ending,
             ack: None,
         });
@@ -10545,6 +10632,20 @@ mod tests {
             assert_eq!(form_mode(&r), i);
             assert_eq!(rules_tags(&r).last().unwrap(), tag);
         }
+        for (i, (kind, size, tag)) in [("free", 1, "FREE 1 X 1"), ("brawl", 2, "BRAWL 2 X CPU")]
+            .into_iter()
+            .enumerate()
+        {
+            r.set_team(kind, size);
+            assert_eq!((form_mode(&r), r.team()), (4 + i, None));
+            assert_eq!(rules_tags(&r).last().unwrap(), tag);
+        }
+        // both players stand together against what they chose for the computer
+        let brought = [vec![PathBuf::from("cpu1")], vec![PathBuf::from("cpu2")]];
+        let (p1, p2, t) = crate::play::room_sides(&r, ["a".into(), "b".into()], &brought);
+        assert_eq!((p1, p2), ("a".into(), "cpu1".into()));
+        let want = [vec![PathBuf::from("b")], vec![PathBuf::from("cpu2")]];
+        assert_eq!(t.unwrap().partners, want);
         r.mode = "arena".into();
         assert_eq!(form_mode(&r), 3);
         // the teams both sides fight with are the ones they brought

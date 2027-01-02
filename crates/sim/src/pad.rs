@@ -1311,6 +1311,7 @@ mod tests {
             s: has('s'),
             t: has('t'),
             f: false,
+            v: 0,
         }
     }
 

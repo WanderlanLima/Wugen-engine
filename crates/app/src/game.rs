@@ -3403,7 +3403,7 @@ impl Shell {
             Transition::OnlineFighter(id) => match self.parked_online.as_ref() {
                 Some(o) if o.hosts_stage() && !o.brisk() => {
                     let names = o.stage_names(&id);
-                    let plan = crate::stagesel::StagePlan::online(id, o.arena_room(), names);
+                    let plan = crate::stagesel::StagePlan::online(id, o.room_mode(), names);
                     self.transition(Transition::StageSelect(Box::new(plan)));
                 }
                 Some(_) => self.transition(Transition::OnlinePicked(id, None)),
@@ -4693,7 +4693,8 @@ impl Shell {
                         // a match played out, or ended early by a flee /
                         // disconnect (`Match::winner` knows both)
                         let winner = m.winner();
-                        let won = winner == Some(om.my_side);
+                        let side = om.stands();
+                        let won = winner == Some(side);
                         crate::online::fight_over(&om, winner, m.world.round.wins.map(Into::into));
                         // REPLAYS can share it (players only)
                         if !om.spectator {
@@ -4707,7 +4708,7 @@ impl Shell {
                             });
                             let ev = m.evidence();
                             let setup = m.setup();
-                            if winner.is_some() {
+                            if winner.is_some() && !om.together() {
                                 let foe = 1 - om.my_side;
                                 crate::online::note_history(
                                     &self.lib.root,

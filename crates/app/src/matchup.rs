@@ -669,7 +669,7 @@ impl Worker {
         let mut out = vec![(decl, dir, m)];
         let p1 = self.view.as_ref().is_none_or(|v| v.side == 1);
         if p1 {
-            let stages = self.lib.stages();
+            let stages = self.lib.every_stage();
             let want = stage_id
                 .or_else(|| Some(self.preferred_stage.clone()).filter(|s| !s.trim().is_empty()))
                 .unwrap_or_else(|| "training".into());

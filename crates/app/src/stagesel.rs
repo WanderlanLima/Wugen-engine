@@ -244,14 +244,16 @@ pub struct StagePlan {
 pub struct OnlineStage {
     /// The fighter just picked (manifest id).
     pub char_id: String,
-    /// An arena room: only stages with an `[Arena]` section.
+    /// An arena room: only stages with an `[Arena]` section. (A 3D arena's
+    /// are its mode's.)
     pub arena: bool,
 }
 
 impl StagePlan {
     /// The online host's stage pick, after fighter `char_id`; `names` are
     /// our fighter and the opponent (or their fighter once known).
-    pub fn online(char_id: String, arena: bool, names: [String; 2]) -> Self {
+    pub fn online(char_id: String, mode: Mode, names: [String; 2]) -> Self {
+        let arena = mode == Mode::Arena;
         let setup = FightSetup {
             sim: Default::default(),
             life: None,
@@ -272,7 +274,7 @@ impl StagePlan {
         };
         Self {
             mode: Mode::Online,
-            list: Mode::Online,
+            list: if arena { Mode::Online } else { mode },
             setup,
             portraits: [
                 Portrait::new(names[0].clone(), None),
@@ -1435,7 +1437,7 @@ mod tests {
         std::fs::remove_file(&snap).unwrap();
         // the mouse: hover selects, the wheel steps
         let mut s = StageSel::new(
-            StagePlan::online("kfm".into(), false, ["A".into(), "B".into()]),
+            StagePlan::online("kfm".into(), Mode::Online, ["A".into(), "B".into()]),
             &lib,
         );
         assert!(s.hover(3));
@@ -1496,7 +1498,10 @@ mod tests {
         ));
         // online: the host's pick goes back to the matchup with the stage id
         let names = ["KFM".to_string(), "AYAME".to_string()];
-        let mut s = StageSel::new(StagePlan::online("kfm".into(), false, names.clone()), &lib);
+        let mut s = StageSel::new(
+            StagePlan::online("kfm".into(), Mode::Online, names.clone()),
+            &lib,
+        );
         assert_eq!(s.data()["sub"], "YOU PICK FOR THE MATCH · ONLINE");
         assert_eq!(s.key(&Key::Named(NamedKey::End)), Some(true));
         let want = s.items.last().map(|i| i.entry.id.clone());
@@ -1507,7 +1512,10 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let mut s = StageSel::new(StagePlan::online("kfm".into(), false, names.clone()), &lib);
+        let mut s = StageSel::new(
+            StagePlan::online("kfm".into(), Mode::Online, names.clone()),
+            &lib,
+        );
         match s.confirm(|| None) {
             Some(Transition::OnlinePicked(_, Some(stage))) => {
                 assert!(
@@ -1517,10 +1525,13 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let mut s = StageSel::new(StagePlan::online("kfm".into(), false, names.clone()), &lib);
+        let mut s = StageSel::new(
+            StagePlan::online("kfm".into(), Mode::Online, names.clone()),
+            &lib,
+        );
         assert!(matches!(s.back(), Transition::OnlineSelect));
         // an arena room lists arena stages only (none here)
-        let s = StageSel::new(StagePlan::online("kfm".into(), true, names), &lib);
+        let s = StageSel::new(StagePlan::online("kfm".into(), Mode::Arena, names), &lib);
         assert_eq!(s.count(), 1, "just RANDOM");
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -1213,7 +1213,7 @@ impl EarlyEnd {
 }
 
 /// How strong the computer's fighters are in an arena between devices.
-const ARENA_CPU: u8 = 4;
+const ARENA_CPU: i32 = 4;
 
 /// Ticks START is held for the fighters once it is pressed before the fight.
 const START_HELD: u8 = 3;
@@ -3765,6 +3765,10 @@ impl Match {
 
     /// Winning side (0/1) once the match is over, None for a draw or unfinished match.
     pub fn winner(&self) -> Option<usize> {
+        // (the match goes on without who left it)
+        if self.sim_rules.seats > 1 && self.early.is_some() {
+            return None;
+        }
         if let (Some(e), Some(net)) = (self.early_end(), self.net.as_ref()) {
             let me = net.local_handle().min(1);
             return Some(if e == EarlyEnd::Fled { 1 - me } else { me });

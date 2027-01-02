@@ -26,7 +26,7 @@ const WIDE: u32 = 8;
 pub const STEP: f32 = PI / 60.0;
 const TURN: i16 = 120;
 /// Who plays on for a player that left.
-const STAND_IN: u8 = 4;
+const STAND_IN: i32 = 4;
 
 /// What the fight knows of one player.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -167,7 +167,7 @@ impl Free {
 impl World {
     /// Play this arena between `seats` devices: `of[k]` is the fighter of who
     /// sits at `k`. Every other one is the computer's.
-    pub fn sit(&mut self, of: &[usize], level: u8) {
+    pub fn sit(&mut self, of: &[usize], level: i32) {
         self.free.net = of.len().min(SEATS);
         for p in self.players.iter_mut().filter(|p| p.helper_index == 0) {
             (p.input_slot, p.ai_level) = (usize::MAX, level);

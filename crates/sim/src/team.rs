@@ -1360,6 +1360,7 @@ mod tests {
         s: false,
         t: true,
         f: false,
+        v: 0,
     };
 
     fn ticks(w: &mut World, n: u32) {

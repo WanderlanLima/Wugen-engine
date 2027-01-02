@@ -208,6 +208,7 @@ impl OnlineClient {
             bots: v.get("bots").and_then(Value::as_bool) == Some(true),
             recovery: v.get("recovery").and_then(Value::as_bool) == Some(true),
             open_rooms: v.get("open_rooms").and_then(Value::as_bool) == Some(true),
+            arenas: v.get("arenas").and_then(Value::as_u64).unwrap_or(0) as usize,
             fight_rules: v
                 .get("fight_rules")
                 .and_then(Value::as_array)
@@ -1240,6 +1241,8 @@ pub struct InfoExtra {
     pub recovery: bool,
     /// Its rooms hold any number of people and fights, and teams.
     pub open_rooms: bool,
+    /// Players a 3D arena holds there (0: none are played).
+    pub arenas: usize,
     /// The fight mechanics its host turned on, by name (none: official).
     pub fight_rules: Vec<String>,
 }
