@@ -334,6 +334,7 @@ pub struct GameCfg {
     /// A held attack and two taps to a side: a dash.
     pub rush_dash: bool,
     pub rush_impact: bool,
+    pub flow_grid: bool,
     /// End an attack on the spot (forward + START).
     pub roman_cancel: bool,
     /// Hold back + START: quicker and stronger while the life burns.
@@ -496,6 +497,7 @@ impl Default for GameCfg {
             dash_cancel: true,
             rush_dash: true,
             rush_impact: true,
+            flow_grid: true,
             roman_cancel: true,
             heat_drive: true,
             fury: true,

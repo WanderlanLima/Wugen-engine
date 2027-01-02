@@ -43,6 +43,8 @@ const TALL: [f32; 2] = [-107.0, 30.0];
 /// An opponent this near may guard it.
 const THREAT: f32 = 130.0;
 const AI_WAIT: i32 = 600;
+/// Ticks after its start one still counts as caught in its own.
+const JUST_DONE: i32 = 80;
 /// The crumple: it sways, folds, goes down.
 const FOLD: i32 = 80;
 const DOWN: i32 = 105;
@@ -245,8 +247,8 @@ impl World {
         let u = self.k320(i);
         let t = self.arts.get(i).time;
         let foe = self.arts.get(e);
-        let other = foe.hold == Hold::Impact;
-        let meets = other && foe.impact.armor > 0;
+        let other = foe.hold == Hold::Impact || foe.impact.wait > AI_WAIT - JUST_DONE;
+        let meets = foe.hold == Hold::Impact && foe.impact.armor > 0;
         let spec = HitDefSpec {
             attr: attr::ST_S | attr::AT_SA,
             reversal_attr: 0,

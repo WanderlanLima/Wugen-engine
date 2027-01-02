@@ -23,6 +23,7 @@ pub mod context;
 pub mod depth;
 pub mod elements;
 pub mod explod;
+pub mod flow;
 pub mod free;
 pub mod fx;
 pub mod ground;

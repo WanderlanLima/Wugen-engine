@@ -27,7 +27,8 @@
 //!   meter_y inputs_y calls_y combo_y`, `aside` is how far the last two keep from
 //!   the edge; `say {on text alpha x y}` is a bubble
 //!   whose tail ends at x, y,
-//! - `clock {on text inf hot beat}`, `round`,
+//! - `clock {on text inf hot beat}`, `round`, the Flow Grid `flow {on fill
+//!   plain hot cold both turn state}`,
 //! - `call` (ROUND n, FIGHT, K.O...): `on text scale alpha flash ring band`
 //!   and one of `round fight ko over win draw`, `hot` / `cold` (who won),
 //! - `strip {on left right}` (a run's), `caption {on text alpha}`,
@@ -524,7 +525,10 @@ impl Hud {
                 "hot": hot,
                 "calm": !hot,
                 "beat": if hot { beat(60.0) } else { 0.0 },
+                // (the Flow Grid goes between the clock and the round)
+                "round_y": if w.flow_meter().is_some() { 93.0 } else { 81.0 },
             },
+            "flow": flow(w),
             "round": round_line(w),
             "call": self.call_json(),
             "strip": more.strip.as_ref().map_or(
@@ -917,6 +921,25 @@ fn dash(w: &World, i: usize) -> Value {
         "low": !ready && !art.burnout,
         "out": art.burnout,
         "mega": art.mega,
+    })
+}
+
+/// The Flow Grid (`rugen_sim::flow`): how full, whose turn it is to take it
+/// (`hot` / `cold` / `both`), whose Flow State runs (`state` with it).
+fn flow(w: &World) -> Value {
+    let Some((full, turn, on)) = w.flow_meter() else {
+        return json!({ "on": false });
+    };
+    let who = [turn[0] || on[0], turn[1] || on[1]];
+    json!({
+        "on": true,
+        "fill": full * 100.0,
+        "hot": who == [true, false],
+        "cold": who == [false, true],
+        "both": who == [true, true],
+        "plain": who == [false, false],
+        "turn": turn[0] || turn[1],
+        "state": on[0] || on[1],
     })
 }
 

@@ -3105,7 +3105,7 @@ visible = "bars"
   kind = "text"
   text = "{round}"
   anchor = "top"
-  y = 81
+  y = "{clock.round_y}"
   h = 20
   pad = 12
   skew = 4
@@ -3113,6 +3113,97 @@ visible = "bars"
   font = 1
   scale = 0.95
   bank = 21
+
+  # the Flow Grid
+  [[node.children]]
+  kind = "panel"
+  x = 2
+  y = 78
+  w = 112
+  h = 12
+  radius = 0
+  visible = "flow.on"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = -3
+    y = -2
+    w = "106%"
+    h = 12
+    skew = 4.5
+    radius = 0
+    color = [0.025, 0.022, 0.032, 1.0]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "{flow.fill}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.8, 0.8, 0.9, 1.0]
+    color_to = [0.5, 0.5, 0.62, 1.0]
+    visible = "flow.plain"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "{flow.fill}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    color_to = [0.93, 0.09, 0.25, 1.0]
+    visible = "flow.hot"
+    glow = [0.93, 0.09, 0.25, 0.8]
+    glow_w = 10
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "{flow.fill}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.3, 0.62, 1.0, 1.0]
+    color_to = [0.15, 0.33, 1.0, 1.0]
+    visible = "flow.cold"
+    glow = [0.15, 0.33, 1.0, 0.8]
+    glow_w = 10
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "{flow.fill}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.95, 0.68, 1.0]
+    color_to = [1.0, 0.84, 0.16, 1.0]
+    visible = "flow.both"
+    glow = [1.0, 0.84, 0.16, 0.8]
+    glow_w = 10
+
+    # a Flow State: the light runs through it
+    [[node.children.children]]
+    kind = "fx"
+    fx = "flow"
+    x = 0
+    y = 0
+    w = "{flow.fill}%"
+    h = 8
+    skew = 3
+    color = [1.0, 1.0, 1.0, 0.9]
+    color2 = [1.0, 1.0, 1.0, 1.0]
+    n = [-0.8, 0.9, 5.0, 0.0]
+    blend = "add"
+    visible = "flow.state"
 
 # a CHALLENGE run's line
 [[node]]

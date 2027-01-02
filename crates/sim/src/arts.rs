@@ -293,6 +293,8 @@ pub struct Arts {
     /// Which side asked for a duel, and whether it was settled.
     duel: [bool; 2],
     duel_done: bool,
+    /// The Flow Grid ([`crate::flow`]).
+    pub(crate) flow: crate::flow::Flow,
     /// Slow motion: ticks shown (above 0) or the wait for the next.
     slow: i32,
 }
@@ -452,6 +454,9 @@ impl World {
         if c.dramatic_zoom {
             self.slow_step();
         }
+        if c.flow_grid && rs == 2 {
+            self.flow_step();
+        }
         for i in 0..self.players.len() {
             let p = &self.players[i];
             if p.removed || p.helper_index != 0 || p.team > 1 {
@@ -496,7 +501,11 @@ impl World {
             if c.rush_impact {
                 self.impact_step(i);
             }
-            if c.roman_cancel {
+            if c.flow_grid {
+                self.flow_quick(i);
+            }
+            let took = c.flow_grid && self.flow_take(i);
+            if c.roman_cancel && !took {
                 self.roman_step(i);
             }
             if c.heat_drive {
@@ -2000,6 +2009,9 @@ impl World {
         }
         if self.arts.get(root).rage > 0 {
             d *= 1.1;
+        }
+        if r.flow_grid {
+            d *= self.flow_damage(root);
         }
         d *= art.breaks.guts();
         // rounded, and a hit that did not finish still does not

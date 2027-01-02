@@ -64,6 +64,8 @@ pub struct Combat {
     pub rush_dash: bool,
     /// Forward with Z + C ([`crate::impact`]).
     pub rush_impact: bool,
+    /// The meter between the sides ([`crate::flow`]).
+    pub flow_grid: bool,
     pub roman_cancel: bool,
     pub heat_drive: bool,
     /// Blood Rage, Critical Art and the comeback's full power.
@@ -152,6 +154,7 @@ impl Combat {
             || self.dash_cancel
             || self.rush_dash
             || self.rush_impact
+            || self.flow_grid
             || self.roman_cancel
             || self.parry
             || self.dramatic_dodge
@@ -240,6 +243,10 @@ pub enum Announce {
     RushPunish,
     /// Three parries in a row.
     ImpactCounter,
+    /// The Flow Grid is this side's to take, it took it, it is over.
+    FlowReady,
+    FlowState,
+    FlowOver,
     RomanCancel,
     HeatDrive,
     HeatOver,

@@ -437,6 +437,7 @@ pub struct CombatRules {
     #[serde(default)]
     pub rush_dash: bool,
     pub rush_impact: bool,
+    pub flow_grid: bool,
     #[serde(default)]
     pub roman_cancel: bool,
     #[serde(default)]
@@ -528,6 +529,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             dash_cancel: c.dash_cancel,
             rush_dash: c.rush_dash,
             rush_impact: c.rush_impact,
+            flow_grid: c.flow_grid,
             roman_cancel: c.roman_cancel,
             heat_drive: c.heat_drive,
             fury: c.fury,
@@ -1672,6 +1674,7 @@ impl Match {
                 dash_cancel: cfg.game.dash_cancel,
                 rush_dash: cfg.game.rush_dash,
                 rush_impact: cfg.game.rush_impact,
+                flow_grid: cfg.game.flow_grid,
                 roman_cancel: cfg.game.roman_cancel,
                 heat_drive: cfg.game.heat_drive,
                 fury: cfg.game.fury,
@@ -3982,6 +3985,8 @@ impl Match {
                         Announce::RushImpact => "fight.rush_impact",
                         Announce::RushPunish => "fight.rush_punish",
                         Announce::ImpactCounter => "fight.impact_counter",
+                        Announce::FlowReady => "fight.flow_ready",
+                        Announce::FlowState => "fight.flow_state",
                         Announce::RomanCancel => "fight.roman_cancel",
                         Announce::HeatDrive => "fight.heat_drive",
                         Announce::HeatOver => "fight.heat_over",
