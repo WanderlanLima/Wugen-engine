@@ -142,7 +142,9 @@ impl Projectile {
 
 impl World {
     fn proj_paused(&self, p: &Projectile) -> bool {
-        if self.supertime > 0 {
+        if !self.halts(p.owner) {
+            false
+        } else if self.supertime > 0 {
             p.supermovetime == 0 || p.supermovetime < -1
         } else if self.pausetime > 0 {
             p.pausemovetime == 0 || p.pausemovetime < -1

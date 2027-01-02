@@ -47,8 +47,8 @@ pub fn fight_requested() {
     with(|s| s.fight = Some((Instant::now(), Vec::new())));
 }
 
-/// Frames of a fight measured before the summary is logged (5 s).
-const FIGHT_FRAMES: usize = 300;
+/// Frames of a fight a line of the log is about (10 s).
+const FIGHT_FRAMES: usize = 600;
 
 /// A frame was presented; `in_fight` while a match is on screen.
 pub fn presented(in_fight: bool) {
@@ -84,14 +84,15 @@ pub fn presented(in_fight: bool) {
             let mean = f.iter().sum::<Duration>() / f.len() as u32;
             let over = |ms: u64| f.iter().filter(|d| **d > Duration::from_millis(ms)).count();
             log::info!(
-                "timing: first {} fight frames: mean {:.1} ms, max {:.1} ms, {} over 20 ms, {} over 33 ms",
+                "timing: {} fight frames: mean {:.1} ms, max {:.1} ms, {} over 20 ms, {} over 33 ms",
                 f.len(),
                 mean.as_secs_f64() * 1000.0,
                 max.as_secs_f64() * 1000.0,
                 over(20),
                 over(33)
             );
-            s.fight = None;
+            // (the next stretch: a slow moment later on is told as well)
+            frames.truncate(1);
         }
     });
 }

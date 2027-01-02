@@ -738,7 +738,9 @@ impl World {
     /// Does `i` act this tick, given a running Pause / SuperPause?
     fn compute_pause_bool(&self, i: usize) -> bool {
         let p = &self.players[i];
-        if self.supertime > 0 {
+        if !self.halts(i) {
+            false
+        } else if self.supertime > 0 {
             p.super_move_time == 0
         } else if self.pausetime > 0 {
             p.pause_move_time == 0
@@ -1909,6 +1911,12 @@ impl World {
     }
 
     pub fn set_pause_time(&mut self, i: usize, pausetime: i32, movetime: i32) {
+        let most = if self.free_team() {
+            crate::foes::SHORT
+        } else {
+            i32::MAX
+        };
+        let (pausetime, movetime) = (pausetime.min(most), movetime.min(most));
         if !pausetime < self.pausetime_buffer || self.pause_player == i as i32 {
             self.pausetime_buffer = !pausetime;
             self.pause_player = i as i32;
@@ -3523,11 +3531,10 @@ impl World {
             } => {
                 let t = time.as_ref().map_or(30, |c| self.eval(i, c).to_i());
                 let mt = movetime.as_ref().map_or(0, |c| self.eval(i, c).to_i());
-                self.superbrightness = if darken.as_ref().is_none_or(|c| self.eval(i, c).to_b()) {
-                    0.5
-                } else {
-                    1.0
-                };
+                let dark = darken.as_ref().is_none_or(|c| self.eval(i, c).to_b());
+                if self.foes_near(i) {
+                    self.superbrightness = if dark { 0.5 } else { 1.0 };
+                }
                 let p2d = p2defmul.as_ref().map_or(1.5, |c| self.eval(i, c).to_f());
                 let p2d = if p2d > 0.0 { p2d } else { 1.5 };
                 if let Some(c) = poweradd {

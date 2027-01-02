@@ -361,6 +361,10 @@ impl World {
 
     /// The camera closes in on stage point `x` (the picture only).
     pub(crate) fn art_zoom(&mut self, x: f32, scale: f32, time: i32, lag: f32) {
+        // (two a side the picture stays the player's)
+        if self.free_team() {
+            return;
+        }
         self.view_zoom.time = time;
         self.view_zoom.scale = scale;
         self.view_zoom.lag = lag;

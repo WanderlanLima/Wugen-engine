@@ -202,7 +202,7 @@ impl World {
         if !self.props_on() || self.free.ground.is_none() {
             return;
         }
-        if self.pausetime > 0 || self.supertime > 0 {
+        if self.halted() {
             return;
         }
         let ruin = &mut self.free.ruin;

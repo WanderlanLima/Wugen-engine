@@ -86,6 +86,91 @@ impl Pen<'_> {
     }
 }
 
+/// A ring on the ground about `at`, `far` wide and `wide` thick.
+fn ring(
+    w: &World,
+    r: &mut Renderer,
+    floor: f32,
+    at: [f32; 3],
+    [far, wide]: [f32; 2],
+    color: [f32; 4],
+) {
+    const PARTS: usize = 28;
+    let spot = |k: usize, far: f32| {
+        let a = (k % PARTS) as f32 / PARTS as f32 * TAU;
+        let [x, lift, ..] = w.free_point([
+            at[0] + libm::cosf(a) * far,
+            at[1] + libm::sinf(a) * far,
+            at[2],
+        ]);
+        [x, floor + lift]
+    };
+    let tex = r.white();
+    for k in 0..PARTS {
+        r.draw_quad(&Quad {
+            tex,
+            pal: None,
+            corners: [
+                spot(k, far - wide),
+                spot(k, far),
+                spot(k + 1, far),
+                spot(k + 1, far - wide),
+            ],
+            color,
+            tint: Tint::default(),
+            blend: Blend::Alpha,
+            clip: None,
+            strips: 1,
+        });
+    }
+}
+
+/// Two a side: whose feet are whose. The player's ring is the one that fills.
+pub fn rings(w: &World, r: &mut Renderer, floor: f32) {
+    let Some(main) = w.free_main().filter(|_| w.free_team()) else {
+        return;
+    };
+    let (u, foe, own) = (w.depth_unit(), w.free_foe(main), w.foes_own());
+    for (i, p) in w.players.iter().enumerate() {
+        if p.removed || p.standby || p.helper_index > 0 || !p.player_type || !p.alive() {
+            continue;
+        }
+        let at = w.free_spot(i);
+        let at = [at.x, at.z, at.y];
+        let color = if own == Some(i) {
+            OWN
+        } else if p.team == w.players[main].team {
+            [0.35, 0.8, 1.0, 0.8]
+        } else if foe == Some(i) {
+            [1.0, 0.27, 0.2, 0.9]
+        } else {
+            continue;
+        };
+        if own == Some(i) {
+            let beat = 0.5 + 0.5 * libm::sinf(w.frame as f32 * 0.12);
+            ring(
+                w,
+                r,
+                floor,
+                at,
+                [34.0 * u, 34.0 * u],
+                faded(color, 0.22 + 0.12 * beat),
+            );
+            ring(w, r, floor, at, [40.0 * u, 7.0 * u], [0.0, 0.0, 0.0, 0.45]);
+            ring(w, r, floor, at, [39.0 * u, 5.0 * u], color);
+        } else {
+            ring(w, r, floor, at, [30.0 * u, 3.0 * u], color);
+        }
+    }
+}
+
+/// The player's own colour, two a side.
+pub const OWN: [f32; 4] = [0.25, 1.0, 0.45, 1.0];
+
+fn faded(c: [f32; 4], a: f32) -> [f32; 4] {
+    [c[0], c[1], c[2], a]
+}
+
 /// Every patch, the ones that glow after the others.
 pub fn draw(w: &World, r: &mut Renderer, floor: f32) {
     if w.patches().is_empty() {

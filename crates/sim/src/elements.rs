@@ -490,7 +490,7 @@ impl World {
             self.free.elements.patches.clear();
             return;
         }
-        if self.pausetime > 0 || self.supertime > 0 {
+        if self.halted() {
             return;
         }
         let el = &mut self.free.elements;

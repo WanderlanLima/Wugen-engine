@@ -388,6 +388,7 @@ impl FightFx {
                     .iter()
                     .position(|p| root(p) && attack(p) && p.super_move_time > 0)
                     .or_else(|| w.players.iter().position(|p| root(p) && attack(p)))
+                    .filter(|&who| w.foes_near(who))
                     .map(|who| Close {
                         who,
                         amount: 0.0,
@@ -405,7 +406,7 @@ impl FightFx {
     /// The view moved closer to the super's owner, never showing what the
     /// usual one (`x`, `zoom`, `width` stage units at zoom 1) does not.
     pub fn view(&self, w: &World, x: f32, zoom: f32, width: f32) -> (f32, f32) {
-        let Some(c) = self.close else {
+        let Some(c) = self.close.filter(|_| !w.free_team()) else {
             return (x, zoom);
         };
         let Some(p) = w.players.get(c.who) else {

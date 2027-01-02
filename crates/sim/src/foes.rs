@@ -13,6 +13,10 @@ const NEARER: f32 = 0.7;
 /// Partners begin this far beside each other (320x240 units).
 pub(crate) const BESIDE: f32 = 70.0;
 
+/// However dramatic, a blow holds nobody longer than this (ticks): with four
+/// of them about there would always be one.
+pub(crate) const SHORT: i32 = 8;
+
 /// Whom a fighter is at.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Aim {
@@ -113,6 +117,72 @@ impl World {
         }
         aim.held = down;
         self.walker_mut(i).aim = aim;
+    }
+
+    /// A pause is on that stops all there is. Two a side it never does.
+    pub(crate) fn halted(&self) -> bool {
+        (self.pausetime > 0 || self.supertime > 0) && !self.free_team()
+    }
+
+    /// Does the pause that is on hold `i`? Two a side only who asked for it
+    /// and the enemy it is at: the others fight on.
+    pub(crate) fn halts(&self, i: usize) -> bool {
+        if !self.free_team() {
+            return true;
+        }
+        let by = if self.supertime > 0 {
+            self.super_player
+        } else {
+            self.pause_player
+        };
+        usize::try_from(by).is_ok_and(|by| by < self.players.len() && self.foes_pair(by, i))
+    }
+
+    /// Is `i` (or whose helper it is) `by`, or the enemy that one is at?
+    fn foes_pair(&self, by: usize, i: usize) -> bool {
+        let (by, i) = (self.players[by].root, self.players[i].root);
+        i == by || self.free_foe(by) == Some(i)
+    }
+
+    /// Is what `by` does between it and the player? (Always, but for two a
+    /// side: there the picture is the player's.)
+    pub fn foes_near(&self, by: usize) -> bool {
+        !self.free_team()
+            || self.free_main().is_none_or(|main| {
+                self.players[by].root == main
+                    || (self.foes_pair(by, main)
+                        && self.free_foe(main) == Some(self.players[by].root))
+            })
+    }
+
+    /// The same of the pause that is on.
+    pub(crate) fn pause_near(&self) -> bool {
+        let by = if self.supertime > 0 {
+            self.super_player
+        } else {
+            self.pause_player
+        };
+        usize::try_from(by).is_ok_and(|by| by < self.players.len() && self.foes_near(by))
+    }
+
+    /// The player's own fighter, two a side, while it stands.
+    pub fn foes_own(&self) -> Option<usize> {
+        self.free_main()
+            .filter(|&i| self.free_team() && self.players[i].ai_level == 0)
+    }
+
+    /// Whom the camera keeps in the picture, two a side with a player in it:
+    /// its fighter and the enemy that one is at.
+    pub(crate) fn foes_picture(&self, who: &mut Vec<usize>, main: usize) -> bool {
+        if !self.free_team() || self.foes_side().is_none() {
+            return false;
+        }
+        let Some(&main) = who.get(main) else {
+            return false;
+        };
+        let foe = self.free_foe(main);
+        who.retain(|&i| i == main || Some(i) == foe);
+        true
     }
 
     /// Does the camera mind `i`? Not one that is down while its partner
@@ -270,6 +340,55 @@ mod tests {
         }
         assert!(w.round.round_state() != 2);
         assert_eq!(w.round.win_team, 1);
+    }
+
+    #[test]
+    fn a_pause_is_between_two_and_short() {
+        let Some(mut w) = world(true) else { return };
+        still(&mut w);
+        let foe = w.free_foe(0).expect("an enemy");
+        let (mate, other) = (2, if foe == 1 { 3 } else { 1 });
+        w.set_pause_time(0, 60, 0);
+        w.step(&[]);
+        assert!(w.pausetime > 0 && w.pausetime <= super::SHORT);
+        assert!(w.players[0].pause_bool && w.players[foe].pause_bool);
+        assert!(!w.players[mate].pause_bool && !w.players[other].pause_bool);
+        for _ in 0..=super::SHORT {
+            w.step(&[]);
+        }
+        assert!(w.pausetime <= 0);
+        // one of the others: the player fights on
+        w.set_pause_time(mate, 60, 0);
+        w.step(&[]);
+        assert!(w.pausetime > 0 && !w.players[0].pause_bool);
+    }
+
+    #[test]
+    fn the_camera_stays_with_the_player() {
+        let Some(mut w) = world(true) else { return };
+        still(&mut w);
+        let foe = w.free_foe(0).expect("an enemy");
+        let other = if foe == 1 { 3 } else { 1 };
+        let u = w.depth_unit();
+        let at = w.free_spot(0);
+        // everybody else far away
+        for _ in 0..200 {
+            w.free_put(foe, at.x + 600.0 * u, at.z);
+            w.free_put(other, at.x + 700.0 * u, at.z);
+            w.free_put(2, at.x - 500.0 * u, at.z);
+            w.step(&[]);
+        }
+        let (at, cam) = (w.free_spot(0), w.free.cam);
+        let far = libm::hypotf(cam.x - at.x, cam.z - at.z) / u;
+        assert!(far < 60.0, "{far}");
+        assert!(cam.zoom > 0.3, "{}", cam.zoom);
+        // and a partner that goes about does not move it
+        for k in 0..60 {
+            w.free_put(2, at.x - (500.0 - k as f32 * 8.0) * u, at.z);
+            w.step(&[]);
+        }
+        let d = libm::hypotf(w.free.cam.x - cam.x, w.free.cam.z - cam.z) / u;
+        assert!(d < 10.0, "{d}");
     }
 
     #[test]

@@ -4546,15 +4546,18 @@ impl Match {
         }
         let Some(main) = w.free_main() else { return };
         let foe = w.free_foe(main);
+        let own = w.foes_own();
         for (i, p) in w.players.iter().enumerate() {
             let there = !p.removed && !p.standby && p.helper_index == 0 && p.player_type;
-            if i == main || !there || !p.alive() {
+            if !there || !p.alive() {
                 continue;
             }
             let Some((feet, top, _)) = self.player_view(i) else {
                 continue;
             };
-            let color = if p.team == w.players[main].team {
+            let color = if own == Some(i) {
+                crate::elements::OWN
+            } else if p.team == w.players[main].team {
                 [0.35, 0.8, 1.0, 1.0]
             } else {
                 [1.0, 0.27, 0.2, 1.0]
@@ -4569,14 +4572,19 @@ impl Match {
             r.rect([x - half - u, y - u], [x + half + u, y + 4.0 * u], ink);
             let end = x - half + half * 2.0 * part;
             r.rect([x - half, y], [end, y + 3.0 * u], color);
-            if foe != Some(i) {
+            if foe != Some(i) && own != Some(i) {
                 continue;
             }
-            // an arrowhead that points down at it
+            // an arrowhead that points down at it, the player's own bigger
+            let (mark, big) = if own == Some(i) {
+                (color, 1.5)
+            } else {
+                ([1.0, 0.85, 0.2, 1.0], 1.0)
+            };
             let tex = r.white();
-            for (g, color) in [(1.4 * u, ink), (0.0, [1.0, 0.85, 0.2, 1.0])] {
-                let (up, low) = (y - 14.0 * u - g, y - 3.0 * u + g);
-                let wide = 8.0 * u + g;
+            for (g, color) in [(1.4 * u, ink), (0.0, mark)] {
+                let (up, low) = (y - (3.0 + 11.0 * big) * u - g, y - 3.0 * u + g);
+                let wide = 8.0 * big * u + g;
                 r.draw_quad(&rugen_render::Quad {
                     tex,
                     pal: None,
@@ -4910,6 +4918,7 @@ impl Match {
         if let Some(sv) = stage_visual.as_ref().filter(|_| !no_bg) {
             self.draw_floor_fx(r, &items, ground - cam_y, sv.reflection, true);
             crate::elements::draw(&self.world, r, ground - cam_y);
+            crate::elements::rings(&self.world, r, ground - cam_y);
             if !self.world.props().is_empty() {
                 let me = (!self.watched())
                     .then(|| self.world.side_leader(0))

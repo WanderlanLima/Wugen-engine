@@ -306,7 +306,7 @@ impl World {
                 self.prop_new(kind, 0.0);
             }
         }
-        if self.pausetime > 0 || self.supertime > 0 {
+        if self.halted() {
             return;
         }
         for k in 0..self.free.props.list.len() {

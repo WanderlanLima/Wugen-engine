@@ -79,6 +79,10 @@ const BACK_IN: f32 = 0.8;
 const ALONE: f32 = 0.32;
 const PARTS: i32 = 40;
 const PART_GLIDE: f32 = 0.5;
+/// Two a side: the furthest the camera goes to show the player's enemy, and
+/// how much nearer than the middle of the two it stays to the player.
+const CLOSE: f32 = 0.32;
+const OWN: f32 = 0.4;
 /// The computer runs after an enemy further than this, until so near.
 const CHASE: [f32; 2] = [280.0, 150.0];
 /// How far down the feet may show there: less than elsewhere, a phone has
@@ -1342,7 +1346,7 @@ impl World {
     /// to follow: a scene of its own
     /// making, which the camera watches from where it is.
     pub(crate) fn free_scene(&mut self, i: usize) {
-        if !self.in_free() || self.round.round_state() != 2 {
+        if !self.in_free() || self.round.round_state() != 2 || !self.foes_near(i) {
             return;
         }
         let p = &self.players[i];
@@ -1435,6 +1439,9 @@ impl World {
         if who.is_empty() {
             who = all(self, true);
         }
+        // (two a side: the player and the enemy it is at, no more)
+        let main = self.followed(&who);
+        let duo = self.foes_picture(&mut who, main);
         let mut cam = self.free.cam;
         // (`ScreenBound` with `movecamera = 0, 0`: nor does that ask to be
         // followed)
@@ -1446,7 +1453,8 @@ impl World {
         let scene = self.free.scene > 0;
         self.free.scene = (self.free.scene - 1).max(0);
         // (a super or a pause is watched from where it began)
-        let still = scene || self.supertime > 0 || self.pausetime > 0;
+        let still =
+            scene || ((self.supertime > 0 || self.pausetime > 0) && (!duo || self.pause_near()));
         let kind = usize::from(self.in_brawl());
         let feel = self.free.feel;
         let first = if self.free_team() {
@@ -1467,9 +1475,15 @@ impl World {
             if off.abs() > PI / 2.0 {
                 off = wrap(off - PI);
             }
-            let over = off.abs() - SLACK;
+            // (two a side the enemy changes: it turns later, and calmly)
+            let (slack, most) = if duo {
+                (SLACK * 1.8, TURN_MOST * 0.5)
+            } else {
+                (SLACK, TURN_MOST)
+            };
+            let over = off.abs() - slack;
             if over > 0.0 {
-                cam.yaw = wrap(cam.yaw + off.signum() * (over * TURN_SHARE).min(TURN_MOST));
+                cam.yaw = wrap(cam.yaw + off.signum() * (over * TURN_SHARE).min(most));
             }
         }
         let (s, c) = (libm::sinf(cam.yaw), libm::cosf(cam.yaw));
@@ -1492,7 +1506,13 @@ impl World {
             .collect();
         cam.parts = (cam.parts - 1).max(0);
         let whole = who.len();
-        let least = if feel.still { STILL_ZOOM.0 } else { WIDE.0 };
+        let least = if duo {
+            CLOSE
+        } else if feel.still {
+            STILL_ZOOM.0
+        } else {
+            WIDE.0
+        };
         let shows = self.fit_in(&who, &seen, &cam, least);
         let mut k = shows.iter();
         who.retain(|_| *k.next().unwrap_or(&true));
@@ -1538,7 +1558,12 @@ impl World {
                 let floor = self.walker(i).y - self.flight(i);
                 low = low.min(floor.max(feet - UNDER * u));
             }
-            let mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+            let mut mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
+            if duo && let Some(([x, z, _], _)) = seen.get(self.followed(&who)) {
+                // (nearer to the player than to its enemy)
+                let own = [x * c + z * s, z * c - x * s];
+                mid = [0, 1].map(|k| mid[k] + (own[k] - mid[k]) * OWN);
+            }
             let to = [mid[0] * c - mid[1] * s, mid[0] * s + mid[1] * c];
             let (pitch, range) = if feel.still {
                 let tilt = (STILL_PITCH[kind] + feel.tilt).clamp(TILT.0, TILT.1);
@@ -1546,7 +1571,8 @@ impl World {
             } else {
                 (self.over_hills(&who, [s, c]), WIDE)
             };
-            let near = if who.len() == 1 && whole > 1 {
+            let range = if duo { (least, range.1) } else { range };
+            let near = if who.len() == 1 && whole > 1 && !duo {
                 range.1.min(ALONE)
             } else {
                 range.1

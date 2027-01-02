@@ -266,7 +266,15 @@ impl World {
     }
 
     pub(crate) fn explod_paused(&self, e: &Explod) -> bool {
-        let paused = if self.supertime > 0 {
+        let held = !self.free_team()
+            || self
+                .players
+                .iter()
+                .position(|p| p.id == e.owner_id)
+                .is_some_and(|i| self.halts(i));
+        let paused = if !held {
+            false
+        } else if self.supertime > 0 {
             (e.supermovetime >= 0 && e.time >= e.supermovetime) || e.supermovetime < -2
         } else if self.pausetime > 0 {
             (e.pausemovetime >= 0 && e.time >= e.pausemovetime) || e.pausemovetime < -2
