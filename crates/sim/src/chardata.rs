@@ -255,7 +255,7 @@ impl Logic {
         };
         add(
             cmd_name,
-            rugen_cns::state::parse_states(cmd_name, &cmd_text),
+            rugen_cns::state::parse_states(cmd_name, &crate::mended::mend(&cmd_text)),
             &mut warnings,
         );
         for n in &src.state_files {
@@ -264,7 +264,11 @@ impl Logic {
             } else {
                 decode(&vfs::read(&resolve(&src.dir, n)?)?)
             };
-            add(n, rugen_cns::state::parse_states(n, &text), &mut warnings);
+            add(
+                n,
+                rugen_cns::state::parse_states(n, &crate::mended::mend(&text)),
+                &mut warnings,
+            );
         }
         let (common, common_path) = &src.common;
         let common_text = decode(&vfs::read(common_path)?);
