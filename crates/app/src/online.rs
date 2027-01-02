@@ -2557,6 +2557,7 @@ impl OnlineScreen {
             };
             if let Some((kind, n)) = harness_room().and_then(|m| m.split_at_checked(m.len() - 1)) {
                 rules.set_team(kind, n.parse().unwrap_or(1));
+                (rules.life, rules.rounds) = (1000, 1);
             }
             let opts = RoomOptions {
                 name: format!("{} CLI", self.profile.name.to_uppercase()),
@@ -5593,6 +5594,12 @@ impl OnlineScreen {
             tags.push(t("online.private").into());
         }
         if let Some(open) = &r.open {
+            // what it plays, first (most themes have room for five)
+            if r.rules.team().is_some() {
+                let team = tags.remove(5);
+                tags.insert(0, team);
+                tags.retain(|t| t != crate::lang::t("online.free_pick"));
+            }
             return self.open_room_json(r, open, &tags);
         }
         let host = r.side == 1;
@@ -10499,6 +10506,43 @@ mod tests {
         // a server that dropped this API: update
         let (_, line) = version_problem(&info(7, 6)).unwrap();
         assert!(line.contains("UPDATE RUGEN"), "{line}");
+    }
+
+    #[test]
+    fn rooms_play_single_turns_tag_or_arena() {
+        let mut r = Rules::default();
+        for (i, (kind, size, tag)) in [
+            ("", 1, "CLASSIC"),
+            ("turns", 3, "TURNS 3"),
+            ("tag", 2, "TAG 2"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            r.set_team(kind, size);
+            assert_eq!(form_mode(&r), i);
+            assert_eq!(rules_tags(&r).last().unwrap(), tag);
+        }
+        r.mode = "arena".into();
+        assert_eq!(form_mode(&r), 3);
+        // the teams both sides fight with are the ones they brought
+        r.set_team("tag", 2);
+        let brought = [vec![PathBuf::from("b.def")], vec![PathBuf::from("d.def")]];
+        let t = crate::play::room_teams(&r, &brought).unwrap();
+        assert_eq!(t.partners, brought);
+        assert_eq!(t.mode, [rugen_sim::team::TeamMode::Tag; 2]);
+        assert!(crate::play::room_teams(&Rules::default(), &brought).is_none());
+    }
+
+    #[test]
+    fn every_theme_lists_an_open_room() {
+        for theme in ["ink", "dojo", "beyond", "clash", "rift", "strike"] {
+            let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../motif/themes/{theme}/ui/online.toml"));
+            let text = std::fs::read_to_string(p).unwrap();
+            assert_eq!(text.matches("items = \"room.rows\"").count(), 1, "{theme}");
+            assert_eq!(text.matches("visible = \"room.one\"").count(), 1, "{theme}");
+        }
     }
 
     #[test]

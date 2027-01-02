@@ -1117,6 +1117,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_pick_is_one_fighter_or_a_team() {
+        assert_eq!(team_ids("goku").collect::<Vec<_>>(), ["goku"]);
+        assert_eq!(team_ids("a b\nc").collect::<Vec<_>>(), ["a b", "c"]);
+        assert_eq!(team_ids("").count(), 0);
+    }
+
+    #[test]
     fn a_copy_made_by_the_rules_is_known_by_its_name() {
         let of = |id: &str, name: &str| {
             let d = FighterDecl {

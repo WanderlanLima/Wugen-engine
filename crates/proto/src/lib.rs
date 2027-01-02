@@ -889,6 +889,31 @@ mod tests {
     }
 
     #[test]
+    fn a_room_plays_in_teams() {
+        let mut r = Rules::default();
+        assert_eq!((r.team(), r.team_size()), (None, 1));
+        r.set_team("turns", 3);
+        assert_eq!(
+            (r.mode.as_str(), r.team()),
+            ("classic+turns3", Some(("turns", 3)))
+        );
+        r.set_team("tag", 9);
+        assert_eq!(r.team(), Some(("tag", TEAM_MAX)));
+        r.set_team("", 1);
+        assert_eq!(r.mode, "classic");
+        for odd in [
+            "classic+",
+            "classic+é",
+            "classic+simul2",
+            "classic+tag1",
+            "arena",
+        ] {
+            r.mode = odd.into();
+            assert_eq!(r.team(), None, "{odd}");
+        }
+    }
+
+    #[test]
     fn verified_flags_are_additive() {
         // older payloads (and API 4 servers) carry no flag: not verified
         let p: ProfileInfo = serde_json::from_str(
