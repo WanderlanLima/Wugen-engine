@@ -4,8 +4,8 @@
 //! `ui/hud.toml` draws it ([`crate::hud`], `board`); it only looks at the
 //! fight.
 
+use rugen_cns::state::MoveType;
 use rugen_sim::World;
-use rugen_sim::player::MoveType;
 use rugen_sim::stun::Announce;
 use serde_json::{Value, json};
 
