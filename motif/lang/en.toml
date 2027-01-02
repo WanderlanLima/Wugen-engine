@@ -385,7 +385,6 @@ no_limit = "no limit"
 not_balanced = "The opponent's fighter is not within this server's balance. The fight will not start."
 
 [matchup]
-a_fighter = "A FIGHTER"
 cannot_go_online = "{name} cannot go online: {why}"
 could_not_download = "could not download {what}: {error}"
 could_not_upload = "could not upload {what}: {error}"

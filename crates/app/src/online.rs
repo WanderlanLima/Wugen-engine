@@ -5790,7 +5790,7 @@ impl OnlineScreen {
         let open = r.open.as_ref()?;
         let free = open.fight_of(id).is_none() && open.fight_of(self.my_id()).is_none();
         let kick = (t("online.kick").to_string(), format!("room:kick:{id}"));
-        let close = (t("common.cancel").to_string(), "dialog:close".to_string());
+        let close = (t("online.cancel").to_string(), "dialog:close".to_string());
         let duel = (t("online.challenge").to_string(), format!("room:duel:{id}"));
         Some(Dialog {
             kicker: t("online.room").into(),

@@ -384,7 +384,6 @@ no_limit = "なし"
 not_balanced = "相手のファイターはこのサーバーのバランスに合っていません。試合は始まりません。"
 
 [matchup]
-a_fighter = "ファイター"
 cannot_go_online = "{name} はオンラインで使えません: {why}"
 could_not_download = "{what} をダウンロードできません: {error}"
 could_not_upload = "{what} をアップロードできません: {error}"

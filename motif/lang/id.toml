@@ -381,7 +381,6 @@ no_limit = "tanpa batas"
 not_balanced = "Fighter lawan tidak sesuai dengan keseimbangan server ini. Pertarungan tidak akan dimulai."
 
 [matchup]
-a_fighter = "SEBUAH FIGHTER"
 cannot_go_online = "{name} tidak bisa online: {why}"
 could_not_download = "tidak bisa mengunduh {what}: {error}"
 could_not_upload = "tidak bisa mengunggah {what}: {error}"

@@ -381,7 +381,6 @@ no_limit = "sem limite"
 not_balanced = "O lutador do adversário não segue o balanceamento deste servidor. A luta não vai começar."
 
 [matchup]
-a_fighter = "UM LUTADOR"
 cannot_go_online = "{name} não pode ir online: {why}"
 could_not_download = "não foi possível baixar {what}: {error}"
 could_not_upload = "não foi possível enviar {what}: {error}"

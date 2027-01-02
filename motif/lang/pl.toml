@@ -381,7 +381,6 @@ no_limit = "bez limitu"
 not_balanced = "Postać przeciwnika nie mieści się w balansie tego serwera. Walka się nie rozpocznie."
 
 [matchup]
-a_fighter = "POSTAĆ"
 cannot_go_online = "{name} nie może grać online: {why}"
 could_not_download = "nie udało się pobrać {what}: {error}"
 could_not_upload = "nie udało się wysłać {what}: {error}"

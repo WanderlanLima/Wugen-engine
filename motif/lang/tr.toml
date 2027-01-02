@@ -381,7 +381,6 @@ no_limit = "sınır yok"
 not_balanced = "Rakibin dövüşçüsü bu sunucunun dengesine uymuyor. Dövüş başlamayacak."
 
 [matchup]
-a_fighter = "BİR DÖVÜŞÇÜ"
 cannot_go_online = "{name} online'a çıkamaz: {why}"
 could_not_download = "{what} indirilemedi: {error}"
 could_not_upload = "{what} yüklenemedi: {error}"

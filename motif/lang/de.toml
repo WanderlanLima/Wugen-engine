@@ -381,7 +381,6 @@ no_limit = "keine Grenze"
 not_balanced = "Der Charakter des Gegners hält sich nicht an die Balance dieses Servers. Der Kampf beginnt nicht."
 
 [matchup]
-a_fighter = "EIN CHARAKTER"
 cannot_go_online = "{name} kann nicht online gehen: {why}"
 could_not_download = "{what} konnte nicht heruntergeladen werden: {error}"
 could_not_upload = "{what} konnte nicht hochgeladen werden: {error}"

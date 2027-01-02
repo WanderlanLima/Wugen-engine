@@ -381,7 +381,6 @@ no_limit = "walang limitasyon"
 not_balanced = "Hindi pasok sa balanse ng server na ito ang fighter ng kalaban. Hindi magsisimula ang laban."
 
 [matchup]
-a_fighter = "ISANG FIGHTER"
 cannot_go_online = "hindi makaka-online si {name}: {why}"
 could_not_download = "hindi ma-download ang {what}: {error}"
 could_not_upload = "hindi ma-upload ang {what}: {error}"
