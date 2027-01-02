@@ -574,7 +574,7 @@ pub struct RoomInfo {
     pub server_hosted: bool,
     /// A room of many fights (absent: one fight, or an older server).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub open: Option<OpenRoom>,
+    pub open: Option<Box<OpenRoom>>,
 }
 
 impl RoomInfo {

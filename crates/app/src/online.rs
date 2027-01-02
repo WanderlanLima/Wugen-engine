@@ -1435,6 +1435,14 @@ fn rules_tags(r: &Rules) -> Vec<String> {
     ]
 }
 
+/// `RUGEN_HARNESS_ROOM=turns2`: how a `--room new` plays; whoever has it set
+/// challenges the host of an open room.
+fn harness_room() -> Option<&'static str> {
+    static V: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    V.get_or_init(|| std::env::var("RUGEN_HARNESS_ROOM").ok())
+        .as_deref()
+}
+
 /// The MODE of the form: single, turns, tag, arena.
 fn form_mode(r: &Rules) -> usize {
     match r.team() {
@@ -2543,13 +2551,17 @@ impl OnlineScreen {
         }
         self.auto_joined = true;
         if a.room.eq_ignore_ascii_case("new") {
+            let mut rules = Rules {
+                stage: a.stage.clone().unwrap_or_default(),
+                ..Rules::default()
+            };
+            if let Some((kind, n)) = harness_room().and_then(|m| m.split_at_checked(m.len() - 1)) {
+                rules.set_team(kind, n.parse().unwrap_or(1));
+            }
             let opts = RoomOptions {
                 name: format!("{} CLI", self.profile.name.to_uppercase()),
                 public: true,
-                rules: Rules {
-                    stage: a.stage.clone().unwrap_or_default(),
-                    ..Rules::default()
-                },
+                rules,
                 max_spectators: 2,
                 ..Default::default()
             };
@@ -8553,11 +8565,30 @@ impl OnlineScreen {
         }
     }
 
+    /// Harness: the host takes the first challenge, the others call the host.
+    fn auto_duel(&mut self, r: &RoomInfo, now: &OpenRoom, me: u64) {
+        let asker = now.asks.iter().find(|a| a[1] == me).map(|a| a[0]);
+        let host = Some(now.host).filter(|h| *h != me && !now.asked(me, *h));
+        let Some(foe) = asker.or(host) else {
+            return;
+        };
+        if self.auto.as_ref().is_none_or(|a| a.spectate) || now.fight_of(foe).is_some() {
+            return;
+        }
+        let (c, code) = (self.client.clone(), r.code.clone());
+        self.jobs.push(Job::RoomAsk(Pending::spawn(move || {
+            c.challenge(&code, foe, true)
+        })));
+    }
+
     /// Somebody of an open room asks us for a fight.
     fn room_news(&mut self, r: &RoomInfo) {
         let (Some(now), me) = (&r.open, self.my_id()) else {
             return;
         };
+        if harness_room().is_some() && now.fight_of(me).is_none() {
+            self.auto_duel(r, now, me);
+        }
         let old = self.room.as_ref().filter(|o| o.code == r.code);
         let old = old.and_then(|o| o.open.as_ref());
         let new = |a: &&[u64; 2]| a[1] == me && old.is_none_or(|o| !o.asked(a[0], me));
