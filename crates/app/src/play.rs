@@ -4560,19 +4560,23 @@ impl Match {
                 [1.0, 0.27, 0.2, 1.0]
             };
             let ink = [0.04, 0.04, 0.06, 0.85];
-            let (x, y, half) = (feet[0], top - 8.0 * u, 15.0 * u);
+            // (the further it stands the smaller it is drawn)
+            let at = w.free_spot(i);
+            let [.., k, _] = w.free_point([at.x, at.z, at.y]);
+            let head = feet[1] + (top - feet[1]) * k;
+            let (x, y, half) = (feet[0], head - 6.0 * u, 16.0 * u);
             let part = (p.life as f32 / p.life_max.max(1) as f32).clamp(0.0, 1.0);
-            r.rect([x - half - u, y - u], [x + half + u, y + 3.0 * u], ink);
+            r.rect([x - half - u, y - u], [x + half + u, y + 4.0 * u], ink);
             let end = x - half + half * 2.0 * part;
-            r.rect([x - half, y], [end, y + 2.0 * u], color);
+            r.rect([x - half, y], [end, y + 3.0 * u], color);
             if foe != Some(i) {
                 continue;
             }
             // an arrowhead that points down at it
             let tex = r.white();
             for (g, color) in [(1.4 * u, ink), (0.0, [1.0, 0.85, 0.2, 1.0])] {
-                let (up, low) = (y - 11.0 * u - g, y - 3.0 * u + g);
-                let wide = 6.0 * u + g;
+                let (up, low) = (y - 14.0 * u - g, y - 3.0 * u + g);
+                let wide = 8.0 * u + g;
                 r.draw_quad(&rugen_render::Quad {
                     tex,
                     pal: None,

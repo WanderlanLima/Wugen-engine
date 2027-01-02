@@ -74,7 +74,7 @@ pub(super) const ARENA: [Place; 11] = [
     ),
     button(Z | 1 << 10, "btn_item", "", [800.0, 205.0, 60.0]),
     button(Z | 1 << 7, "btn_item", "", [775.0, 355.0, 60.0]),
-    button(1 << 13, "btn_alvo", "special.foe", [145.0, 625.0, 62.0]),
+    button(1 << 13, "btn_alvo", "special.foe", [722.0, 492.0, 62.0]),
 ];
 /// The letters come first; then the ones with something of their own to show.
 const LETTERS: usize = 3;
