@@ -74,6 +74,8 @@ pub struct Combat {
     pub dramatic_zoom: bool,
     /// START in the last round's intro.
     pub duel: bool,
+    /// START held in the first round's intro ([`crate::vow`]).
+    pub vow: bool,
     /// The parry stance (B + Z).
     pub parry: bool,
     pub throw_escape: bool,
@@ -155,6 +157,7 @@ impl Combat {
             || self.rush_dash
             || self.rush_impact
             || self.flow_grid
+            || self.vow
             || self.roman_cancel
             || self.parry
             || self.dramatic_dodge
@@ -245,6 +248,8 @@ pub enum Announce {
     ImpactCounter,
     /// The Flow Grid is this side's to take, it took it, it is over.
     FlowReady,
+    /// It declared that it wins.
+    Vow,
     FlowState,
     FlowOver,
     RomanCancel,

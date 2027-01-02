@@ -281,6 +281,7 @@ fn fuzzed_controllers_never_panic() {
         w.combat.rush_dash = true;
         w.combat.rush_impact = true;
         w.combat.flow_grid = true;
+        w.combat.vow = true;
         w.combat.roman_cancel = true;
         w.combat.heat_drive = true;
         w.combat.fury = true;

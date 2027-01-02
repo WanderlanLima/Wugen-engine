@@ -335,6 +335,7 @@ pub struct GameCfg {
     pub rush_dash: bool,
     pub rush_impact: bool,
     pub flow_grid: bool,
+    pub vow: bool,
     /// End an attack on the spot (forward + START).
     pub roman_cancel: bool,
     /// Hold back + START: quicker and stronger while the life burns.
@@ -498,6 +499,7 @@ impl Default for GameCfg {
             rush_dash: true,
             rush_impact: true,
             flow_grid: true,
+            vow: true,
             roman_cancel: true,
             heat_drive: true,
             fury: true,

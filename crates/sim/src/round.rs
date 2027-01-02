@@ -448,6 +448,7 @@ impl World {
                     Finish::KO | Finish::TimeOver if self.round.win_team >= 0 => {
                         let t = self.round.win_team as usize;
                         self.round.wins[t] += 1;
+                        self.vow_lost(t);
                         let kind = self.win_kind(&roots, t);
                         self.round.win_kinds[t].push(kind);
                         self.events.push(Event::RoundWon(t as u8));

@@ -53,6 +53,7 @@ pub mod support;
 pub mod team;
 pub mod trial;
 pub mod view;
+pub mod vow;
 pub mod world;
 
 #[cfg(test)]

@@ -126,6 +126,13 @@ pub fn timers(w: &World, side: usize) -> Vec<Line> {
             tail: ((ticks + 59) / 60).to_string(),
             mark: "",
         })
+        // (it holds until the match ends: no seconds)
+        .chain(w.vowed(side).then(|| Line {
+            kind: LineKind::Status,
+            text: word("fight.vow"),
+            tail: String::new(),
+            mark: "",
+        }))
         .collect()
 }
 

@@ -295,6 +295,8 @@ pub struct Arts {
     duel_done: bool,
     /// The Flow Grid ([`crate::flow`]).
     pub(crate) flow: crate::flow::Flow,
+    /// Who said it would win ([`crate::vow`]).
+    pub(crate) vows: crate::vow::Vows,
     /// Slow motion: ticks shown (above 0) or the wait for the next.
     slow: i32,
 }
@@ -451,6 +453,9 @@ impl World {
         if c.duel {
             self.duel_step();
         }
+        if c.vow {
+            self.vow_step();
+        }
         if c.dramatic_zoom {
             self.slow_step();
         }
@@ -503,6 +508,9 @@ impl World {
             }
             if c.flow_grid {
                 self.flow_quick(i);
+            }
+            if c.vow {
+                self.vow_quick(i);
             }
             let took = c.flow_grid && self.flow_take(i);
             if c.roman_cancel && !took {
@@ -1410,6 +1418,9 @@ impl World {
     pub(crate) fn arts_new_round(&mut self) {
         self.perks_new_round();
         let old = std::mem::take(&mut self.arts);
+        if self.round.round_no > 1 {
+            self.arts.vows = old.vows;
+        }
         for (i, a) in old.list.iter().enumerate() {
             if self.combat.break_system {
                 *self.breaks_of(i) = a.breaks.kept();
@@ -2012,6 +2023,9 @@ impl World {
         }
         if r.flow_grid {
             d *= self.flow_damage(root);
+        }
+        if r.vow {
+            d *= self.vow_damage(g);
         }
         d *= art.breaks.guts();
         // rounded, and a hit that did not finish still does not
