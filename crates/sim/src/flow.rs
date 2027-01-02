@@ -25,6 +25,8 @@ pub const STATE: i32 = 800;
 /// Ticks the one that took it goes on alone.
 const PAUSE: i32 = 50;
 const MORE: f32 = 1.1;
+/// Hits of a combo that hold up less.
+const QUICK_HITS: i32 = 5;
 
 /// The meter of a match; all zero as a round begins.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -160,9 +162,25 @@ impl World {
                 .is_none_or(|h| h.attr & (attr::AT_HA | attr::AT_HT | attr::AT_HP) == 0)
     }
 
-    /// Its blows hold it up half as long.
-    pub(crate) fn flow_quick(&mut self, i: usize) {
-        if self.flowing(i) && self.players[i].mhv.frame {
+    /// How long its own blow holds `i` up, in the tick it landed: half in a
+    /// Flow State or after a declaration, not at all in an Excel Drive. Only
+    /// the first hits of a combo, which would not end otherwise.
+    pub(crate) fn quick_blow(&mut self, i: usize) {
+        let p = &self.players[i];
+        let hard = attr::AT_HA | attr::AT_HT | attr::AT_HP;
+        if !p.mhv.frame
+            || p.hit_pause_time <= 0
+            || p.hitdef.as_ref().is_some_and(|h| h.attr & hard != 0)
+            || self
+                .hit_target(i)
+                .is_some_and(|e| self.players[e].received_hits > QUICK_HITS)
+        {
+            return;
+        }
+        let half = (self.combat.flow_grid && self.flowing(i)) || self.vowed(p.team as usize);
+        if self.arts.get(i).excel {
+            self.players[i].hit_pause_time = 0;
+        } else if half {
             let p = &mut self.players[i];
             p.hit_pause_time -= p.hit_pause_time / 2;
         }
@@ -292,6 +310,45 @@ mod tests {
                 assert_eq!(w.arts.flow.on, [0, 0]);
             }
         }
+    }
+
+    /// Ticks the punch of P1 holds it up, with `rule` set.
+    fn held_up(rule: impl Fn(&mut World)) -> Option<i32> {
+        let mut w = world()?;
+        let r = Buttons {
+            r: true,
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            w.step(&[r]);
+        }
+        for _ in 0..20 {
+            w.step(&[]);
+        }
+        rule(&mut w);
+        let x = Buttons {
+            x: true,
+            ..Default::default()
+        };
+        w.step(&[x]);
+        let mut held = 0;
+        for _ in 0..40 {
+            w.step(&[]);
+            held += i32::from(w.players[0].hit_pause_time > 0);
+        }
+        assert!(w.players[1].life < w.players[1].life_max, "it landed");
+        Some(held)
+    }
+
+    #[test]
+    fn its_blows_hold_it_up_less() {
+        let Some(plain) = held_up(|_| ()) else { return };
+        let flow = held_up(|w| w.arts.flow.on[0] = STATE).unwrap();
+        let excel = held_up(|w| w.arts.at(0).excel = true).unwrap();
+        assert!(
+            plain > 3 && flow < plain && excel < flow,
+            "{plain} {flow} {excel}"
+        );
     }
 
     #[test]

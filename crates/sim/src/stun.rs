@@ -68,6 +68,8 @@ pub struct Combat {
     pub flow_grid: bool,
     pub roman_cancel: bool,
     pub heat_drive: bool,
+    /// The better Heat Drive that a Mega Burst out of a combo is worth.
+    pub excel_drive: bool,
     /// Blood Rage, Critical Art and the comeback's full power.
     pub fury: bool,
     /// Slow motion when both, nearly out of life, attack at once.
@@ -255,6 +257,7 @@ pub enum Announce {
     RomanCancel,
     HeatDrive,
     HeatOver,
+    ExcelDrive,
     BloodRage,
     CriticalArt,
     Comeback,

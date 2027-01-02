@@ -284,6 +284,7 @@ fn fuzzed_controllers_never_panic() {
         w.combat.vow = true;
         w.combat.roman_cancel = true;
         w.combat.heat_drive = true;
+        w.combat.excel_drive = true;
         w.combat.fury = true;
         w.combat.dramatic_zoom = true;
         w.combat.duel = true;

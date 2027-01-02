@@ -233,6 +233,7 @@ impl FightRules {
             rush_impact: false,
             flow_grid: false,
             vow: false,
+            excel_drive: false,
             roman_cancel: on("roman_cancel"),
             heat_drive: on("heat_drive"),
             fury: on("fury"),

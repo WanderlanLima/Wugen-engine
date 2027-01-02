@@ -195,6 +195,10 @@ pub struct Art {
     broke_wall: bool,
     /// The Heat Drive is on.
     pub heat: bool,
+    /// ... and it is the Excel Drive, which a Mega Burst out of a combo is
+    /// the way to: a quarter more damage, no life burnt.
+    pub excel: bool,
+    pub(crate) excel_ready: bool,
     heat_hold: i32,
     /// Ticks left for the second tap forward / a double tap to be used.
     tap: i32,
@@ -254,6 +258,8 @@ impl Default for Art {
             walls: 0,
             broke_wall: false,
             heat: false,
+            excel: false,
+            excel_ready: false,
             heat_hold: 0,
             tap: 0,
             dash_cmd: 0,
@@ -476,7 +482,8 @@ impl World {
             }
             // the round is decided, or it is down: the heat is out
             if (rs != 2 || !self.players[i].alive()) && self.arts.get(i).heat {
-                self.arts.at(i).heat = false;
+                let a = self.arts.at(i);
+                (a.heat, a.excel) = (false, false);
             }
             if rs != 2 || self.players[i].pause_bool {
                 continue;
@@ -506,11 +513,8 @@ impl World {
             if c.rush_impact {
                 self.impact_step(i);
             }
-            if c.flow_grid {
-                self.flow_quick(i);
-            }
-            if c.vow {
-                self.vow_quick(i);
+            if c.flow_grid || c.vow || c.excel_drive {
+                self.quick_blow(i);
             }
             let took = c.flow_grid && self.flow_take(i);
             if c.roman_cancel && !took {
@@ -726,6 +730,7 @@ impl World {
         let p = &mut self.players[i];
         if hurt {
             p.life = (p.life + p.life_max / 4).min(p.life_max);
+            self.arts.at(i).excel_ready = true;
         } else {
             p.power = p.power_max;
         }
@@ -1359,12 +1364,21 @@ impl World {
                 a.heat_hold >= k::HEAT_HOLD
             };
             if wants {
+                let excel = self.combat.excel_drive && a.excel_ready;
                 let a = self.arts.at(i);
                 (a.heat, a.heat_hold) = (true, 0);
-                self.art_say(i, Announce::HeatDrive);
+                a.excel = excel;
+                self.art_say(
+                    i,
+                    if excel {
+                        Announce::ExcelDrive
+                    } else {
+                        Announce::HeatDrive
+                    },
+                );
                 self.bgpalfx = crate::fx::PalFx {
                     time: 30,
-                    add: [-128, -128, -128],
+                    add: [if excel { 128 } else { -128 }; 3],
                     ..Default::default()
                 };
                 self.set_pause_time(i, 30, 0);
@@ -1374,12 +1388,13 @@ impl World {
             return;
         }
         if !enough && p.move_type == MoveType::H && !p.ghv.guarded {
-            self.arts.at(i).heat = false;
+            let a = self.arts.at(i);
+            (a.heat, a.excel) = (false, false);
             self.art_say(i, Announce::HeatOver);
             return;
         }
         // the life burns while nothing happens
-        if enough && p.move_type == MoveType::I && self.frame % 4 == 0 {
+        if enough && !a.excel && p.move_type == MoveType::I && self.frame % 4 == 0 {
             let burn = (p.life_max / 1000).max(1);
             let p = &mut self.players[i];
             p.life = (p.life - burn).max(1);
@@ -1388,8 +1403,12 @@ impl World {
         if p.palfx.time <= 0 {
             p.palfx = crate::fx::PalFx {
                 time: 1,
-                mul: [256, 200, 180],
-                add: [40, 0, 0],
+                mul: if a.excel {
+                    [200, 256, 256]
+                } else {
+                    [256, 200, 180]
+                },
+                add: if a.excel { [0, 40, 50] } else { [40, 0, 0] },
                 ..Default::default()
             };
         }
@@ -2015,7 +2034,8 @@ impl World {
         }
         d *= self.combo_ease(g);
         let p = &self.players[root];
-        if self.arts.get(root).heat && p.life * 2 <= p.life_max {
+        let hot = self.arts.get(root);
+        if hot.heat && (hot.excel || p.life * 2 <= p.life_max) {
             d *= 1.25;
         }
         if self.arts.get(root).rage > 0 {

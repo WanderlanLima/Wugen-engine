@@ -13,7 +13,6 @@
 
 use crate::arts::GAUGE_MAX;
 use crate::fx::PalFx;
-use crate::hit::attr;
 use crate::stun::Announce;
 use crate::team::TeamMode;
 use crate::world::World;
@@ -98,12 +97,13 @@ impl World {
     /// A round of the one that said it begins.
     fn vow_round(&mut self, i: usize) {
         let p = &mut self.players[i];
-        p.life_max = (p.life_max / 2).max(1);
-        p.life = p.life.min(p.life_max);
         p.power = p.power_max;
+        // (the shorter life stays from round to round)
         if std::mem::replace(&mut self.arts.vows.shown, true) {
             return;
         }
+        p.life_max = (p.life_max / 2).max(1);
+        p.life = p.life.min(p.life_max);
         self.cancel_flash(i);
         let x = self.players[i].pos[0] * self.local_scale(i);
         self.art_zoom(x, 1.33, PAUSE, 0.9);
@@ -127,18 +127,6 @@ impl World {
             TAKES
         } else {
             1.0
-        }
-    }
-
-    /// Its blows hold it up half as long.
-    pub(crate) fn vow_quick(&mut self, i: usize) {
-        if !self.vowed(self.players[i].team as usize) {
-            return;
-        }
-        let p = &mut self.players[i];
-        let hard = attr::AT_HA | attr::AT_HT | attr::AT_HP;
-        if p.mhv.frame && p.hitdef.as_ref().is_none_or(|h| h.attr & hard == 0) {
-            p.hit_pause_time -= p.hit_pause_time / 2;
         }
     }
 

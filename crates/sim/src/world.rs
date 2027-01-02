@@ -6170,6 +6170,47 @@ mod tests {
         assert!(!w.arts.get(0).heat);
     }
 
+    /// A Mega Burst out of a combo makes the next Heat Drive an Excel Drive:
+    /// stronger at any life, and none of it burns.
+    #[test]
+    fn an_excel_drive_comes_after_a_mega_burst() {
+        for hurt in [true, false] {
+            let Some(mut w) = world() else { return };
+            (w.combat.heat_drive, w.combat.excel_drive) = (true, true);
+            mid_combo(&mut w);
+            if !hurt {
+                w.players[1].move_type = MoveType::I;
+            }
+            w.players[1].life = w.players[1].life_max / 2;
+            let tag = Buttons {
+                t: true,
+                ..Default::default()
+            };
+            w.step(&[Buttons::default(), tag]);
+            w.step(&[]);
+            w.step(&[Buttons::default(), tag]);
+            assert_eq!(w.arts.get(1).excel_ready, hurt);
+            run(&mut w, 240, Buttons::default());
+            // (P2 faces left: back is right)
+            let b = Buttons {
+                l: w.players[1].facing > 0.0,
+                r: w.players[1].facing < 0.0,
+                s: true,
+                ..Default::default()
+            };
+            for _ in 0..25 {
+                w.step(&[Buttons::default(), b]);
+            }
+            let a = w.arts.get(1);
+            assert_eq!((a.heat, a.excel), (true, hurt));
+            w.players[1].life = w.players[1].life_max * 3 / 4;
+            let (left, more) = (w.players[1].life, if hurt { 125 } else { 100 });
+            assert_eq!(w.arts_damage(1, 0, 100), more);
+            run(&mut w, 100, Buttons::default());
+            assert_eq!(w.players[1].life == left, hurt);
+        }
+    }
+
     #[test]
     fn a_parry_takes_the_hit() {
         use crate::arts::Hold;

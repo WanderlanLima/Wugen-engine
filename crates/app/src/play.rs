@@ -439,6 +439,7 @@ pub struct CombatRules {
     pub rush_impact: bool,
     pub flow_grid: bool,
     pub vow: bool,
+    pub excel_drive: bool,
     #[serde(default)]
     pub roman_cancel: bool,
     #[serde(default)]
@@ -532,6 +533,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             rush_impact: c.rush_impact,
             flow_grid: c.flow_grid,
             vow: c.vow,
+            excel_drive: c.excel_drive,
             roman_cancel: c.roman_cancel,
             heat_drive: c.heat_drive,
             fury: c.fury,
@@ -1678,6 +1680,7 @@ impl Match {
                 rush_impact: cfg.game.rush_impact,
                 flow_grid: cfg.game.flow_grid,
                 vow: cfg.game.vow,
+                excel_drive: cfg.game.excel_drive,
                 roman_cancel: cfg.game.roman_cancel,
                 heat_drive: cfg.game.heat_drive,
                 fury: cfg.game.fury,
@@ -3993,6 +3996,7 @@ impl Match {
                         Announce::FlowState => "fight.flow_state",
                         Announce::RomanCancel => "fight.roman_cancel",
                         Announce::HeatDrive => "fight.heat_drive",
+                        Announce::ExcelDrive => "fight.excel_drive",
                         Announce::HeatOver => "fight.heat_over",
                         Announce::BloodRage => "fight.blood_rage",
                         Announce::CriticalArt => "fight.critical_art",

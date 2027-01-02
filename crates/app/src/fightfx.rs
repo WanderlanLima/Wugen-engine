@@ -245,6 +245,7 @@ impl FightFx {
             Announce::Dash => [0.15, 1.0, 0.95],
             Announce::HeatDash => [1.0, 0.2, 0.15],
             Announce::ImpactStart => [1.0, 0.35, 0.85],
+            Announce::ExcelDrive => [0.15, 1.0, 0.95],
             Announce::FlowState => [0.5, 0.95, 1.0],
             Announce::ImpactCounter => [1.0, 0.75, 0.15],
             _ => return,
