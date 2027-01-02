@@ -1054,6 +1054,22 @@ pub fn run(argv: Vec<String>) -> anyhow::Result<()> {
             }
             Ok(())
         }
+        // what came of every move (CONFERIR GOLPES, for a whole catalogue)
+        Some("moves") => {
+            let at = args.iter().position(|a| a == "--root");
+            let root = at.and_then(|i| args.get(i + 1).cloned());
+            let name = args.get(1).filter(|a| !a.starts_with("--"));
+            let name =
+                name.ok_or_else(|| anyhow::anyhow!("usage: rugen moves <char> [--root dir]"))?;
+            let lib = library(root.as_deref());
+            let entry = lib.find_char(name);
+            let entry = entry.ok_or_else(|| anyhow::anyhow!("character {name:?} not found"))?;
+            let (dir, m) = lib.prepare_char(&entry)?;
+            for (name, v) in movecheck::check(&m.def_path(&dir), &lib.data_dir(), &mut |_| true)? {
+                println!("{v:?}\t{name}");
+            }
+            Ok(())
+        }
         Some("check") => {
             let opt = |name: &str| {
                 args.iter()
