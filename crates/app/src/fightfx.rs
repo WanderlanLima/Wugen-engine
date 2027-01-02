@@ -9,6 +9,7 @@ use crate::config::Video;
 use rugen_cns::state::MoveType;
 use rugen_render::Renderer;
 use rugen_sim::World;
+use rugen_sim::stun::Announce;
 
 /// Ticks an ink splash lasts, and how many show at most.
 const INK_TIME: i32 = 18;
@@ -23,6 +24,8 @@ const STAIN_TIME: i32 = 900;
 /// The super zoom: how much closer, and the ticks of the ghosts' slide.
 const ZOOM: f32 = 0.22;
 const GHOST_TIME: i32 = 24;
+/// Ticks the streaks of a dash last.
+const GUST_TIME: i32 = 20;
 const BLOOD: [f32; 3] = [0.62, 0.02, 0.05];
 const INK: [f32; 3] = [0.05, 0.05, 0.06];
 /// The splash of each side's colour (the module's orange and blue).
@@ -40,6 +43,16 @@ struct Splash {
     flip: [bool; 2],
     size: f32,
     color: [f32; 3],
+    age: i32,
+}
+
+/// A dash or a cancel sets off: streaks past the fighter, and a ring.
+struct Gust {
+    pos: [f32; 2],
+    dir: f32,
+    color: [f32; 3],
+    /// Where each streak is: along, up (of the fighter's own), and how long.
+    streaks: Vec<[f32; 3]>,
     age: i32,
 }
 
@@ -83,6 +96,7 @@ pub struct FightFx {
     seen: Vec<Seen>,
     shapes: Vec<Vec<Run>>,
     splashes: Vec<Splash>,
+    gusts: Vec<Gust>,
     drops: Vec<Drop>,
     stains: Vec<Stain>,
     close: Option<Close>,
@@ -100,6 +114,7 @@ impl FightFx {
             seen: Vec::new(),
             shapes: Vec::new(),
             splashes: Vec::new(),
+            gusts: Vec::new(),
             drops: Vec::new(),
             stains: Vec::new(),
             close: None,
@@ -175,6 +190,7 @@ impl FightFx {
             self.round = w.round.round_no;
             self.seen.clear();
             self.splashes.clear();
+            self.gusts.clear();
             self.drops.clear();
             self.stains.clear();
             self.close = None;
@@ -218,6 +234,46 @@ impl FightFx {
                 self.bleed(at, -p.facing, p.ground * s + lift, u);
             }
         }
+    }
+
+    /// The dash gauge's moves, in their colours.
+    pub fn rush(&mut self, w: &World, side: usize, kind: Announce) {
+        let color = match kind {
+            Announce::DashCancel => [0.2, 1.0, 0.25],
+            Announce::DashCancelEx => [1.0, 0.85, 0.1],
+            Announce::DashCounter => [0.2, 0.6, 1.0],
+            Announce::Dash => [0.15, 1.0, 0.95],
+            Announce::HeatDash => [1.0, 0.2, 0.15],
+            _ => return,
+        };
+        let Some(p) = w.side_leader(side).map(|i| &w.players[i]) else {
+            return;
+        };
+        if w.in_free() {
+            return;
+        }
+        let (i, s) = (w.side_leader(side).unwrap_or(0), w.data_scale(p.data));
+        let mid = w.data[p.data].konst("size.mid.pos.y").unwrap_or(-60.0);
+        let streaks = (0..16)
+            .map(|_| {
+                [
+                    self.dice() * 110.0 - 30.0,
+                    self.dice() * 96.0 - 48.0,
+                    25.0 + 60.0 * self.dice(),
+                ]
+            })
+            .collect();
+        self.gusts.push(Gust {
+            pos: [
+                p.pos[0] * s,
+                (p.pos[1] + mid) * s + w.lane(i) * w.depth_unit(),
+            ],
+            // (they blow against the way it goes)
+            dir: if p.vel[0] < 0.0 { p.facing } else { -p.facing },
+            color,
+            streaks,
+            age: 0,
+        });
     }
 
     fn splash(&mut self, at: [f32; 2], hurt: f32, side: usize, u: f32) {
@@ -266,6 +322,10 @@ impl FightFx {
     }
 
     fn age(&mut self, u: f32) {
+        self.gusts.retain_mut(|g| {
+            g.age += 1;
+            g.age < GUST_TIME
+        });
         self.splashes.retain_mut(|s| {
             s.age += 1;
             s.age < INK_TIME
@@ -373,6 +433,35 @@ impl FightFx {
                 c,
             );
         }
+        for g in &self.gusts {
+            let t = g.age as f32 / GUST_TIME as f32;
+            let [cr, cg, cb] = g.color;
+            let (x, y) = (g.pos[0], floor + g.pos[1]);
+            for (k, [along, up, long]) in g.streaks.iter().enumerate() {
+                let near = x + g.dir * (along + 130.0 * t) * u;
+                let far = near + g.dir * long * (1.0 - 0.5 * t) * u;
+                let half = (if k % 3 == 0 { 1.1 } else { 0.55 }) * u;
+                let at = y + up * u;
+                r.rect(
+                    [near.min(far), at - half],
+                    [near.max(far), at + half],
+                    [cr, cg, cb, 0.85 * (1.0 - t)],
+                );
+            }
+            // the ring it breaks through, seen from the side
+            let size = (18.0 + 40.0 * (1.0 - (1.0 - t) * (1.0 - t))) * u;
+            let dot = 1.3 * u;
+            for k in 0..56 {
+                let a = k as f32 / 56.0 * std::f32::consts::TAU;
+                let px = x + (g.dir * 14.0 * t) * u + libm::cosf(a) * size * 0.28;
+                let py = y + libm::sinf(a) * size;
+                r.rect(
+                    [px - dot, py - dot],
+                    [px + dot, py + dot],
+                    [cr, cg, cb, 0.7 * (1.0 - t)],
+                );
+            }
+        }
     }
 
     /// Over the fighters.
@@ -436,6 +525,24 @@ mod tests {
             w.step(&[]);
         }
         Some(w)
+    }
+
+    #[test]
+    fn a_dash_blows_past_and_is_gone() {
+        let Some(w) = world() else { return };
+        let mut fx = FightFx::new(&Video::default());
+        fx.observe(&w);
+        fx.rush(&w, 0, Announce::Parry);
+        assert!(fx.gusts.is_empty());
+        for kind in [Announce::DashCancel, Announce::Dash] {
+            fx.rush(&w, 0, kind);
+        }
+        assert_eq!(fx.gusts.len(), 2);
+        assert_ne!(fx.gusts[0].color, fx.gusts[1].color);
+        for _ in 0..GUST_TIME {
+            fx.observe(&w);
+        }
+        assert!(fx.gusts.is_empty());
     }
 
     #[test]

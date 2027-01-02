@@ -435,6 +435,8 @@ pub struct CombatRules {
     #[serde(default)]
     pub dash_cancel: bool,
     #[serde(default)]
+    pub rush_dash: bool,
+    #[serde(default)]
     pub roman_cancel: bool,
     #[serde(default)]
     pub heat_drive: bool,
@@ -523,6 +525,7 @@ impl From<CombatRules> for rugen_sim::stun::Combat {
             wall_hit: c.wall_hit,
             critical: c.critical,
             dash_cancel: c.dash_cancel,
+            rush_dash: c.rush_dash,
             roman_cancel: c.roman_cancel,
             heat_drive: c.heat_drive,
             fury: c.fury,
@@ -1665,6 +1668,7 @@ impl Match {
                 wall_hit: cfg.game.wall_hit,
                 critical: cfg.game.critical,
                 dash_cancel: cfg.game.dash_cancel,
+                rush_dash: cfg.game.rush_dash,
                 roman_cancel: cfg.game.roman_cancel,
                 heat_drive: cfg.game.heat_drive,
                 fury: cfg.game.fury,
@@ -3942,6 +3946,7 @@ impl Match {
                 Event::Announce { side, kind } => {
                     use rugen_sim::stun::Announce;
                     self.cues.rule(kind);
+                    self.fx.rush(&self.world, side, kind);
                     if let Announce::Season(n) = kind {
                         self.banner = Some((crate::perkhud::season_name(n), 90));
                         continue;
@@ -3967,6 +3972,10 @@ impl Match {
                         Announce::Burnout => "fight.burnout",
                         Announce::GaugeReady => "fight.gauge_ready",
                         Announce::DashCancel => "fight.dash_cancel",
+                        Announce::DashCancelEx => "fight.dash_cancel_ex",
+                        Announce::DashCounter => "fight.dash_counter",
+                        Announce::Dash => "fight.rush_dash",
+                        Announce::HeatDash => "fight.heat_dash",
                         Announce::RomanCancel => "fight.roman_cancel",
                         Announce::HeatDrive => "fight.heat_drive",
                         Announce::HeatOver => "fight.heat_over",

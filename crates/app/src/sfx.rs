@@ -73,7 +73,11 @@ fn effects(kind: Announce) -> &'static [Key] {
         Announce::Critical => &[(100, 45), (110, 51)],
         Announce::Burnout => &[(100, 22)],
         Announce::GaugeReady => &[(100, 34)],
-        Announce::DashCancel => &[(100, 33)],
+        Announce::DashCancel
+        | Announce::DashCancelEx
+        | Announce::DashCounter
+        | Announce::Dash
+        | Announce::HeatDash => &[(100, 33)],
         Announce::RomanCancel => &[(110, 43)],
         Announce::HeatDrive => &[(100, 48)],
         Announce::HeatOver => &[(100, 49)],
@@ -276,6 +280,7 @@ mod tests {
             Announce::Burnout,
             Announce::GaugeReady,
             Announce::DashCancel,
+            Announce::Dash,
             Announce::RomanCancel,
             Announce::HeatDrive,
             Announce::HeatOver,

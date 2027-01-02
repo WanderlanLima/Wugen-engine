@@ -45,6 +45,7 @@ pub mod scale;
 pub mod sctrl;
 pub mod skills;
 pub mod skip;
+pub mod sprint;
 pub mod stun;
 pub mod support;
 pub mod team;

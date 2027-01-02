@@ -60,6 +60,8 @@ pub struct Combat {
     pub critical: bool,
     /// Dash and Roman Cancels (they spend the dash gauge).
     pub dash_cancel: bool,
+    /// A held attack and two taps to a side ([`crate::sprint`]).
+    pub rush_dash: bool,
     pub roman_cancel: bool,
     pub heat_drive: bool,
     /// Blood Rage, Critical Art and the comeback's full power.
@@ -146,6 +148,7 @@ impl Combat {
     pub fn gauge(&self) -> bool {
         self.burst
             || self.dash_cancel
+            || self.rush_dash
             || self.roman_cancel
             || self.parry
             || self.dramatic_dodge
@@ -220,6 +223,12 @@ pub enum Announce {
     Burnout,
     GaugeReady,
     DashCancel,
+    /// The same out of a hyper, and out of a block.
+    DashCancelEx,
+    DashCounter,
+    Dash,
+    /// A dash in a Blood Rage.
+    HeatDash,
     RomanCancel,
     HeatDrive,
     HeatOver,

@@ -20,7 +20,7 @@
 //!   damage and hold the target 5 ticks longer.
 //! - **Dash cancel** (`VP_RushCancel`): forward, forward as an attack
 //!   connects runs out of it for 200 (400 from a hyper); while blocking it
-//!   breaks out of the block. **Roman cancel** (`VP_Roman`): forward and
+//!   breaks out of the block. Green, yellow or blue trail. **Roman cancel** (`VP_Roman`): forward and
 //!   START ends the attack on the spot for 500 while the target hangs. A
 //!   combo stretched with either does less and less damage.
 //! - **Heat Drive** (`VP_HeatDrive`): hold back and START with a quarter of
@@ -154,6 +154,9 @@ pub enum Hold {
     Dodge,
     /// The Critical Blow ([`crate::breaks`]).
     Blow,
+    /// The Dash, forward and back ([`crate::sprint`]).
+    Dash,
+    BackDash,
 }
 
 impl Hold {
@@ -180,7 +183,7 @@ pub struct Art {
     full: bool,
     cool: i32,
     /// Ticks in the hold.
-    time: i32,
+    pub(crate) time: i32,
     /// Hits taken when it hit the wall.
     wall_hits: i32,
     pub(crate) walls: u8,
@@ -220,6 +223,14 @@ pub struct Art {
     pub(crate) links: crate::links::Links,
     pub(crate) rush: crate::rush::Rush,
     pub breaks: crate::breaks::Breaks,
+    pub(crate) sprint: crate::sprint::Sprint,
+}
+
+impl Art {
+    /// A dash cancel waits for the hit pause.
+    pub(crate) fn dash_pending(&self) -> bool {
+        self.dash_cmd > 0 && self.contact > 0
+    }
 }
 
 impl Default for Art {
@@ -261,6 +272,7 @@ impl Default for Art {
             links: Default::default(),
             rush: Default::default(),
             breaks: Default::default(),
+            sprint: Default::default(),
         }
     }
 }
@@ -288,7 +300,7 @@ impl Arts {
         (a.hold, a.time) = (hold, 0);
     }
 
-    fn at(&mut self, i: usize) -> &mut Art {
+    pub(crate) fn at(&mut self, i: usize) -> &mut Art {
         if self.list.len() <= i {
             self.list.resize(i + 1, Art::default());
         }
@@ -470,6 +482,9 @@ impl World {
             }
             if c.dash_cancel {
                 self.dash_step(i);
+            }
+            if c.rush_dash {
+                self.sprint_step(i);
             }
             if c.roman_cancel {
                 self.roman_step(i);
@@ -831,6 +846,7 @@ impl World {
             Hold::ThrowOut => self.throw_out_hold(i, t),
             Hold::Dodge => self.dodge_hold(i, t),
             Hold::Blow => self.blow_hold(i, t),
+            Hold::Dash | Hold::BackDash => self.sprint_hold(i, t, hold == Hold::BackDash),
         }
         true
     }
@@ -1200,6 +1216,7 @@ impl World {
         a.gauge = (a.gauge - cost).max(0.0);
         (a.cool, a.dash_cmd, a.contact) = (k::COOLDOWN, 0, 0);
         a.ai_dash = k::AI_DASH_WAIT;
+        a.sprint.forget();
         self.cancel_flash(i);
         // (forward is still held: a run needs to know)
         let input = self.players[i].input.clone();
@@ -1233,7 +1250,15 @@ impl World {
         if air {
             p.vel[1] = p.vel[1].min(0.0);
         }
-        self.art_say(i, Announce::DashCancel);
+        let (trail, said) = if block {
+            (&crate::sprint::COUNTER, Announce::DashCounter)
+        } else if hyper {
+            (&crate::sprint::CANCEL_EX, Announce::DashCancelEx)
+        } else {
+            (&crate::sprint::CANCEL, Announce::DashCancel)
+        };
+        self.leave_trail(i, trail);
+        self.art_say(i, said);
     }
 
     fn roman_step(&mut self, i: usize) {

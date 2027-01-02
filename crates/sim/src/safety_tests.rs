@@ -278,6 +278,7 @@ fn fuzzed_controllers_never_panic() {
         w.combat.wall_hit = true;
         w.combat.critical = true;
         w.combat.dash_cancel = true;
+        w.combat.rush_dash = true;
         w.combat.roman_cancel = true;
         w.combat.heat_drive = true;
         w.combat.fury = true;
