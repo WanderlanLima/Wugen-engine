@@ -1345,3 +1345,12 @@ aceitam quatro; faltam os quatro lugares no servidor e a escolha de time na sala
 - Nessas lutas vale `colours`: dois lutadores iguais nunca usam a mesma cor. A escolha de
   cor dos lutadores do BEYOND continua, e cada jogador confirma com START (sem ele, 30 s).
 - Versão online `-w5`: não luta com quem está na `-w4`.
+
+### Conferência do catálogo: 304 mapas 2D e 495 lutadores (02/01/2027)
+
+- Rodada no GitHub (ramo temporário `confere-catalogo`): cada mapa com uma luta andando até as duas pontas, cada lutador com `rugen moves` e uma luta da CPU. Nenhum trava nem fecha o jogo.
+- `[StageInfo] zoffsetlink` era ignorado: o chão ficava fora do lugar e os lutadores sumiam da tela (`Stage::floor_link`).
+- A tela e os lutadores param onde o desenho do mapa acaba (`World::picture_ends`, `held_view`): de 39 mapas com faixa preta ou rosa nas pontas sobraram 5, quatro deles escuros por desenho.
+- Fundo que rola na vertical e piso em perspectiva não somem mais depois de um tempo; `debugbg` não pinta mais de rosa.
+- Valentine_Mansion, WHP-Egypt e T2DevilKaz continuam com partes pretas: o autor os desenhou para tela estreita.
+- A simulação mudou: `ONLINE_VERSION` w6.
