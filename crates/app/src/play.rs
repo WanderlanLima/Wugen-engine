@@ -1378,6 +1378,8 @@ pub struct Match {
     pub stats_recorded: bool,
     /// TRAINING tools (hitboxes, ...): drawing and the dummy's inputs only.
     pub training: Option<crate::training::Training>,
+    /// Both players' two taps to a side.
+    dash_taps: [Option<crate::dashtap::DashTap>; 2],
     /// A CHALLENGE run's strip over the fight (left, right), set by the shell.
     pub run_hud: Option<(String, String)>,
     /// The training lab's world edits in force (see [`crate::training::Edits`]).
@@ -1907,6 +1909,7 @@ impl Match {
             arena_caps: [["X".into(), "B".into()], ["X".into(), "B".into()]],
             stats_recorded: false,
             training: None,
+            dash_taps: [None, None],
             run_hud: None,
             edits: Default::default(),
             clock_before: None,
@@ -2340,6 +2343,15 @@ impl Match {
                     *cursor += 1;
                 }
                 None => self.leave = true,
+            }
+        }
+        // (an arena's floor has runs of its own)
+        if self.stream.is_none() && self.playback.is_none() && !self.world.in_free() {
+            for (i, (b, taps)) in inputs.iter_mut().zip(&mut self.dash_taps).enumerate() {
+                let p = self.world.side_leader(i).unwrap_or(i);
+                let data = &self.world.data[self.world.players[p].data];
+                let taps = taps.get_or_insert_with(|| crate::dashtap::DashTap::new(&data.cmd));
+                *b = taps.feed(*b);
             }
         }
         // TRAINING: the dummy's inputs (recording, playback, guard); never

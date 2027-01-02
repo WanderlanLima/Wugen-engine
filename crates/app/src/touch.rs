@@ -82,11 +82,9 @@ pub(crate) const BUTTONS: [(usize, &str); 9] = [
 /// A finger counts for a button up to this many radii from its centre:
 /// neighbours overlap, so one thumb between A and B presses both.
 const REACH: f32 = 1.25;
-/// Stick travel (in radii) before a direction is held.
-const STICK_DEAD: f32 = 0.25;
-/// An arena's: two taps run, and a thumb that never lifts seldom comes all
-/// the way back between them.
-const ARENA_DEAD: f32 = 0.36;
+/// Stick travel (in radii) before a direction is held: two taps run, and a
+/// thumb that never lifts seldom comes all the way back between them.
+const STICK_DEAD: f32 = 0.36;
 
 /// Radius of a macro's button at size 1 (of the pad's unit).
 const MACRO_R: f32 = 0.07;
@@ -409,12 +407,7 @@ impl Layout {
     /// The direction bits (up, down, left, right) of a finger on the stick.
     fn stick_bits(&self, x: f32, y: f32) -> u16 {
         let (dx, dy) = (x - self.stick.x, y - self.stick.y);
-        let dead = if self.arena.is_some() {
-            ARENA_DEAD
-        } else {
-            STICK_DEAD
-        };
-        if self.stick.dist(x, y) < self.stick.r * dead {
+        if self.stick.dist(x, y) < self.stick.r * STICK_DEAD {
             return 0;
         }
         // eight equal sectors: an axis counts past tan(22.5 deg) of the other

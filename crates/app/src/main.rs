@@ -82,6 +82,7 @@ mod control;
 mod cups;
 mod cupsave;
 mod cupscreen;
+mod dashtap;
 mod debugger;
 mod deck;
 mod dojogen;
