@@ -1317,3 +1317,10 @@ humanos contra duas CPUs online; 4: quatro humanos). Só a 1 está feita.
   Simul). Caído não entra na câmera enquanto o parceiro luta.
 - Barras do Strike: a grande é `World::shown_leader` (o jogador, e quem está na mira).
 - Online: a câmera ainda é uma só e o direcional anda conforme ela.
+
+### 2 CONTRA 2 depois do primeiro teste (02/01/2027)
+
+- A câmera fica com o lutador do jogador e, se couber, o inimigo que ele enfrenta (`foes_picture`, `CLOSE`, `OWN` em `free.rs`); os outros viram setas na borda.
+- Uma pausa dramática prende só quem a fez e o adversário dele (`halts`), por no máximo `SHORT` ticks; zoom e tela escura não valem no 2x2. Medido em CI: o jogador ficava parado em 8 a 10% da luta, agora 2 a 3%.
+- O próprio lutador tem anel verde cheio no chão, barra e seta verdes; parceiro azul, inimigo mirado vermelho (`elements::rings`, `draw_foes`).
+- O registro do celular (`logs/rugen.log`) passa a ter uma linha de FPS a cada 600 quadros de luta.

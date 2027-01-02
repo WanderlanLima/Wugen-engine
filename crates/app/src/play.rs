@@ -4768,7 +4768,12 @@ impl Match {
         let cam_x = cam_x + shake[0];
         let cam_y = view.y + shake[1];
         let zoom = view.zoom * self.zoom;
-        let bg_tint = tint(self.world.bgpalfx.sample());
+        // (two a side nothing darkens the floor: four are to be told apart)
+        let bg_tint = if self.world.free_team() {
+            Tint::default()
+        } else {
+            tint(self.world.bgpalfx.sample())
+        };
         // every root player's 9000,0 (team partners get small faces)
         let portraits: Vec<_> = (0..self.world.players.len())
             .map(|i| {
@@ -4881,6 +4886,9 @@ impl Match {
             ),
         }
         let mut brightness = self.world.superbrightness;
+        if self.world.free_team() {
+            brightness = brightness.max(0.8);
+        }
         if let Some(c) = close.filter(|_| !no_bg) {
             let size = [screen_w, screen_h];
             let taken = self.draw_super_card(r, c, &hud, u, size, lifebar.as_mut());
