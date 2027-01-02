@@ -20,12 +20,15 @@ pub struct Buttons {
     /// TAG (team Tag matches only, bit 12; bit 11 is the app's START):
     /// never reaches the command buffer.
     pub t: bool,
+    /// Another enemy to fight, in an arena with more than one ([`crate::foes`],
+    /// bit 13): never reaches the command buffer either.
+    pub f: bool,
 }
 
 impl Buttons {
     pub fn bits(self) -> u16 {
-        let tag = u16::from(self.t) << 12;
-        tag | [
+        let more = u16::from(self.t) << 12 | u16::from(self.f) << 13;
+        more | [
             self.u, self.d, self.l, self.r, self.a, self.b, self.c, self.x, self.y, self.z, self.s,
         ]
         .iter()
@@ -47,6 +50,7 @@ impl Buttons {
             z: g(9),
             s: g(10),
             t: g(12),
+            f: g(13),
         }
     }
 }
@@ -412,6 +416,7 @@ impl AiInput {
             z: self.zt != 0,
             s: self.st != 0,
             t: false,
+            f: false,
         }
     }
 }

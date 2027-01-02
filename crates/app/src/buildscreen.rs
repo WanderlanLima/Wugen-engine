@@ -320,8 +320,7 @@ impl BuildPage {
                     self.at -= 1;
                     return None;
                 }
-                let mode = self.fight.take()?.0.mode?;
-                return Some(Transition::Select(mode));
+                return self.fight.take()?.0.pick_again();
             }
             _ => {}
         }

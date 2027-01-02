@@ -421,6 +421,7 @@ pub(crate) struct Walker {
     pub y: f32,
     pub bout: crate::brawl::Bout,
     pub pad: crate::pad::Pad,
+    pub aim: crate::foes::Aim,
     /// Where the stick points on the floor (length 1, or 0).
     pub stick: [f32; 2],
     crouch: bool,
@@ -716,6 +717,9 @@ impl World {
             b = Buttons::default();
         }
         let ai = self.players[i].ai_level > 0;
+        if !ai && self.round.round_state() == 2 {
+            self.foes_input(i, &mut b);
+        }
         if (self.free.keys || ai) && self.round.round_state() == 2 {
             self.prop_button(i, &mut b);
         }
@@ -725,7 +729,7 @@ impl World {
         if self.round.round_state() != 2 {
             (w.step, w.tap_time) = (0, 0);
             *self.walker_mut(i) = w;
-            b.t = false;
+            (b.t, b.f) = (false, false);
             return b;
         }
         let keys = self.free.keys && !ai;
@@ -858,6 +862,7 @@ impl World {
             return;
         }
         self.brawl_step();
+        self.foes_step();
         self.elements_step();
         for i in 0..self.players.len() {
             let p = &self.players[i];
@@ -1421,6 +1426,7 @@ impl World {
                         && !p.standby
                         && p.helper_index == 0
                         && p.player_type
+                        && w.foes_shown(i)
                         && (hidden || !p.asserted(assert::INVISIBLE))
                 })
                 .collect()
@@ -1443,11 +1449,16 @@ impl World {
         let still = scene || self.supertime > 0 || self.pausetime > 0;
         let kind = usize::from(self.in_brawl());
         let feel = self.free.feel;
+        let first = if self.free_team() {
+            self.followed(&who)
+        } else {
+            0
+        };
         if feel.still {
             let off = wrap(STILL_YAW[kind] + feel.turn - cam.yaw);
             let k = if cam.placed { STILL_TURN } else { 1.0 };
             cam.yaw = wrap(cam.yaw + off * k);
-        } else if let (Some(&a), false) = (who.first(), still || cam.lost > 0)
+        } else if let (Some(&a), false) = (who.get(first), still || cam.lost > 0)
             && let Some(b) = self.nearest_enemy(a)
             && self.free_dist(a, b) > 40.0 * u
         {
@@ -1583,7 +1594,12 @@ impl World {
     /// Whom the camera follows: the player, else the first there is.
     fn followed(&self, who: &[usize]) -> usize {
         let own = who.iter().position(|&i| self.players[i].ai_level == 0);
-        own.unwrap_or(0)
+        // (or its partner, once it is down)
+        own.or_else(|| {
+            let side = self.foes_side()?;
+            who.iter().position(|&i| self.players[i].team == side)
+        })
+        .unwrap_or(0)
     }
 
     /// Who of `who` (`seen`: their feet and height) shows in one picture with
@@ -1597,7 +1613,15 @@ impl World {
         }
         shows[main] = true;
         let mut rest: Vec<usize> = (0..who.len()).filter(|&k| k != main).collect();
-        let far = |k: usize| self.free_dist(who[main], who[k]);
+        // (the one it fights comes before all others)
+        let foe = self.free_foe(who[main]);
+        let far = |k: usize| {
+            if foe == Some(who[k]) {
+                -1.0
+            } else {
+                self.free_dist(who[main], who[k])
+            }
+        };
         rest.sort_by(|&a, &b| far(a).total_cmp(&far(b)));
         let share = if cam.lost > 0 { BACK_IN } else { 1.0 };
         for k in rest {
@@ -1633,7 +1657,11 @@ impl World {
         let who: Vec<usize> = (0..self.players.len())
             .filter(|&i| {
                 let p = &self.players[i];
-                !p.removed && !p.standby && p.helper_index == 0 && p.player_type
+                !p.removed
+                    && !p.standby
+                    && p.helper_index == 0
+                    && p.player_type
+                    && self.foes_shown(i)
             })
             .collect();
         who.get(self.followed(&who)).copied()

@@ -3378,10 +3378,7 @@ impl UiScreen {
                     Some(Transition::Online)
                 }
                 "rematch" => Some(Transition::Fight(r.setup.clone())),
-                "select" => Some(match r.setup.mode {
-                    Some(m) => Transition::Select(m),
-                    None => Transition::Title,
-                }),
+                "select" => Some(r.setup.pick_again().unwrap_or(Transition::Title)),
                 "continue" => Some(Transition::Continue),
                 "title" | "back" => Some(Transition::Title),
                 "quit" => Some(Transition::Quit),
@@ -3637,6 +3634,12 @@ impl UiScreen {
                 "options" => Transition::Options,
                 _ => return None,
             }),
+            // two against two in a 3D arena
+            "duo" => Some(crate::special::duo(if arg == "brawl" {
+                Mode::Brawl
+            } else {
+                Mode::Free
+            })),
             "adjust" => {
                 self.adjust(arg, arg2.parse().unwrap_or(1), false);
                 self.refresh_data(sys);

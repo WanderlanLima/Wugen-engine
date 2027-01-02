@@ -209,6 +209,11 @@ impl Default for Pad {
 }
 
 impl Pad {
+    /// Was the jump down already last tick?
+    pub(crate) fn jumped(&self) -> bool {
+        Buttons::from_bits(self.held).t
+    }
+
     /// Two taps of the stick begin a run, letting go ends it.
     fn stick_taps(&mut self, now: Buttons, was: Buttons, hurt: bool) {
         let way = |b: Buttons| {
@@ -289,6 +294,8 @@ pub struct PadView {
     /// it holds.
     pub takes: bool,
     pub throws: bool,
+    /// There is another enemy to ask for ([`crate::foes`]).
+    pub foes: bool,
 }
 
 /// An item on a button.
@@ -333,6 +340,7 @@ impl World {
             form: w.form > 0,
             items: self.item_view(i),
             takes: self.prop_near(i).is_some(),
+            foes: self.foes_many(i),
             throws: self.prop_held(i).is_some(),
         })
     }

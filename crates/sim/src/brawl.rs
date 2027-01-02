@@ -595,7 +595,7 @@ impl World {
             let [hx, hz] = self.brawl_home();
             for i in 0..self.players.len() {
                 let at = self.free_spot(i);
-                let mut to = [hx + at.x * APART, hz + at.z];
+                let mut to = [hx + at.x * APART, hz + at.z + self.foes_beside(i)];
                 if self.ground_at(to).is_none() {
                     to = [hx, hz];
                 }

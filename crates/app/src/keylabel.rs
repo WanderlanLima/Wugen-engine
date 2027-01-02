@@ -11,6 +11,8 @@ use crate::input::{Device, PadKind};
 
 /// Slots in binding order: u d l r a b c x y z s start tag.
 pub const SLOTS: usize = 13;
+/// What guards in a 3D arena.
+pub const GUARD: usize = 8;
 pub const START: usize = 11;
 pub const TAG: usize = 12;
 

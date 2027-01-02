@@ -803,6 +803,9 @@ impl World {
     }
 
     pub fn nearest_enemy(&self, me: usize) -> Option<usize> {
+        if let Some(e) = self.free_foe(me) {
+            return Some(e);
+        }
         let p = &self.players[me];
         self.players
             .iter()

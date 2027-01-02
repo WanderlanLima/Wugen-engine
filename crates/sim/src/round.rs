@@ -632,7 +632,8 @@ impl World {
                 let p = &self.players[i];
                 if p.alive() {
                     *down = false;
-                } else if (self.teams.mode[side] == TeamMode::Simul
+                } else if (!self.in_free()
+                    && self.teams.mode[side] == TeamMode::Simul
                     && self.teams.simul_lose_on_ko
                     && p.ai_level == 0)
                     || (self.teams.mode[side] == TeamMode::Tag && self.teams.tag_lose_on_ko)

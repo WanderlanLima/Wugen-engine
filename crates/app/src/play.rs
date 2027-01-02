@@ -679,6 +679,21 @@ pub struct FightSetup {
     pub life: Option<i32>,
 }
 
+impl FightSetup {
+    /// The fighter select this fight came from, two a side in a 3D arena
+    /// included.
+    pub fn pick_again(&self) -> Option<crate::game::Transition> {
+        use crate::game::{Mode, Transition};
+        let mode = self.mode?;
+        let duo = self.teams.as_ref().is_some_and(TeamSetup::is_team);
+        Some(if duo && matches!(mode, Mode::Free | Mode::Brawl) {
+            crate::special::duo(mode)
+        } else {
+            Transition::Select(mode)
+        })
+    }
+}
+
 /// What a CHALLENGE run changes in one of its fights. Applied to the world
 /// right after it is built (before the first frame), so a replay that
 /// records them plays the fight again exactly.
@@ -4522,6 +4537,56 @@ impl Match {
         }
     }
 
+    /// Two a side in an arena: what life the others have left, over their
+    /// heads, and a mark on the enemy the player is at.
+    fn draw_foes(&self, r: &mut Renderer, u: f32) {
+        let w = &self.world;
+        if !w.free_team() || w.round.round_state() != 2 || w.free_scene_on() {
+            return;
+        }
+        let Some(main) = w.free_main() else { return };
+        let foe = w.free_foe(main);
+        for (i, p) in w.players.iter().enumerate() {
+            let there = !p.removed && !p.standby && p.helper_index == 0 && p.player_type;
+            if i == main || !there || !p.alive() {
+                continue;
+            }
+            let Some((feet, top, _)) = self.player_view(i) else {
+                continue;
+            };
+            let color = if p.team == w.players[main].team {
+                [0.35, 0.8, 1.0, 1.0]
+            } else {
+                [1.0, 0.27, 0.2, 1.0]
+            };
+            let ink = [0.04, 0.04, 0.06, 0.85];
+            let (x, y, half) = (feet[0], top - 8.0 * u, 15.0 * u);
+            let part = (p.life as f32 / p.life_max.max(1) as f32).clamp(0.0, 1.0);
+            r.rect([x - half - u, y - u], [x + half + u, y + 3.0 * u], ink);
+            let end = x - half + half * 2.0 * part;
+            r.rect([x - half, y], [end, y + 2.0 * u], color);
+            if foe != Some(i) {
+                continue;
+            }
+            // an arrowhead that points down at it
+            let tex = r.white();
+            for (g, color) in [(1.4 * u, ink), (0.0, [1.0, 0.85, 0.2, 1.0])] {
+                let (up, low) = (y - 11.0 * u - g, y - 3.0 * u + g);
+                let wide = 6.0 * u + g;
+                r.draw_quad(&rugen_render::Quad {
+                    tex,
+                    pal: None,
+                    corners: [[x - wide, up], [x + wide, up], [x, low], [x, low]],
+                    color,
+                    tint: Tint::default(),
+                    blend: Blend::Alpha,
+                    clip: None,
+                    strips: 1,
+                });
+            }
+        }
+    }
+
     /// An arena's floor is wider than the picture: an arrow by its edge
     /// for everybody who is out of it, and how far away that is.
     fn draw_whereabouts(
@@ -4970,6 +5035,7 @@ impl Match {
         }
         self.fx.draw(r, floor, fx_unit);
         if !self.hud_hidden && !no_bars {
+            self.draw_foes(r, u);
             self.draw_whereabouts(r, &hud, u, [screen_w, screen_h]);
         }
         self.draw_debug_marker(r, u);

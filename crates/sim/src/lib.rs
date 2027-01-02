@@ -24,6 +24,7 @@ pub mod depth;
 pub mod elements;
 pub mod explod;
 pub mod flow;
+pub mod foes;
 pub mod free;
 pub mod fx;
 pub mod ground;

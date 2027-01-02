@@ -8,8 +8,15 @@ use serde_json::{Value, json};
 use crate::control::Lock;
 use crate::lang::{t, tf};
 
-/// The two ways to fight in a 3D arena (`free`, `brawl`): one fight, or the
-/// arcade ladder.
+/// The fighter select for two against two in `mode`'s arena: the player and
+/// a computer against two more.
+pub fn duo(mode: crate::game::Mode) -> crate::game::Transition {
+    let team = (rugen_sim::team::TeamMode::Simul, 2);
+    crate::game::Transition::SelectTeams(mode, [team; 2], [false, true])
+}
+
+/// The ways to fight in a 3D arena (`free`, `brawl`): one fight, two against
+/// two, the arcade ladder, or looking on.
 fn ways(arena: &str, input: &crate::config::Input) -> Value {
     let brawl = arena == "brawl";
     let mut out = vec![
@@ -26,6 +33,23 @@ fn ways(arena: &str, input: &crate::config::Input) -> Value {
                 t("special.arena_keys").to_string()
             },
             "action": format!("mode:{arena}"),
+        }),
+        json!({
+            "id": "duo",
+            "icon": "star",
+            "title": t("special.duo"),
+            "desc": t("special.duo_desc"),
+            "note": if crate::touch::enabled() {
+                t("special.duo_note").to_string()
+            } else {
+                let key = |k| crate::keylabel::cap(input, 0, k, crate::input::Device::Keyboard);
+                let (guard, jump) = (key(crate::keylabel::GUARD), key(crate::keylabel::TAG));
+                tf(
+                    "special.duo_keys",
+                    &[("guard", &guard.plain()), ("jump", &jump.plain())],
+                )
+            },
+            "action": format!("duo:{arena}"),
         }),
         json!({
             "id": "arcade",

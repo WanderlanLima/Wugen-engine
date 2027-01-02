@@ -58,7 +58,7 @@ const fn button(bits: u16, pic: &'static str, word: &'static str, at: [f32; 3]) 
     }
 }
 
-pub(super) const ARENA: [Place; 10] = [
+pub(super) const ARENA: [Place; 11] = [
     button(1 << 4, "btn_a", "A", [240.0, 220.0, 112.0]),
     button(1 << 5, "btn_b", "B", [465.0, 150.0, 90.0]),
     button(1 << 6, "btn_c", "C", [395.0, 390.0, 90.0]),
@@ -74,6 +74,7 @@ pub(super) const ARENA: [Place; 10] = [
     ),
     button(Z | 1 << 10, "btn_item", "", [800.0, 205.0, 60.0]),
     button(Z | 1 << 7, "btn_item", "", [775.0, 355.0, 60.0]),
+    button(1 << 13, "btn_alvo", "special.foe", [145.0, 625.0, 62.0]),
 ];
 /// The letters come first; then the ones with something of their own to show.
 const LETTERS: usize = 3;
@@ -82,6 +83,8 @@ const KI: usize = 6;
 pub(super) const FORM: usize = 7;
 /// The two items.
 pub(super) const ITEMS: std::ops::Range<usize> = 8..10;
+/// Another enemy, where there is a choice.
+pub(super) const FOE: usize = 10;
 /// START, after them.
 pub(super) const START: usize = ARENA.len();
 
@@ -696,6 +699,7 @@ impl Touch {
             let there = match item {
                 Some(None) => 0.0,
                 None if i == FORM => hud.form,
+                None if i == FOE => f32::from(u8::from(view.foes)),
                 _ => 1.0,
             };
             if there <= 0.0 {

@@ -433,7 +433,10 @@ impl Roster {
             looks: Default::default(),
             team: [(TeamMode::Single, 1); 2],
             // a tournament's team comes from its setup
-            teams_ok: matches!(mode, Mode::Versus | Mode::Watch | Mode::Tournament),
+            teams_ok: matches!(
+                mode,
+                Mode::Versus | Mode::Watch | Mode::Tournament | Mode::Free | Mode::Brawl
+            ),
             supports: false,
             support: [None; 2],
             picking: if chooses[0] { 0 } else { 1 },
@@ -3616,6 +3619,9 @@ mod tests {
         let mut c = Roster::new(Mode::Watch, &lib, 4);
         assert!(c.set_teams([(TeamMode::Tag, 9), (TeamMode::Single, 3)]));
         assert_eq!(c.team, [(TeamMode::Tag, 4), (TeamMode::Single, 1)]);
+        // a 3D arena: two a side
+        let mut f = Roster::new(Mode::Free, &lib, 4);
+        assert!(f.set_teams([(TeamMode::Simul, 2); 2]));
         // modes without teams never take them (ARENA, the CHALLENGE runs)
         for m in [Mode::Arcade, Mode::Arena, Mode::Survival, Mode::Training] {
             let mut a = Roster::new(m, &lib, 4);
