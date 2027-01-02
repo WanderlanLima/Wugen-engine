@@ -1,0 +1,79 @@
+name: Elementos
+on:
+  push:
+    branches: [fotos-mede]
+concurrency: {group: fbuild, cancel-in-progress: true}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
+      - name: Medidor
+        run: |
+          python3 - <<'P'
+          f='crates/sim/src/world.rs'; s=open(f).read()
+          for a,k in (('    pub fn set_pause_time(&mut self, i: usize, pausetime: i32, movetime: i32) {\n','pausa'),('    pub fn set_super_pause_time(\n','super')):
+              assert s.count(a)==1
+              s=s.replace(a,'    #[track_caller]\n'+a)
+          a='    pub fn set_pause_time(&mut self, i: usize, pausetime: i32, movetime: i32) {\n'
+          s=s.replace(a,a+'        eprintln!("MEDE pede {} {} {}", std::panic::Location::caller().file().rsplit(\'/\').next().unwrap_or(""), std::panic::Location::caller().line(), pausetime);\n')
+          a='    pub fn step(&mut self, inputs: &[Buttons]) {\n'; assert s.count(a)==1
+          s=s.replace(a,a+"""        let t0 = std::time::Instant::now();
+                  self.step_medido(inputs);
+                  if self.round.round_state() == 2 {
+                      eprintln!("MEDE tick {} {} {}", i32::from(self.players[0].pause_bool), i32::from(self.supertime > 0), t0.elapsed().as_micros());
+                  }
+              }
+              fn step_medido(&mut self, inputs: &[Buttons]) {
+          """)
+          open(f,'w').write(s)
+          P
+      - run: cargo build --locked --release -p rugen
+      - run: reference/fetch.sh mugen && scripts/stage-data.sh && mkdir raiz && cp -r motif raiz/ && cp -r dist/pkgdata raiz/data && cp target/release/rugen raiz/
+      - uses: actions/upload-artifact@v4
+        with: {name: raiz, path: raiz, retention-days: 1, compression-level: 1}
+  foto:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        foto: [dois, dois2]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: raiz, path: raiz}
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libasound2t64 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
+      - name: Fotografar
+        run: |
+          U=https://github.com/WanderlanLima/Wugen-conteudo/releases/download/catalogo; a=Goku; b=Todoroki; Q=${{ matrix.foto }}; Z=BT3_Plains-ecd81804; M=${Z%-*}
+          chmod +x raiz/rugen; mkdir -p raiz/chars raiz/stages fotos; R=$PWD/raiz; F=$PWD/fotos
+          curl -sSfL -o raiz/chars/$a.rgc $U/Goku-162fd39f.rgc & curl -sSfL -o raiz/chars/$b.rgc $U/Todoroki-1939c606.rgc &
+          curl -sSfL -o raiz/stages/$M.rgs $U/$Z.rgs & wait
+          cd raiz; export RUGEN_TOUCH=1 LC_ALL=pt_BR.UTF-8 RUST_LOG=info
+          tap() { echo "$1:down:$1:$2:$3,$(($1+5)):up:$1:$2:$3"; }
+          C="--stage $M --root $R --window 1280x576 --watch --ai 6 --frames 4200"
+          case $Q in dois*) C="$C --team1 simul:$b --team2 simul:$a";; esac
+          case $Q in *2) C="$C --free --seed 9";; *) C="$C --brawl --seed 5";; esac
+          env RUGEN_FRAMESTATS=1 RUGEN_HARNESS_FAST=3 RUGEN_HARNESS_SHOTS=1500 timeout 700 xvfb-run -a -s "-screen 0 1280x720x24" ./rugen play $a $b $C --shot $F/$Q.png > $F/$Q.log 2>&1 || echo "saiu $?"
+          python3 - $F/$Q.log <<'P' | tee $F/resumo.txt
+          import sys,collections
+          n=p=q=0; us=[]; c=collections.Counter(); d=collections.Counter()
+          for l in open(sys.argv[1],errors='replace'):
+              w=l.split()
+              if l.startswith('MEDE tick'): n+=1; p+=int(w[2]); q+=int(w[3]); us.append(int(w[4]))
+              elif l.startswith('MEDE pede'): c[w[2]+':'+w[3]]+=1; d[w[2]+':'+w[3]]+=int(w[4])
+          us.sort(); print('ticks',n,'pausa %.0f%% super %.0f%%'%(100*p/max(n,1),100*q/max(n,1)),'us medio',sum(us)//max(n,1),'p99',us[int(n*.99)] if n else 0)
+          for k,v in d.most_common(16): print('  ',k,c[k],'vezes',v,'ticks')
+          P
+          grep -a "framestats\|FRAMESTATS\|draw calls" $F/$Q.log | tail -5; sed -i '/^MEDE/d' $F/$Q.log
+          cd $F; grep -ahE 'panick|ERROR|WARN' *.log | sort -u | head -20; true
+          ls *.png | sort -V > lista; montage -label '%t' $(cat lista) -resize 480x -tile 4x -geometry +3+3 -quality 80 folha.jpg; for f in *.png; do convert $f -quality 85 ${f%.png}.jpg; done; rm -f *.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "elem-${{ strategy.job-index }}", path: fotos}
