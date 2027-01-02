@@ -1754,6 +1754,142 @@ light = "top"
   scale = 1.52
   text = "{room.wait_line}"
 
+# an open room: its fights and everybody in it
+[[node]]
+kind = "panel"
+visible = "room.open"
+x = 640
+y = 98
+w = 592
+h = 398
+border = 1.5
+border_color = [1.0, 1.0, 1.0, 0.32]
+color = [0.07, 0.09, 0.17, 0.9]
+color_to = [0.031, 0.039, 0.078, 0.93]
+radius = 10
+light = "top"
+
+  [[node.children]]
+  kind = "text"
+  x = 20
+  y = 8
+  w = 552
+  h = 24
+  align = "left"
+  text = "{room.count}"
+  bank = 12
+  font = 2
+  scale = 0.86
+
+  [[node.children]]
+  kind = "list"
+  id = "room_list"
+  x = 8
+  y = 38
+  w = 576
+  h = 352
+  items = "room.rows"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "mate"
+    w = 576
+    h = 58
+    on_press = "{item.action}"
+    border = 1.5
+    border_color = [0.27, 0.34, 0.56, 0.95]
+    border_color_focus = [1.0, 0.88, 0.74, 1.0]
+    color = [0.07, 0.09, 0.17, 0.92]
+    color_focus = [1.0, 0.24, 0.16, 0.62]
+    color_to = [0.031, 0.039, 0.078, 0.92]
+    light = "top"
+    radius = 7
+    across = true
+    color_to_focus = [1.0, 0.24, 0.16, 0.06]
+    glow_focus = [1.0, 0.24, 0.16, 0.65]
+    glow_w = 18
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 6
+      w = 390
+      h = 26
+      align = "left"
+      ellipsis = true
+      text = "{item.name}"
+      bank = 9
+      font = 1
+      scale = 1.52
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 33
+      w = 410
+      h = 18
+      align = "left"
+      ellipsis = true
+      text = "{item.line}"
+      bank = 12
+      font = 2
+      scale = 0.86
+      bank_focus = 9
+      inherit_focus = true
+
+      [[node.children.children.children]]
+      kind = "text"
+      visible = "item.go"
+      anchor = "right"
+      x = 14
+      y = 0
+      h = 28
+      align = "center"
+      pad = 12
+      text = "{item.chip}"
+      bank = 11
+      color = [1.0, 0.24, 0.16, 1.0]
+      font = 2
+      scale = 0.86
+      radius = 4
+      skew = 4.76
+      color_to = [1.0, 0.52, 0.2, 1.0]
+      across = true
+
+      [[node.children.children.children]]
+      kind = "text"
+      visible = "item.busy"
+      anchor = "right"
+      x = 14
+      y = 0
+      h = 28
+      align = "center"
+      pad = 12
+      text = "{item.chip}"
+      bank = 12
+      color = [0.12, 0.15, 0.27, 1.0]
+      font = 2
+      scale = 0.86
+      radius = 4
+      skew = 4.76
+
+      [[node.children.children.children]]
+      kind = "text"
+      visible = "item.you"
+      anchor = "right"
+      x = 14
+      y = 0
+      h = 28
+      align = "center"
+      pad = 12
+      text = "{item.chip}"
+      bank = 12
+      color = [0.12, 0.15, 0.27, 1.0]
+      font = 2
+      scale = 0.86
+      radius = 4
+      skew = 4.76
+
 [[node]]
 kind = "panel"
 visible = "room.host_card.present"
@@ -1993,7 +2129,7 @@ radius = 10
 
 [[node]]
 kind = "panel"
-visible = "room.has"
+visible = "room.one"
 x = 640
 y = 368
 w = 592

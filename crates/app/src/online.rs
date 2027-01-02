@@ -10637,6 +10637,7 @@ mod tests {
             p1: "chars/a.rgc/a.def".into(),
             p2: "chars/b.rgc/b.def".into(),
             stage: None,
+            teams: None,
             seed: 9,
             rules: Rules::default(),
             inputs: vec![[1, 2]; 3],
@@ -10743,6 +10744,7 @@ mod tests {
             p1: kfm.clone(),
             p2: kfm.clone(),
             stage: None,
+            teams: None,
             ai: [0, 0],
             net: Some(NetMode::Stream(crate::watch::Feed::complete(
                 header,
@@ -10782,6 +10784,7 @@ mod tests {
             p1: kfm.clone(),
             p2: kfm.clone(),
             stage: None,
+            teams: None,
             seed: 77,
             rules: rules.clone(),
             inputs: inputs.clone(),

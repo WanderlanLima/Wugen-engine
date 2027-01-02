@@ -1628,6 +1628,125 @@ color = [1.0, 1.0, 1.0, 1.0]
   scale = 2
   text = "{room.wait_line}"
 
+# an open room: its fights and everybody in it
+[[node]]
+kind = "panel"
+visible = "room.open"
+x = 640
+y = 98
+w = 592
+h = 398
+border = 4
+border_color = [0.078, 0.071, 0.063, 1.0]
+color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  x = 20
+  y = 8
+  w = 552
+  h = 24
+  align = "left"
+  text = "{room.count}"
+  alpha = 0.72
+  bank = 9
+  font = 1
+  scale = 1
+
+  [[node.children]]
+  kind = "list"
+  id = "room_list"
+  x = 8
+  y = 38
+  w = 576
+  h = 352
+  items = "room.rows"
+
+    [[node.children.children]]
+    kind = "button"
+    id = "mate"
+    w = 576
+    h = 58
+    on_press = "{item.action}"
+    border = 4
+    border_color = [0.078, 0.071, 0.063, 1.0]
+    border_color_focus = [0.784, 0.063, 0.102, 1.0]
+    color = [1.0, 1.0, 1.0, 1.0]
+    color_focus = [0.976, 0.808, 0.788, 1.0]
+    shadow_focus = [8, 8]
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 6
+      w = 390
+      h = 26
+      align = "left"
+      ellipsis = true
+      text = "{item.name}"
+      bank = 9
+      font = 1
+      scale = 2
+
+      [[node.children.children.children]]
+      kind = "text"
+      x = 16
+      y = 33
+      w = 410
+      h = 18
+      align = "left"
+      ellipsis = true
+      text = "{item.line}"
+      alpha = 0.72
+      bank = 9
+      font = 1
+      scale = 1
+
+      [[node.children.children.children]]
+      kind = "text"
+      visible = "item.go"
+      anchor = "right"
+      x = 14
+      y = 0
+      h = 28
+      align = "center"
+      pad = 12
+      text = "{item.chip}"
+      bank = 11
+      color = [0.784, 0.063, 0.102, 1.0]
+      font = 1
+      scale = 1
+
+      [[node.children.children.children]]
+      kind = "text"
+      visible = "item.busy"
+      anchor = "right"
+      x = 14
+      y = 0
+      h = 28
+      align = "center"
+      pad = 12
+      text = "{item.chip}"
+      bank = 9
+      color = [1.0, 1.0, 1.0, 1.0]
+      font = 1
+      scale = 1
+
+      [[node.children.children.children]]
+      kind = "text"
+      visible = "item.you"
+      anchor = "right"
+      x = 14
+      y = 0
+      h = 28
+      align = "center"
+      pad = 12
+      text = "{item.chip}"
+      bank = 9
+      color = [1.0, 1.0, 1.0, 1.0]
+      font = 1
+      scale = 1
+
 [[node]]
 kind = "panel"
 visible = "room.host_card.present"
@@ -1847,7 +1966,7 @@ color = [0.0, 0.0, 0.0, 0.0]
 
 [[node]]
 kind = "panel"
-visible = "room.has"
+visible = "room.one"
 x = 640
 y = 368
 w = 592

@@ -923,11 +923,10 @@ impl Worker {
         if !self.know_rules() {
             return;
         }
-        if !self.ready_sent && v.side <= 2 {
-            if (theirs.iter()).any(|o| crate::offline_only::is_here(&self.lib, o)) {
-                self.refuse_offline_only();
-                return;
-            }
+        let offline = |o: &String| crate::offline_only::is_here(&self.lib, o);
+        if !self.ready_sent && v.side <= 2 && theirs.iter().any(offline) {
+            self.refuse_offline_only();
+            return;
         }
         let rules = self.fight.clone().unwrap_or_default();
         if !self.ready_sent && rules.catalog_only() && v.side <= 2 {
