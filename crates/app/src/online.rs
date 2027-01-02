@@ -3841,7 +3841,15 @@ impl OnlineScreen {
         };
         let ranked = self.mx.as_ref().is_some_and(|m| m.ranked);
         let need_pick = self.mx.as_ref().is_some_and(|m| m.need_pick);
-        let v = snap.view.clone().unwrap_or_default();
+        let mut v = snap.view.clone().unwrap_or_default();
+        // a team reads by all its names
+        for i in 0..2 {
+            let names: Vec<String> = v.team(i).map(|d| fit(&d.name, 14)).collect();
+            if let Some(c) = v.fighters[i].as_mut().filter(|_| names.len() > 1) {
+                c.decl.name = names.join(" + ");
+            }
+        }
+        let v = v;
         let spectator = v.side > 2;
         let me = usize::from(v.side == 2);
         let opp = 1 - me;
