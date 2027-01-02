@@ -1,0 +1,37 @@
+name: Catalogo
+on:
+  push:
+    branches: [confere-catalogo]
+concurrency: {group: fcat, cancel-in-progress: true}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libasound2-dev
+      - run: cargo build --locked --release -p rugen
+      - run: for i in 1 2 3 4 5 6 7 8; do reference/fetch.sh mugen && break; rm -rf reference/dl; sleep 25; done; scripts/stage-data.sh && mkdir raiz && cp -r motif raiz/ && cp -r dist/pkgdata raiz/data && cp target/release/rugen raiz/ && mkdir raiz/kfm && cp -r reference/mugen-1.1b1/chars/kfm/. raiz/kfm/
+      - uses: actions/upload-artifact@v4
+        with: {name: raiz, path: raiz, retention-days: 1, compression-level: 1}
+  confere:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 18
+      matrix:
+        parte: [x0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: raiz, path: raiz}
+      - run: sudo apt-get update && sudo apt-get install -y xvfb mesa-vulkan-drivers libasound2t64 libxkbcommon-x11-0 libxcursor1 libxi6 libxrandr2 imagemagick
+      - run: bash confere.sh ${{ matrix.parte }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "cat-${{ matrix.parte }}", path: saida, retention-days: 3}
