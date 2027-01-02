@@ -220,6 +220,23 @@ impl std::fmt::Debug for Advanced {
     }
 }
 
+/// Who sits down for a match through the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seats {
+    pub players: usize,
+    /// Who leaves is played on for (an arena of two a side).
+    pub goes_on: bool,
+}
+
+impl Default for Seats {
+    fn default() -> Self {
+        Self {
+            players: 2,
+            goes_on: false,
+        }
+    }
+}
+
 pub struct Netplay {
     session: Session,
     local_handle: usize,
@@ -231,8 +248,12 @@ pub struct Netplay {
     /// Smooth time sync (None: ggrs' frame skips instead).
     pacer: Option<Pacer>,
     mispredict: Mispredictions,
+    /// Who plays (2, or 4), and whether the match goes on without who leaves:
+    /// its input is then [`rugen_sim::seat::gone`].
+    players: usize,
+    goes_on: bool,
     /// Inputs of both players per simulated frame (corrected on rollback),
-    /// for result verification and replays.
+    /// for result verification and replays; of four players two rows a frame.
     log: Vec<[u16; 2]>,
     log_start: Option<u32>,
     /// World checksum every [`rugen_proto::evidence::CHECKSUM_EVERY`]
@@ -295,9 +316,11 @@ impl Netplay {
         socket: RelaySocket,
         local_handle: usize,
         spectators: u8,
+        seats: Seats,
         opts: &Options,
     ) -> Result<Self> {
-        let mut players: Vec<(PlayerType<SocketAddr>, usize)> = (0..2)
+        let count = seats.players.clamp(2, 4);
+        let mut players: Vec<(PlayerType<SocketAddr>, usize)> = (0..count)
             .map(|h| {
                 let kind = if h == local_handle {
                     PlayerType::Local
@@ -309,7 +332,7 @@ impl Netplay {
             .collect();
         if local_handle == 0 {
             for i in 0..spectators {
-                let slot = 2 + i;
+                let slot = count as u8 + i;
                 players.push((PlayerType::Spectator(slot_addr(slot)), slot as usize));
             }
         }
@@ -321,7 +344,8 @@ impl Netplay {
         let mut n = Self::start(socket, &players, local_handle, opts)?;
         n.peer_machine = peer_machine;
         n.uplink = uplink.enabled.then_some(uplink);
-        n.remote = Some(slot_addr(1 - local_handle as u8));
+        n.goes_on = seats.goes_on;
+        n.remote = (count == 2).then(|| slot_addr(1 - local_handle as u8));
         n.turn_meter = meter;
         n.link = Some(link);
         n.exit = Some(exit);
@@ -350,6 +374,8 @@ impl Netplay {
                 ..Default::default()
             },
             skip_frames: 0,
+            players: 2,
+            goes_on: false,
             pacer: opts.time_dilation.then(Pacer::default),
             mispredict: Mispredictions::default(),
             log: Vec::new(),
@@ -384,8 +410,12 @@ impl Netplay {
         local_handle: usize,
         opts: &Options,
     ) -> Result<Self> {
+        let count = players
+            .iter()
+            .filter(|(k, _)| !matches!(k, PlayerType::Spectator(_)))
+            .count();
         let mut b = SessionBuilder::<NetConfig>::new()
-            .with_num_players(2)
+            .with_num_players(count)
             .with_input_delay(opts.input_delay)
             .with_max_prediction_window(opts.max_prediction)
             .with_disconnect_timeout(opts.disconnect_timeout)
@@ -399,11 +429,9 @@ impl Netplay {
             b = b.add_player(*kind, *handle)?;
         }
         let session = b.start_p2p_session(socket)?;
-        Ok(Self::wrap(
-            Session::P2P(Box::new(session)),
-            local_handle,
-            opts,
-        ))
+        let mut n = Self::wrap(Session::P2P(Box::new(session)), local_handle, opts);
+        n.players = count;
+        Ok(n)
     }
 
     /// Local session that rolls back `check_distance` frames every tick and
@@ -482,6 +510,9 @@ impl Netplay {
     /// message, its BYE as the server announced it, or silence on every
     /// path for [`Options::disconnect_timeout`].
     pub fn peer_exit(&self) -> Option<PeerExit> {
+        if self.goes_on {
+            return None;
+        }
         use std::sync::atomic::Ordering::Relaxed;
         if let Some(e) = &self.exit {
             if e.peer_fled.load(Relaxed) {
@@ -532,6 +563,17 @@ impl Netplay {
     /// for P2P; sync tests use both.
     pub fn advance(&mut self, world: &mut World, inputs: [Buttons; 2]) -> Result<Advanced> {
         let mut out = Advanced::default();
+        // who said it leaves is not waited for
+        if let (true, Session::P2P(s), Some(e)) = (self.goes_on, &mut self.session, &self.exit) {
+            let gone = e.gone.load(std::sync::atomic::Ordering::Relaxed);
+            if gone != 0 && s.current_state() == SessionState::Running {
+                for h in (0..self.players).filter(|h| gone & (1 << h) != 0) {
+                    // (an error: it was known)
+                    let _ = s.disconnect_player(h);
+                }
+            }
+        }
+        let goes_on = self.goes_on;
         if self.skip_frames > 0 {
             self.skip_frames -= 1;
             self.stats.skipped += 1;
@@ -559,6 +601,11 @@ impl Netplay {
                         GgrsEvent::NetworkInterrupted { addr, .. }
                         | GgrsEvent::NetworkResumed { addr }
                             if !is_player(addr) => {}
+                        // the computer plays on for it
+                        GgrsEvent::Disconnected { addr } if goes_on => {
+                            self.quality.interrupted = false;
+                            out.notices.push(format!("{addr} left"));
+                        }
                         GgrsEvent::Disconnected { addr } => {
                             self.stats.synchronized = false;
                             self.quality.interrupted = true;
@@ -601,7 +648,7 @@ impl Netplay {
                 if s.current_state() != SessionState::Running {
                     return Ok(out);
                 }
-                s.add_local_input(self.local_handle, inputs[self.local_handle].into())?;
+                s.add_local_input(self.local_handle, inputs[self.local_handle % 2].into())?;
                 match s.advance_frame() {
                     Ok(r) => r,
                     Err(GgrsError::PredictionThreshold) => {
@@ -646,7 +693,8 @@ impl Netplay {
             }
         };
         let mut resimulated = 0;
-        let remote = 1 - self.local_handle.min(1);
+        let remote = usize::from(self.local_handle == 0);
+        let rows = self.players / 2;
         let shown_frame = self.events.highest();
         for req in requests {
             match req {
@@ -670,14 +718,19 @@ impl Netplay {
                             *st == InputStatus::Predicted,
                         );
                     }
-                    let b: Vec<Buttons> = inputs.iter().map(|(i, _)| Buttons::from(*i)).collect();
+                    let b: Vec<Buttons> = inputs
+                        .iter()
+                        .map(|(i, st)| match st {
+                            InputStatus::Disconnected if goes_on => rugen_sim::seat::gone(),
+                            _ => Buttons::from(*i),
+                        })
+                        .collect();
                     let start = *self.log_start.get_or_insert(world.frame);
                     let idx = world.frame.saturating_sub(start) as usize;
-                    self.log.truncate(idx);
-                    self.log.push([
-                        inputs.first().map_or(0, |(i, _)| i.0),
-                        inputs.get(1).map_or(0, |(i, _)| i.0),
-                    ]);
+                    self.log.truncate(idx * rows);
+                    let bits = |k: usize| b.get(k).map_or(0, |b| b.bits());
+                    self.log
+                        .extend((0..rows).map(|r| [bits(r * 2), bits(r * 2 + 1)]));
                     world.step(&b);
                     if world.frame % rugen_proto::evidence::CHECKSUM_EVERY == 0 {
                         let f = world.frame;
@@ -714,8 +767,8 @@ impl Netplay {
             if let Some(u) = &self.uplink
                 && self.log_start == Some(0)
             {
-                let n = (s.confirmed_frame() + 1).clamp(0, self.log.len() as i32) as usize;
-                u.confirm(&self.log[..n]);
+                let n = (s.confirmed_frame() + 1).clamp(0, (self.log.len() / rows) as i32) as usize;
+                u.confirm(&self.log[..n * rows]);
             }
             self.stats.predicted = self.mispredict.predicted;
             self.stats.mispredicted = self.mispredict.wrong;

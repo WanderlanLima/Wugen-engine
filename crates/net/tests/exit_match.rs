@@ -144,7 +144,7 @@ fn play(plan: Plan, session: u32) -> (Option<PeerExit>, Duration, Option<PeerExi
                 disconnect_timeout: Duration::from_millis(1500),
                 ..Default::default()
             };
-            let mut net = Netplay::relay(sock, slot, 0, &opts).unwrap();
+            let mut net = Netplay::relay(sock, slot, 0, Default::default(), &opts).unwrap();
             let start = Instant::now();
             while start.elapsed() < Duration::from_secs(30) {
                 net.poll();

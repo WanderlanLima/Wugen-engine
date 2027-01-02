@@ -46,6 +46,7 @@ pub mod ruin;
 pub mod rush;
 pub mod scale;
 pub mod sctrl;
+pub mod seat;
 pub mod skills;
 pub mod skip;
 pub mod sprint;

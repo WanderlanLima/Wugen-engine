@@ -23,11 +23,14 @@ pub struct Buttons {
     /// Another enemy to fight, in an arena with more than one ([`crate::foes`],
     /// bit 13): never reaches the command buffer either.
     pub f: bool,
+    /// An arena online: which way this player's own camera turned
+    /// ([`crate::seat`], bits 14 and 15).
+    pub v: u8,
 }
 
 impl Buttons {
     pub fn bits(self) -> u16 {
-        let more = u16::from(self.t) << 12 | u16::from(self.f) << 13;
+        let more = u16::from(self.t) << 12 | u16::from(self.f) << 13 | u16::from(self.v & 3) << 14;
         more | [
             self.u, self.d, self.l, self.r, self.a, self.b, self.c, self.x, self.y, self.z, self.s,
         ]
@@ -51,6 +54,7 @@ impl Buttons {
             s: g(10),
             t: g(12),
             f: g(13),
+            v: (v >> 14) as u8,
         }
     }
 }

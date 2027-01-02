@@ -320,15 +320,43 @@ impl Rules {
         matches!(kind, "turns" | "tag").then_some((kind, size))
     }
 
-    /// Fighters each side brings.
+    /// A 3D arena from the room's `mode`: `classic+free1`, `classic+brawl2`.
+    /// 1: one against one. 2: the two of them against two of the computer's,
+    /// each bringing its own fighter and one of those. 4: two against two,
+    /// four players.
+    pub fn arena(&self) -> Option<(&str, usize)> {
+        let m = self.mode.strip_prefix("classic+")?;
+        let (kind, n) = m.split_at_checked(m.len().checked_sub(1)?)?;
+        let n = n.parse().ok().filter(|n| matches!(n, 1 | 2 | 4))?;
+        matches!(kind, "free" | "brawl").then_some((kind, n))
+    }
+
+    /// Who sits down for a match.
+    pub fn seats(&self) -> usize {
+        self.arena().map_or(2, |a| a.1.max(2))
+    }
+
+    /// The match goes on without who leaves it (the computer plays for them).
+    pub fn goes_on(&self) -> bool {
+        self.arena().is_some_and(|a| a.1 > 1)
+    }
+
+    /// Fighters each player brings.
     pub fn team_size(&self) -> usize {
-        self.team().map_or(1, |t| t.1)
+        match self.arena() {
+            Some((_, 2)) => 2,
+            _ => self.team().map_or(1, |t| t.1),
+        }
     }
 
     /// `kind` is `turns` or `tag`, anything else one against one.
     pub fn set_team(&mut self, kind: &str, size: usize) {
         self.mode = match kind {
             "turns" | "tag" => format!("classic+{kind}{}", size.clamp(2, TEAM_MAX)),
+            "free" | "brawl" => {
+                let n = if matches!(size, 2 | 4) { size } else { 1 };
+                format!("classic+{kind}{n}")
+            }
             _ => "classic".into(),
         };
     }

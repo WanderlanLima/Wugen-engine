@@ -241,7 +241,13 @@ pub struct Free {
     /// The ki its files ask for its blows ([`crate::skills::blows`]).
     pub(crate) blows: Vec<(usize, [i32; 3])>,
     /// What the players take along; `None`: [`crate::skills::Build::auto`].
-    pub builds: [Option<crate::skills::Build>; 2],
+    pub builds: [Option<crate::skills::Build>; 4],
+    /// Devices that play it ([`crate::seat`]; 0: this one alone), and what is
+    /// known of their players.
+    pub(crate) net: usize,
+    pub(crate) seats: [crate::seat::Seat; crate::seat::SEATS],
+    /// Whose picture this device shows. Nothing of the fight goes by it.
+    pub seat: Option<usize>,
     /// Training: used items come back.
     pub again: bool,
     /// The controllers that begin them, and whether one is being asked: power
@@ -466,6 +472,9 @@ impl Free {
             blows: std::mem::take(&mut self.blows),
             doors: std::mem::take(&mut self.doors),
             builds: self.builds,
+            net: self.net,
+            seats: self.seats,
+            seat: self.seat,
             again: self.again,
             feel: self.feel,
             paint: std::mem::take(&mut self.paint),
@@ -488,6 +497,9 @@ impl Free {
             mix(s.ang);
         }
         mix(self.cam.yaw);
+        for k in 0..self.net {
+            mix(self.seats[k].yaw());
+        }
         h
     }
 }
@@ -741,10 +753,13 @@ impl World {
             self.pad_read(i, &mut w, &mut b);
         }
         let yaw = self.free.cam.yaw;
-        let (right, near) = (
-            [libm::cosf(yaw), libm::sinf(yaw)],
-            [-libm::sinf(yaw), libm::cosf(yaw)],
-        );
+        let axes = |yaw: f32| {
+            (
+                [libm::cosf(yaw), libm::sinf(yaw)],
+                [-libm::sinf(yaw), libm::cosf(yaw)],
+            )
+        };
+        let (right, near) = axes(yaw);
         // (the computer keeps the 2D buttons it knows)
         let (jump, crouch) = if ai {
             (b.u && !b.d, b.d)
@@ -778,6 +793,12 @@ impl World {
             w.pad.run = if runs { w.pad.run + 1 } else { 0 };
         } else if ai {
             w.pad.run = 0;
+        } else if self.free.is_net() {
+            // (as its own camera sees it, turned to the fight's)
+            let (r, n) = axes(self.seat_yaw(i));
+            let to = [0, 1].map(|k| r[k] * across + n[k] * along);
+            across = to[0] * right[0] + to[1] * right[1];
+            along = to[0] * near[0] + to[1] * near[1];
         }
         if !crouch && !(keys && w.pad.guard) {
             w.stick = unit([
@@ -894,7 +915,7 @@ impl World {
                     let turns =
                         (3000..4000).contains(&no) || w.bout.fly || w.pad.dash > 0 || w.pad.run > 0;
                     // (as the player asked: see [`Feel::soft`])
-                    let soft = self.free.feel.soft && self.players[i].ai_level == 0;
+                    let soft = self.soft(i);
                     let most = match (soft, turns) {
                         (true, true) if !(3000..4000).contains(&no) => 0.0,
                         (true, _) => SOFT,
@@ -1421,6 +1442,30 @@ impl World {
     /// It takes its time, but nobody leaves the picture: what the eased
     /// view would cut off, it follows at once.
     pub(crate) fn free_camera(&mut self) {
+        // (`ScreenBound` with `movecamera = 0, 0`: nor does that ask to be
+        // followed)
+        for i in 0..self.players.len() {
+            let p = &self.players[i];
+            let there = !p.removed && !p.standby && p.helper_index == 0 && p.player_type;
+            if there && self.foes_shown(i) && !p.move_camera[0] && !p.screen_bound {
+                self.free_scene(i);
+            }
+        }
+        let scene = self.free.scene > 0;
+        self.free.scene = (self.free.scene - 1).max(0);
+        let cam = self.camera_next(self.free.cam, None, &self.free.feel, scene);
+        self.free.cam = cam;
+        (self.cam_x, self.cam_y, self.cam_zoom) = (cam.x, 0.0, 1.0);
+    }
+
+    /// The next place of a camera: the fight's own, or that of who plays `me`.
+    pub(crate) fn camera_next(
+        &self,
+        start: Cam,
+        me: Option<usize>,
+        feel: &Feel,
+        scene: bool,
+    ) -> Cam {
         let u = self.depth_unit();
         let all = |w: &World, hidden: bool| -> Vec<usize> {
             (0..w.players.len())
@@ -1440,25 +1485,15 @@ impl World {
             who = all(self, true);
         }
         // (two a side: the player and the enemy it is at, no more)
-        let main = self.followed(&who);
+        let main = self.followed(&who, me);
         let duo = self.foes_picture(&mut who, main);
-        let mut cam = self.free.cam;
-        // (`ScreenBound` with `movecamera = 0, 0`: nor does that ask to be
-        // followed)
-        for i in all(self, true) {
-            if !self.players[i].move_camera[0] && !self.players[i].screen_bound {
-                self.free_scene(i);
-            }
-        }
-        let scene = self.free.scene > 0;
-        self.free.scene = (self.free.scene - 1).max(0);
+        let mut cam = start;
         // (a super or a pause is watched from where it began)
         let still =
-            scene || ((self.supertime > 0 || self.pausetime > 0) && (!duo || self.pause_near()));
+            scene || ((self.supertime > 0 || self.pausetime > 0) && (!duo || self.pause_near(me)));
         let kind = usize::from(self.in_brawl());
-        let feel = self.free.feel;
-        let first = if self.free_team() {
-            self.followed(&who)
+        let first = if self.free_team() || me.is_some() {
+            self.followed(&who, me)
         } else {
             0
         };
@@ -1513,7 +1548,7 @@ impl World {
         } else {
             WIDE.0
         };
-        let shows = self.fit_in(&who, &seen, &cam, least);
+        let shows = self.fit_in(&who, &seen, &cam, least, me);
         let mut k = shows.iter();
         who.retain(|_| *k.next().unwrap_or(&true));
         let mut k = shows.iter();
@@ -1559,7 +1594,7 @@ impl World {
                 low = low.min(floor.max(feet - UNDER * u));
             }
             let mut mid = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
-            if duo && let Some(([x, z, _], _)) = seen.get(self.followed(&who)) {
+            if duo && let Some(([x, z, _], _)) = seen.get(self.followed(&who, me)) {
                 // (nearer to the player than to its enemy)
                 let own = [x * c + z * s, z * c - x * s];
                 mid = [0, 1].map(|k| mid[k] + (own[k] - mid[k]) * OWN);
@@ -1569,7 +1604,7 @@ impl World {
                 let tilt = (STILL_PITCH[kind] + feel.tilt).clamp(TILT.0, TILT.1);
                 (tilt, STILL_ZOOM)
             } else {
-                (self.over_hills(&who, [s, c]), WIDE)
+                (self.over_hills(&who, [s, c], cam.zoom), WIDE)
             };
             let range = if duo { (least, range.1) } else { range };
             let near = if who.len() == 1 && whole > 1 && !duo {
@@ -1604,25 +1639,29 @@ impl World {
             cam.fit(&seen, u, late, range.0, 0.985);
             cam.chase(&seen, u, LATE);
             // too much for one picture: the player first
-            let main = self.followed(&who);
+            let main = self.followed(&who, me);
             cam.slide(&seen[main..][..1], u, late);
-            let was = self.free.cam;
+            let was = start;
             if was.placed {
                 cam.glide(&was, u);
                 // (nobody is left behind for it, the player least of all)
                 cam.hurry(&seen, main, u);
             }
         }
-        self.free.cam = cam;
-        (self.cam_x, self.cam_y, self.cam_zoom) = (cam.x, 0.0, 1.0);
+        cam
     }
 
     /// Whom the camera follows: the player, else the first there is.
-    fn followed(&self, who: &[usize]) -> usize {
-        let own = who.iter().position(|&i| self.players[i].ai_level == 0);
+    fn followed(&self, who: &[usize], me: Option<usize>) -> usize {
+        let own = who
+            .iter()
+            .position(|&i| me.map_or(self.players[i].ai_level == 0, |me| i == me));
         // (or its partner, once it is down)
         own.or_else(|| {
-            let side = self.foes_side()?;
+            let side = match me.and_then(|me| self.players.get(me)) {
+                Some(p) => p.team,
+                None => self.foes_side()?,
+            };
             who.iter().position(|&i| self.players[i].team == side)
         })
         .unwrap_or(0)
@@ -1630,9 +1669,16 @@ impl World {
 
     /// Who of `who` (`seen`: their feet and height) shows in one picture with
     /// the one that is followed, the nearest first, from as far as `least`.
-    fn fit_in(&self, who: &[usize], seen: &[([f32; 3], f32)], cam: &Cam, least: f32) -> Vec<bool> {
+    fn fit_in(
+        &self,
+        who: &[usize],
+        seen: &[([f32; 3], f32)],
+        cam: &Cam,
+        least: f32,
+        me: Option<usize>,
+    ) -> Vec<bool> {
         let u = self.depth_unit();
-        let main = self.followed(who);
+        let main = self.followed(who, me);
         let mut shows = vec![false; who.len()];
         if who.is_empty() {
             return shows;
@@ -1680,6 +1726,12 @@ impl World {
     /// The fighter an arena's camera stays with; the others may be out of the
     /// picture.
     pub fn free_main(&self) -> Option<usize> {
+        self.main_of(self.free.seat)
+    }
+
+    /// The same by the fight's own camera (`None`), or the one of who plays
+    /// `me`.
+    pub(crate) fn main_of(&self, me: Option<usize>) -> Option<usize> {
         let who: Vec<usize> = (0..self.players.len())
             .filter(|&i| {
                 let p = &self.players[i];
@@ -1690,7 +1742,7 @@ impl World {
                     && self.foes_shown(i)
             })
             .collect();
-        who.get(self.followed(&who)).copied()
+        who.get(self.followed(&who, me)).copied()
     }
 
     #[cfg(test)]
@@ -1699,9 +1751,9 @@ impl World {
     }
 
     /// How steep the camera looks so that no hill hides the fighters.
-    fn over_hills(&self, who: &[usize], [s, c]: [f32; 2]) -> f32 {
+    fn over_hills(&self, who: &[usize], [s, c]: [f32; 2], zoom: f32) -> f32 {
         let u = self.depth_unit();
-        let far = FAR * u / self.free.cam.zoom;
+        let far = FAR * u / zoom;
         let clear = |tilt: f32| {
             who.iter().all(|&i| {
                 let at = self.free_spot(i);

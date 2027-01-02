@@ -147,8 +147,13 @@ impl World {
     /// Is what `by` does between it and the player? (Always, but for two a
     /// side: there the picture is the player's.)
     pub fn foes_near(&self, by: usize) -> bool {
+        self.foes_seen(by, None)
+    }
+
+    /// The same for the picture of who plays `me`.
+    pub fn foes_seen(&self, by: usize, me: Option<usize>) -> bool {
         !self.free_team()
-            || self.free_main().is_none_or(|main| {
+            || self.main_of(me).is_none_or(|main| {
                 self.players[by].root == main
                     || (self.foes_pair(by, main)
                         && self.free_foe(main) == Some(self.players[by].root))
@@ -156,19 +161,24 @@ impl World {
     }
 
     /// The same of the pause that is on.
-    pub(crate) fn pause_near(&self) -> bool {
+    pub(crate) fn pause_near(&self, me: Option<usize>) -> bool {
         let by = if self.supertime > 0 {
             self.super_player
         } else {
             self.pause_player
         };
-        usize::try_from(by).is_ok_and(|by| by < self.players.len() && self.foes_near(by))
+        usize::try_from(by).is_ok_and(|by| by < self.players.len() && self.foes_seen(by, me))
     }
 
     /// The player's own fighter, two a side, while it stands.
     pub fn foes_own(&self) -> Option<usize> {
-        self.free_main()
-            .filter(|&i| self.free_team() && self.players[i].ai_level == 0)
+        self.free_main().filter(|&i| {
+            let own = self
+                .free
+                .seat
+                .map_or(self.players[i].ai_level == 0, |me| i == me);
+            self.free_team() && own
+        })
     }
 
     /// Whom the camera keeps in the picture, two a side with a player in it:

@@ -1246,6 +1246,12 @@ impl World {
         if let Some(t) = self.trace.as_mut() {
             t.clear();
         }
+        // an arena online: what the players bring (seat.rs)
+        if self.seats_open(inputs) {
+            self.frame += 1;
+            return;
+        }
+        self.seats_step(inputs);
         // a choice before the fight goes on (perks.rs)
         if self.menu_step(inputs) {
             self.frame += 1;

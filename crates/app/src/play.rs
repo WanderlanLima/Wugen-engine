@@ -368,6 +368,10 @@ pub struct SimRules {
     /// Arena Brawl, a Free Arena with hills ([`rugen_sim::brawl`]).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub brawl: bool,
+    /// An arena between devices ([`rugen_sim::seat`]): 1, 2 or 4 as
+    /// [`rugen_proto::Rules::arena`] says it; 0: none.
+    #[serde(skip_serializing_if = "is_none_seated")]
+    pub seats: u8,
     /// START ends a presentation ([`rugen_sim::skip`]); in a fight of two
     /// devices when both ask for it. Recordings made before it: no.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -394,6 +398,62 @@ pub struct SimRules {
     /// owner said it ([`crate::paint`]); `None`: all is found out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub painted: Option<crate::paint::Painted>,
+}
+
+fn is_none_seated(n: &u8) -> bool {
+    *n == 0
+}
+
+impl SimRules {
+    /// The room's 3D arena, if it is one.
+    pub fn in_room(mut self, rules: &rugen_proto::Rules) -> Self {
+        if let Some((kind, n)) = rules.arena() {
+            self.seats = n as u8;
+            (self.free, self.brawl) = (kind == "free", kind == "brawl");
+        }
+        self
+    }
+
+    /// Who sits where, as fighters of the fight: the two against the
+    /// computer's stand on the same side.
+    fn sits(&self) -> &'static [usize] {
+        match self.seats {
+            2 => &[0, 2],
+            4 => &[0, 1, 2, 3],
+            _ => &[0, 1],
+        }
+    }
+
+    /// Rows of two inputs a frame has.
+    fn rows(&self) -> usize {
+        if self.seats == 4 { 2 } else { 1 }
+    }
+}
+
+/// Everybody who fights, as the room's match brings them: P1, P2 and the
+/// teams. Against the computer both players stand on the first side.
+pub fn room_sides(
+    rules: &rugen_proto::Rules,
+    [p1, p2]: [PathBuf; 2],
+    partners: &[Vec<PathBuf>; 2],
+) -> (PathBuf, PathBuf, Option<TeamSetup>) {
+    let Some((_, n)) = rules.arena() else {
+        return (p1, p2, room_teams(rules, partners));
+    };
+    let [Some(a), Some(b)] = [0, 1].map(|s| partners[s].first().cloned()) else {
+        return (p1, p2, None);
+    };
+    let (foe, partners) = match n {
+        1 => return (p1, p2, None),
+        2 => (a, [vec![p2], vec![b]]),
+        _ => (p2, [vec![a], vec![b]]),
+    };
+    let teams = TeamSetup {
+        mode: [TeamMode::Simul; 2],
+        partners,
+        ..Default::default()
+    };
+    (p1, foe, Some(teams))
 }
 
 /// The colour each side chose for each of its fighters, 0: none.
@@ -1152,6 +1212,9 @@ impl EarlyEnd {
     }
 }
 
+/// How strong the computer's fighters are in an arena between devices.
+const ARENA_CPU: u8 = 4;
+
 /// Ticks START is held for the fighters once it is pressed before the fight.
 const START_HELD: u8 = 3;
 
@@ -1435,6 +1498,12 @@ pub struct Match {
     /// replay's ([`crate::replay::Replay::feels`]).
     pub feel: rugen_sim::free::Feel,
     pub feel_plan: Vec<(u32, rugen_sim::free::Feel)>,
+    /// An arena between devices: what we take along (from
+    /// [`crate::buildscreen`]), our own camera, and its steps still on their
+    /// way to the fight.
+    pub build: Option<rugen_sim::skills::Build>,
+    own_cam: Option<rugen_sim::free::Cam>,
+    turns: std::collections::VecDeque<u8>,
     /// Ticks since the LESSONS were completed (free training follows).
     lessons_over: u32,
 }
@@ -1601,7 +1670,7 @@ impl Match {
             }) => {
                 let link = match take_link(ticket.session) {
                     Some(l) => l?,
-                    None => relay_link(server, ticket, *websocket_only, cfg)?,
+                    None => relay_link(server, ticket, *websocket_only, seats_of(setup), cfg)?,
                 };
                 Some(link.session(ticket)?)
             }
@@ -1761,8 +1830,11 @@ impl Match {
             world.combat.items = kits.clone().any(|b| b.items != [None; 2]);
         }
         world.depth.on = setup.sim.depth && setup.net.is_none();
-        world.free = rugen_sim::free::Free::new(setup.sim.free && setup.net.is_none());
-        if (setup.sim.brawl || setup.sim.free) && setup.net.is_none() {
+        // (between devices only as the room says it)
+        let seated = setup.sim.seats > 0;
+        let floor = setup.net.is_none() || seated;
+        world.free = rugen_sim::free::Free::new(setup.sim.free && floor);
+        if (setup.sim.brawl || setup.sim.free) && floor {
             let ground = visual.as_ref().and_then(|v| v.ground(world.stage.width));
             let ground = ground.map(std::sync::Arc::new);
             if setup.sim.brawl {
@@ -1771,7 +1843,16 @@ impl Match {
                 world.free.ground = ground;
             }
         }
-        world.free.builds = setup.sim.builds.unwrap_or_default();
+        let [a, b] = setup.sim.builds.unwrap_or_default();
+        world.free.builds = [a, b, None, None];
+        if seated {
+            world.sit(setup.sim.sits(), ARENA_CPU);
+            let own = match &setup.net {
+                Some(NetMode::Relay { ticket, .. }) => world.seated(usize::from(ticket.slot)),
+                _ => None,
+            };
+            world.free.seat = own;
+        }
         let again = setup.sim.again || crate::training::applies(setup);
         world.free.again = again;
         // stronger and weaker fighters: a recording's own, else the panel's;
@@ -1806,6 +1887,7 @@ impl Match {
             free: world.free.on,
             brawl: world.free.brawl,
             builds: setup.sim.builds,
+            seats: setup.sim.seats,
             skip,
             again,
             picked,
@@ -1819,7 +1901,8 @@ impl Match {
         }
         harness_perks(&mut world);
         // a match rule for CPU sides; online rooms are human vs human
-        world.arena_ai = setup.net.is_none() && setup.arena_ai.unwrap_or(cfg.game.arena_ai);
+        world.arena_ai =
+            seated || setup.net.is_none() && setup.arena_ai.unwrap_or(cfg.game.arena_ai);
         for d in &world.data {
             for w in &d.warnings {
                 log::debug!("{}: {w}", d.name);
@@ -1968,6 +2051,9 @@ impl Match {
             edit_plan: Vec::new(),
             feel: Default::default(),
             feel_plan: Vec::new(),
+            build: None,
+            own_cam: None,
+            turns: Default::default(),
             lessons_over: 0,
         })
     }
@@ -2369,15 +2455,21 @@ impl Match {
             return true;
         }
         self.check_reload();
+        let rows = self.sim_rules.rows();
+        let mut second = [Buttons::default(); 2];
+        let pair = |f: [u16; 2]| f.map(Buttons::from_bits);
         let mut inputs = inputs;
         for (b, held) in inputs.iter_mut().zip(&mut self.start_held) {
             b.s |= *held > 0;
             *held = held.saturating_sub(1);
         }
         if let Some((feed, cursor, started)) = self.stream.as_mut() {
-            match feed.frame(*cursor) {
-                Some(f) => {
-                    inputs = [Buttons::from_bits(f[0]), Buttons::from_bits(f[1])];
+            // (every row of the frame has to be there)
+            let at = *cursor * rows;
+            let all = feed.frame(at).zip(feed.frame(at + rows - 1));
+            match all {
+                Some((f, g)) => {
+                    (inputs, second) = (pair(f), pair(g));
                     *cursor += 1;
                     *started = true;
                 }
@@ -2389,9 +2481,10 @@ impl Match {
             }
         }
         if let Some((frames, cursor)) = self.playback.as_mut() {
-            match frames.get(*cursor) {
-                Some(f) => {
-                    inputs = [Buttons::from_bits(f[0]), Buttons::from_bits(f[1])];
+            let at = *cursor * rows;
+            match frames.get(at).copied().zip(frames.get(at + rows - 1)) {
+                Some((f, g)) => {
+                    (inputs, second) = (pair(f), pair(*g));
                     *cursor += 1;
                 }
                 None => self.leave = true,
@@ -2416,8 +2509,11 @@ impl Match {
             t.lessons = self.tutorial.is_some();
             inputs = t.inputs_for(inputs, view);
         }
-        // TAG belongs to offline Tag teams: never on the wire
-        if self.net.is_some() {
+        // TAG belongs to offline Tag teams: never on the wire (an arena jumps
+        // with it, and its buttons say how our camera is turned)
+        if let Some(b) = self.seat_word(inputs[0]) {
+            inputs = [b; 2];
+        } else if self.net.is_some() {
             for b in &mut inputs {
                 b.t = false;
             }
@@ -2452,7 +2548,7 @@ impl Match {
                 }
                 None => self.feel,
             };
-            if self.world.in_free() && want != self.world.free.feel {
+            if self.world.in_free() && !self.world.free.is_net() && want != self.world.free.feel {
                 if let Some(rec) = self.record.as_mut() {
                     rec.feels.push((rec.inputs.len() as u32, want));
                 }
@@ -2475,7 +2571,11 @@ impl Match {
                 match net.advance(&mut self.world, inputs) {
                     Ok(adv) => {
                         let corrected = adv.corrected.as_deref().map(crate::smooth::positions);
-                        if adv.new_frames > 0 || corrected.is_some() {
+                        if adv.new_frames > 0 {
+                            self.turns.push_back(inputs[0].v);
+                        }
+                        // (a floor has places of its own)
+                        if !self.world.in_free() && (adv.new_frames > 0 || corrected.is_some()) {
                             self.smooth.tick(&shown, corrected.as_deref());
                         }
                         for n in &adv.notices {
@@ -2524,7 +2624,8 @@ impl Match {
             }
             None => {
                 // a panicking character is disabled instead of taking the match down
-                if let Some(culprit) = self.world.step_checked(&inputs) {
+                let all = [inputs[0], inputs[1], second[0], second[1]];
+                if let Some(culprit) = self.world.step_checked(&all[..2 * rows]) {
                     log::error!(
                         "P{} crashed the simulation and was disabled; see `rugen verify`",
                         culprit + 1
@@ -2537,6 +2638,9 @@ impl Match {
         };
         if !advanced {
             return false;
+        }
+        if let Some(me) = self.world.free.seat {
+            self.own_cam = Some(self.world.free_own(self.own_cam, me, &self.feel));
         }
         if let Some(d) = self.debugger.as_mut() {
             d.record(&self.world);
@@ -2628,6 +2732,55 @@ impl Match {
         true
     }
 
+    /// What goes to the other devices in an arena between them: what we bring
+    /// at first, then the buttons and the next step of our camera. The word
+    /// counts a few ticks from now (the input delay).
+    fn seat_word(&mut self, b: Buttons) -> Option<Buttons> {
+        use rugen_sim::seat;
+        let net = self.net.as_ref().filter(|n| !n.is_spectator())?;
+        if !self.world.free.is_net() {
+            return None;
+        }
+        let (k, delay) = (net.local_handle(), net.stats().input_delay);
+        let at = self.world.frame + delay as u32;
+        if at < seat::OPENING {
+            let brings = seat::Brings {
+                build: self.build.unwrap_or_default(),
+                feel: self.feel,
+            };
+            return Some(brings.word(at));
+        }
+        while self.turns.len() > delay {
+            self.turns.pop_front();
+        }
+        let known = self.world.seat_known(k);
+        let known = self.turns.iter().fold(known, |n, v| seat::turned(n, *v));
+        let yaw = self.own_cam.map_or(0.0, |c| c.yaw);
+        Some(seat::honest(Buttons {
+            v: seat::turn(known, yaw),
+            ..b
+        }))
+    }
+
+    /// The fighter of who plays here (the first side's, offline).
+    pub fn own_fighter(&self) -> usize {
+        let seat = self.world.free.seat;
+        seat.or_else(|| self.world.side_leader(0)).unwrap_or(0)
+    }
+
+    /// Our own fighter's file, in an arena between devices whose build we
+    /// were not told yet.
+    pub fn wants_build(&self) -> Option<&Path> {
+        let seat = self.world.free.seat.filter(|_| self.build.is_none())?;
+        let s = &self.setup;
+        let teams = s.teams.as_ref();
+        Some(match seat {
+            0 => &s.p1,
+            1 => &s.p2,
+            n => teams?.partners[n % 2].first()?,
+        })
+    }
+
     /// A player pressed START (not a fighter button): skips a tutorial
     /// step / leaves a finished tutorial, skips the win pose and the
     /// early-end linger.
@@ -2685,6 +2838,9 @@ impl Match {
     /// The fighter this device plays looks right (the pad's macros turn
     /// "forward" into a direction with it).
     pub fn faces_right(&self) -> bool {
+        if let Some(i) = self.world.free.seat {
+            return self.world.players.get(i).is_none_or(|p| p.facing >= 0.0);
+        }
         let side = self.net.as_ref().map_or(0, |n| n.local_handle()).min(1);
         let teams = &self.world.teams;
         let i = if teams.members[side].is_empty() {
@@ -2747,6 +2903,7 @@ impl Match {
             return 1;
         };
         let (have, complete) = feed.status();
+        let have = have / self.sim_rules.rows();
         let n = crate::watch::steps(*cursor, have, complete, *started);
         self.catching = n > 1;
         // the stream is over and fully played: the end screen as usual
@@ -3697,7 +3854,7 @@ impl Match {
     /// Where the first side's fighter is, as big as it stands: a picture with
     /// a light of its own, or one lying down, does not change that.
     pub fn body(&self) -> Option<[f32; 4]> {
-        let i = self.world.side_leader(0).unwrap_or(0);
+        let i = self.own_fighter();
         let ([x, y], _, half) = self.player_view(i)?;
         let p = &self.world.players[i];
         let stands = self.world.data[p.data].air.get(0);
@@ -4707,6 +4864,7 @@ impl Match {
         // who watches sees it from a camera of its own; the fight goes on
         // from the other (what the stick means depends on it)
         let seen = self.viewer.next(&self.world).filter(|_| self.watched());
+        let seen = seen.or(self.own_cam);
         let was = seen.map(|cam| self.world.free_lend(cam));
         let out = self.render_fight(r);
         if let Some(cam) = was {
@@ -4929,7 +5087,7 @@ impl Match {
             crate::elements::rings(&self.world, r, ground - cam_y);
             if !self.world.props().is_empty() {
                 let me = (!self.watched())
-                    .then(|| self.world.side_leader(0))
+                    .then(|| Some(self.own_fighter()))
                     .flatten();
                 let near = me.and_then(|i| self.world.prop_near(i));
                 crate::props::Pen::new(&self.world, r, ground - cam_y, bg_tint).floor(near);
@@ -4940,7 +5098,7 @@ impl Match {
             };
             self.draw_floor_fx(r, &items, ground - cam_y, shadow, false);
         }
-        let glows = self.world.side_leader(0).or(Some(0));
+        let glows = Some(self.own_fighter());
         // what stands about goes between the fighters, by how near it is
         let mut props = crate::props::in_order(&self.world);
         props.reverse();
@@ -6302,18 +6460,20 @@ fn arena_ground_frac(at_rest: f32, zoom: f32) -> f32 {
 /// that is left is the session itself (which stays on the game's thread).
 struct RelayLink {
     socket: rugen_net::RelaySocket,
+    seats: rugen_net::Seats,
     options: NetOptions,
 }
 
 impl RelayLink {
     fn session(self, ticket: &rugen_net::online::SessionTicket) -> anyhow::Result<Netplay> {
-        Ok(if ticket.slot >= 2 {
+        Ok(if usize::from(ticket.slot) >= self.seats.players {
             Netplay::spectate(self.socket, &self.options)?
         } else {
             Netplay::relay(
                 self.socket,
                 ticket.slot as usize,
                 ticket.spectators,
+                self.seats,
                 &self.options,
             )?
         })
@@ -6336,12 +6496,12 @@ pub fn link_ahead(setup: &FightSetup, cfg: &Config) {
     else {
         return;
     };
-    let (session, cfg) = (ticket.session, cfg.clone());
+    let (session, cfg, seats) = (ticket.session, cfg.clone(), seats_of(setup));
     let made = std::thread::Builder::new()
         .name("relay-link".into())
         .spawn(move || {
             let t = std::time::Instant::now();
-            let r = relay_link(&server, &ticket, websocket_only, &cfg);
+            let r = relay_link(&server, &ticket, websocket_only, seats, &cfg);
             crate::timing::took("reaching the other player", t.elapsed());
             r
         });
@@ -6369,10 +6529,19 @@ fn take_link(session: u32) -> Option<anyhow::Result<RelayLink>> {
     )
 }
 
+/// Who sits down for the match of `setup`.
+fn seats_of(setup: &FightSetup) -> rugen_net::Seats {
+    rugen_net::Seats {
+        players: if setup.sim.seats == 4 { 4 } else { 2 },
+        goes_on: setup.sim.seats > 1,
+    }
+}
+
 fn relay_link(
     server: &str,
     ticket: &rugen_net::online::SessionTicket,
     websocket_only: bool,
+    seats: rugen_net::Seats,
     cfg: &Config,
 ) -> anyhow::Result<RelayLink> {
     use std::time::Duration;
@@ -6386,7 +6555,9 @@ fn relay_link(
         rugen_net::RelaySocket::connect(ticket, &base, probe, &mut |s| log::info!("netplay: {s}"))
             .context("joining the relay session")?;
     let transport = socket.transport_name();
-    if ticket.slot >= 2 {
+    let count = seats.players as u8;
+    socket.set_players(count);
+    if ticket.slot >= count {
         socket.wait_for(0b001, Duration::from_secs(60), &mut |s| {
             log::info!("netplay: {s}")
         })?;
@@ -6396,6 +6567,7 @@ fn relay_link(
         );
         return Ok(RelayLink {
             socket,
+            seats,
             options: NetOptions::default(),
         });
     }
@@ -6406,7 +6578,7 @@ fn relay_link(
         stun: stun_servers(ticket),
         ..Default::default()
     });
-    socket.wait_for(0b011, Duration::from_secs(90), &mut |s| {
+    socket.wait_for((1 << count) - 1, Duration::from_secs(90), &mut |s| {
         log::info!("netplay: {s}")
     })?;
     // each side's replay can say what the other ran
@@ -6418,9 +6590,12 @@ fn relay_link(
         log::info!("netplay: direct path not used: {}", off.reason());
     }
     let transport = socket.transport_name();
-    let peer = 1 - ticket.slot;
-    let samples = socket.peer_rtt_samples(peer, 24, Duration::from_millis(1500));
-    let rtt = rugen_net::RttStats::from_us(&samples);
+    // (of three others the slowest counts)
+    let time = Duration::from_millis(1500 / (u64::from(count) - 1));
+    let rtt = (0..count)
+        .filter(|p| *p != ticket.slot)
+        .filter_map(|p| rugen_net::RttStats::from_us(&socket.peer_rtt_samples(p, 24, time)))
+        .max_by_key(|r| r.p95);
     let policy = cfg.net.delay_policy();
     let o = NetOptions {
         input_delay: cfg.net.input_delay.frames(rtt.map(|r| r.p95), &policy),
@@ -6437,7 +6612,11 @@ fn relay_link(
         rtt.map_or(0, |r| r.jitter),
         o.input_delay
     );
-    Ok(RelayLink { socket, options: o })
+    Ok(RelayLink {
+        socket,
+        seats,
+        options: o,
+    })
 }
 
 /// STUN servers for the direct path: the ticket's (`stun:` URLs next to

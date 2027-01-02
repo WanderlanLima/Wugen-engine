@@ -177,7 +177,7 @@ fn play(root: PathBuf, server: SocketAddr, session: u32, slot: usize, plan: Plan
         input_delay: 1,
         ..Default::default()
     };
-    let mut net = Netplay::relay(sock, slot, 0, &opts).unwrap();
+    let mut net = Netplay::relay(sock, slot, 0, Default::default(), &opts).unwrap();
     let mut seed: u32 = 0x9E37_79B9 ^ slot as u32;
     let start = Instant::now();
     let mut paths = vec![(0, start_path)];

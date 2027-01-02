@@ -261,7 +261,7 @@ fn play(
                 .as_ref()
                 .map(|m| *m.lock().unwrap())
                 .unwrap_or_default();
-            let mut net = Netplay::relay(sock, slot, 0, &opts).unwrap();
+            let mut net = Netplay::relay(sock, slot, 0, Default::default(), &opts).unwrap();
             let mut seed: u32 = 0x1234_5678 ^ slot as u32;
             let mut held = Buttons::default();
             let start = Instant::now();

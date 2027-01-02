@@ -68,6 +68,8 @@ pub struct RelaySocket {
     transport: Transport,
     session: u32,
     slot: u8,
+    /// Slots that play (the first ones): 2, or 4 in an arena of two a side.
+    players: u8,
     token: [u8; TOKEN_LEN],
     /// Bitmask of slots connected to the session (from ACK / PEERS).
     pub connected: u8,
@@ -96,6 +98,8 @@ pub struct RelaySocket {
     exit: std::sync::Arc<Exit>,
     /// Flee messages still to send (a few, on every path).
     flee_left: u8,
+    /// The server keeps the match's input log.
+    live: bool,
     /// Confirmed inputs for the server's input log.
     uplink: std::sync::Arc<Uplink>,
     last_upload: Instant,
@@ -153,6 +157,8 @@ pub struct Exit {
     /// The server announced that the other player left the session (its
     /// BYE): the relay's own view, not the other player's word.
     pub peer_left: std::sync::atomic::AtomicBool,
+    /// Every slot that left or fled, by bit.
+    pub gone: std::sync::atomic::AtomicU8,
 }
 
 /// Test hooks that still reach the socket after it moved into a ggrs
@@ -211,6 +217,7 @@ impl RelaySocket {
             transport,
             session: t.session,
             slot: t.slot,
+            players: 2,
             token,
             connected: 0,
             clock: Instant::now(),
@@ -229,6 +236,7 @@ impl RelaySocket {
             hooks: Default::default(),
             exit: Default::default(),
             flee_left: 3,
+            live: t.live,
             uplink: std::sync::Arc::new(Uplink {
                 enabled: t.live && t.slot < 2,
                 ..Default::default()
@@ -241,10 +249,30 @@ impl RelaySocket {
         })
     }
 
+    /// How many play in this session. More than two talk through the server
+    /// alone.
+    pub fn set_players(&mut self, n: u8) {
+        self.players = n.clamp(2, 4);
+        if n > 2 {
+            (self.turn, self.direct) = (None, None);
+            let enabled = self.live && self.slot < self.players;
+            self.uplink = std::sync::Arc::new(Uplink {
+                enabled,
+                ..Default::default()
+            });
+        }
+    }
+
+    /// The other players' slots.
+    fn others(&self) -> impl Iterator<Item = u8> + use<> {
+        let me = self.slot;
+        (0..self.players).filter(move |s| *s != me)
+    }
+
     /// Send `summary` (a short line, our machine summary) to the other
     /// player a few times, through the relay. Players only.
     pub fn set_machine(&mut self, summary: &str) {
-        if self.slot >= 2 || summary.len() > 400 {
+        if self.slot >= self.players || summary.len() > 400 {
             return;
         }
         let mut p = vec![T_MACHINE];
@@ -259,7 +287,9 @@ impl RelaySocket {
             return;
         }
         if let Some(p) = self.machine.clone() {
-            self.send_frame(wire::DATA, 1 - self.slot, &p);
+            for to in self.others() {
+                self.send_frame(wire::DATA, to, &p);
+            }
             self.machine_left -= 1;
             self.last_machine = Instant::now();
         }
@@ -363,7 +393,7 @@ impl RelaySocket {
     /// candidates at once and exchanges them through this session while
     /// the other player connects. Call right after connecting.
     pub fn enable_direct(&mut self, cfg: &DirectConfig) {
-        if self.direct.is_none() {
+        if self.direct.is_none() && self.players == 2 {
             self.direct = Direct::start(cfg, self.session, self.slot);
         }
     }
@@ -414,11 +444,17 @@ impl RelaySocket {
     /// Send our flee message to the other player on every path we have
     /// (direct, TURN and the relay): whichever still works carries it.
     fn send_flee(&mut self) {
-        if self.slot >= 2 {
+        if self.slot >= self.players {
+            return;
+        }
+        let p = [T_FLEE];
+        if self.players > 2 {
+            for to in self.others() {
+                self.send_frame(wire::DATA, to, &p);
+            }
             return;
         }
         let peer = 1 - self.slot;
-        let p = [T_FLEE];
         if let Some(d) = self.direct.as_mut()
             && d.carries(peer)
         {
@@ -619,10 +655,13 @@ impl RelaySocket {
                     if let Some(&m) = p.first() {
                         // the other player was connected and is gone: the
                         // server saw its BYE (it left the session)
-                        if self.slot < 2 {
-                            let bit = 1u8 << (1 - self.slot);
-                            if self.connected & bit != 0 && m & bit == 0 {
-                                self.exit.peer_left.store(true, Ordering::Relaxed);
+                        if self.slot < self.players {
+                            for s in self.others() {
+                                let bit = 1u8 << s;
+                                if self.connected & bit != 0 && m & bit == 0 {
+                                    self.exit.peer_left.store(true, Ordering::Relaxed);
+                                    self.exit.gone.fetch_or(bit, Ordering::Relaxed);
+                                }
                             }
                         }
                         self.connected = m;
@@ -725,11 +764,12 @@ impl RelaySocket {
                 }
                 None
             }
-            T_FLEE if h.from < 2 && h.from != self.slot => {
+            T_FLEE if h.from < self.players && h.from != self.slot => {
+                self.exit.gone.fetch_or(1 << h.from, Ordering::Relaxed);
                 self.exit.peer_fled.store(true, Ordering::Relaxed);
                 None
             }
-            T_MACHINE if h.from < 2 && h.from != self.slot && p.len() <= 401 => {
+            T_MACHINE if h.from < self.players && h.from != self.slot && p.len() <= 401 => {
                 if let Ok(mut m) = self.peer_machine.lock() {
                     *m = Some(String::from_utf8_lossy(&p[1..]).trim().to_string());
                 }
@@ -918,8 +958,9 @@ impl RelaySocket {
                 if last.elapsed() >= Duration::from_millis(40) {
                     let mut p = vec![T_RPING];
                     p.extend(self.now_us().to_be_bytes());
-                    let peer = 1 - self.slot.min(1);
-                    self.send_frame(wire::DATA, peer, &p);
+                    for to in self.others() {
+                        self.send_frame(wire::DATA, to, &p);
+                    }
                     last = Instant::now();
                 }
                 while let Some((h, p)) = self.recv_frame() {
@@ -1052,10 +1093,12 @@ impl NonBlockingSocket<SocketAddr> for RelaySocket {
         }
         self.apply_hooks();
         // the relay's round trip every 3 s (players only), for comparison
-        if self.slot < 2 && self.last_rping.elapsed() >= Duration::from_secs(3) {
+        if self.slot < self.players && self.last_rping.elapsed() >= Duration::from_secs(3) {
             let mut p = vec![T_RPING];
             p.extend(self.now_us().to_be_bytes());
-            self.send_frame(wire::DATA, 1 - self.slot, &p);
+            for to in self.others() {
+                self.send_frame(wire::DATA, to, &p);
+            }
             self.last_rping = Instant::now();
         }
         self.update_path(false);

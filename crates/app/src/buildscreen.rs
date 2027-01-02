@@ -87,10 +87,23 @@ struct Side {
     reading: Option<Receiver<Option<PathBuf>>>,
 }
 
+/// What the player last took along for the fighter `def`.
+pub fn kept(root: &Path, def: &Path) -> Build {
+    let id = def.file_stem().map(|n| n.to_string_lossy().to_lowercase());
+    let all = load(root);
+    id.and_then(|id| all.get(&id)).map_or(USUAL, Saved::build)
+}
+
 impl Side {
     fn build(&self) -> Build {
-        let own = self.saved.using.checked_sub(1);
-        let mut b = own.and_then(|k| *self.saved.kits.get(k)?).unwrap_or(USUAL);
+        self.saved.build()
+    }
+}
+
+impl Saved {
+    fn build(&self) -> Build {
+        let own = self.using.checked_sub(1);
+        let mut b = own.and_then(|k| *self.kits.get(k)?).unwrap_or(USUAL);
         // (a file somebody wrote: only what is on the page, and no two alike)
         for n in &mut b.items {
             *n = n.filter(|n| ITEMS.contains(n));
@@ -100,7 +113,9 @@ impl Side {
         }
         b
     }
+}
 
+impl Side {
     /// Keep `b`. The recommended build stays as it is: a change goes to the
     /// first of the player's own not used yet, else to the last.
     fn keep(&mut self, b: Build) {

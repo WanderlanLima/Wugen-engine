@@ -1163,7 +1163,7 @@ impl World {
         let p = &self.players[i];
         if !self.pad_rules(i)
             || p.ai_level > 0
-            || self.free.feel.soft
+            || self.soft(i)
             || self.free.scene != 0
             || self.walker(i).pad.on == 0
             || !matches!(p.move_type, MoveType::I | MoveType::A)

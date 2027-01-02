@@ -127,7 +127,7 @@ fn relayed_rollback_match_stays_in_sync() {
                 input_delay: rugen_net::auto_input_delay(rtt.unwrap_or(0)),
                 ..Default::default()
             };
-            let mut net = Netplay::relay(sock, slot, 1, &opts).unwrap();
+            let mut net = Netplay::relay(sock, slot, 1, Default::default(), &opts).unwrap();
             let mut seed: u32 = 0x9E37_79B9 ^ slot as u32;
             let start = Instant::now();
             while w.frame < target + 40 && start.elapsed() < Duration::from_secs(60) {

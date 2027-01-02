@@ -915,7 +915,7 @@ impl Shell {
         self.touch.look = self.config.game.arena_still;
         self.touch.arena = match &mut self.screen {
             Screen::Match(m) if !m.watched() => {
-                let i = m.world.side_leader(0).unwrap_or(0);
+                let i = m.own_fighter();
                 m.world.pad_view(i)
             }
             _ => None,
@@ -4605,6 +4605,9 @@ impl Shell {
                 let game = &self.config.game;
                 (m.feel.still, m.feel.soft) = (game.arena_still, game.arena_soft);
                 m.feel.wild = game.wild();
+                if let Some(def) = m.wants_build() {
+                    m.build = Some(crate::buildscreen::kept(&self.lib.root, def));
+                }
                 // START, Esc or a pad's Select/Back opens the pause menu in
                 // local matches (S is the fighters' button: power charge, taunts)
                 // START ending a training recording does nothing else

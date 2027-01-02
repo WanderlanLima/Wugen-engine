@@ -2803,7 +2803,7 @@ impl OnlineScreen {
             return;
         };
         let feed = w.feed.clone();
-        let teams = crate::play::room_teams(&h.rules, &prep.partners);
+        let (p1, p2, teams) = crate::play::room_sides(&h.rules, [p1, p2], &prep.partners);
         let (id, room) = (w.match_id, w.room.clone());
         self.watch = None;
         if let Ok(mut r) = RESUME.lock() {
@@ -2822,7 +2822,7 @@ impl OnlineScreen {
             server_name: String::new(),
         });
         self.pending_fight = Some(FightSetup {
-            sim: fight.online(),
+            sim: fight.online().in_room(&h.rules),
             life: None,
             p1,
             p2,
@@ -3682,6 +3682,7 @@ impl OnlineScreen {
             let (name, img) = crate::game::char_card(def);
             Portrait::new(name, img.map(|(w, h, rgba)| (w, h, rgba, [0, 0])))
         };
+        let (p1, p2, teams) = crate::play::room_sides(&v.rules, [p1, p2], &ready.partners);
         let mut portraits = [side(&p1), side(&p2)];
         let bout = cardedit::Bout {
             match_id: m.match_id,
@@ -3692,7 +3693,7 @@ impl OnlineScreen {
         };
         portraits[0].meeting = self.cards_of(&bout, mx.room.as_deref()).map(Box::new);
         let setup = FightSetup {
-            sim: ready.fight.online(),
+            sim: ready.fight.online().in_room(&v.rules),
             life: None,
             p1,
             p2,
@@ -3709,7 +3710,7 @@ impl OnlineScreen {
             fighter_size: None,
             arena_ai: None,
             round_time: None,
-            teams: crate::play::room_teams(&v.rules, &ready.partners),
+            teams,
             run: None,
             // both peers, spectators and the server's re-simulation derive it
             seed: Some(rugen_sim::headless::online_seed(v.id)),
