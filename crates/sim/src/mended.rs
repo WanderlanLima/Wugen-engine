@@ -51,8 +51,8 @@ const MENDS: &[Mend] = &[
         new: &[
             "physics = n",
             "ctrl = 0",
-            "sprpriority = -1",
             "velset = 15, 0",
+            "sprpriority = -1",
         ],
     },
     // Yugi's super 2: one blow per card, for ever with none left

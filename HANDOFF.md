@@ -1354,3 +1354,9 @@ aceitam quatro; faltam os quatro lugares no servidor e a escolha de time na sala
 - Fundo que rola na vertical e piso em perspectiva não somem mais depois de um tempo; `debugbg` não pinta mais de rosa.
 - Valentine_Mansion, WHP-Egypt e T2DevilKaz continuam com partes pretas: o autor os desenhou para tela estreita.
 - A simulação mudou: `ONLINE_VERSION` w6.
+
+### Golpes que nunca acabavam: Mai, Kaido, Broly e Yugi (02/01/2027)
+
+- Erros no texto dos próprios lutadores, consertados na leitura (`sim/src/mended.rs`): os arquivos do catálogo não mudam e ninguém baixa de novo. Cada conserto vale só no estado que nomeia e só se as linhas forem exatamente aquelas.
+- Mai (1200): `AnimElem = 9 > 0` sem vírgula. Kaido (1333): soltar a carga só valia para a CPU. Broly (1202): corrida sem velocidade quando o golpe acerta antes da arrancada. Yugi (1500, 1501, 1505): sem cartas, o contador ficava negativo e o ataque repetia.
+- A ficha que o servidor confere (`rugen-fair`) lê o texto original e não muda. `ONLINE_VERSION` w7.
