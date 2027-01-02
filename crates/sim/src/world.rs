@@ -4719,6 +4719,7 @@ mod tests {
         z: false,
         s: false,
         t: false,
+        f: false,
     };
     const DOWN: Buttons = Buttons { d: true, ..NONE };
 

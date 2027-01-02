@@ -1310,6 +1310,7 @@ mod tests {
             z: has('z'),
             s: has('s'),
             t: has('t'),
+            f: false,
         }
     }
 

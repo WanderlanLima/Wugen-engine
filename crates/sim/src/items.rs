@@ -604,6 +604,7 @@ mod tests {
         z: false,
         s: false,
         t: false,
+        f: false,
     };
 
     fn idle(w: &mut World, n: usize) {
