@@ -683,6 +683,13 @@ fn rows(tab: usize, c: &Config) -> Vec<Row> {
                 t("options.win_fx_help"),
             ),
             row(
+                "board",
+                t("options.board"),
+                on_off(c.video.board),
+                String::new(),
+                t("options.board_help"),
+            ),
+            row(
                 "full_results",
                 t("options.full_results"),
                 on_off(c.video.full_results),
@@ -1483,6 +1490,7 @@ pub fn adjust(c: &mut Config, id: &str, dir: i32, wrap: bool) -> bool {
         "intro_cards" => c.video.intro_cards = !c.video.intro_cards,
         "win_fx" => c.video.win_fx = !c.video.win_fx,
         "full_results" => c.video.full_results = !c.video.full_results,
+        "board" => c.video.board = !c.video.board,
         "ranks" => c.video.ranks = !c.video.ranks,
         "ai" => {
             c.game.ai_level = if wrap && c.game.ai_level + dir > 8 {
@@ -1647,6 +1655,7 @@ pub fn pick(c: &mut Config, id: &str, value: &str) -> bool {
         "intro_cards" => c.video.intro_cards = on,
         "win_fx" => c.video.win_fx = on,
         "full_results" => c.video.full_results = on,
+        "board" => c.video.board = on,
         "ranks" => c.video.ranks = on,
         "good_conn" => c.net.good_connections_only = on,
         "direct" => c.net.direct = on,

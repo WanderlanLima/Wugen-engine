@@ -64,6 +64,7 @@ mod adminscreen;
 mod android;
 mod bench;
 mod beyondgen;
+mod board;
 mod botfight;
 mod buildscreen;
 mod cardart;

@@ -1328,6 +1328,8 @@ pub struct Match {
     fx: crate::fightfx::FightFx,
     /// Narrator, bubbles, intro cards, confetti (display only).
     show: crate::show::Show,
+    /// The score board of the end (none: switched off).
+    board: Option<crate::board::Board>,
     /// The announcer and the sounds of the rules (heard only).
     cues: crate::sfx::Cues,
     /// The first FIGHT was called.
@@ -1869,6 +1871,7 @@ impl Match {
             fight_msgs: cfg.game.fight_messages.then(Default::default),
             fx: crate::fightfx::FightFx::new(&cfg.video),
             show: crate::show::Show::new(&cfg.video),
+            board: cfg.video.board.then(Default::default),
             cues: crate::sfx::Cues::new(
                 cfg.video.narrator_voice,
                 cfg.video.rule_sounds,
@@ -2531,6 +2534,15 @@ impl Match {
                 *t > 0
             });
         }
+        if self.training.is_none()
+            && self.tutorial.is_none()
+            && let Some(b) = self.board.as_mut()
+        {
+            b.observe(&self.world);
+            if b.lands() {
+                self.cues.rule(crate::board::Board::SOUND);
+            }
+        }
         self.fx.observe(&self.world);
         self.cues.step(!self.fight_called);
         for (side, key) in self.show.observe(&self.world) {
@@ -2555,7 +2567,8 @@ impl Match {
         if self.world.round.match_over {
             self.over_ticks += 1;
             // linger on the win pose, then hand over to the result screen
-            if self.over_ticks > 150 || (self.over_ticks > 30 && (inputs[0].s || inputs[1].s)) {
+            let linger = if self.board_up() { 240 } else { 150 };
+            if self.over_ticks > linger || (self.over_ticks > 30 && (inputs[0].s || inputs[1].s)) {
                 self.leave = true;
             }
         }
@@ -2647,6 +2660,12 @@ impl Match {
             teams.leader[side]
         };
         self.world.players.get(i).is_none_or(|p| p.facing >= 0.0)
+    }
+
+    /// The score board covers the fight: the buttons make room for it.
+    pub fn board_up(&self) -> bool {
+        self.board.as_ref().is_some_and(|b| b.up() > 0)
+            && self.lifebar.as_ref().is_some_and(|l| l.has_board())
     }
 
     /// Nobody here plays: a match followed, a replay, or the computer against
@@ -5275,6 +5294,10 @@ impl Match {
         };
         crate::hud::Extras {
             arena: self.is_arena(),
+            board: self
+                .board
+                .as_ref()
+                .map_or(serde_json::Value::Null, crate::board::Board::data),
             say: [say(0), say(1)],
             ask: self
                 .online_menu()

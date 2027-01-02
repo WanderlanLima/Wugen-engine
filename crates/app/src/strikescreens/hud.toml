@@ -4494,11 +4494,1426 @@ visible = "caption.on"
   alpha_from = "caption.alpha"
 
 # ---- ROUND n, FIGHT, K.O.: a band opens behind the word
+# the score board over the end of a fight
+[[node]]
+kind = "panel"
+dock = "left top"
+x = "{board.p1.x}"
+y = "{board.y}"
+w = 500
+h = 290
+radius = 0
+visible = "board.on"
+
+  [[node.children]]
+  kind = "panel"
+  x = -196
+  y = 6
+  w = 651
+  h = 286
+  skew = 98
+  radius = 0
+  color = [0.93, 0.09, 0.25, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = -200
+  y = 0
+  w = 653
+  h = 290
+  skew = 98
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = -200
+  y = 3
+  w = 649
+  h = 284
+  skew = 97
+  radius = 0
+  color = [0.025, 0.022, 0.032, 0.97]
+
+  [[node.children]]
+  kind = "panel"
+  x = -20
+  y = 3
+  w = 346
+  h = 27
+  skew = 9
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.name}"
+  x = 26
+  y = 4
+  w = 284
+  h = 25
+  align = "left"
+  font = 1
+  scale = 1.02
+  bank = 15
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_winner"
+  x = 336
+  y = 6
+  w = 140
+  h = 26
+  align = "center"
+  font = 4
+  scale = 0.86
+  bank = 20
+  visible = "board.p1.won"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_draw"
+  x = 336
+  y = 6
+  w = 140
+  h = 26
+  align = "center"
+  font = 4
+  scale = 0.86
+  bank = 19
+  visible = "board.p1.draw"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_life"
+  x = 26
+  y = 36
+  w = 170
+  h = 22
+  align = "left"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.r0.text}"
+  x = 150
+  y = 35
+  w = 142
+  h = 24
+  align = "right"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p1.r0.shown"
+  ellipsis = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 57
+  w = 266
+  h = 8
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r0.x0}%"
+    y = 0
+    w = "{board.p1.r0.w0}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    color_to = [0.93, 0.09, 0.25, 1.0]
+    visible = "board.p1.r0.on0"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r0.x1}%"
+    y = 0
+    w = "{board.p1.r0.w1}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.72, 0.77, 0.88, 1.0]
+    color_to = [0.72, 0.77, 0.88, 1.0]
+    visible = "board.p1.r0.on1"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r0.x2}%"
+    y = 0
+    w = "{board.p1.r0.w2}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.58, 0.3, 1.0]
+    color_to = [1.0, 0.58, 0.3, 1.0]
+    visible = "board.p1.r0.on2"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r0.x3}%"
+    y = 0
+    w = "{board.p1.r0.w3}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.68, 0.52, 1.0, 1.0]
+    color_to = [0.68, 0.52, 1.0, 1.0]
+    visible = "board.p1.r0.on3"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_damage"
+  x = 26
+  y = 69
+  w = 170
+  h = 22
+  align = "left"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.r1.text}"
+  x = 150
+  y = 68
+  w = 142
+  h = 24
+  align = "right"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p1.r1.shown"
+  ellipsis = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 90
+  w = 266
+  h = 8
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r1.x0}%"
+    y = 0
+    w = "{board.p1.r1.w0}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    color_to = [0.93, 0.09, 0.25, 1.0]
+    visible = "board.p1.r1.on0"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r1.x1}%"
+    y = 0
+    w = "{board.p1.r1.w1}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.72, 0.77, 0.88, 1.0]
+    color_to = [0.72, 0.77, 0.88, 1.0]
+    visible = "board.p1.r1.on1"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r1.x2}%"
+    y = 0
+    w = "{board.p1.r1.w2}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.58, 0.3, 1.0]
+    color_to = [1.0, 0.58, 0.3, 1.0]
+    visible = "board.p1.r1.on2"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r1.x3}%"
+    y = 0
+    w = "{board.p1.r1.w3}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.68, 0.52, 1.0, 1.0]
+    color_to = [0.68, 0.52, 1.0, 1.0]
+    visible = "board.p1.r1.on3"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.row_max_combo"
+  x = 26
+  y = 102
+  w = 170
+  h = 22
+  align = "left"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.r2.text}"
+  x = 150
+  y = 101
+  w = 142
+  h = 24
+  align = "right"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p1.r2.shown"
+  ellipsis = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 123
+  w = 266
+  h = 8
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r2.x0}%"
+    y = 0
+    w = "{board.p1.r2.w0}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    color_to = [0.93, 0.09, 0.25, 1.0]
+    visible = "board.p1.r2.on0"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.row_time"
+  x = 26
+  y = 135
+  w = 170
+  h = 22
+  align = "left"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.r3.text}"
+  x = 150
+  y = 134
+  w = 142
+  h = 24
+  align = "right"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p1.r3.shown"
+  ellipsis = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 156
+  w = 266
+  h = 8
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r3.x0}%"
+    y = 0
+    w = "{board.p1.r3.w0}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.31, 0.4, 1.0]
+    color_to = [0.93, 0.09, 0.25, 1.0]
+    visible = "board.p1.r3.on0"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_bonus"
+  x = 26
+  y = 168
+  w = 170
+  h = 22
+  align = "left"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.r4.text}"
+  x = 150
+  y = 167
+  w = 142
+  h = 24
+  align = "right"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p1.r4.shown"
+  ellipsis = true
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 189
+  w = 266
+  h = 8
+  radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p1.r4.x0}%"
+    y = 0
+    w = "{board.p1.r4.w0}%"
+    h = 8
+    skew = 3
+    radius = 0
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.84, 0.16, 1.0]
+    visible = "board.p1.r4.on0"
+
+  [[node.children]]
+  kind = "hbox"
+  x = 26
+  y = 208
+  w = 270
+  h = 16
+  gap = 2
+  items = "board.p1.who"
+
+    [[node.children.children]]
+    kind = "hbox"
+    w = 66
+    h = 16
+    gap = 4
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [1.0, 0.31, 0.4, 1.0]
+      visible = "item.c0"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [0.72, 0.77, 0.88, 1.0]
+      visible = "item.c1"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [1.0, 0.58, 0.3, 1.0]
+      visible = "item.c2"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [0.68, 0.52, 1.0, 1.0]
+      visible = "item.c3"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      w = 52
+      h = 16
+      align = "left"
+      font = 1
+      scale = 0.62
+      bank = 12
+      ellipsis = true
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_total"
+  x = 26
+  y = 240
+  w = 170
+  h = 34
+  align = "left"
+  font = 4
+  scale = 0.92
+  bank = 19
+  visible = "board.p1.alone"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_team"
+  x = 26
+  y = 240
+  w = 190
+  h = 34
+  align = "left"
+  font = 4
+  scale = 0.92
+  bank = 19
+  visible = "board.p1.team"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p1.total}"
+  x = 190
+  y = 226
+  w = 102
+  h = 58
+  align = "right"
+  font = 4
+  scale = 1.9
+  bank = 20
+  alpha_from = "board.p1.total_in"
+
+  [[node.children]]
+  kind = "panel"
+  x = 296
+  y = 56
+  w = 180
+  h = 170
+  radius = 0
+  visible = "board.p1.one"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 20
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.gold"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 17
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.own"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 19
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.white"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 6
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.dim"
+
+  [[node.children]]
+  kind = "panel"
+  x = 296
+  y = 56
+  w = 180
+  h = 170
+  radius = 0
+  visible = "board.p1.two"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 20
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.gold"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 17
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.own"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 19
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.white"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p1.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 6
+    scale_from = "board.p1.stamp"
+    alpha_from = "board.p1.stamp_in"
+    visible = "board.p1.dim"
+
+[[node]]
+kind = "panel"
+dock = "right top"
+x = "{board.p2.x}"
+y = "{board.y}"
+w = 500
+h = 290
+radius = 0
+visible = "board.on"
+
+  [[node.children]]
+  kind = "panel"
+  x = -196
+  y = 6
+  w = 651
+  h = 286
+  skew = -98
+  radius = 0
+  color = [0.15, 0.33, 1.0, 1.0]
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = -200
+  y = 0
+  w = 653
+  h = 290
+  skew = -98
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = -200
+  y = 3
+  w = 649
+  h = 284
+  skew = -97
+  radius = 0
+  color = [0.025, 0.022, 0.032, 0.97]
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = -20
+  y = 3
+  w = 346
+  h = 27
+  skew = -9
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.name}"
+  x = 26
+  y = 4
+  w = 284
+  h = 25
+  align = "right"
+  font = 1
+  scale = 1.02
+  bank = 15
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_winner"
+  x = 336
+  y = 6
+  w = 140
+  h = 26
+  align = "center"
+  font = 4
+  scale = 0.86
+  bank = 20
+  visible = "board.p2.won"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_draw"
+  x = 336
+  y = 6
+  w = 140
+  h = 26
+  align = "center"
+  font = 4
+  scale = 0.86
+  bank = 19
+  visible = "board.p2.draw"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_life"
+  x = 26
+  y = 36
+  w = 170
+  h = 22
+  align = "right"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.r0.text}"
+  x = 150
+  y = 35
+  w = 142
+  h = 24
+  align = "left"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p2.r0.shown"
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 57
+  w = 266
+  h = 8
+  radius = 0
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r0.x0}%"
+    y = 0
+    w = "{board.p2.r0.w0}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.3, 0.62, 1.0, 1.0]
+    color_to = [0.15, 0.33, 1.0, 1.0]
+    visible = "board.p2.r0.on0"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r0.x1}%"
+    y = 0
+    w = "{board.p2.r0.w1}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.72, 0.77, 0.88, 1.0]
+    color_to = [0.72, 0.77, 0.88, 1.0]
+    visible = "board.p2.r0.on1"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r0.x2}%"
+    y = 0
+    w = "{board.p2.r0.w2}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [1.0, 0.58, 0.3, 1.0]
+    color_to = [1.0, 0.58, 0.3, 1.0]
+    visible = "board.p2.r0.on2"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r0.x3}%"
+    y = 0
+    w = "{board.p2.r0.w3}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.68, 0.52, 1.0, 1.0]
+    color_to = [0.68, 0.52, 1.0, 1.0]
+    visible = "board.p2.r0.on3"
+    anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_damage"
+  x = 26
+  y = 69
+  w = 170
+  h = 22
+  align = "right"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.r1.text}"
+  x = 150
+  y = 68
+  w = 142
+  h = 24
+  align = "left"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p2.r1.shown"
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 90
+  w = 266
+  h = 8
+  radius = 0
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r1.x0}%"
+    y = 0
+    w = "{board.p2.r1.w0}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.3, 0.62, 1.0, 1.0]
+    color_to = [0.15, 0.33, 1.0, 1.0]
+    visible = "board.p2.r1.on0"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r1.x1}%"
+    y = 0
+    w = "{board.p2.r1.w1}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.72, 0.77, 0.88, 1.0]
+    color_to = [0.72, 0.77, 0.88, 1.0]
+    visible = "board.p2.r1.on1"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r1.x2}%"
+    y = 0
+    w = "{board.p2.r1.w2}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [1.0, 0.58, 0.3, 1.0]
+    color_to = [1.0, 0.58, 0.3, 1.0]
+    visible = "board.p2.r1.on2"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r1.x3}%"
+    y = 0
+    w = "{board.p2.r1.w3}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.68, 0.52, 1.0, 1.0]
+    color_to = [0.68, 0.52, 1.0, 1.0]
+    visible = "board.p2.r1.on3"
+    anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.row_max_combo"
+  x = 26
+  y = 102
+  w = 170
+  h = 22
+  align = "right"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.r2.text}"
+  x = 150
+  y = 101
+  w = 142
+  h = 24
+  align = "left"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p2.r2.shown"
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 123
+  w = 266
+  h = 8
+  radius = 0
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r2.x0}%"
+    y = 0
+    w = "{board.p2.r2.w0}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.3, 0.62, 1.0, 1.0]
+    color_to = [0.15, 0.33, 1.0, 1.0]
+    visible = "board.p2.r2.on0"
+    anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.row_time"
+  x = 26
+  y = 135
+  w = 170
+  h = 22
+  align = "right"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.r3.text}"
+  x = 150
+  y = 134
+  w = 142
+  h = 24
+  align = "left"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p2.r3.shown"
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 156
+  w = 266
+  h = 8
+  radius = 0
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r3.x0}%"
+    y = 0
+    w = "{board.p2.r3.w0}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.3, 0.62, 1.0, 1.0]
+    color_to = [0.15, 0.33, 1.0, 1.0]
+    visible = "board.p2.r3.on0"
+    anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_bonus"
+  x = 26
+  y = 168
+  w = 170
+  h = 22
+  align = "right"
+  font = 1
+  scale = 0.84
+  bank = 12
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.r4.text}"
+  x = 150
+  y = 167
+  w = 142
+  h = 24
+  align = "left"
+  font = 1
+  scale = 1.0
+  bank = 9
+  alpha_from = "board.p2.r4.shown"
+  ellipsis = true
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 26
+  y = 189
+  w = 266
+  h = 8
+  radius = 0
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [0.13, 0.12, 0.16, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = "{board.p2.r4.x0}%"
+    y = 0
+    w = "{board.p2.r4.w0}%"
+    h = 8
+    skew = -3
+    radius = 0
+    color = [1.0, 0.84, 0.16, 1.0]
+    color_to = [1.0, 0.84, 0.16, 1.0]
+    visible = "board.p2.r4.on0"
+    anchor = "tr"
+
+  [[node.children]]
+  kind = "hbox"
+  x = 26
+  y = 208
+  w = 270
+  h = 16
+  gap = 2
+  items = "board.p2.who"
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "hbox"
+    w = 66
+    h = 16
+    gap = 4
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{item.name}"
+      w = 52
+      h = 16
+      align = "right"
+      font = 1
+      scale = 0.62
+      bank = 12
+      ellipsis = true
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [0.68, 0.52, 1.0, 1.0]
+      visible = "item.c3"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [1.0, 0.58, 0.3, 1.0]
+      visible = "item.c2"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [0.72, 0.77, 0.88, 1.0]
+      visible = "item.c1"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      w = 10
+      h = 10
+      radius = 0
+      color = [0.3, 0.62, 1.0, 1.0]
+      visible = "item.c0"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_total"
+  x = 26
+  y = 240
+  w = 170
+  h = 34
+  align = "right"
+  font = 4
+  scale = 0.92
+  bank = 19
+  visible = "board.p2.alone"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "@result.board_team"
+  x = 26
+  y = 240
+  w = 190
+  h = 34
+  align = "right"
+  font = 4
+  scale = 0.92
+  bank = 19
+  visible = "board.p2.team"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "text"
+  text = "{board.p2.total}"
+  x = 190
+  y = 226
+  w = 102
+  h = 58
+  align = "left"
+  font = 4
+  scale = 1.9
+  bank = 20
+  alpha_from = "board.p2.total_in"
+  anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 296
+  y = 56
+  w = 180
+  h = 170
+  radius = 0
+  visible = "board.p2.one"
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 20
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.gold"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 17
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.own"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 19
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.white"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 5.6
+    bank = 6
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.dim"
+    anchor = "tr"
+
+  [[node.children]]
+  kind = "panel"
+  x = 296
+  y = 56
+  w = 180
+  h = 170
+  radius = 0
+  visible = "board.p2.two"
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 20
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.gold"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 17
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.own"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 19
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.white"
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "text"
+    text = "{board.p2.rank}"
+    x = 0
+    y = 0
+    w = 180
+    h = 170
+    align = "center"
+    font = 4
+    scale = 4.0
+    bank = 6
+    scale_from = "board.p2.stamp"
+    alpha_from = "board.p2.stamp_in"
+    visible = "board.p2.dim"
+    anchor = "tr"
+
 [[node]]
 kind = "panel"
 dock = "fill-x"
 x = 0
-y = 250
+y = "{call_y}"
 w = "100%"
 h = 132
 radius = 0
@@ -4562,7 +5977,7 @@ visible = "call.on"
 kind = "panel"
 dock = "center"
 x = 320
-y = 250
+y = "{call_y}"
 w = 640
 h = 132
 radius = 0
@@ -4654,7 +6069,7 @@ visible = "call.on"
 kind = "panel"
 dock = "fill-x"
 x = 0
-y = 250
+y = "{call_y}"
 w = "100%"
 h = 132
 radius = 0

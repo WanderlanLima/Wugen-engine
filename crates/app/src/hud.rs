@@ -31,6 +31,8 @@
 //!   plain hot cold both turn state}`,
 //! - `call` (ROUND n, FIGHT, K.O...): `on text scale alpha flash ring band`
 //!   and one of `round fight ko over win draw`, `hot` / `cold` (who won),
+//! - `board`: the score board of the end ([`crate::board::Board::data`] and its
+//!   `y`), `call_y` where the announcement is meanwhile,
 //! - `strip {on left right}` (a run's), `caption {on text alpha}`,
 //!   `intro {on x1 x2 alpha}` (the cards of a match's intro, `x1` / `x2` 0
 //!   when they are in; `p1.big has_big` are their portraits),
@@ -130,6 +132,8 @@ pub struct Extras {
     pub big: [Option<Portrait>; 2],
     /// An `[Arena]` fight: lives instead of rounds.
     pub arena: bool,
+    /// The score board ([`crate::board::Board::data`]; null: not up).
+    pub board: Value,
     pub say: [Option<Say>; 2],
     pub ask: Option<Ask>,
     pub watch: Option<Watch>,
@@ -231,6 +235,8 @@ struct Combo {
 
 pub struct Hud {
     ui: Ui,
+    /// The screen has a place for the score board.
+    board: bool,
     /// The band behind the fighters while a super starts.
     band: Option<Ui>,
     motif: PathBuf,
@@ -284,8 +290,10 @@ impl Hud {
         let read = |path: PathBuf| Some((read_screen(&path)?, path));
         let (ui, path) = screens(chain).into_iter().find_map(read)?;
         let band = path.with_file_name("super.toml");
+        let text = std::fs::read_to_string(&path).unwrap_or_default();
         Some(Self {
             ui,
+            board: text.contains("\"board.on\""),
             band: band.is_file().then(|| read_screen(&band)).flatten(),
             motif: motif.to_path_buf(),
             textures: HashMap::new(),
@@ -297,6 +305,10 @@ impl Hud {
             slide: 0.0,
             tick: 0,
         })
+    }
+
+    pub fn has_board(&self) -> bool {
+        self.board
     }
 
     /// The match is over: its own pictures go (portraits are the match's).
@@ -431,6 +443,8 @@ impl Hud {
         if due > 0 || self.ui.data().is_null() {
             let (vw, vh) = rugen_ui::viewport(kit.r.size());
             let mut data = self.data(w, faces, size, more, [vw, vh]);
+            let none = Value::Null;
+            place_board(&mut data, if self.board { &more.board } else { &none });
             if !calls {
                 data["call"] = json!({ "on": false });
             }
@@ -922,6 +936,32 @@ fn dash(w: &World, i: usize) -> Value {
         "out": art.burnout,
         "mega": art.mega,
     })
+}
+
+/// The score board goes under the bars and the partners, in the place of
+/// everything else there; who won makes room for it.
+fn place_board(data: &mut Value, board: &Value) {
+    const H: f32 = 290.0;
+    const CALL: f32 = 250.0;
+    let Some(k) = board["k"].as_f64() else {
+        data["board"] = json!({ "on": false });
+        data["call_y"] = json!(CALL);
+        return;
+    };
+    let partners = ["p1", "p2"].map(|p| data[p]["team"].as_array().map_or(0, Vec::len));
+    let y = UNDER + 8.0 + partners[0].max(partners[1]) as f32 * PARTNER_H;
+    for p in ["p1", "p2"] {
+        let side = &mut data[p];
+        for list in ["calls", "chips", "inputs"] {
+            side[list] = json!([]);
+        }
+        for off in ["combo", "say", "wear", "daze", "meter"] {
+            side[off] = json!({ "on": false });
+        }
+    }
+    data["call_y"] = json!(CALL + (y + H - CALL) * k as f32);
+    data["board"] = board.clone();
+    data["board"]["y"] = json!(y);
 }
 
 /// The Flow Grid (`rugen_sim::flow`): how full, whose turn it is to take it

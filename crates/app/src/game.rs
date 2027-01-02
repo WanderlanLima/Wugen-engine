@@ -973,6 +973,13 @@ impl Shell {
             return;
         }
         self.sync_touch();
+        // the score board is up: any finger is START, which goes on
+        if self.touch_pad && matches!(&self.screen, Screen::Match(m) if m.board_up()) {
+            let down = f.phase != crate::touch::Phase::Up;
+            self.input
+                .set_touch(if down { crate::input::START_BIT } else { 0 });
+            return;
+        }
         if self.touch_pad
             && let Screen::Match(m) = &mut self.screen
             && m.watched()
@@ -4996,6 +5003,8 @@ impl Shell {
             let cfg = &self.config.touch;
             if !self.touch_pad {
                 self.touch.draw_corner(r, &cam, menu);
+            } else if matches!(&self.screen, Screen::Match(m) if m.board_up()) {
+                // (nothing over the score board)
             } else if matches!(&self.screen, Screen::Match(m) if m.watched()) {
                 self.touch.draw_watched(r, &cam, cfg);
             } else if cfg.pad && show_pad {

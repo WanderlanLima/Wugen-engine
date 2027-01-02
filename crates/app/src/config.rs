@@ -651,6 +651,8 @@ pub struct Video {
     pub win_fx: bool,
     /// Both sides' numbers on the result screen.
     pub full_results: bool,
+    /// The score board over the end of a fight ([`crate::board`]).
+    pub board: bool,
     /// EXP and rank after offline matches.
     pub ranks: bool,
     /// The narrator's and the announcer's recorded voice.
@@ -1060,6 +1062,7 @@ impl Default for Video {
             intro_cards: true,
             win_fx: true,
             full_results: true,
+            board: true,
             ranks: true,
             narrator_voice: true,
             rule_sounds: true,

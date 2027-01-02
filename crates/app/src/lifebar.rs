@@ -545,6 +545,11 @@ pub struct Lifebar {
 }
 
 impl Lifebar {
+    /// The theme's HUD screen draws the score board.
+    pub fn has_board(&self) -> bool {
+        self.screen.as_ref().is_some_and(crate::hud::Hud::has_board)
+    }
+
     /// The HUD is a screen of the theme: it shows everything there is over a
     /// fight, call-outs, menus and tags too.
     pub fn has_screen(&self) -> bool {
