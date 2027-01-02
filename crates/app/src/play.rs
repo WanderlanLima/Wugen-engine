@@ -5271,11 +5271,11 @@ impl Match {
             cards,
             big,
             perks: [0, 1].map(|s| {
+                let mut lines = crate::perkhud::timers(&self.world, s);
                 if perks {
-                    crate::perkhud::lines(&self.world, s)
-                } else {
-                    Vec::new()
+                    lines.extend(crate::perkhud::lines(&self.world, s));
                 }
+                lines
             }),
             cpu: self.cpu_sides(),
             tag_keys: self.tag_keys(),

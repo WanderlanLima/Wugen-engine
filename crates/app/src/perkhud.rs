@@ -101,6 +101,34 @@ pub struct Line {
     pub mark: &'static str,
 }
 
+/// What runs out by itself, in seconds: Blood Rage, power held by a Power
+/// Break, the wait for the next assist.
+pub fn timers(w: &World, side: usize) -> Vec<Line> {
+    let Some(i) = w.side_leader(side) else {
+        return Vec::new();
+    };
+    // (the call-outs' words without their shout)
+    let word = |key: &str| {
+        let text =
+            t(key).trim_matches(|c: char| matches!(c, '!' | '¡' | '！') || c.is_whitespace());
+        text.to_string()
+    };
+    let left = [
+        (LineKind::Status, "fight.blood_rage", w.arts.get(i).rage),
+        (LineKind::Status, "fight.power_locked", w.perks.get(i).lock),
+        (LineKind::Support, "fight.assist", w.teams.assist_cool[side]),
+    ];
+    let running = left.into_iter().filter(|(_, _, ticks)| *ticks > 0);
+    running
+        .map(|(kind, key, ticks)| Line {
+            kind,
+            text: word(key),
+            tail: ((ticks + 59) / 60).to_string(),
+            mark: "",
+        })
+        .collect()
+}
+
 /// Items, world, support and status of a side, in the order they show.
 pub fn lines(w: &World, side: usize) -> Vec<Line> {
     let Some(i) = w.side_leader(side) else {

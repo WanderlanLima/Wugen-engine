@@ -41,8 +41,7 @@ color = [0.15, 0.33, 1.0, 0.55]
 n = [0.3, 1.0, 0.0, 0.0]
 alpha_from = "p2.beat"
 visible = "p2.low"
-
-# ---- P1
+# ---- P1: slanted plates with a white edge and a hard shadow of the side's colour
 [[node]]
 kind = "panel"
 dock = "fill-x top"
@@ -53,20 +52,785 @@ h = 260
 radius = 0
 visible = "bars"
 
-  # the fighter, flush with the corner
   [[node.children]]
-  kind = "panel"
+  kind = "hbox"
   x = 0
   y = 0
-  w = 112
-  h = 110
+  w = "50%"
+  h = 130
+  gap = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 96
+    h = 1
+    radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    h = 130
+    radius = 0
+    grow = true
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 10
+      w = "58%"
+      h = 24
+      skew = 9
+      radius = 0
+      color = [1.0, 1.0, 1.0, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "59.5%"
+      y = 10
+      w = 5
+      h = 18
+      skew = 7
+      radius = 0
+      color = [0.93, 0.09, 0.25, 1.0]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "61.7%"
+      y = 10
+      w = 5
+      h = 18
+      skew = 7
+      radius = 0
+      color = [0.93, 0.09, 0.25, 0.7]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "63.9%"
+      y = 10
+      w = 5
+      h = 18
+      skew = 7
+      radius = 0
+      color = [0.93, 0.09, 0.25, 0.4]
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{p1.name}"
+      x = 26
+      y = 8
+      w = "50%"
+      h = 24
+      align = "left"
+      font = 4
+      scale = 0.8
+      bank = 15
+      ellipsis = true
+
+      # rounds won
+      [[node.children.children.children]]
+      kind = "hbox"
+      anchor = "tr"
+      x = -10
+      y = 12
+      w = 200
+      h = 13
+      gap = 5
+      justify = "end"
+      items = "p1.wins"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 20
+        h = 13
+        skew = 5
+        radius = 0
+        color = [0.025, 0.022, 0.032, 0.96]
+        border = 2
+        border_color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 20
+        h = 13
+        skew = 5
+        radius = 0
+        color = [1.0, 0.84, 0.16, 1.0]
+        border = 2
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        glow = [1.0, 0.84, 0.16, 0.7]
+        glow_w = 8
+        visible = "item.on"
+
+      # life: it drains towards the clock, the damage trail behind
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "{p1.shake}"
+      y = 30
+      w = "100%"
+      h = 40
+      radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 4
+        y = 4
+        w = "100%"
+        h = 40
+        skew = 15.5
+        radius = 0
+        color = [0.93, 0.09, 0.25, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 40
+        skew = 15.5
+        radius = 0
+        color = [0.025, 0.022, 0.032, 0.96]
+        border = 2.5
+        border_color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 40
+        skew = 15.5
+        radius = 0
+        border = 3
+        border_color = [0.93, 0.09, 0.25, 1.0]
+        alpha_from = "p1.beat"
+        visible = "p1.low"
+
+        [[node.children.children.children.children]]
+        kind = "hbox"
+        x = 0
+        y = 5
+        w = "100%"
+        h = 30
+        gap = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          w = 5
+          h = 1
+          radius = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          h = 30
+          radius = 0
+          grow = true
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            anchor = "tr"
+            x = 0
+            y = 0
+            w = "100%"
+            h = 30
+            skew = 11.5
+            radius = 0
+            color = [0.13, 0.12, 0.16, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            anchor = "tr"
+            x = 0
+            y = 0
+            w = "{p1.trail}%"
+            h = 30
+            skew = 11.5
+            radius = 0
+            color = [1.0, 1.0, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            anchor = "tr"
+            x = 0
+            y = 0
+            w = "{p1.life}%"
+            h = 30
+            skew = 11.5
+            radius = 0
+            color = [0.93, 0.09, 0.25, 1.0]
+            color_to = [1.0, 0.31, 0.4, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "fx"
+            fx = "flow"
+            anchor = "tr"
+            x = 0
+            y = 0
+            w = "{p1.life}%"
+            h = 30
+            skew = 11.5
+            color = [1.0, 0.9, 0.6, 0.26]
+            color2 = [1.0, 1.0, 1.0, 1.0]
+            n = [-0.45, 0.8, 7.0, 0.0]
+            blend = "add"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            anchor = "tr"
+            x = 0
+            y = 0
+            w = "{p1.life}%"
+            h = 30
+            skew = 11.5
+            radius = 0
+            color = [1.0, 0.95, 0.88, 1.0]
+            alpha = 0.75
+            alpha_from = "p1.beat"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{p1.life_text}"
+            anchor = "tr"
+            x = 12
+            y = 0
+            w = 90
+            h = 30
+            align = "right"
+            font = 1
+            scale = 1.15
+            bank = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          w = 6
+          h = 30
+          radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 40
+        skew = 15.5
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+        blend = "add"
+        alpha = 0.5
+        alpha_from = "p1.hit"
+
+      # power: a cell a level
+      [[node.children.children.children]]
+      kind = "hbox"
+      x = 0
+      y = 74
+      w = "100%"
+      h = 46
+      gap = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        h = 46
+        radius = 0
+        grow = true
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 4
+          y = 4
+          w = "100%"
+          h = 46
+          skew = 17.5
+          radius = 0
+          color = [0.93, 0.09, 0.25, 1.0]
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = "100%"
+          h = 46
+          skew = 17.5
+          radius = 0
+          color = [0.025, 0.022, 0.032, 0.96]
+          border = 2.5
+          border_color = [1.0, 1.0, 1.0, 1.0]
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{p1.level}"
+          x = 24
+          y = 3
+          w = 30
+          h = 26
+          align = "center"
+          font = 2
+          scale = 0.92
+          bank = 4
+          pop = "p1.level"
+
+          [[node.children.children.children.children.children]]
+          kind = "icon"
+          glyph = "bolt"
+          x = 28
+          y = 27
+          w = 16
+          h = 16
+          color = [0.38, 0.68, 1.0, 1.0]
+          visible = "p1.dash.mega"
+
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 7
+          w = "100%"
+          h = 13
+          gap = 0
+          visible = "!p1.bare"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 66
+            h = 1
+            radius = 0
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 13
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "hbox"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 13
+              gap = 3
+              justify = "start"
+              items = "p1.cells_in"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 13
+                skew = 5
+                w = "{p1.cell_w}%"
+                color = [0.13, 0.12, 0.16, 1.0]
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 13
+                skew = 5
+                x = "{item.x}%"
+                w = "{item.w}%"
+                color = [0.95, 0.62, 0.2, 1.0]
+                color_to = [0.8, 0.42, 0.1, 1.0]
+                visible = "item.some"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 13
+                skew = 5
+                w = "{p1.cell_w}%"
+                color = [1.0, 0.95, 0.68, 1.0]
+                color_to = [1.0, 0.84, 0.16, 1.0]
+                glow = [1.0, 0.84, 0.16, 0.5]
+                glow_w = 8
+                visible = "item.full"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "fx"
+                fx = "flow"
+                w = "{p1.cell_w}%"
+                h = 13
+                skew = 5
+                color = [1.0, 1.0, 1.0, 0.9]
+                color2 = [1.0, 0.86, 0.45, 1.0]
+                n = [-0.8, 0.9, 5.0, 0.0]
+                blend = "add"
+                visible = "item.full"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 62
+            h = 13
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "@online.power"
+              x = 4
+              y = -4
+              w = 58
+              h = 21
+              align = "left"
+              font = 1
+              scale = 0.74
+              bank = 4
+              visible = "!p1.full"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "MAX"
+              x = 4
+              y = -4
+              w = 58
+              h = 21
+              align = "left"
+              font = 1
+              scale = 0.74
+              bank = 20
+              visible = "p1.full"
+              pop = "p1.full"
+              pulse = [0.05, 40.0]
+
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 8
+          w = "100%"
+          h = 30
+          gap = 0
+          visible = "p1.bare"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 62
+            h = 1
+            radius = 0
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 30
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "hbox"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 30
+              gap = 3
+              justify = "start"
+              items = "p1.cells_in"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 30
+                skew = 11.5
+                w = "{p1.cell_w}%"
+                color = [0.13, 0.12, 0.16, 1.0]
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 30
+                skew = 11.5
+                x = "{item.x}%"
+                w = "{item.w}%"
+                color = [0.95, 0.62, 0.2, 1.0]
+                color_to = [0.8, 0.42, 0.1, 1.0]
+                visible = "item.some"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 30
+                skew = 11.5
+                w = "{p1.cell_w}%"
+                color = [1.0, 0.95, 0.68, 1.0]
+                color_to = [1.0, 0.84, 0.16, 1.0]
+                glow = [1.0, 0.84, 0.16, 0.5]
+                glow_w = 8
+                visible = "item.full"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "fx"
+                fx = "flow"
+                w = "{p1.cell_w}%"
+                h = 30
+                skew = 11.5
+                color = [1.0, 1.0, 1.0, 0.9]
+                color2 = [1.0, 0.86, 0.45, 1.0]
+                n = [-0.8, 0.9, 5.0, 0.0]
+                blend = "add"
+                visible = "item.full"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 66
+            h = 30
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "@online.power"
+              x = 4
+              y = -4
+              w = 58
+              h = 38
+              align = "left"
+              font = 1
+              scale = 0.74
+              bank = 4
+              visible = "!p1.full"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "MAX"
+              x = 4
+              y = -4
+              w = 58
+              h = 38
+              align = "left"
+              font = 1
+              scale = 0.74
+              bank = 20
+              visible = "p1.full"
+              pop = "p1.full"
+              pulse = [0.05, 40.0]
+
+          # the dash gauge: green once it can pay for a combo breaker
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 23
+          w = "100%"
+          h = 9
+          gap = 0
+          visible = "p1.dash.on"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 62
+            h = 1
+            radius = 0
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 9
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 9
+              skew = 3.5
+              radius = 0
+              color = [0.13, 0.12, 0.16, 1.0]
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              anchor = "tr"
+              x = 0
+              y = 0
+              w = "{p1.dash.fill}%"
+              h = 9
+              skew = 3.5
+              radius = 1
+              color = [0.5, 1.0, 0.8, 1.0]
+              color_to = [0.2, 0.84, 0.56, 1.0]
+              visible = "p1.dash.ready"
+              glow = [0.2, 0.84, 0.56, 0.45]
+              glow_w = 7
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              anchor = "tr"
+              x = 0
+              y = 0
+              w = "{p1.dash.fill}%"
+              h = 9
+              skew = 3.5
+              radius = 1
+              color = [0.62, 0.72, 0.96, 1.0]
+              color_to = [0.4, 0.5, 0.8, 1.0]
+              visible = "p1.dash.low"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              anchor = "tr"
+              x = 0
+              y = 0
+              w = "{p1.dash.fill}%"
+              h = 9
+              skew = 3.5
+              radius = 1
+              color = [1.0, 0.36, 0.3, 1.0]
+              color_to = [0.7, 0.1, 0.12, 1.0]
+              visible = "p1.dash.out"
+              blink = 16
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              anchor = "tr"
+              x = "60%"
+              y = -2
+              w = 2.5
+              h = 13
+              skew = 5
+              radius = 0
+              color = [1.0, 1.0, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 66
+            h = 9
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "@fight.rush_dash"
+              x = 4
+              y = -4
+              w = 58
+              h = 17
+              align = "left"
+              font = 1
+              scale = 0.74
+              bank = 16
+
+          # the Break System: what is left, and a mark for each break so far
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 35
+          w = "100%"
+          h = 6
+          gap = 0
+          visible = "p1.guard.on"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 58
+            h = 1
+            radius = 0
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 6
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 6
+              skew = 2.3
+              radius = 0
+              color = [0.13, 0.12, 0.16, 1.0]
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "{p1.guard.fill}%"
+              h = 6
+              skew = 2.3
+              radius = 0
+              color = [1.0, 0.7, 0.4, 1.0]
+              color_to = [0.95, 0.3, 0.12, 1.0]
+              anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 70
+            h = 6
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "hbox"
+              x = 5
+              y = -1
+              w = 60
+              h = 7
+              gap = 4
+              justify = "start"
+              items = "p1.guard.marks"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                x = 0
+                y = 0
+                w = 13
+                h = 7
+                skew = 2.5
+                radius = 0
+                color = [0.13, 0.12, 0.16, 1.0]
+                border = 1
+                border_color = [1.0, 1.0, 1.0, 0.5]
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                x = 0
+                y = 0
+                w = 13
+                h = 7
+                skew = 2.5
+                radius = 0
+                color = [1.0, 0.36, 0.14, 1.0]
+                glow = [1.0, 0.36, 0.14, 0.8]
+                glow_w = 7
+                visible = "item.on"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        w = 38
+        h = 1
+        radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 64
+    h = 1
+    radius = 0
+
+  # the fighter
+  [[node.children]]
+  kind = "panel"
+  x = 10
+  y = 10
+  w = 108
+  h = 114
   radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 4
+    y = 4
+    w = 104
+    h = 110
+    skew = 0
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
 
     [[node.children.children]]
     kind = "panel"
     x = 0
     y = 0
     w = 104
+    h = 110
+    skew = 0
+    radius = 0
+    color = [1.0, 1.0, 1.0, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 3
+    y = 3
+    w = 98
     h = 104
     radius = 0
     color = [0.93, 0.09, 0.25, 1.0]
@@ -74,30 +838,21 @@ visible = "bars"
     across = true
 
     [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 104
+    kind = "image"
+    image = "{p1.face}"
+    x = 3
+    y = 3
+    w = 98
     h = 104
-    radius = 0
-    cut = [0, 0, 0, 22]
-
-      [[node.children.children.children]]
-      kind = "image"
-      image = "{p1.face}"
-      x = 0
-      y = 0
-      w = 104
-      h = 104
-      fit = "cover"
-      fit_y = 0.12
-      visible = "p1.has_face"
+    fit = "cover"
+    fit_y = 0.12
+    visible = "p1.has_face"
 
     [[node.children.children]]
     kind = "panel"
-    x = 0
-    y = 0
-    w = 104
+    x = 3
+    y = 3
+    w = 98
     h = 104
     radius = 0
     color = [1.0, 1.0, 1.0, 0.6]
@@ -107,437 +862,187 @@ visible = "bars"
     [[node.children.children]]
     kind = "panel"
     x = 0
-    y = 104
-    w = 104
-    h = 5
-    radius = 0
-    color = [0.93, 0.09, 0.25, 1.0]
-
-    [[node.children.children]]
-    kind = "panel"
-    x = 104
     y = 0
-    w = 5
-    h = 109
+    w = 104
+    h = 110
     radius = 0
-    color = [1.0, 1.0, 1.0, 1.0]
+    border = 3
+    border_color = [0.93, 0.09, 0.25, 1.0]
+    alpha_from = "p1.beat"
+    visible = "p1.low"
 
+  # guard and dizzy points: only while they are down
   [[node.children]]
-  kind = "panel"
-  x = 122
-  y = 6
-  w = "36.5%"
-  h = 112
-  radius = 0
+  kind = "hbox"
+  x = 0
+  y = 130
+  w = "50%"
+  h = 20
+  gap = 10
+  justify = "end"
 
-    # life: a flat bar over a white line, the damage trail behind
     [[node.children.children]]
     kind = "panel"
-    x = "{p1.shake}"
-    y = 30
-    w = "100%"
-    h = 32
-    radius = 0
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 28
-      skew = 16
-      radius = 0
-      color = [0.025, 0.022, 0.032, 0.9]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 6
-      y = 4
-      w = "98%"
-      h = 20
-      radius = 0
-
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{p1.trail}%"
-        h = 20
-        skew = 11.5
-        radius = 0
-        color = [1.0, 1.0, 1.0, 1.0]
-
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{p1.life}%"
-        h = 20
-        skew = 11.5
-        radius = 0
-        color = [0.93, 0.09, 0.25, 1.0]
-        color_to = [1.0, 0.31, 0.4, 1.0]
-        across = true
-
-        [[node.children.children.children.children]]
-        kind = "fx"
-        fx = "flow"
-        x = 0
-        y = 0
-        w = "{p1.life}%"
-        h = 20
-        skew = 11.5
-        color = [1.0, 0.9, 0.6, 0.3]
-        color2 = [1.0, 1.0, 1.0, 1.0]
-        n = [-0.45, 0.8, 7.0, 0.0]
-        blend = "add"
-
-        # low: it beats
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{p1.life}%"
-        h = 20
-        skew = 11.5
-        radius = 0
-        color = [1.0, 0.95, 0.88, 1.0]
-        alpha = 0.75
-        alpha_from = "p1.beat"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 28
-      w = "100%"
-      h = 3
-      skew = 2
-      radius = 0
-      color = [1.0, 1.0, 1.0, 1.0]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 28
-      skew = 16
-      radius = 0
-      color = [1.0, 1.0, 1.0, 1.0]
-      blend = "add"
-      alpha = 0.5
-      alpha_from = "p1.hit"
-
-    # rounds won: a slash each
-    [[node.children.children]]
-    kind = "hbox"
-    anchor = "tr"
-    x = 4
-    y = 4
-    w = 200
+    w = 196
     h = 20
-    gap = 9
-    justify = "end"
-    items = "p1.wins"
+    radius = 0
+    visible = "p1.wear.on"
 
       [[node.children.children.children]]
       kind = "panel"
-      w = 9
+      x = 0
+      y = 0
+      w = "100%"
       h = 20
-      skew = 8
+      skew = 7
       radius = 0
-      color = [0.025, 0.022, 0.032, 0.85]
+      color = [0.025, 0.022, 0.032, 0.96]
       border = 1.5
-      border_color = [1.0, 1.0, 1.0, 0.7]
+      border_color = [1.0, 1.0, 1.0, 0.85]
 
       [[node.children.children.children]]
       kind = "panel"
-      w = 9
+      x = 0
+      y = 0
+      w = "100%"
       h = 20
-      skew = 8
+      skew = 7
       radius = 0
-      color = [1.0, 0.86, 0.45, 1.0]
-      glow = [1.0, 0.84, 0.16, 0.85]
-      glow_w = 10
-      visible = "item.on"
-
-    [[node.children.children]]
-    kind = "text"
-    text = "{p1.name}"
-    x = 16
-    y = 1
-    w = "70%"
-    h = 27
-    align = "left"
-    font = 4
-    scale = 1.02
-    bank = 0
-    scale_from = "size"
-
-    # power: a cell a level
-    [[node.children.children]]
-    kind = "panel"
-    x = 6
-    y = 68
-    w = "100%"
-    h = 20
-    radius = 0
+      border = 2
+      border_color = [0.93, 0.09, 0.25, 1.0]
+      blink = 12
+      visible = "p1.wear.low"
 
       [[node.children.children.children]]
       kind = "text"
-      text = "{p1.level}"
-      x = 0
-      y = -9
-      w = 34
-      h = 30
-      align = "center"
-      font = 2
-      scale = 1.0
-      bank = 4
-      pop = "p1.level"
+      text = "@fight.guard_bar"
+      x = 12
+      y = 0
+      w = 82
+      h = 20
+      align = "left"
+      font = 1
+      scale = 0.78
+      bank = 0
+      ellipsis = true
 
       [[node.children.children.children]]
       kind = "panel"
-      x = 38
-      y = 1
-      w = "54%"
-      h = 14
+      anchor = "tr"
+      x = 8
+      y = 6
+      w = 88
+      h = 8
       radius = 0
 
         [[node.children.children.children.children]]
-        kind = "hbox"
+        kind = "panel"
         x = 0
         y = 0
         w = "100%"
-        h = 14
-        gap = 3
-        justify = "start"
-        items = "p1.cells"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = "{p1.cell_w}%"
-          h = 14
-          skew = 5
-          radius = 2
-          color = [0.025, 0.022, 0.032, 0.84]
-          border = 1.5
-          border_color = [1.0, 1.0, 1.0, 0.42]
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          x = "{item.x}%"
-          w = "{item.w}%"
-          h = 14
-          skew = 5
-          radius = 2
-          color = [0.95, 0.62, 0.2, 1.0]
-          color_to = [0.8, 0.42, 0.1, 1.0]
-          visible = "item.some"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = "{p1.cell_w}%"
-          h = 14
-          skew = 5
-          radius = 2
-          color = [1.0, 0.95, 0.68, 1.0]
-          color_to = [1.0, 0.84, 0.16, 1.0]
-          glow = [1.0, 0.84, 0.16, 0.6]
-          glow_w = 10
-          visible = "item.full"
-
-          [[node.children.children.children.children.children]]
-          kind = "fx"
-          fx = "flow"
-          w = "{p1.cell_w}%"
-          h = 14
-          skew = 5
-          color = [1.0, 1.0, 1.0, 0.9]
-          color2 = [1.0, 0.86, 0.45, 1.0]
-          n = [-0.8, 0.9, 5.0, 0.0]
-          blend = "add"
-          visible = "item.full"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = "66%"
-      y = 0
-      w = 90
-      h = 20
-      radius = 0
-      visible = "p1.full"
+        h = 8
+        skew = 3
+        radius = 0
+        color = [0.13, 0.12, 0.16, 1.0]
 
         [[node.children.children.children.children]]
-        kind = "text"
-        text = "MAX"
-        x = 0
-        y = -6
-        w = 90
-        h = 26
-        align = "left"
-        font = 4
-        scale = 0.86
-        bank = 20
-        pop = "p1.full"
-        pulse = [0.05, 40.0]
-
-    # the dash gauge: green once it can pay for a combo breaker
-    [[node.children.children]]
-    kind = "panel"
-    x = 44
-    y = 91
-    w = "40%"
-    h = 7
-    radius = 0
-    visible = "p1.dash.on"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 8
-      skew = 3
-      radius = 2
-      color = [0.025, 0.022, 0.032, 0.84]
-      border = 1
-      border_color = [1.0, 1.0, 1.0, 0.35]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p1.dash.fill}%"
-      h = 8
-      skew = 3
-      radius = 2
-      color = [0.5, 1.0, 0.8, 1.0]
-      color_to = [0.2, 0.84, 0.56, 1.0]
-      glow = [0.2, 0.84, 0.56, 0.45]
-      glow_w = 8
-      visible = "p1.dash.ready"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p1.dash.fill}%"
-      h = 8
-      skew = 3
-      radius = 2
-      color = [0.62, 0.72, 0.96, 1.0]
-      color_to = [0.4, 0.5, 0.8, 1.0]
-      visible = "p1.dash.low"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p1.dash.fill}%"
-      h = 8
-      skew = 3
-      radius = 2
-      color = [1.0, 0.36, 0.3, 1.0]
-      color_to = [0.7, 0.1, 0.12, 1.0]
-      blink = 16
-      visible = "p1.dash.out"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = "60%"
-      y = -2
-      w = 2.5
-      h = 12
-      skew = 3
-      radius = 1
-      color = [1.0, 1.0, 1.0, 0.95]
-
-      [[node.children.children.children]]
-      kind = "icon"
-      glyph = "bolt"
-      x = -20
-      y = -5
-      w = 18
-      h = 18
-      color = [0.38, 0.68, 1.0, 1.0]
-      visible = "p1.dash.mega"
-      anchor = "tr"
-
-    # the Break System: what is left, and a mark for each break so far
-    [[node.children.children]]
-    kind = "panel"
-    x = 44
-    y = 103
-    w = "28%"
-    h = 6
-    radius = 0
-    visible = "p1.guard.on"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 6
-      skew = 2
-      radius = 2
-      color = [0.025, 0.022, 0.032, 0.84]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p1.guard.fill}%"
-      h = 6
-      skew = 2
-      radius = 2
-      color = [1.0, 0.7, 0.4, 1.0]
-      color_to = [0.95, 0.12, 0.27, 1.0]
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = "103%"
-      y = -1
-      w = 70
-      h = 8
-      radius = 0
-
-        [[node.children.children.children.children]]
-        kind = "hbox"
+        kind = "panel"
         x = 0
         y = 0
-        w = 70
+        w = "{p1.wear.fill}%"
         h = 8
-        gap = 4
-        justify = "start"
-        items = "p1.guard.marks"
+        skew = 3
+        radius = 0
+        color = [0.75, 0.88, 1.0, 1.0]
+        color_to = [0.45, 0.66, 1.0, 1.0]
+        anchor = "tr"
 
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 14
-          h = 8
-          skew = 3
-          radius = 2
-          color = [0.025, 0.022, 0.032, 0.84]
-          border = 1
-          border_color = [1.0, 1.0, 1.0, 0.5]
+    [[node.children.children]]
+    kind = "panel"
+    w = 196
+    h = 20
+    radius = 0
+    visible = "p1.daze.on"
 
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 14
-          h = 8
-          skew = 3
-          radius = 2
-          color = [0.95, 0.12, 0.27, 1.0]
-          glow = [0.93, 0.09, 0.25, 0.8]
-          glow_w = 8
-          visible = "item.on"
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = 20
+      skew = 7
+      radius = 0
+      color = [0.025, 0.022, 0.032, 0.96]
+      border = 1.5
+      border_color = [1.0, 1.0, 1.0, 0.85]
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = 20
+      skew = 7
+      radius = 0
+      border = 2
+      border_color = [0.93, 0.09, 0.25, 1.0]
+      blink = 12
+      visible = "p1.daze.low"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "@fight.dizzy_bar"
+      x = 12
+      y = 0
+      w = 82
+      h = 20
+      align = "left"
+      font = 1
+      scale = 0.78
+      bank = 0
+      ellipsis = true
+
+      [[node.children.children.children]]
+      kind = "panel"
+      anchor = "tr"
+      x = 8
+      y = 6
+      w = 88
+      h = 8
+      radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 8
+        skew = 3
+        radius = 0
+        color = [0.13, 0.12, 0.16, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "{p1.daze.fill}%"
+        h = 8
+        skew = 3
+        radius = 0
+        color = [1.0, 0.92, 0.5, 1.0]
+        color_to = [1.0, 0.84, 0.16, 1.0]
+        anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 92
+    h = 1
+    radius = 0
 
   [[node.children]]
   kind = "hbox"
-  x = 8
-  y = 82
+  x = 14
+  y = 96
   w = 130
   h = 22
   gap = 10
@@ -579,6 +1084,17 @@ visible = "bars"
   h = 120
   gap = 4
   items = "p1.team"
+    [[node.children.children]]
+    kind = "panel"
+    x = -4
+    y = 0
+    w = 300
+    h = 35
+    skew = 13
+    radius = 0
+    color = [0.025, 0.022, 0.032, 0.86]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.85]
 
     [[node.children.children]]
     kind = "panel"
@@ -939,55 +1455,831 @@ h = 260
 radius = 0
 visible = "bars"
 
-  # the fighter, flush with the corner
   [[node.children]]
-  kind = "panel"
+  kind = "hbox"
   x = 0
   y = 0
-  w = 112
-  h = 110
+  w = "50%"
+  h = 130
+  gap = 0
+  anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 64
+    h = 1
+    radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    h = 130
+    radius = 0
+    grow = true
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 10
+      w = "58%"
+      h = 24
+      skew = -9
+      radius = 0
+      color = [1.0, 1.0, 1.0, 1.0]
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "59.5%"
+      y = 10
+      w = 5
+      h = 18
+      skew = -7
+      radius = 0
+      color = [0.15, 0.33, 1.0, 1.0]
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "61.7%"
+      y = 10
+      w = 5
+      h = 18
+      skew = -7
+      radius = 0
+      color = [0.15, 0.33, 1.0, 0.7]
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "63.9%"
+      y = 10
+      w = 5
+      h = 18
+      skew = -7
+      radius = 0
+      color = [0.15, 0.33, 1.0, 0.4]
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "{p2.name}"
+      x = 26
+      y = 8
+      w = "50%"
+      h = 24
+      align = "right"
+      font = 4
+      scale = 0.8
+      bank = 15
+      ellipsis = true
+      anchor = "tr"
+
+      # rounds won
+      [[node.children.children.children]]
+      kind = "hbox"
+      x = -10
+      y = 12
+      w = 200
+      h = 13
+      gap = 5
+      justify = "start"
+      items = "p2.wins"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 20
+        h = 13
+        skew = -5
+        radius = 0
+        color = [0.025, 0.022, 0.032, 0.96]
+        border = 2
+        border_color = [1.0, 1.0, 1.0, 1.0]
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = 20
+        h = 13
+        skew = -5
+        radius = 0
+        color = [1.0, 0.84, 0.16, 1.0]
+        border = 2
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        glow = [1.0, 0.84, 0.16, 0.7]
+        glow_w = 8
+        visible = "item.on"
+
+      # life: it drains towards the clock, the damage trail behind
+      [[node.children.children.children]]
+      kind = "panel"
+      x = "{p2.shake}"
+      y = 30
+      w = "100%"
+      h = 40
+      radius = 0
+      anchor = "tr"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 4
+        y = 4
+        w = "100%"
+        h = 40
+        skew = -15.5
+        radius = 0
+        color = [0.15, 0.33, 1.0, 1.0]
+        anchor = "tr"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 40
+        skew = -15.5
+        radius = 0
+        color = [0.025, 0.022, 0.032, 0.96]
+        border = 2.5
+        border_color = [1.0, 1.0, 1.0, 1.0]
+        anchor = "tr"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 40
+        skew = -15.5
+        radius = 0
+        border = 3
+        border_color = [0.15, 0.33, 1.0, 1.0]
+        alpha_from = "p2.beat"
+        visible = "p2.low"
+        anchor = "tr"
+
+        [[node.children.children.children.children]]
+        kind = "hbox"
+        x = 0
+        y = 5
+        w = "100%"
+        h = 30
+        gap = 0
+        anchor = "tr"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          w = 6
+          h = 30
+          radius = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          h = 30
+          radius = 0
+          grow = true
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 0
+            y = 0
+            w = "100%"
+            h = 30
+            skew = -11.5
+            radius = 0
+            color = [0.13, 0.12, 0.16, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 0
+            y = 0
+            w = "{p2.trail}%"
+            h = 30
+            skew = -11.5
+            radius = 0
+            color = [1.0, 1.0, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 0
+            y = 0
+            w = "{p2.life}%"
+            h = 30
+            skew = -11.5
+            radius = 0
+            color = [0.15, 0.33, 1.0, 1.0]
+            color_to = [0.3, 0.62, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "fx"
+            fx = "flow"
+            x = 0
+            y = 0
+            w = "{p2.life}%"
+            h = 30
+            skew = -11.5
+            color = [1.0, 0.9, 0.6, 0.26]
+            color2 = [1.0, 1.0, 1.0, 1.0]
+            n = [0.45, 0.8, 7.0, 0.0]
+            blend = "add"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            x = 0
+            y = 0
+            w = "{p2.life}%"
+            h = 30
+            skew = -11.5
+            radius = 0
+            color = [1.0, 0.95, 0.88, 1.0]
+            alpha = 0.75
+            alpha_from = "p2.beat"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "text"
+            text = "{p2.life_text}"
+            x = 12
+            y = 0
+            w = 90
+            h = 30
+            align = "left"
+            font = 1
+            scale = 1.15
+            bank = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          w = 5
+          h = 1
+          radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 40
+        skew = -15.5
+        radius = 0
+        color = [1.0, 1.0, 1.0, 1.0]
+        blend = "add"
+        alpha = 0.5
+        alpha_from = "p2.hit"
+        anchor = "tr"
+
+      # power: a cell a level
+      [[node.children.children.children]]
+      kind = "hbox"
+      x = 0
+      y = 74
+      w = "100%"
+      h = 46
+      gap = 0
+      anchor = "tr"
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        w = 38
+        h = 1
+        radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        h = 46
+        radius = 0
+        grow = true
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 4
+          y = 4
+          w = "100%"
+          h = 46
+          skew = -17.5
+          radius = 0
+          color = [0.15, 0.33, 1.0, 1.0]
+          anchor = "tr"
+
+          [[node.children.children.children.children.children]]
+          kind = "panel"
+          x = 0
+          y = 0
+          w = "100%"
+          h = 46
+          skew = -17.5
+          radius = 0
+          color = [0.025, 0.022, 0.032, 0.96]
+          border = 2.5
+          border_color = [1.0, 1.0, 1.0, 1.0]
+          anchor = "tr"
+
+          [[node.children.children.children.children.children]]
+          kind = "text"
+          text = "{p2.level}"
+          x = 24
+          y = 3
+          w = 30
+          h = 26
+          align = "center"
+          font = 2
+          scale = 0.92
+          bank = 4
+          pop = "p2.level"
+          anchor = "tr"
+
+          [[node.children.children.children.children.children]]
+          kind = "icon"
+          glyph = "bolt"
+          x = 28
+          y = 27
+          w = 16
+          h = 16
+          color = [0.38, 0.68, 1.0, 1.0]
+          visible = "p2.dash.mega"
+          anchor = "tr"
+
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 7
+          w = "100%"
+          h = 13
+          gap = 0
+          visible = "!p2.bare"
+          anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 62
+            h = 13
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "@online.power"
+              x = 4
+              y = -4
+              w = 58
+              h = 21
+              align = "right"
+              font = 1
+              scale = 0.74
+              bank = 4
+              visible = "!p2.full"
+              anchor = "tr"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "MAX"
+              x = 4
+              y = -4
+              w = 58
+              h = 21
+              align = "right"
+              font = 1
+              scale = 0.74
+              bank = 20
+              visible = "p2.full"
+              pop = "p2.full"
+              pulse = [0.05, 40.0]
+              anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 13
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "hbox"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 13
+              gap = 3
+              justify = "end"
+              items = "p2.cells_in"
+              anchor = "tr"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 13
+                skew = -5
+                w = "{p2.cell_w}%"
+                color = [0.13, 0.12, 0.16, 1.0]
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 13
+                skew = -5
+                x = "{item.x}%"
+                w = "{item.w}%"
+                color = [0.95, 0.62, 0.2, 1.0]
+                color_to = [0.8, 0.42, 0.1, 1.0]
+                visible = "item.some"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 13
+                skew = -5
+                w = "{p2.cell_w}%"
+                color = [1.0, 0.95, 0.68, 1.0]
+                color_to = [1.0, 0.84, 0.16, 1.0]
+                glow = [1.0, 0.84, 0.16, 0.5]
+                glow_w = 8
+                visible = "item.full"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "fx"
+                fx = "flow"
+                w = "{p2.cell_w}%"
+                h = 13
+                skew = -5
+                color = [1.0, 1.0, 1.0, 0.9]
+                color2 = [1.0, 0.86, 0.45, 1.0]
+                n = [0.8, 0.9, 5.0, 0.0]
+                blend = "add"
+                visible = "item.full"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 66
+            h = 1
+            radius = 0
+
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 8
+          w = "100%"
+          h = 30
+          gap = 0
+          visible = "p2.bare"
+          anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 66
+            h = 30
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "@online.power"
+              x = 4
+              y = -4
+              w = 58
+              h = 38
+              align = "right"
+              font = 1
+              scale = 0.74
+              bank = 4
+              visible = "!p2.full"
+              anchor = "tr"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "MAX"
+              x = 4
+              y = -4
+              w = 58
+              h = 38
+              align = "right"
+              font = 1
+              scale = 0.74
+              bank = 20
+              visible = "p2.full"
+              pop = "p2.full"
+              pulse = [0.05, 40.0]
+              anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 30
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "hbox"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 30
+              gap = 3
+              justify = "end"
+              items = "p2.cells_in"
+              anchor = "tr"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 30
+                skew = -11.5
+                w = "{p2.cell_w}%"
+                color = [0.13, 0.12, 0.16, 1.0]
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 30
+                skew = -11.5
+                x = "{item.x}%"
+                w = "{item.w}%"
+                color = [0.95, 0.62, 0.2, 1.0]
+                color_to = [0.8, 0.42, 0.1, 1.0]
+                visible = "item.some"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                radius = 1
+                h = 30
+                skew = -11.5
+                w = "{p2.cell_w}%"
+                color = [1.0, 0.95, 0.68, 1.0]
+                color_to = [1.0, 0.84, 0.16, 1.0]
+                glow = [1.0, 0.84, 0.16, 0.5]
+                glow_w = 8
+                visible = "item.full"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "fx"
+                fx = "flow"
+                w = "{p2.cell_w}%"
+                h = 30
+                skew = -11.5
+                color = [1.0, 1.0, 1.0, 0.9]
+                color2 = [1.0, 0.86, 0.45, 1.0]
+                n = [0.8, 0.9, 5.0, 0.0]
+                blend = "add"
+                visible = "item.full"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 62
+            h = 1
+            radius = 0
+
+          # the dash gauge: green once it can pay for a combo breaker
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 23
+          w = "100%"
+          h = 9
+          gap = 0
+          visible = "p2.dash.on"
+          anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 66
+            h = 9
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "text"
+              text = "@fight.rush_dash"
+              x = 4
+              y = -4
+              w = 58
+              h = 17
+              align = "right"
+              font = 1
+              scale = 0.74
+              bank = 16
+              anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 9
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 9
+              skew = -3.5
+              radius = 0
+              color = [0.13, 0.12, 0.16, 1.0]
+              anchor = "tr"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "{p2.dash.fill}%"
+              h = 9
+              skew = -3.5
+              radius = 1
+              color = [0.5, 1.0, 0.8, 1.0]
+              color_to = [0.2, 0.84, 0.56, 1.0]
+              visible = "p2.dash.ready"
+              glow = [0.2, 0.84, 0.56, 0.45]
+              glow_w = 7
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "{p2.dash.fill}%"
+              h = 9
+              skew = -3.5
+              radius = 1
+              color = [0.62, 0.72, 0.96, 1.0]
+              color_to = [0.4, 0.5, 0.8, 1.0]
+              visible = "p2.dash.low"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "{p2.dash.fill}%"
+              h = 9
+              skew = -3.5
+              radius = 1
+              color = [1.0, 0.36, 0.3, 1.0]
+              color_to = [0.7, 0.1, 0.12, 1.0]
+              visible = "p2.dash.out"
+              blink = 16
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = "60%"
+              y = -2
+              w = 2.5
+              h = 13
+              skew = -5
+              radius = 0
+              color = [1.0, 1.0, 1.0, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 62
+            h = 1
+            radius = 0
+
+          # the Break System: what is left, and a mark for each break so far
+          [[node.children.children.children.children.children]]
+          kind = "hbox"
+          x = 0
+          y = 35
+          w = "100%"
+          h = 6
+          gap = 0
+          visible = "p2.guard.on"
+          anchor = "tr"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 70
+            h = 6
+            radius = 0
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "hbox"
+              x = 5
+              y = -1
+              w = 60
+              h = 7
+              gap = 4
+              justify = "end"
+              items = "p2.guard.marks"
+              anchor = "tr"
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                x = 0
+                y = 0
+                w = 13
+                h = 7
+                skew = -2.5
+                radius = 0
+                color = [0.13, 0.12, 0.16, 1.0]
+                border = 1
+                border_color = [1.0, 1.0, 1.0, 0.5]
+
+                [[node.children.children.children.children.children.children.children.children]]
+                kind = "panel"
+                x = 0
+                y = 0
+                w = 13
+                h = 7
+                skew = -2.5
+                radius = 0
+                color = [1.0, 0.36, 0.14, 1.0]
+                glow = [1.0, 0.36, 0.14, 0.8]
+                glow_w = 7
+                visible = "item.on"
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            h = 6
+            radius = 0
+            grow = true
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "100%"
+              h = 6
+              skew = -2.3
+              radius = 0
+              color = [0.13, 0.12, 0.16, 1.0]
+              anchor = "tr"
+
+              [[node.children.children.children.children.children.children.children]]
+              kind = "panel"
+              x = 0
+              y = 0
+              w = "{p2.guard.fill}%"
+              h = 6
+              skew = -2.3
+              radius = 0
+              color = [1.0, 0.7, 0.4, 1.0]
+              color_to = [0.95, 0.3, 0.12, 1.0]
+
+            [[node.children.children.children.children.children.children]]
+            kind = "panel"
+            w = 58
+            h = 1
+            radius = 0
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 96
+    h = 1
+    radius = 0
+
+  # the fighter
+  [[node.children]]
+  kind = "panel"
+  x = 10
+  y = 10
+  w = 108
+  h = 114
   radius = 0
   anchor = "tr"
 
     [[node.children.children]]
     kind = "panel"
+    x = 4
+    y = 4
+    w = 104
+    h = 110
+    skew = 0
+    radius = 0
+    color = [0.15, 0.33, 1.0, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
     x = 0
     y = 0
     w = 104
+    h = 110
+    skew = 0
+    radius = 0
+    color = [1.0, 1.0, 1.0, 1.0]
+    anchor = "tr"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 3
+    y = 3
+    w = 98
     h = 104
     radius = 0
-    color = [0.025, 0.022, 0.032, 1.0]
-    color_to = [0.15, 0.33, 1.0, 1.0]
+    color = [0.15, 0.33, 1.0, 1.0]
+    color_to = [0.025, 0.022, 0.032, 1.0]
     across = true
     anchor = "tr"
 
     [[node.children.children]]
-    kind = "panel"
-    x = 0
-    y = 0
-    w = 104
+    kind = "image"
+    image = "{p2.face}"
+    x = 3
+    y = 3
+    w = 98
     h = 104
-    radius = 0
-    cut = [0, 0, 22, 0]
+    fit = "cover"
+    fit_y = 0.12
+    visible = "p2.has_face"
     anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "image"
-      image = "{p2.face}"
-      x = 0
-      y = 0
-      w = 104
-      h = 104
-      fit = "cover"
-      fit_y = 0.12
-      flip = true
-      visible = "p2.has_face"
 
     [[node.children.children]]
     kind = "panel"
-    x = 0
-    y = 0
-    w = 104
+    x = 3
+    y = 3
+    w = 98
     h = 104
     radius = 0
     color = [1.0, 1.0, 1.0, 0.6]
@@ -998,465 +2290,193 @@ visible = "bars"
     [[node.children.children]]
     kind = "panel"
     x = 0
-    y = 104
-    w = 104
-    h = 5
-    radius = 0
-    color = [0.15, 0.33, 1.0, 1.0]
-    anchor = "tr"
-
-    [[node.children.children]]
-    kind = "panel"
-    x = 104
     y = 0
-    w = 5
-    h = 109
+    w = 104
+    h = 110
     radius = 0
-    color = [1.0, 1.0, 1.0, 1.0]
+    border = 3
+    border_color = [0.15, 0.33, 1.0, 1.0]
+    alpha_from = "p2.beat"
+    visible = "p2.low"
     anchor = "tr"
 
+  # guard and dizzy points: only while they are down
   [[node.children]]
-  kind = "panel"
-  x = 122
-  y = 6
-  w = "36.5%"
-  h = 112
-  radius = 0
+  kind = "hbox"
+  x = 0
+  y = 130
+  w = "50%"
+  h = 20
+  gap = 10
+  justify = "start"
   anchor = "tr"
 
-    # life: a flat bar over a white line, the damage trail behind
     [[node.children.children]]
     kind = "panel"
-    x = "{p2.shake}"
-    y = 30
-    w = "100%"
-    h = 32
+    w = 92
+    h = 1
     radius = 0
-    anchor = "tr"
 
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 28
-      skew = -16
-      radius = 0
-      color = [0.025, 0.022, 0.032, 0.9]
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 6
-      y = 4
-      w = "98%"
-      h = 20
-      radius = 0
-      anchor = "tr"
-
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{p2.trail}%"
-        h = 20
-        skew = -11.5
-        radius = 0
-        color = [1.0, 1.0, 1.0, 1.0]
-        anchor = "tr"
-
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{p2.life}%"
-        h = 20
-        skew = -11.5
-        radius = 0
-        color = [0.38, 0.68, 1.0, 1.0]
-        color_to = [0.15, 0.33, 1.0, 1.0]
-        across = true
-        anchor = "tr"
-
-        [[node.children.children.children.children]]
-        kind = "fx"
-        fx = "flow"
-        x = 0
-        y = 0
-        w = "{p2.life}%"
-        h = 20
-        skew = -11.5
-        color = [0.6, 0.92, 1.0, 0.3]
-        color2 = [1.0, 1.0, 1.0, 1.0]
-        n = [0.45, 0.8, 7.0, 0.0]
-        blend = "add"
-        anchor = "tr"
-
-        # low: it beats
-        [[node.children.children.children.children]]
-        kind = "panel"
-        x = 0
-        y = 0
-        w = "{p2.life}%"
-        h = 20
-        skew = -11.5
-        radius = 0
-        color = [1.0, 0.95, 0.88, 1.0]
-        alpha = 0.75
-        alpha_from = "p2.beat"
-        anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 28
-      w = "100%"
-      h = 3
-      skew = -2
-      radius = 0
-      color = [1.0, 1.0, 1.0, 1.0]
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 28
-      skew = -16
-      radius = 0
-      color = [1.0, 1.0, 1.0, 1.0]
-      blend = "add"
-      alpha = 0.5
-      alpha_from = "p2.hit"
-      anchor = "tr"
-
-    # rounds won: a slash each
     [[node.children.children]]
-    kind = "hbox"
-    anchor = "tl"
-    x = 4
-    y = 4
-    w = 200
+    kind = "panel"
+    w = 196
     h = 20
-    gap = 9
-    justify = "start"
-    items = "p2.wins"
+    radius = 0
+    visible = "p2.daze.on"
 
       [[node.children.children.children]]
       kind = "panel"
-      w = 9
+      x = 0
+      y = 0
+      w = "100%"
       h = 20
-      skew = -8
+      skew = -7
       radius = 0
-      color = [0.025, 0.022, 0.032, 0.85]
+      color = [0.025, 0.022, 0.032, 0.96]
       border = 1.5
-      border_color = [1.0, 1.0, 1.0, 0.7]
+      border_color = [1.0, 1.0, 1.0, 0.85]
+      anchor = "tr"
 
       [[node.children.children.children]]
       kind = "panel"
-      w = 9
+      x = 0
+      y = 0
+      w = "100%"
       h = 20
-      skew = -8
+      skew = -7
       radius = 0
-      color = [1.0, 0.86, 0.45, 1.0]
-      glow = [1.0, 0.84, 0.16, 0.85]
-      glow_w = 10
-      visible = "item.on"
-
-    [[node.children.children]]
-    kind = "text"
-    text = "{p2.name}"
-    x = 16
-    y = 1
-    w = "70%"
-    h = 27
-    align = "right"
-    font = 4
-    scale = 1.02
-    bank = 0
-    scale_from = "size"
-    anchor = "tr"
-
-    # power: a cell a level
-    [[node.children.children]]
-    kind = "panel"
-    x = 6
-    y = 68
-    w = "100%"
-    h = 20
-    radius = 0
-    anchor = "tr"
+      border = 2
+      border_color = [0.15, 0.33, 1.0, 1.0]
+      blink = 12
+      visible = "p2.daze.low"
+      anchor = "tr"
 
       [[node.children.children.children]]
       kind = "text"
-      text = "{p2.level}"
-      x = 0
-      y = -9
-      w = 34
-      h = 30
-      align = "center"
-      font = 2
-      scale = 1.0
-      bank = 4
-      pop = "p2.level"
+      text = "@fight.dizzy_bar"
+      x = 12
+      y = 0
+      w = 82
+      h = 20
+      align = "right"
+      font = 1
+      scale = 0.78
+      bank = 0
+      ellipsis = true
       anchor = "tr"
 
       [[node.children.children.children]]
       kind = "panel"
-      x = 38
-      y = 1
-      w = "54%"
-      h = 14
+      x = 8
+      y = 6
+      w = 88
+      h = 8
       radius = 0
-      anchor = "tr"
 
         [[node.children.children.children.children]]
-        kind = "hbox"
+        kind = "panel"
         x = 0
         y = 0
         w = "100%"
-        h = 14
-        gap = 3
-        justify = "start"
-        items = "p2.cells"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = "{p2.cell_w}%"
-          h = 14
-          skew = -5
-          radius = 2
-          color = [0.025, 0.022, 0.032, 0.84]
-          border = 1.5
-          border_color = [1.0, 1.0, 1.0, 0.42]
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          x = "{item.x}%"
-          w = "{item.w}%"
-          h = 14
-          skew = -5
-          radius = 2
-          color = [0.95, 0.62, 0.2, 1.0]
-          color_to = [0.8, 0.42, 0.1, 1.0]
-          visible = "item.some"
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = "{p2.cell_w}%"
-          h = 14
-          skew = -5
-          radius = 2
-          color = [1.0, 0.95, 0.68, 1.0]
-          color_to = [1.0, 0.84, 0.16, 1.0]
-          glow = [1.0, 0.84, 0.16, 0.6]
-          glow_w = 10
-          visible = "item.full"
-
-          [[node.children.children.children.children.children]]
-          kind = "fx"
-          fx = "flow"
-          w = "{p2.cell_w}%"
-          h = 14
-          skew = -5
-          color = [1.0, 1.0, 1.0, 0.9]
-          color2 = [1.0, 0.86, 0.45, 1.0]
-          n = [0.8, 0.9, 5.0, 0.0]
-          blend = "add"
-          visible = "item.full"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = "66%"
-      y = 0
-      w = 90
-      h = 20
-      radius = 0
-      visible = "p2.full"
-      anchor = "tr"
-
-        [[node.children.children.children.children]]
-        kind = "text"
-        text = "MAX"
-        x = 0
-        y = -6
-        w = 90
-        h = 26
-        align = "right"
-        font = 4
-        scale = 0.86
-        bank = 20
-        pop = "p2.full"
-        pulse = [0.05, 40.0]
+        h = 8
+        skew = -3
+        radius = 0
+        color = [0.13, 0.12, 0.16, 1.0]
         anchor = "tr"
 
-    # the dash gauge: green once it can pay for a combo breaker
-    [[node.children.children]]
-    kind = "panel"
-    x = 44
-    y = 91
-    w = "40%"
-    h = 7
-    radius = 0
-    visible = "p2.dash.on"
-    anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 8
-      skew = -3
-      radius = 2
-      color = [0.025, 0.022, 0.032, 0.84]
-      border = 1
-      border_color = [1.0, 1.0, 1.0, 0.35]
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p2.dash.fill}%"
-      h = 8
-      skew = -3
-      radius = 2
-      color = [0.5, 1.0, 0.8, 1.0]
-      color_to = [0.2, 0.84, 0.56, 1.0]
-      glow = [0.2, 0.84, 0.56, 0.45]
-      glow_w = 8
-      visible = "p2.dash.ready"
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p2.dash.fill}%"
-      h = 8
-      skew = -3
-      radius = 2
-      color = [0.62, 0.72, 0.96, 1.0]
-      color_to = [0.4, 0.5, 0.8, 1.0]
-      visible = "p2.dash.low"
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p2.dash.fill}%"
-      h = 8
-      skew = -3
-      radius = 2
-      color = [1.0, 0.36, 0.3, 1.0]
-      color_to = [0.7, 0.1, 0.12, 1.0]
-      blink = 16
-      visible = "p2.dash.out"
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = "60%"
-      y = -2
-      w = 2.5
-      h = 12
-      skew = -3
-      radius = 1
-      color = [1.0, 1.0, 1.0, 0.95]
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "icon"
-      glyph = "bolt"
-      x = -20
-      y = -5
-      w = 18
-      h = 18
-      color = [0.38, 0.68, 1.0, 1.0]
-      visible = "p2.dash.mega"
-
-    # the Break System: what is left, and a mark for each break so far
-    [[node.children.children]]
-    kind = "panel"
-    x = 44
-    y = 103
-    w = "28%"
-    h = 6
-    radius = 0
-    visible = "p2.guard.on"
-    anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "100%"
-      h = 6
-      skew = -2
-      radius = 2
-      color = [0.025, 0.022, 0.032, 0.84]
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = 0
-      y = 0
-      w = "{p2.guard.fill}%"
-      h = 6
-      skew = -2
-      radius = 2
-      color = [1.0, 0.7, 0.4, 1.0]
-      color_to = [0.95, 0.12, 0.27, 1.0]
-      anchor = "tr"
-
-      [[node.children.children.children]]
-      kind = "panel"
-      x = "103%"
-      y = -1
-      w = 70
-      h = 8
-      radius = 0
-      anchor = "tr"
-
         [[node.children.children.children.children]]
-        kind = "hbox"
+        kind = "panel"
         x = 0
         y = 0
-        w = 70
+        w = "{p2.daze.fill}%"
         h = 8
-        gap = 4
-        justify = "end"
-        items = "p2.guard.marks"
+        skew = -3
+        radius = 0
+        color = [1.0, 0.92, 0.5, 1.0]
+        color_to = [1.0, 0.84, 0.16, 1.0]
+
+    [[node.children.children]]
+    kind = "panel"
+    w = 196
+    h = 20
+    radius = 0
+    visible = "p2.wear.on"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = 20
+      skew = -7
+      radius = 0
+      color = [0.025, 0.022, 0.032, 0.96]
+      border = 1.5
+      border_color = [1.0, 1.0, 1.0, 0.85]
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 0
+      y = 0
+      w = "100%"
+      h = 20
+      skew = -7
+      radius = 0
+      border = 2
+      border_color = [0.15, 0.33, 1.0, 1.0]
+      blink = 12
+      visible = "p2.wear.low"
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "text"
+      text = "@fight.guard_bar"
+      x = 12
+      y = 0
+      w = 82
+      h = 20
+      align = "right"
+      font = 1
+      scale = 0.78
+      bank = 0
+      ellipsis = true
+      anchor = "tr"
+
+      [[node.children.children.children]]
+      kind = "panel"
+      x = 8
+      y = 6
+      w = 88
+      h = 8
+      radius = 0
+
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "100%"
+        h = 8
+        skew = -3
+        radius = 0
+        color = [0.13, 0.12, 0.16, 1.0]
         anchor = "tr"
 
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 14
-          h = 8
-          skew = -3
-          radius = 2
-          color = [0.025, 0.022, 0.032, 0.84]
-          border = 1
-          border_color = [1.0, 1.0, 1.0, 0.5]
-
-          [[node.children.children.children.children.children]]
-          kind = "panel"
-          w = 14
-          h = 8
-          skew = -3
-          radius = 2
-          color = [0.95, 0.12, 0.27, 1.0]
-          glow = [0.93, 0.09, 0.25, 0.8]
-          glow_w = 8
-          visible = "item.on"
+        [[node.children.children.children.children]]
+        kind = "panel"
+        x = 0
+        y = 0
+        w = "{p2.wear.fill}%"
+        h = 8
+        skew = -3
+        radius = 0
+        color = [0.75, 0.88, 1.0, 1.0]
+        color_to = [0.45, 0.66, 1.0, 1.0]
 
   [[node.children]]
   kind = "hbox"
-  x = 8
-  y = 82
+  x = 14
+  y = 96
   w = 130
   h = 22
   gap = 10
@@ -1500,6 +2520,18 @@ visible = "bars"
   gap = 4
   items = "p2.team"
   anchor = "tr"
+    [[node.children.children]]
+    kind = "panel"
+    x = -4
+    y = 0
+    w = 300
+    h = 35
+    skew = -13
+    radius = 0
+    color = [0.025, 0.022, 0.032, 0.86]
+    border = 1.5
+    border_color = [1.0, 1.0, 1.0, 0.85]
+    anchor = "tr"
 
     [[node.children.children]]
     kind = "panel"
@@ -1861,7 +2893,7 @@ visible = "bars"
         h = 1
         radius = 0
 
-# ---- the clock, between the two slashes
+# ---- the clock, in a hexagon
 [[node]]
 kind = "panel"
 dock = "top"
@@ -1874,69 +2906,187 @@ visible = "bars"
 
   [[node.children]]
   kind = "panel"
-  x = -14
-  y = 0
-  w = 144
-  h = 74
-  skew = 24
-  radius = 0
-  color = [0.025, 0.022, 0.032, 0.9]
-
-  [[node.children]]
-  kind = "panel"
-  x = -14
-  y = 0
-  w = 144
-  h = 74
-  skew = 24
-  radius = 0
-  color = [0.93, 0.09, 0.25, 0.85]
-  alpha_from = "clock.beat"
-  visible = "clock.hot"
-
-  [[node.children]]
-  kind = "panel"
-  x = -20
-  y = 0
-  w = 9
-  h = 74
-  skew = 24
+  x = 25
+  y = 40
+  w = 46
+  h = 34
+  skew = -13
   radius = 0
   color = [0.93, 0.09, 0.25, 1.0]
 
   [[node.children]]
   kind = "panel"
-  x = 127
-  y = 0
-  w = 9
-  h = 74
-  skew = 24
+  x = 58.0
+  y = 40
+  w = 33.0
+  h = 34
+  skew = 13
   radius = 0
   color = [0.15, 0.33, 1.0, 1.0]
 
   [[node.children]]
+  kind = "panel"
+  x = 12
+  y = 0
+  w = 66
+  h = 34
+  skew = 13
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 38
+  y = 0
+  w = 66
+  h = 34
+  skew = -13
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 25
+  y = 34
+  w = 66
+  h = 34
+  skew = -13
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 25
+  y = 34
+  w = 66
+  h = 34
+  skew = 13
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 16
+  y = 26
+  w = 84
+  h = 16
+  skew = 0
+  radius = 0
+  color = [1.0, 1.0, 1.0, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 15.5
+  y = 3
+  w = 61.0
+  h = 31
+  skew = 12
+  radius = 0
+  color = [0.025, 0.022, 0.032, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 39.5
+  y = 3
+  w = 61.0
+  h = 31
+  skew = -12
+  radius = 0
+  color = [0.025, 0.022, 0.032, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 27.5
+  y = 34
+  w = 61.0
+  h = 31
+  skew = -12
+  radius = 0
+  color = [0.025, 0.022, 0.032, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 27.5
+  y = 34
+  w = 61.0
+  h = 31
+  skew = 12
+  radius = 0
+  color = [0.025, 0.022, 0.032, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 19
+  y = 26
+  w = 78
+  h = 16
+  skew = 0
+  radius = 0
+  color = [0.025, 0.022, 0.032, 1.0]
+
+  [[node.children]]
+  kind = "panel"
+  x = 15.5
+  y = 3
+  w = 85
+  h = 31
+  radius = 0
+  cut = [12.0, 0.0, 12.0, 0.0]
+  visible = "clock.hot"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+    alpha_from = "clock.beat"
+
+  [[node.children]]
+  kind = "panel"
+  x = 15.5
+  y = 34
+  w = 85
+  h = 31
+  radius = 0
+  cut = [0.0, 12.0, 0.0, 12.0]
+  visible = "clock.hot"
+
+    [[node.children.children]]
+    kind = "panel"
+    x = 0
+    y = 0
+    w = "100%"
+    h = "100%"
+    radius = 0
+    color = [0.93, 0.09, 0.25, 1.0]
+    alpha_from = "clock.beat"
+
+  [[node.children]]
   kind = "text"
   text = "{clock.text}"
-  x = -20
-  y = 2
-  w = 156
-  h = 70
+  x = 8
+  y = 1
+  w = 100
+  h = 66
   align = "center"
   font = 2
-  scale = 1.9
+  scale = 1.55
   bank = 19
   visible = "clock.calm"
 
   [[node.children]]
   kind = "text"
   text = "{clock.text}"
-  x = -20
-  y = 2
-  w = 156
-  h = 70
+  x = 8
+  y = 1
+  w = 100
+  h = 66
   align = "center"
   font = 2
-  scale = 1.9
+  scale = 1.55
   bank = 20
   pop = "clock.text"
   visible = "clock.hot"
@@ -1944,10 +3094,10 @@ visible = "bars"
   [[node.children]]
   kind = "icon"
   glyph = "inf"
-  x = 30
-  y = 9
-  w = 56
-  h = 56
+  x = 36
+  y = 12
+  w = 44
+  h = 44
   color = [1.0, 1.0, 1.0, 1.0]
   visible = "clock.inf"
 
@@ -1955,7 +3105,7 @@ visible = "bars"
   kind = "text"
   text = "{round}"
   anchor = "top"
-  y = 80
+  y = 81
   h = 20
   pad = 12
   skew = 4

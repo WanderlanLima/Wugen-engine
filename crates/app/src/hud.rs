@@ -13,7 +13,10 @@
 //!   and the clock), `size` (the FIGHT TEXT option),
 //! - `p1` / `p2`: `name face has_face life trail` (percent) `low beat hit
 //!   shake wins[] {on}` (rounds won, an arena's lives left) `level full cell_w
-//!   cells[] {w x full some} cpu tag_key`,
+//!   cells[] {w x full some} cpu tag_key`, `cells_in` (the same, filling from
+//!   the clock), `life_text`, `bare` (neither of the next two gauges is on),
+//!   the guard's and the dizzy points `wear` / `daze {on fill low}` (only on
+//!   while some are gone),
 //!   the dash gauge `dash {on fill ready low out mega}`, the Break System
 //!   `guard {on fill marks[] {on}}`, `combo {on hits damage has_damage live
 //!   hot in x}`, a team's `team[] {name state face has_face life red fallen up}`,
@@ -610,20 +613,23 @@ impl Hud {
         let full = p.power >= max;
         // (shares of the bar, 1% apart)
         let wide = (100.0 - (count - 1) as f32) / count as f32;
-        let mut cells: Vec<Value> = (0..count)
-            .map(|k| {
-                let part = (charge - k as f32).clamp(0.0, 1.0);
-                // P2's fill from the right
-                let x = if side == 0 { 0.0 } else { wide * (1.0 - part) };
-                json!({
-                    "w": wide * part, "x": x,
-                    "full": part >= 1.0, "some": part > 0.0 && part < 1.0,
+        // (`cells` fill away from the portrait, `cells_in` from the clock)
+        let cells = |from_right: bool| {
+            let mut cells: Vec<Value> = (0..count)
+                .map(|k| {
+                    let part = (charge - k as f32).clamp(0.0, 1.0);
+                    let x = if from_right { wide * (1.0 - part) } else { 0.0 };
+                    json!({
+                        "w": wide * part, "x": x,
+                        "full": part >= 1.0, "some": part > 0.0 && part < 1.0,
+                    })
                 })
-            })
-            .collect();
-        if side == 1 {
-            cells.reverse();
-        }
+                .collect();
+            if from_right {
+                cells.reverse();
+            }
+            cells
+        };
         let partners = team(w, side, i, &has);
         let rows: Vec<Value> = more.perks[side].chunks(CHIPS).map(chips).collect();
         // one under the other, whatever shows
@@ -643,6 +649,7 @@ impl Hud {
             "face": format!("face:{i}"),
             "has_face": has(i),
             "life": s.life * 100.0,
+            "life_text": format!("{}%", libm::ceilf(s.life * 100.0) as i32),
             "trail": s.trail * 100.0,
             "low": low,
             "beat": if low { pulse } else { 0.0 },
@@ -651,8 +658,12 @@ impl Hud {
             "wins": (0..needed.min(8)).map(|k| json!({ "on": k < won })).collect::<Vec<_>>(),
             "level": (p.power / 1000).max(0),
             "full": full,
-            "cells": cells,
+            "cells": cells(side == 1),
+            "cells_in": cells(side == 0),
             "cell_w": wide,
+            "bare": !w.combat.gauge() && !w.combat.break_system,
+            "wear": wear(w.combat.guard_break, p.stun.guard_points, p.stun.guard_max),
+            "daze": wear(w.combat.dizzy, p.stun.dizzy_points, p.stun.dizzy_max),
             "dash": dash(w, i),
             "guard": guard(w, i),
             "combo": self.combo_json(side, w),
@@ -909,6 +920,15 @@ fn dash(w: &World, i: usize) -> Value {
     })
 }
 
+/// Guard or dizzy points (`rugen_sim::stun`): a bar only while some are gone.
+fn wear(on: bool, left: i32, most: i32) -> Value {
+    if !on || most <= 0 || left >= most {
+        return json!({ "on": false });
+    }
+    let part = (left as f32 / most as f32).clamp(0.0, 1.0);
+    json!({ "on": true, "fill": part * 100.0, "low": part <= 1.0 / 3.0 })
+}
+
 /// The Break System (`rugen_sim::breaks`): what is left before the next
 /// break, and a mark for each one so far.
 fn guard(w: &World, i: usize) -> Value {
@@ -1041,6 +1061,17 @@ mod tests {
             say_json(Some(&say), false, [1280.0, 720.0])["y"],
             json!(190.0)
         );
+    }
+
+    #[test]
+    fn worn_points_show_only_while_some_are_gone() {
+        assert_eq!(wear(false, 10, 100)["on"], json!(false));
+        assert_eq!(wear(true, 100, 100)["on"], json!(false));
+        assert_eq!(wear(true, 0, 0)["on"], json!(false));
+        let half = wear(true, 50, 100);
+        assert_eq!((&half["on"], &half["low"]), (&json!(true), &json!(false)));
+        assert_eq!(wear(true, 20, 100)["low"], json!(true));
+        assert_eq!(wear(true, -5, 100)["fill"], json!(0.0));
     }
 
     #[test]
