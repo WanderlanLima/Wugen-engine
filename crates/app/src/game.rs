@@ -1206,7 +1206,7 @@ impl Shell {
         let Screen::Match(m) = &mut self.screen else {
             return;
         };
-        if m.is_net() {
+        if m.is_net() || m.is_watch() {
             return;
         }
         if self.debug_ui.is_some() {
@@ -4616,6 +4616,7 @@ impl Shell {
                 let pause_req = if used { None } else { start_side.or(pad_pause) };
                 if let Some(side) = pause_req
                     && !m.is_net()
+                    && !m.is_watch()
                     && !m.is_tutorial()
                     && !m.world.round.match_over
                     && m.world.round.round_state() == 2
@@ -5297,6 +5298,8 @@ impl Shell {
                 self.save_classic_options();
                 self.transition(Transition::Title);
             }
+            // a viewer goes back to the room, or the list, it came from
+            Screen::Match(ref mut m) if m.is_watch() => m.leave = true,
             Screen::Match(ref m) if self.pause.is_some() => {
                 let _ = m;
                 self.drop_pause();
