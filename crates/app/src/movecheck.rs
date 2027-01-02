@@ -134,7 +134,8 @@ fn moves(data: &CharData) -> Vec<Command> {
         let button = |k: &Key| !k.is_direction();
         let last = c.elems.last();
         last.is_some_and(|l| !l.hold && l.keys.iter().any(button))
-            && !["recovery", "hold"].iter().any(|p| name.starts_with(p))
+            // (the BEYOND's superdash is state 60, a run like any other here)
+            && !["recovery", "hold", "superdash"].iter().any(|p| name.starts_with(p))
             && (c.elems.len() > 2 || named.iter().any(|n| name.contains(n)))
     };
     let all = data.cmd.commands.iter().filter(special);
@@ -203,6 +204,13 @@ fn attempt(ready: &World, keys: &[Buttons], apart: f32) -> Try {
         if given_up || over && f > from {
             break;
         }
+    }
+    if t.started && !(t.back && t.free) {
+        let at = |i: usize| {
+            let p = &w.players[i];
+            (p.state_no, p.ctrl, p.time, p.pos[0] as i32, p.life)
+        };
+        log::info!("{apart}: left in {:?} and {:?}", at(0), at(1));
     }
     t
 }

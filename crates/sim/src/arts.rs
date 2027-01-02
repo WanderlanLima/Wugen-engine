@@ -959,8 +959,11 @@ impl World {
         if p.facing > 0.0 {
             (lo, hi) = (-hi, -lo);
         }
-        let l = (lo + (st.bound_left - here + st.screen_left) / s).max(st.left_bound / s);
-        let r = (hi + (st.bound_right + here - st.screen_right) / s).min(st.right_bound / s);
+        let (end_l, end_r) = self
+            .picture_ends()
+            .unwrap_or((st.bound_left - here, st.bound_right + here));
+        let l = (lo + (end_l + st.screen_left) / s).max(st.left_bound / s);
+        let r = (hi + (end_r - st.screen_right) / s).min(st.right_bound / s);
         let eps = 0.5 * self.k320(i);
         if p.pos[0] <= l + eps {
             1.0

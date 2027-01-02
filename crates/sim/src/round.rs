@@ -341,7 +341,7 @@ impl World {
         self.cam_x = ((st.p1_start_x + st.p2_start_x) / 2.0)
             .clamp(st.bound_left, st.bound_right.max(st.bound_left));
         self.cam_y = 0.0;
-        self.cam_zoom = st.zoom_in.min(1.0).max(st.zoom_out);
+        self.cam_zoom = st.zoom_in.min(1.0).max(self.zoom_out_limit());
     }
 
     /// An intro that sits in one state for [`INTRO_STUCK`] never ends by

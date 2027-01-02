@@ -4900,6 +4900,7 @@ impl Match {
             zoom: self.world.cam_zoom,
         };
         let cam = pulled_back(sim, self.view_in.max(self.world.zoom_out_limit()));
+        let cam = self.world.held_view(cam);
         let mut view = cam;
         if self.fighter_zoom != crate::config::FighterZoom::Off && !still {
             view = self.world.view();
@@ -4926,6 +4927,7 @@ impl Match {
         } else if !arena {
             let fighting = self.world.round.round_state() == 2;
             view = no_closer(view, cam, self.fighter_zoom.limit(fighting));
+            view = self.world.held_view(view);
         }
         let cam_x = view.x;
         let shake = self.world.envshake.offset;

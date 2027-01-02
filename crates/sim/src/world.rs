@@ -55,6 +55,11 @@ pub struct Stage {
     /// Zoom limits: `zoom_out` ≤ 1 lets the camera pull back, `zoom_in` ≥ 1 lets it close in.
     pub zoom_out: f32,
     pub zoom_in: f32,
+    /// The furthest zoom out its author drew it for (`[camera] zoomout`, 1
+    /// when it says nothing): the picture ends where the screen does at that
+    /// zoom with the camera at its bounds, whatever the player's own zoom.
+    /// `None`: no such end.
+    pub sight: Option<f32>,
     /// rugen extension: raised ground segments players can stand on.
     pub platforms: Vec<Platform>,
     /// rugen extension: Smash-style arena rules (`[Arena]` section).
@@ -172,6 +177,7 @@ impl Default for Stage {
             floor_tension: 0.0,
             zoom_out: 1.0,
             zoom_in: 1.0,
+            sight: None,
             platforms: Vec::new(),
             arena: Arena::default(),
             motions: Vec::new(),
@@ -180,6 +186,42 @@ impl Default for Stage {
 }
 
 impl Stage {
+    /// What `[StageInfo] zoffsetlink` adds to `zoffset`: the height of the
+    /// first background element with that id, whose start is then where the
+    /// floor is (MUGEN, Ikemen GO `loadStage`).
+    pub fn floor_link(def: &rugen_formats::def::Def) -> f32 {
+        let info = def.section("stageinfo");
+        let Some(want) = info
+            .and_then(|s| s.i32("zoffsetlink"))
+            .filter(|id| *id >= 0)
+        else {
+            return 0.0;
+        };
+        let yscale = info.and_then(|s| s.f32("yscale")).unwrap_or(1.0);
+        let mut base = None;
+        for s in def.sections_named("bg") {
+            let kind = s.raw("type").and_then(|t| t.trim().chars().next());
+            if !kind.is_some_and(|c| "napdNAPD".contains(c)) {
+                continue;
+            }
+            let mut y = s
+                .f32s("start")
+                .and_then(|v| v.get(1).copied())
+                .unwrap_or(0.0);
+            let linked = s
+                .raw("positionlink")
+                .is_some_and(|v| matches!(v.trim(), "1" | "true" | "True"));
+            match base {
+                Some(b) if linked => y += b,
+                _ => base = Some(y),
+            }
+            if s.i32("id").unwrap_or(0) == want {
+                return libm::truncf(y * yscale);
+            }
+        }
+        0.0
+    }
+
     pub fn from_def(def: &rugen_formats::def::Def) -> Self {
         let mut s = Stage::default();
         let g = |sec: &str, key: &str| def.section(sec).and_then(|s| s.f32(key));
@@ -212,6 +254,7 @@ impl Stage {
         if let Some(v) = g("stageinfo", "zoffset") {
             s.zoffset = v;
         }
+        s.zoffset += Self::floor_link(def);
         if let Some(v) = g("camera", "boundleft") {
             s.bound_left = v;
         }
@@ -239,6 +282,7 @@ impl Stage {
         if let Some(v) = g("camera", "zoomout") {
             s.zoom_out = v.clamp(0.1, 1.0);
         }
+        s.sight = Some(s.zoom_out);
         if let Some(v) = g("camera", "zoomin") {
             s.zoom_in = v.max(s.zoom_out);
         }
@@ -877,6 +921,12 @@ impl World {
         let st = &self.stage;
         let zoom = st.zoom_out.min(self.cam_zoom).max(0.05);
         let half = st.width / (2.0 * zoom);
+        if let Some((l, r)) = self.picture_ends() {
+            return (
+                (self.cam_x - half).max(l) + st.screen_left,
+                (self.cam_x + half).min(r) - st.screen_right,
+            );
+        }
         let here = st.width / (2.0 * self.cam_zoom.max(0.05));
         (
             (self.cam_x - half).max(st.bound_left - here) + st.screen_left,
@@ -884,10 +934,54 @@ impl World {
         )
     }
 
+    /// Where the stage's picture ends, left and right ([`Stage::sight`]).
+    /// An open arena (no walls, or a blast zone) has its own rules.
+    pub fn picture_ends(&self) -> Option<(f32, f32)> {
+        let st = &self.stage;
+        if !st.arena.walls || st.arena.blastzone.is_some() || self.in_free() {
+            return None;
+        }
+        let half = st.width / (2.0 * st.sight?.clamp(0.1, 1.0));
+        Some((
+            st.bound_left - half,
+            st.bound_right.max(st.bound_left) + half,
+        ))
+    }
+
+    /// The camera's centre at `zoom`, held where the screen shows nothing
+    /// past the picture's ends.
+    fn held_x(&self, x: f32, zoom: f32) -> f32 {
+        let Some((l, r)) = self.picture_ends() else {
+            return x;
+        };
+        let half = self.stage.width / (2.0 * zoom.max(0.05));
+        if l + half <= r - half {
+            x.clamp(l + half, r - half)
+        } else {
+            (l + r) / 2.0
+        }
+    }
+
+    /// A view as drawn (it may be wider than the camera's own), inside the
+    /// stage's picture.
+    pub fn held_view(&self, v: crate::view::View) -> crate::view::View {
+        let zoom = self
+            .picture_ends()
+            .map_or(v.zoom, |(l, r)| v.zoom.max(self.stage.width / (r - l)));
+        crate::view::View {
+            x: self.held_x(v.x, zoom),
+            zoom,
+            ..v
+        }
+    }
+
     /// The furthest the screen's edges can go (stage units): the camera's
     /// centre at `boundleft` / `boundright` (MUGEN's camera bounds), fully
     /// zoomed out.
     pub fn camera_limits(&self) -> (f32, f32) {
+        if let Some(ends) = self.picture_ends() {
+            return ends;
+        }
         let st = &self.stage;
         let zo = st.zoom_out.clamp(0.05, 1.0);
         let half = st.width / (2.0 * zo);
@@ -4291,7 +4385,9 @@ impl World {
     pub fn zoom_out_limit(&self) -> f32 {
         let st = &self.stage;
         if st.arena.walls && st.arena.blastzone.is_none() {
-            return st.zoom_out;
+            // (never wider than the whole picture)
+            let whole = self.picture_ends().map_or(0.0, |(l, r)| st.width / (r - l));
+            return st.zoom_out.max(whole);
         }
         let shortest = self
             .players
@@ -4389,7 +4485,7 @@ impl World {
                     crate::team::TagPhase::None | crate::team::TagPhase::Waiting
                 )
         });
-        let max_scale = st.zoom_in;
+        let max_scale = st.zoom_in.max(zoom_out);
         if !swapping && half * 2.0 / (tr - tl) < max_scale {
             let mut dl = (leftest - tension - tl).max(0.0);
             let mut dr = (rightest + tension - tr).min(0.0);
@@ -4429,7 +4525,9 @@ impl World {
         let new_scale = new_scale.min(half * 2.0 / span.max(1.0)).max(zoom_out);
         self.cam_zoom = new_scale;
         // the centre never leaves [boundleft, boundright] (at any zoom)
-        self.cam_x = target_x.clamp(st.bound_left, st.bound_right.max(st.bound_left));
+        let x = target_x.clamp(st.bound_left, st.bound_right.max(st.bound_left));
+        self.cam_x = self.held_x(x, new_scale);
+        let st = &self.stage;
         // vertical follow toward the highest player; never let it leave the top
         let follow = (highest + st.floor_tension).min(0.0) * st.vertical_follow;
         let keep_visible = highest + st.zoffset / new_scale - vmargin;

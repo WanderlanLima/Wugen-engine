@@ -1155,3 +1155,34 @@ fn the_held_opponent_takes_the_speed_of_the_holder() {
     assert!(b.vel[1] < -9.0, "{:?}", b.vel);
     assert!((b.pos[0] - a.pos[0] - 90.0).abs() < 0.01);
 }
+
+/// `zoffsetlink`: the floor is where the element with that id starts. And a
+/// view wider than its author's stops where the picture does.
+#[test]
+fn a_stage_keeps_its_floor_and_its_ends() {
+    let text = "[Camera]\nboundleft = -200\nboundright = 200\nzoomout = 0.8\n\
+                [StageInfo]\nzoffset = -35\nzoffsetlink = 5\n\
+                [BGdef]\n[BG sky]\ntype = normal\nstart = 0, 90\n\
+                [BG swamp]\ntype = normal\nstart = 0, 260\nid = 5\n\
+                [BG logs]\ntype = normal\nstart = 0, 10\nid = 5\n";
+    let def = rugen_formats::def::Def::parse(text);
+    let mut stage = Stage::from_def(&def);
+    assert_eq!(stage.zoffset, 225.0);
+    (stage.zoom_out, stage.zoom_in) = (0.6, 0.7);
+    let mut w = World::new(stage, 1);
+    assert_eq!(w.picture_ends(), Some((-400.0, 400.0)));
+    let wide = crate::view::View {
+        x: -200.0,
+        y: 0.0,
+        zoom: 0.7,
+    };
+    let held = w.held_view(wide);
+    let left = held.x - 160.0 / held.zoom;
+    assert!((left + 400.0).abs() < 0.01, "{held:?}");
+    // a screen is all there is: no wider than that
+    (w.stage.bound_left, w.stage.bound_right) = (0.0, 0.0);
+    w.stage.sight = Some(1.0);
+    let held = w.held_view(wide);
+    assert_eq!((held.x, held.zoom), (0.0, 1.0));
+    assert_eq!(w.zoom_out_limit(), 1.0);
+}

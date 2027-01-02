@@ -754,11 +754,11 @@ impl StageVisual {
         // from the stage's .rgs when it is one (sprites decode on first draw)
         let sff = Sff::open(&sff_path, false).with_context(|| sff_path.display().to_string())?;
         let is_stage = prefix.eq_ignore_ascii_case("bg");
-        // MUGEN (and Ikemen) clear to magenta under `debugbg = 1`, so holes
-        // in the art show
+        // (`debugbg = 1` makes MUGEN paint holes in the art magenta, for its
+        // author: many stages were published with it still on)
         let debugbg = is_stage && bgdef.i32("debugbg").is_some_and(|v| v != 0);
         let clear_color = if debugbg {
-            [1.0, 0.0, 1.0, 1.0]
+            [0.0, 0.0, 0.0, 1.0]
         } else {
             bgdef
                 .f32s("bgclearcolor")
@@ -796,7 +796,12 @@ impl StageVisual {
         let framing = Framing {
             zoffset: info
                 .and_then(|s| s.f32("zoffset"))
-                .unwrap_or(localcoord[1] * 0.875),
+                .unwrap_or(localcoord[1] * 0.875)
+                + if is_stage {
+                    rugen_sim::Stage::floor_link(&def)
+                } else {
+                    0.0
+                },
             height: localcoord[1],
             cut_high: cf("cuthigh").unwrap_or(0.0),
             cut_low: cf("cutlow"),
@@ -2148,6 +2153,17 @@ fn layout(
         return;
     }
     let row_step = ysf * ((spacing[1] + h) / vf - h);
+    // a picture that scrolls without end is many screens away after a while:
+    // back by whole rows, all alike where nothing leans
+    let (mut y1, mut y3) = (y1, y3);
+    let period = (row_step + ysf * h).abs();
+    if e.tile[1] == 1 && rxadd == 0.0 && (xts - xbs).abs() < 1.0e-6 && period > 0.5 {
+        let back = libm::floorf(y3 / period) * period;
+        if back.is_finite() {
+            y1 -= back;
+            y3 -= back;
+        }
+    }
     // rows above (infinite y tiling): each starts at the previous row's top
     if e.tile[1] == 1 && xbs != 0.0 {
         let tx1 = x1 + rxadd * ysf * h;
@@ -2258,12 +2274,16 @@ fn emit_h_tiles(
             right = right.min(i64::from(xflag.max(1)));
         }
     }
-    // never more than a few hundred tiles, whatever the numbers
-    let (left, right) = (left.max(-512), right.min(left.max(-512) + 1024));
+    // never more than a few thousand tiles, whatever the numbers (a floor in
+    // perspective may be one pixel wide at its far end)
+    let right = right.min(left + 8192);
     for n in left..right {
         let n = n as f32;
         let (b1, b2) = (x1 + n * botdist, x2 + n * botdist);
         let (t3, t4) = (x3 + n * topdist, x4 + n * topdist);
+        if b1.max(b2).max(t3).max(t4) < 0.0 || b1.min(b2).min(t3).min(t4) > xmax {
+            continue;
+        }
         // y-up to y-down
         out.push(ScreenQuad {
             corners: [[t4, -y3], [t3, -y3], [b2, -y1], [b1, -y1]],
@@ -2351,6 +2371,30 @@ mod tests {
     /// The fighters' plane and the ground line of a 3D stage are where the
     /// sprites are, at any camera, zoom and window; what is further away
     /// moves less.
+    /// Water that fell for minutes still covers the screen, and so does a
+    /// floor whose far end is one pixel wide, at the end of the stage.
+    #[test]
+    fn endless_pictures_never_run_out() {
+        let mut sv = visual("[BG t]\ntype = normal\nspriteno = 0,0\ntile = 1,1\nvelocity = 0,6\n");
+        for far in [0.0, 9360.0, -90000.0] {
+            sv.elems[0].bga.offset[1] = far;
+            let q = quads(&sv, 0, &view([0.0, 0.0], 0.7), [64.0, 64.0], [0.0, 0.0]);
+            let top = q.iter().map(|q| q.corners[0][1]).fold(f32::MAX, f32::min);
+            let low = q.iter().map(|q| q.corners[2][1]).fold(f32::MIN, f32::max);
+            assert!(top <= 0.0 && low >= 240.0, "{far}: {top}..{low}");
+        }
+        let sv = visual(
+            "[BG f]\ntype = parallax\nspriteno = 0,0\nstart = 320,120\ndelta = 1,1\n\
+             width = 1,300\ntile = 1,0\n",
+        );
+        for x in [-900.0, 0.0, 900.0] {
+            let q = quads(&sv, 0, &view([x, 0.0], 0.7), [300.0, 90.0], [0.0, 0.0]);
+            let left = q.iter().map(|q| q.corners[3][0]).fold(f32::MAX, f32::min);
+            let right = q.iter().map(|q| q.corners[2][0]).fold(f32::MIN, f32::max);
+            assert!(left <= 0.0 && right >= 320.0, "{x}: {left}..{right}");
+        }
+    }
+
     #[test]
     fn a_dark_floor_gets_more_light_and_a_bright_one_none() {
         let seen = |s: f32| 1.0 - libm::powf(1.0 - s, gain(s));
