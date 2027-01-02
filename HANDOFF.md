@@ -1300,3 +1300,20 @@ chave `brawl_props`, agora OBJETOS E DESTRUIÇÃO.
   `tough` golpes. Jogar o inimigo ou explodir um barril vale 4. As grandes deixam
   uma pedra para arremessar. Modelos acima de 400 mil triângulos não têm peças.
 - **Duração:** até o fim da luta, entre os rounds também.
+
+### Dois contra dois nas arenas (02/01/2027), ramo `modo-3d`
+
+Etapa 1 de 4 do pedido "3D online e 2x2" (1: offline; 2: arena 1x1 online; 3: dois
+humanos contra duas CPUs online; 4: quatro humanos). Só a 1 está feita.
+
+- Entrada: ESPECIAIS, Free Arena ou Arena Brawl, cartão 2 CONTRA 2 (`special::duo`):
+  é o Simul de sempre (`TeamMode::Simul`, 2 por lado) num chão livre. Pela linha de
+  comando: `--free|--brawl --team1 simul:x --team2 simul:y`.
+- `sim/src/foes.rs`: cada um tem um alvo (`Aim`, em `Walker`); `nearest_enemy` o
+  devolve, e com ele a mira, a câmera e os gatilhos P2. É o mais perto (troca só
+  quando outro está a 70 % da distância, nunca no meio de um golpe); o jogador troca com ALVO
+  (`Buttons::f`, bit 13) ou DEFESA + PULO, e fica com ele até cair.
+- O lado perde quando os dois caem (`team_ko`; fora das arenas continua a regra do
+  Simul). Caído não entra na câmera enquanto o parceiro luta.
+- Barras do Strike: a grande é `World::shown_leader` (o jogador, e quem está na mira).
+- Online: a câmera ainda é uma só e o direcional anda conforme ela.
