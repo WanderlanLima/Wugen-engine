@@ -1324,3 +1324,23 @@ humanos contra duas CPUs online; 4: quatro humanos). Só a 1 está feita.
 - Uma pausa dramática prende só quem a fez e o adversário dele (`halts`), por no máximo `SHORT` ticks; zoom e tela escura não valem no 2x2. Medido em CI: o jogador ficava parado em 8 a 10% da luta, agora 2 a 3%.
 - O próprio lutador tem anel verde cheio no chão, barra e seta verdes; parceiro azul, inimigo mirado vermelho (`elements::rings`, `draw_foes`).
 - O registro do celular (`logs/rugen.log`) passa a ter uma linha de FPS a cada 600 quadros de luta.
+
+### Arenas 3D nas salas online (02/01/2027), ramo `modo-3d`
+
+Etapas 2 e 3 feitas (1 contra 1; os dois jogadores contra duas CPUs). Falta a 4 (quatro
+humanos): a simulação, a rede (`Seats`, `RelaySocket::set_players`) e o registro já
+aceitam quatro; faltam os quatro lugares no servidor e a escolha de time na sala.
+
+- Modo da sala: `classic+free1|brawl1|free2|brawl2` (`Rules::arena`). Só aparece se o
+  servidor responde `arenas` em `/health` (remendo `0020` do Wugen-Server, ramo
+  `arenas-online`, 0.1.26).
+- `sim/src/seat.rs`: a fita continua com 16 bits por jogador. Nos primeiros 40 passos
+  (`OPENING`) ela leva a build e os ajustes; depois, os bits 14 e 15 dizem como a câmera de
+  cada um girou, e o direcional de cada um anda conforme a própria câmera. A câmera do
+  aparelho (`own_cam`) fica fora da simulação.
+- Contra CPUs cada lado leva um time de dois: o seu e um rival. `play::room_sides` põe os
+  dois jogadores no lado 1 (lutadores 0 e 2).
+- Quem sai (todas as direções juntas, `seat::gone`) vira CPU e a luta continua
+  (`Rules::goes_on`); quem sai não informa resultado.
+- Nessas lutas a cor é resolvida pelo jogo (`colours`): a CPU não tem START para confirmar.
+- Versão online `-w5`: não luta com quem está na `-w4`.
