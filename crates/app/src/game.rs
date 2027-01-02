@@ -4755,7 +4755,7 @@ impl Shell {
                             self.reports.push((p, won));
                         }
                         // back to the online screen after an online match
-                        next = Some(if self.quick {
+                        next = Some(if self.quick && crate::online::harness_room().is_none() {
                             Transition::Quit
                         } else {
                             Transition::Online

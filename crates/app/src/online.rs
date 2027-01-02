@@ -1437,7 +1437,7 @@ fn rules_tags(r: &Rules) -> Vec<String> {
 
 /// `RUGEN_HARNESS_ROOM=turns2`: how a `--room new` plays; whoever has it set
 /// challenges the host of an open room.
-fn harness_room() -> Option<&'static str> {
+pub fn harness_room() -> Option<&'static str> {
     static V: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     V.get_or_init(|| std::env::var("RUGEN_HARNESS_ROOM").ok())
         .as_deref()
