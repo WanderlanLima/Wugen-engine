@@ -78,6 +78,10 @@ fn effects(kind: Announce) -> &'static [Key] {
         | Announce::DashCounter
         | Announce::Dash
         | Announce::HeatDash => &[(100, 33)],
+        Announce::ImpactStart => &[(110, 36)],
+        Announce::ImpactArmor => &[(100, 18)],
+        Announce::RushImpact => &[(110, 51), (2, 10)],
+        Announce::RushPunish => &[(110, 41), (2, 11)],
         Announce::RomanCancel => &[(110, 43)],
         Announce::HeatDrive => &[(100, 48)],
         Announce::HeatOver => &[(100, 49)],
@@ -281,6 +285,10 @@ mod tests {
             Announce::GaugeReady,
             Announce::DashCancel,
             Announce::Dash,
+            Announce::ImpactStart,
+            Announce::ImpactArmor,
+            Announce::RushImpact,
+            Announce::RushPunish,
             Announce::RomanCancel,
             Announce::HeatDrive,
             Announce::HeatOver,

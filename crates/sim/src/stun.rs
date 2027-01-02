@@ -62,6 +62,8 @@ pub struct Combat {
     pub dash_cancel: bool,
     /// A held attack and two taps to a side ([`crate::sprint`]).
     pub rush_dash: bool,
+    /// Forward with Z + C ([`crate::impact`]).
+    pub rush_impact: bool,
     pub roman_cancel: bool,
     pub heat_drive: bool,
     /// Blood Rage, Critical Art and the comeback's full power.
@@ -149,6 +151,7 @@ impl Combat {
         self.burst
             || self.dash_cancel
             || self.rush_dash
+            || self.rush_impact
             || self.roman_cancel
             || self.parry
             || self.dramatic_dodge
@@ -229,6 +232,12 @@ pub enum Announce {
     Dash,
     /// A dash in a Blood Rage.
     HeatDash,
+    /// A Rush Impact begins, shrugs off a hit, lands, and lands on one that
+    /// was done.
+    ImpactStart,
+    ImpactArmor,
+    RushImpact,
+    RushPunish,
     RomanCancel,
     HeatDrive,
     HeatOver,

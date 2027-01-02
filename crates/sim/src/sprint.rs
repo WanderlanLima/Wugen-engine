@@ -45,6 +45,7 @@ pub(crate) struct Trail([i32; 3], [i32; 3], [i32; 3], i32);
 pub(crate) const CANCEL: Trail = Trail([100, 255, 100], [52, 128, 52], [0, 100, 0], 32);
 pub(crate) const CANCEL_EX: Trail = Trail([100, 100, 0], [155, 40, 0], [160, 82, 45], 0);
 pub(crate) const COUNTER: Trail = Trail([0, 100, 100], [0, 40, 155], [45, 82, 160], 0);
+pub(crate) const IMPACT: Trail = Trail([255, 120, 220], [128, 52, 110], [90, 10, 70], 0);
 const DASH: Trail = Trail([100, 255, 255], [52, 128, 128], [0, 100, 100], 32);
 const HEAT: Trail = Trail([255, 100, 100], [128, 52, 52], [200, 0, 0], 32);
 

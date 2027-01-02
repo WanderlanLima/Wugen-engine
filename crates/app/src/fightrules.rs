@@ -230,6 +230,7 @@ impl FightRules {
             dash_cancel: on("dash_cancel"),
             // (offline only: a server would have to know it)
             rush_dash: false,
+            rush_impact: false,
             roman_cancel: on("roman_cancel"),
             heat_drive: on("heat_drive"),
             fury: on("fury"),

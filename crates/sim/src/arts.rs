@@ -157,6 +157,9 @@ pub enum Hold {
     /// The Dash, forward and back ([`crate::sprint`]).
     Dash,
     BackDash,
+    /// The Rush Impact, and who it folded ([`crate::impact`]).
+    Impact,
+    Crumple,
 }
 
 impl Hold {
@@ -224,6 +227,7 @@ pub struct Art {
     pub(crate) rush: crate::rush::Rush,
     pub breaks: crate::breaks::Breaks,
     pub(crate) sprint: crate::sprint::Sprint,
+    pub(crate) impact: crate::impact::Impact,
 }
 
 impl Art {
@@ -273,6 +277,7 @@ impl Default for Art {
             rush: Default::default(),
             breaks: Default::default(),
             sprint: Default::default(),
+            impact: Default::default(),
         }
     }
 }
@@ -343,7 +348,7 @@ impl World {
     }
 
     /// The camera closes in on stage point `x` (the picture only).
-    fn art_zoom(&mut self, x: f32, scale: f32, time: i32, lag: f32) {
+    pub(crate) fn art_zoom(&mut self, x: f32, scale: f32, time: i32, lag: f32) {
         self.view_zoom.time = time;
         self.view_zoom.scale = scale;
         self.view_zoom.lag = lag;
@@ -485,6 +490,9 @@ impl World {
             }
             if c.rush_dash {
                 self.sprint_step(i);
+            }
+            if c.rush_impact {
+                self.impact_step(i);
             }
             if c.roman_cancel {
                 self.roman_step(i);
@@ -847,6 +855,8 @@ impl World {
             Hold::Dodge => self.dodge_hold(i, t),
             Hold::Blow => self.blow_hold(i, t),
             Hold::Dash | Hold::BackDash => self.sprint_hold(i, t, hold == Hold::BackDash),
+            Hold::Impact => self.impact_hold(i, t),
+            Hold::Crumple => self.crumple_hold(i, t),
         }
         true
     }
@@ -1795,7 +1805,9 @@ impl World {
             return Some(0);
         }
         let shell = self.perk_armor(g);
-        if stance && !throw {
+        if self.impact_armor(c, g, throw) {
+            // (it goes on, unhurt)
+        } else if stance && !throw {
             if a.hold == Hold::Parry {
                 self.parried(c, g);
             }
@@ -2002,6 +2014,9 @@ impl World {
     pub(crate) fn arts_collide(&mut self) {
         for (i, e, mega) in std::mem::take(&mut self.arts.blows) {
             self.burst_blow(i, e, mega);
+        }
+        if self.combat.rush_impact {
+            self.impact_collide();
         }
         self.clash_step();
     }
