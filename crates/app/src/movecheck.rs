@@ -208,7 +208,7 @@ fn attempt(ready: &World, keys: &[Buttons], apart: f32) -> Try {
     if t.started && !(t.back && t.free) {
         let at = |i: usize| {
             let p = &w.players[i];
-            (p.state_no, p.ctrl, p.time, p.pos[0] as i32, p.life)
+            (p.state_no, p.ctrl, p.move_type, p.pos[0] as i32, p.life)
         };
         log::info!("{apart}: left in {:?} and {:?}", at(0), at(1));
     }
