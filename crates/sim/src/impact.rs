@@ -8,6 +8,10 @@
 //! - Against another one the first blow only takes the other's armour: that
 //!   one goes on and meets a fighter who is done (**Rush Punish**).
 //!
+//! - **Impact Counter** (`VP_Parry`, state 740750): the third parry in a row
+//!   answers by itself with a blow nobody guards or stops, and the attacker
+//!   crumples the same way. Without this rule it is a breaker's push.
+//!
 //! A match rule like the ones in [`crate::arts`], which steps it.
 
 use crate::arts::Hold;
@@ -43,6 +47,11 @@ const AI_WAIT: i32 = 600;
 const FOLD: i32 = 80;
 const DOWN: i32 = 105;
 const STATE: i32 = 420_700;
+/// The Impact Counter lands and ends.
+const COUNTER_HIT: i32 = 8;
+const COUNTER_END: i32 = 28;
+const COUNTER_REACH: f32 = 120.0;
+const STATE_COUNTER: i32 = 740_750;
 const STATE_CRUMPLE: i32 = 420_710;
 
 /// One fighter's Rush Impact.
@@ -320,6 +329,79 @@ impl World {
         self.set_pause_time(i, 20, 0);
     }
 
+    /// The third parry in a row.
+    pub(crate) fn impact_counter(&mut self, i: usize) {
+        let air = self.players[i].state_type == StateType::A;
+        let anims: &[i32] = if air {
+            &[610, 600, 640, 630, 41, 0]
+        } else {
+            &[220, 210, 200, 250, 240, 230, 0]
+        };
+        let anim = self.stun_anim(i, anims);
+        let side = self.nearest_enemy(i).map_or(0.0, |e| self.rel_pos(i, e)[0]);
+        self.cancel_flash(i);
+        self.arts.begin(i, Hold::ImpactCounter);
+        let p = &mut self.players[i];
+        p.pending_state = None;
+        p.state_no = STATE_COUNTER;
+        p.state_time = 0;
+        p.state_type = if air { StateType::A } else { StateType::S };
+        p.move_type = MoveType::A;
+        p.ctrl = false;
+        p.vel = [0.0, 0.0];
+        p.unhittable_time = p.unhittable_time.max(2);
+        if side != 0.0 {
+            p.facing = side.signum();
+        }
+        self.change_anim(i, anim, None);
+        self.impact_flash(i, 20);
+        self.bgpalfx = PalFx {
+            time: 30,
+            mul: [100, 20, 0],
+            add: [30, 32, 0],
+            ..Default::default()
+        };
+        self.art_say(i, Announce::ImpactCounter);
+        self.set_pause_time(i, 20, 0);
+    }
+
+    /// Tick `t` of an Impact Counter.
+    pub(crate) fn counter_hold(&mut self, i: usize, t: i32) {
+        let p = &mut self.players[i];
+        p.unhittable_time = p.unhittable_time.max(2);
+        if t == COUNTER_HIT {
+            let s = self.local_scale(i) / self.s240();
+            let foes = self.enemy_roots(i).into_iter().filter(|&e| {
+                let (o, d) = (&self.players[e], self.rel_pos(i, e));
+                !o.standby
+                    && o.alive()
+                    && o.tag == TagPhase::None
+                    && o.state_type != StateType::L
+                    && o.bind.is_none()
+                    && o.ledge.is_none()
+                    && o.stun.phase == StunPhase::None
+                    && self.lanes_meet(i, e)
+                    && d[0].abs() * s < COUNTER_REACH
+                    && d[1].abs() * s < COUNTER_REACH
+            });
+            for e in foes.collect::<Vec<_>>() {
+                let o = &self.players[e];
+                if o.state_type == StateType::A || o.state_owner != o.data {
+                    self.arts_blow(i, e);
+                } else {
+                    self.begin_crumple(e);
+                }
+            }
+            self.art_shake(40, 160.0, 2.0);
+            self.set_pause_time(i, 10, 0);
+        }
+        if t >= COUNTER_END || self.round.round_state() != 2 {
+            let air = self.players[i].state_type == StateType::A;
+            self.players[i].move_type = MoveType::I;
+            self.release(i, if air { 50 } else { 0 }, true);
+        }
+    }
+
     fn begin_crumple(&mut self, e: usize) {
         let anim = self.stun_anim(e, &[5012, 5011, 5010, 5002, 0]);
         self.arts.begin(e, Hold::Crumple);
@@ -481,6 +563,34 @@ mod tests {
         );
         assert!(said.contains(&(1, Announce::RushPunish)), "{said:?}");
         assert!(!said.contains(&(0, Announce::RushImpact)), "{said:?}");
+    }
+
+    #[test]
+    fn three_parries_answer_with_a_crumple() {
+        let Some(mut w) = world(45.0) else { return };
+        w.combat.parry = true;
+        let mut said = Vec::new();
+        let mut crumpled = false;
+        for t in 0..400 {
+            let hold = Buttons {
+                z: true,
+                b: true,
+                ..Default::default()
+            };
+            let hit = Buttons {
+                x: t % 30 < 2,
+                ..Default::default()
+            };
+            w.step(&[hold, hit]);
+            said.extend(w.events.iter().filter_map(|e| match e {
+                Event::Announce { side: 0, kind } => Some(*kind),
+                _ => None,
+            }));
+            crumpled |= w.arts.get(1).hold == Hold::Crumple;
+        }
+        assert!(said.contains(&Announce::ImpactCounter), "{said:?}");
+        assert!(crumpled);
+        assert!(!said.contains(&Announce::Breaker), "{said:?}");
     }
 
     #[test]

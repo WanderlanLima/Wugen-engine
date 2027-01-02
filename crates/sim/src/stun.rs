@@ -238,6 +238,8 @@ pub enum Announce {
     ImpactArmor,
     RushImpact,
     RushPunish,
+    /// Three parries in a row.
+    ImpactCounter,
     RomanCancel,
     HeatDrive,
     HeatOver,

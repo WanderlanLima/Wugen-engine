@@ -3981,6 +3981,7 @@ impl Match {
                         Announce::HeatDash => "fight.heat_dash",
                         Announce::RushImpact => "fight.rush_impact",
                         Announce::RushPunish => "fight.rush_punish",
+                        Announce::ImpactCounter => "fight.impact_counter",
                         Announce::RomanCancel => "fight.roman_cancel",
                         Announce::HeatDrive => "fight.heat_drive",
                         Announce::HeatOver => "fight.heat_over",

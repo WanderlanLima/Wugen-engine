@@ -160,6 +160,8 @@ pub enum Hold {
     /// The Rush Impact, and who it folded ([`crate::impact`]).
     Impact,
     Crumple,
+    /// What a third parry in a row gives.
+    ImpactCounter,
 }
 
 impl Hold {
@@ -857,6 +859,7 @@ impl World {
             Hold::Dash | Hold::BackDash => self.sprint_hold(i, t, hold == Hold::BackDash),
             Hold::Impact => self.impact_hold(i, t),
             Hold::Crumple => self.crumple_hold(i, t),
+            Hold::ImpactCounter => self.counter_hold(i, t),
         }
         true
     }
@@ -1772,7 +1775,11 @@ impl World {
             return;
         }
         if third && let Some(e) = self.near_enemy(i) {
-            self.arts_burst(i, e);
+            if self.combat.rush_impact && !self.in_free() {
+                self.impact_counter(i);
+            } else {
+                self.arts_burst(i, e);
+            }
             return;
         }
         let back = match kind {
