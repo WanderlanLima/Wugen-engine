@@ -643,6 +643,7 @@ impl SimRules {
         let g = crate::config::GameCfg::default();
         let (o, i) = rugen_sim::headless::ONLINE_ZOOM;
         Self {
+            seats: 0,
             zoom: Some([o, i]),
             movement: Some(MovementRules {
                 air_jumps: g.air_jumps,
