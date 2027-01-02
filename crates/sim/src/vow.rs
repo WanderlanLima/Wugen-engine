@@ -49,7 +49,7 @@ impl World {
             return;
         };
         let leads = [leads.0, leads.1];
-        let no = self.round.round_no as i32;
+        let no = self.round.round_no;
         match self.round.round_state() {
             0 | 1 if no == 1 => self.vow_ask(leads),
             2 => {
@@ -81,7 +81,7 @@ impl World {
         let chance = self.round.round_state() == 1 && !self.arts.vows.asked;
         for (side, i) in leads.into_iter().enumerate() {
             let yes = if self.players[i].ai_level > 0 {
-                chance && self.rng.below(1000) < AI_PER_MILLE as _
+                chance && self.rng.below(1000) < AI_PER_MILLE
             } else {
                 self.players[i].input.sb >= HOLD
             };

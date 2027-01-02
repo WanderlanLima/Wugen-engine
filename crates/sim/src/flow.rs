@@ -9,7 +9,7 @@
 //!
 //! A match rule like the ones in [`crate::arts`], which steps it.
 
-use crate::arts::{GAUGE_MAX, Hold};
+use crate::arts::Hold;
 use crate::fx::PalFx;
 use crate::hit::{MoveContact, attr};
 use crate::stun::Announce;
@@ -211,6 +211,7 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::arts::GAUGE_MAX;
     use crate::headless::{MatchSpec, build_world};
     use crate::input::Buttons;
     use crate::world::Event;
