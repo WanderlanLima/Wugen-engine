@@ -1560,7 +1560,7 @@ impl Match {
         let mut colours = match &setup.net {
             None => setup.sim.movement.is_none() || setup.sim.colours,
             Some(NetMode::SyncTest) => true,
-            // (an arena's fighters never stop to ask: the computer has no START)
+            // (an arena: two of the same fighter never wear the same)
             Some(_) => setup.sim.seats > 0,
         };
         // a net match: when both sides know the rule (the server's: never)

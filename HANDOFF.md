@@ -1342,5 +1342,6 @@ aceitam quatro; faltam os quatro lugares no servidor e a escolha de time na sala
   dois jogadores no lado 1 (lutadores 0 e 2).
 - Quem sai (todas as direções juntas, `seat::gone`) vira CPU e a luta continua
   (`Rules::goes_on`); quem sai não informa resultado.
-- Nessas lutas a cor é resolvida pelo jogo (`colours`): a CPU não tem START para confirmar.
+- Nessas lutas vale `colours`: dois lutadores iguais nunca usam a mesma cor. A escolha de
+  cor dos lutadores do BEYOND continua, e cada jogador confirma com START (sem ele, 30 s).
 - Versão online `-w5`: não luta com quem está na `-w4`.
