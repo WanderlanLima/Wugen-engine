@@ -447,6 +447,7 @@ supers = "超必殺技"
 system = "システム"
 
 [online]
+create_note_old_server = "TurnsとTagには新しいWugen Server（0.1.25）が必要。"
 open_room = "オープンルーム"
 fighters_each = "チーム人数"
 create_note_turns = "チームで一人ずつ戦う。勝者は体力そのままで残る。"

@@ -444,6 +444,7 @@ supers = "SUPERS"
 system = "SYSTEM"
 
 [online]
+create_note_old_server = "Kailangan ng Turns at Tag ang bagong Wugen Server (0.1.25) sa host."
 open_room = "BUKAS NA SILID"
 fighters_each = "TEAM NG"
 create_note_turns = "May team ang bawat panig, isa-isang lumalaban: mananatili ang panalo at ang buhay niya."

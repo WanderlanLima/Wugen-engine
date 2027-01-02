@@ -444,6 +444,7 @@ supers = "SUPERY"
 system = "SYSTEM"
 
 [online]
+create_note_old_server = "Turns i Tag wymagają nowego Wugen Server (0.1.25) u gospodarza."
 open_room = "OTWARTY POKÓJ"
 fighters_each = "DRUŻYNA Z"
 create_note_turns = "Każda strona ma drużynę, po jednym wojowniku: zwycięzca zostaje i zachowuje życie."

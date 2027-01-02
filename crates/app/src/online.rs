@@ -73,7 +73,7 @@ use crate::verify::Copies;
 use crate::versus::Portrait;
 use rugen_net::online::{BotPair, CardInfo, InfoExtra, Progress, RoomBots, SignedBlob};
 use rugen_net::online::{FighterCard, VerdictKind};
-use rugen_proto::{OpenRoom, RoomFight, RoomMember};
+use rugen_proto::{LIFE_DEFAULT, OpenRoom, RoomFight, RoomMember};
 use rugen_sim::scale::FighterSize;
 
 /// Which online match a fight belongs to, for result reporting.
@@ -1442,6 +1442,9 @@ pub fn harness_room() -> Option<&'static str> {
     V.get_or_init(|| std::env::var("RUGEN_HARNESS_ROOM").ok())
         .as_deref()
 }
+
+/// LIFE of a new room on the players' own servers (1000, as offline).
+const ROOM_LIFE: u16 = 1000;
 
 /// The MODE of the form: single, turns, tag, arena.
 fn form_mode(r: &Rules) -> usize {
@@ -5814,6 +5817,10 @@ impl OnlineScreen {
         let f = &self.form;
         let bots = self.form_bots();
         let open = self.form_open();
+        let old_server = !open
+            && self.editing.is_none()
+            && f.tournament == 0
+            && !self.trust_of(&self.client.server).is_official();
         let host = self
             .me
             .as_ref()
@@ -5834,6 +5841,7 @@ impl OnlineScreen {
                 )
             });
         let note = match self.ui.focused() {
+            Some("cr_mode") if old_server => t("online.create_note_old_server"),
             Some("cr_mode") if f.rules.mode == "arena" => t("online.create_note_arena"),
             Some("cr_mode") if f.rules.team().is_some_and(|t| t.0 == "turns") => {
                 t("online.create_note_turns")
@@ -7311,7 +7319,12 @@ impl OnlineScreen {
             }
             ("online", "create") => {
                 self.editing = None;
+                let official = self.trust_of(&self.client.server).is_official();
                 self.form = Form {
+                    rules: Rules {
+                        life: if official { LIFE_DEFAULT } else { ROOM_LIFE },
+                        ..Rules::default()
+                    },
                     name: fit(
                         &tf("online.someones_room", &[("name", &self.my_name())]),
                         24,

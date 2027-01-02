@@ -444,6 +444,7 @@ supers = "SUPER"
 system = "SISTEM"
 
 [online]
+create_note_old_server = "Turns dan Tag perlu Wugen Server baru (0.1.25) di sisi host."
 open_room = "RUANG TERBUKA"
 fighters_each = "TIM BERISI"
 create_note_turns = "Tiap sisi membawa tim, satu petarung bergiliran: pemenang tetap dengan nyawanya."

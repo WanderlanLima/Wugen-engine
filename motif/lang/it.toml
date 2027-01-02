@@ -446,6 +446,7 @@ supers = "SUPER"
 system = "SISTEMA"
 
 [online]
+create_note_old_server = "Turns e Tag richiedono il nuovo Wugen Server (0.1.25) da chi ospita."
 open_room = "STANZA APERTA"
 fighters_each = "SQUADRA DA"
 create_note_turns = "Ogni lato porta una squadra, un lottatore alla volta: chi vince resta e tiene la vita."
